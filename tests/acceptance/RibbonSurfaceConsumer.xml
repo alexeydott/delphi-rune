@@ -19,11 +19,12 @@
         <undoList id="undo" label="Undo" keytip="U" defaultCommand="true" onAction="UndoDocument" onPreview="PreviewUndo">
           <item id="newest" label="Resize"/><item id="older" label="Rename"/><item id="oldest" label="Create"/>
         </undoList>
-        <button id="copy" label="Copy" onAction="Copy"/>
+        <button id="copy" label="Copy" keytip="B" onAction="Copy"/>
+        <button id="showCtx" label="Show picture tools" keytip="S" onAction="ToggleContext"/>
       </group></tab>
-      <contextGroup id="ctx" label="Picture" visible="false" accent="#7865ab"><tab id="format" label="Format"><group id="fmt" label="Format"><button id="crop" label="Crop" onAction="Crop"/></group></tab></contextGroup>
+      <contextGroup id="ctx" label="Picture" visible="false" accent="#7865ab"><tab id="format" label="Format" keytip="P"><group id="fmt" label="Format"><button id="crop" label="Crop" onAction="Crop"/><button id="hideCtx" label="Hide picture tools" keytip="X" onAction="ToggleContext"/></group></tab></contextGroup>
     </tabs>
-    <backstage id="file" label="File" open="false" onAction="FileView">
+    <backstage id="file" label="File" keytip="F" open="false" onAction="FileView">
       <page id="info" label="Info"><button id="props" label="Properties" onAction="Details"/></page>
       <page id="recent" label="Recent" recent="true" recentWidth="240" recentLabel="Recent documents" onAction="Recent">
         <item id="last" label="Read me" tag="do-not-open"/>

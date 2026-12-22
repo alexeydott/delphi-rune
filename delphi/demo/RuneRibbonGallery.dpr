@@ -62,7 +62,8 @@ type
     FFontReady: Boolean;
     FPrintEvents: Boolean;
     FTrace: THandleStream;
-    FMirrorFrom, FMirrorTo: string;
+    FMirrorFrom, FMirrorTo, FContextGroup, FContextTab: string;
+    procedure UpdateDiagnosticContext(const E:TRuneRibbonEvent;var S:TRuneRibbonSnapshot);
     procedure Add(const Key, Title, Theme, FileName: string; BuiltIn: Integer);
     procedure Scan(const Dir, Extra: string);
     function IndexOf(const Key: string): Integer;
@@ -86,6 +87,7 @@ type
     destructor Destroy; override;
     procedure OpenTrace(const FileName: string);
     procedure ConfigureMirror(const SourceId,TargetId:string);
+    procedure ConfigureContext(const GroupId,TabId:string);
     procedure Run(const Initial: string);
     procedure SelfTest(const Initial: string);
   end;
@@ -445,6 +447,27 @@ begin
     'Mirror requires a trace and two different editor IDs');
   FMirrorFrom:=SourceId; FMirrorTo:=TargetId;
 end;
+procedure TGallery.ConfigureContext(const GroupId,TabId:string);
+begin
+  Require((FTrace<>nil) and (GroupId<>'') and (TabId<>'') and (GroupId<>TabId),'Context probe requires a trace and group/tab IDs');
+  FContextGroup:=GroupId;FContextTab:=TabId;
+end;
+procedure TGallery.UpdateDiagnosticContext(const E:TRuneRibbonEvent;var S:TRuneRibbonSnapshot);
+var D:TRuneRibbonModelDelta;C,T:TRuneRibbonControl;ShowContext:Boolean;
+begin
+  if (FContextGroup='') or (FSamples[FCurrent].Key<>'@file') or (E.EventKind<>'ribbon_action')
+    or (E.Kind<>'button') or (E.Callback<>'ToggleContext') then Exit;
+  C:=S.Control(FContextGroup);T:=S.Control(FContextTab);
+  Require((C.SurfaceKind=rskContextGroup) and (T.Kind='tab') and (T.Parent=C.Id),'--toggle-context requires the declared group and one of its own tabs');
+  ShowContext:=not C.Visible; D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfControls];
+  SetLength(D.Controls,1);D.Controls[0].Id:=C.Id;D.Controls[0].Delta.Fields:=[rrVisible];D.Controls[0].Delta.Visible:=ShowContext;
+  if ShowContext then begin Include(D.Fields,rmfActiveTab);D.ActiveTab:=T.Id end;
+  FRibbon.ApplyModelAt(D,E.Version);
+  S:=FRibbon.ReadState;C:=S.Control(FContextGroup);
+  TraceLine('RibbonOwner: {"event":"context_toggle","source_id":'+Q(E.Id)+',"context_id":'+Q(C.Id)+
+    ',"context_visible":'+Flag(C.Visible)+',"active_tab":'+JsonTextOrNull(S.ActiveTab)+',"generation":'+string(UIntToStr(S.Generation))+
+    ',"source_revision":'+string(UIntToStr(E.Revision))+',"revision":'+string(UIntToStr(S.Revision))+'}');
+end;
 procedure TGallery.UpdateGadgetProgress(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
 var Target:string; I:Integer; Next,Span:Int64; C:TRuneRibbonControl; After:TRuneRibbonSnapshot;
 begin
@@ -487,7 +510,7 @@ begin
   end;
   S:=FRibbon.ReadState;
   if E.Generation<>S.Generation then Exit; // late event from a previously loaded XML
-  TraceEvent(E,S); Inc(FActions);
+  TraceEvent(E,S); Inc(FActions); UpdateDiagnosticContext(E,S);
   // Only an explicitly requested diagnostic on the caller's custom document.
   // It demonstrates a guarded owner write during a real native commit, not a second event.
   if (FMirrorFrom<>'') and (FSamples[FCurrent].Key='@file') and (E.Id=FMirrorFrom) and
@@ -664,17 +687,23 @@ begin
   Base:=ExtractFilePath(ExpandFileName(ParamStr(0))); Sub:=PathIn(Base,'ribbon-samples');
   if DirectoryExists(Sub) or not FileExists(PathIn(Base,Prefix+Keys[0]+'.xml')) then Result:=Sub else Result:=Base;
 end;
-var G:TGallery; Dir,Initial,Extra,Arg,Value,TracePath,FontFile,MirrorFrom,MirrorTo:string; I:Integer; Testing,GotDir,GotSample,Help,PrintEvents:Boolean;
+var G:TGallery; Dir,Initial,Extra,Arg,Value,TracePath,FontFile,MirrorFrom,MirrorTo,ContextGroup,ContextTab:string; I:Integer; Testing,GotDir,GotSample,Help,PrintEvents:Boolean;
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:TRuneFpcFloatEnvironment;{$ENDIF}
 begin
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:=EnterRuneFpcFloatEnvironment; try{$ENDIF}
   Testing:=False; Help:=False; GotDir:=False; GotSample:=False; PrintEvents:=False;
   try
-    Dir:=DefaultDir; Initial:=Keys[0]; Extra:=''; TracePath:=''; FontFile:=''; MirrorFrom:=''; MirrorTo:=''; I:=1;
+    Dir:=DefaultDir; Initial:=Keys[0]; Extra:=''; TracePath:=''; FontFile:=''; MirrorFrom:=''; MirrorTo:=''; ContextGroup:=''; ContextTab:=''; I:=1;
     while I<=ParamCount do begin
       Arg:=ParamStr(I);
       if Arg='--selftest' then begin Require(not Testing,'Duplicate --selftest'); Testing:=True end
       else if Arg='--events' then PrintEvents:=True
+      else if Arg='--toggle-context' then begin
+        Require((ContextGroup='') and (I+2<=ParamCount),'--toggle-context requires two IDs once');
+        ContextGroup:=ParamStr(I+1);ContextTab:=ParamStr(I+2);Inc(I,2);
+        Require((ContextGroup<>'') and (ContextTab<>'') and (ContextGroup<>ContextTab) and
+          (Copy(ContextGroup,1,2)<>'--') and (Copy(ContextTab,1,2)<>'--'),'Invalid --toggle-context IDs');
+      end
       else if Arg='--mirror-edit' then begin
         Require((MirrorFrom='') and (I+2<=ParamCount),'--mirror-edit requires exactly two IDs and may be specified once');
         MirrorFrom:=ParamStr(I+1);MirrorTo:=ParamStr(I+2);Inc(I,2);
@@ -694,15 +723,17 @@ begin
       end;
       Inc(I);
     end;
-    if Help then Output('RuneRibbonGallery [--sample <key> | --xml <local RibbonX>] [--samples-dir <dir>] [--font <private RuSignsFont TTF>] [--events] [--trace <new absolute path>] [--mirror-edit <source-id> <target-id>] [--selftest]')
+    if Help then Output('RuneRibbonGallery [--sample <key> | --xml <local RibbonX>] [--samples-dir <dir>] [--font <private RuSignsFont TTF>] [--events] [--trace <new absolute path>] [--mirror-edit <source-id> <target-id>] [--toggle-context <group-id> <tab-id>] [--selftest]')
     else begin
       Require(not (GotSample and (Extra<>'')),'Use either --sample or --xml');
       if MirrorFrom<>'' then Require((TracePath<>'') and (Extra<>'') and not Testing,'--mirror-edit is only available with --trace and --xml in a real window');
+      if ContextGroup<>'' then Require((TracePath<>'') and (Extra<>'') and not Testing,'--toggle-context is only available with --trace and --xml in a real window');
       if Extra<>'' then Initial:='@file';
       G:=TGallery.Create(Dir,Extra,Initial,FontFile,PrintEvents);
       try
         if TracePath<>'' then G.OpenTrace(TracePath);
         if MirrorFrom<>'' then G.ConfigureMirror(MirrorFrom,MirrorTo);
+        if ContextGroup<>'' then G.ConfigureContext(ContextGroup,ContextTab);
         if Testing then G.SelfTest(Initial) else G.Run(Initial)
       finally G.Free end;
     end;

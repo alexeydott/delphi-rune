@@ -310,9 +310,12 @@ procedure TRuneRibbon.NavigateBackstage(const PageId:string; Open:Boolean);
 var D:TRuneRibbonModelDelta;
 begin D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfBackstageOpen,rmfBackstagePage];D.BackstageOpen:=Open;D.BackstagePage:=PageId;ApplyModel(D) end;
 procedure TRuneRibbon.SetContextVisible(const GroupId:string;Visible:Boolean;const SelectTab:string);
-var S:TRuneRibbonSnapshot;D:TRuneRibbonModelDelta;
+var S:TRuneRibbonSnapshot;D:TRuneRibbonModelDelta;T:TRuneRibbonControl;
 begin
   S:=ReadState;if S.Control(GroupId).SurfaceKind<>rskContextGroup then Bad('set ribbon context visibility',GroupId,RUNE_BAD_TARGET);
+  if SelectTab<>'' then begin
+    T:=S.Control(SelectTab);if not Visible or (T.Kind<>'tab') or (T.Parent<>GroupId) then Bad('set ribbon context visibility','SelectTab must be a tab of the group being shown',RUNE_BAD_TARGET);
+  end;
   D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfControls];SetLength(D.Controls,1);
   D.Controls[0].Id:=GroupId;D.Controls[0].Delta.Fields:=[rrVisible];D.Controls[0].Delta.Visible:=Visible;
   if SelectTab<>'' then begin Include(D.Fields,rmfActiveTab);D.ActiveTab:=SelectTab end;

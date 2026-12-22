@@ -150,6 +150,8 @@ begin
   Failed:=False;try R.MoveQuickAccess('pinSave',2) except on ERuneRibbonError do Failed:=True end;Check(Failed,'bad QAT index');
   R.NavigateBackstage('info',True);R.SetBackstageOpen(False);Check(not R.ReadState.Backstage.Open and (R.ReadState.Backstage.ActivePage='info'),'explicit Backstage state');
   R.SetContextVisible('ctx',False);S:=R.ReadState;Check((S.ActiveTab='home') and not S.Control('ctx').Visible,'fallback on hidden context');
+  Failed:=False;try R.SetContextVisible('ctx',True,'home') except on ERuneRibbonError do Failed:=True end;
+  Check(Failed and not R.ReadControl('ctx').Visible,'unrelated tab accepted by group convenience method');
   R.SetContextVisible('ctx',True,'format');R.SetContextAccent('ctx',Color('#AABBCC'));Check((R.ReadState.ActiveTab='format') and (R.ReadControl('ctx').Accent.Color.Hex='#AABBCC'),'context owner activation');
   D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfQatVisible];D.QatVisible:=False;R.ApplyModel(D);Check(not R.ReadState.Qat.Visible,'QAT hidden');
   R.SetPngIcon('copy',P);Check(R.ReadControl('copy').Icon.Kind=rikPng,'command PNG');

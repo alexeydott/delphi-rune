@@ -124,5 +124,8 @@ For instance, from the checkout run the built executable with
 `tests/acceptance/RibbonSurfaceConsumer.xml`. `--routes-only` deliberately tests
 Pascal decoding and compatibility only; it is **not** evidence a GUI interaction
 occurred. Use `RuneRibbonGallery --xml file.xml --trace path` for actual
-native actions; the diagnostic trace is opt-in. The test fixture never opens
+native actions; the diagnostic trace is opt-in. With the supplied fixture add
+`--toggle-context ctx format` to connect only its explicit `ToggleContext` button to a
+version-checked, in-memory owner update and log the actual active-tab fallback.
+This demonstration hook requires an explicitly provided XML file and trace. The test fixture never opens
 an external application.
