@@ -48,16 +48,6 @@
         </group>
       </tab>
       <tab id="mfc_aux" label="Application">
-        <group id="mfc_aux_file" label="File">
-          <button id="mfc_aux_f1" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
-          <button id="mfc_aux_f2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
-          <button id="mfc_aux_f3" label="Save As" tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
-          <button id="mfc_aux_f4" label="Exit" tag="ID_APP_EXIT" onAction="MfcCommand" />
-        </group>
-        <group id="mfc_aux_qat" label="Quick Access">
-          <button id="mfc_aux_q1" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" visible="true" />
-          <button id="mfc_aux_q2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" visible="true" />
-        </group>
         <group id="mfc_aux_tabs" label="Tab commands">
           <menu id="mfc_aux_t1" label="Style" keytip="S">
             <button id="mfc_aux_t1_e1" label="Office 2007 (Blue Style)" tag="ID_VIEW_APPLOOK_OFF_2007_BLUE" onAction="MfcCommand" />
@@ -69,5 +59,17 @@
         </group>
       </tab>
     </tabs>
+    <backstage id="mfc_aux_file" label="File" keytip="F">
+      <page id="mfc_aux_file_page" label="File" recent="true" recentLabel="Recent Documents" recentWidth="300">
+        <button id="mfc_aux_f1" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+        <button id="mfc_aux_f2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
+        <button id="mfc_aux_f3" label="Save As" tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
+        <button id="mfc_aux_f4" label="Exit" tag="ID_APP_EXIT" onAction="MfcCommand" />
+      </page>
+    </backstage>
+    <qat id="mfc_aux_qat" position="above">
+      <item id="mfc_aux_q1" ref="mfc_aux_f1" pinned="true" />
+      <item id="mfc_aux_q2" ref="mfc_aux_f2" pinned="true" />
+    </qat>
   </ribbon>
 </customUI>

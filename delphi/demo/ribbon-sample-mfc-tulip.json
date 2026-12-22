@@ -4,12 +4,17 @@
   "source_version": "1",
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
-    "button": 143,
-    "group": 29,
+    "backstage": 1,
+    "button": 133,
+    "contextGroup": 4,
+    "group": 27,
+    "item": 6,
     "label": 1,
-    "menu": 7,
+    "menu": 6,
+    "page": 1,
+    "qat": 1,
     "separator": 4,
-    "splitButton": 5,
+    "splitButton": 4,
     "tab": 7,
     "toggleButton": 4
   },
@@ -285,6 +290,19 @@
       "mfc_id_value": "57648"
     },
     {
+      "id": "mfc_x1",
+      "kind": "contextGroup",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]",
+      "role": "context-group",
+      "mfc_id_name": "ID_DIALOGCONTEXT",
+      "mfc_id_value": "32818",
+      "context_source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]",
+      "context_id_name": "ID_DIALOGCONTEXT",
+      "context_id_value": "32818",
+      "context_label": "Dialog",
+      "mfc_context_color": "0"
+    },
+    {
       "id": "mfc_x1_c1",
       "kind": "tab",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]",
@@ -524,6 +542,19 @@
       "mfc_id_name": "ID_EXPORT_HTML",
       "mfc_id_value": "32820",
       "mfc_index_small": "61"
+    },
+    {
+      "id": "mfc_x2",
+      "kind": "contextGroup",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]",
+      "role": "context-group",
+      "mfc_id_name": "ID_FLOWCHARTCONTEXT",
+      "mfc_id_value": "32805",
+      "context_source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]",
+      "context_id_name": "ID_FLOWCHARTCONTEXT",
+      "context_id_value": "32805",
+      "context_label": "Flowchart",
+      "mfc_context_color": "0"
     },
     {
       "id": "mfc_x2_c1",
@@ -793,6 +824,19 @@
       "mfc_index_small": "60"
     },
     {
+      "id": "mfc_x3",
+      "kind": "contextGroup",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]",
+      "role": "context-group",
+      "mfc_id_name": "ID_NETCONTEXT",
+      "mfc_id_value": "32804",
+      "context_source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]",
+      "context_id_name": "ID_NETCONTEXT",
+      "context_id_value": "32804",
+      "context_label": "Network",
+      "mfc_context_color": "0"
+    },
+    {
       "id": "mfc_x3_c1",
       "kind": "tab",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]/CATEGORIES[1]/CATEGORY[1]",
@@ -1022,6 +1066,19 @@
       "mfc_id_name": "ID_EXPORT_EMF",
       "mfc_id_value": "32819",
       "mfc_index_small": "60"
+    },
+    {
+      "id": "mfc_x4",
+      "kind": "contextGroup",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]",
+      "role": "context-group",
+      "mfc_id_name": "ID_UMLCONTEXT",
+      "mfc_id_value": "32803",
+      "context_source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]",
+      "context_id_name": "ID_UMLCONTEXT",
+      "context_id_value": "32803",
+      "context_label": "UML",
+      "mfc_context_color": "0"
     },
     {
       "id": "mfc_x4_c1",
@@ -1308,10 +1365,131 @@
       "mfc_id_value": null
     },
     {
-      "id": "mfc_aux_file",
+      "id": "mfc_aux_tabs",
       "kind": "group",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]",
+      "role": "tab-elements",
+      "mfc_id_name": null,
+      "mfc_id_value": null
+    },
+    {
+      "id": "mfc_aux_t1",
+      "kind": "menu",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]",
+      "role": "menu",
+      "mfc_id_name": null,
+      "mfc_id_value": null
+    },
+    {
+      "id": "mfc_aux_t1_e1",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[1]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_BLUE",
+      "mfc_id_value": "215"
+    },
+    {
+      "id": "mfc_aux_t1_e2",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_BLACK",
+      "mfc_id_value": "216"
+    },
+    {
+      "id": "mfc_aux_t1_e3",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[3]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_SILVER",
+      "mfc_id_value": "217"
+    },
+    {
+      "id": "mfc_aux_t1_e4",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[4]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_AQUA",
+      "mfc_id_value": "218"
+    },
+    {
+      "id": "mfc_aux_t1_e5",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[5]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2003",
+      "mfc_id_value": "208"
+    },
+    {
+      "id": "mfc_aux_t1_e6",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[6]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_XP",
+      "mfc_id_value": "206"
+    },
+    {
+      "id": "mfc_aux_t1_e7",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[7]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_VS_2008",
+      "mfc_id_value": "210"
+    },
+    {
+      "id": "mfc_aux_t1_e8",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[8]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_VS_2005",
+      "mfc_id_value": "209"
+    },
+    {
+      "id": "mfc_aux_t1_e9",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[9]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_WINDOWS_7",
+      "mfc_id_value": "219"
+    },
+    {
+      "id": "mfc_aux_t1_e10",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[10]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_WIN_XP",
+      "mfc_id_value": "207"
+    },
+    {
+      "id": "mfc_aux_t1_e11",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[11]",
+      "role": "button",
+      "mfc_id_name": "ID_VIEW_APPLOOK_WIN_2000",
+      "mfc_id_value": "205"
+    },
+    {
+      "id": "mfc_aux_t2",
+      "kind": "button",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "button",
+      "mfc_id_name": "ID_APP_ABOUT",
+      "mfc_id_value": "57664",
+      "mfc_index_small": "0"
+    },
+    {
+      "id": "mfc_aux_file",
+      "kind": "backstage",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]",
       "role": "application-menu",
+      "mfc_id_name": null,
+      "mfc_id_value": null
+    },
+    {
+      "id": "mfc_aux_file_page",
+      "kind": "page",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]",
+      "role": "application-page",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -1585,7 +1763,7 @@
     },
     {
       "id": "mfc_aux_qat",
-      "kind": "group",
+      "kind": "qat",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]",
       "role": "qat",
       "mfc_id_name": null,
@@ -1593,383 +1771,161 @@
     },
     {
       "id": "mfc_aux_q1",
-      "kind": "splitButton",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "splitButton",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_FILE_NEW",
-      "mfc_id_value": "57600",
-      "semantic_icon": "FileNew",
-      "mfc_index_small": "0",
-      "mfc_index_large": "0",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_action",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "split-command",
-      "mfc_id_name": "ID_FILE_NEW",
-      "mfc_id_value": "57600",
-      "semantic_icon": "FileNew",
-      "mfc_index_small": "0",
-      "mfc_index_large": "0",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_menu",
-      "kind": "menu",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "split-menu",
-      "mfc_id_name": "ID_FILE_NEW",
-      "mfc_id_value": "57600",
-      "mfc_index_small": "0",
-      "mfc_index_large": "0",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_e1",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "button",
-      "mfc_id_name": "ID_FILE_NEW_DIALOG",
-      "mfc_id_value": "32812",
-      "mfc_index_small": "15",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_e2",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
-      "mfc_id_name": "ID_FILE_NEW_FLOWCHART",
-      "mfc_id_value": "32801",
-      "mfc_index_small": "16",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_e3",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "button",
-      "mfc_id_name": "ID_FILE_NEW_NET",
-      "mfc_id_value": "32802",
-      "mfc_index_small": "17",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
-    },
-    {
-      "id": "mfc_aux_q1_e4",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[4]",
-      "role": "button",
-      "mfc_id_name": "ID_FILE_NEW_UML",
-      "mfc_id_value": "32800",
-      "mfc_index_small": "18",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[1]",
-      "occurrence_mfc_id_name": "ID_FILE_NEW",
-      "occurrence_mfc_id_value": "57600"
+      "mfc_id_value": "57600"
     },
     {
       "id": "mfc_aux_q2",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "button",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[2]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_EDIT_UNDO",
-      "mfc_id_value": "57643",
-      "semantic_icon": "Undo",
-      "mfc_index_small": "56",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[2]",
-      "occurrence_mfc_id_name": "ID_EDIT_UNDO",
-      "occurrence_mfc_id_value": "57643"
+      "mfc_id_value": "57643"
     },
     {
       "id": "mfc_aux_q3",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[3]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_EDIT_REDO",
-      "mfc_id_value": "57644",
-      "semantic_icon": "Redo",
-      "mfc_index_small": "57",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[3]",
-      "occurrence_mfc_id_name": "ID_EDIT_REDO",
-      "occurrence_mfc_id_value": "57644"
+      "mfc_id_value": "57644"
     },
     {
       "id": "mfc_aux_q4",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[4]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_FILE_OPEN",
-      "mfc_id_value": "57601",
-      "semantic_icon": "FileOpen",
-      "mfc_index_small": "1",
-      "mfc_index_large": "1",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[4]",
-      "occurrence_mfc_id_name": "ID_FILE_OPEN",
-      "occurrence_mfc_id_value": "57601"
+      "mfc_id_value": "57601"
     },
     {
       "id": "mfc_aux_q5",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "button",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[5]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_FILE_SAVE",
-      "mfc_id_value": "57603",
-      "semantic_icon": "FileSave",
-      "mfc_index_small": "2",
-      "mfc_index_large": "2",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[5]",
-      "occurrence_mfc_id_name": "ID_FILE_SAVE",
-      "occurrence_mfc_id_value": "57603"
+      "mfc_id_value": "57603"
     },
     {
       "id": "mfc_aux_q6",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[5]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
+      "kind": "item",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[6]",
+      "role": "qat-pin",
       "mfc_id_name": "ID_FILE_PRINT_DIRECT",
-      "mfc_id_value": "57608",
-      "semantic_icon": "FilePrintQuick",
-      "mfc_index_small": "5",
-      "mfc_index_large": "5",
-      "occurrence_source": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]/ITEMS[1]/ITEM[6]",
-      "occurrence_mfc_id_name": "ID_FILE_PRINT_DIRECT",
-      "occurrence_mfc_id_value": "57608"
-    },
-    {
-      "id": "mfc_aux_tabs",
-      "kind": "group",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]",
-      "role": "tab-elements",
-      "mfc_id_name": null,
-      "mfc_id_value": null
-    },
-    {
-      "id": "mfc_aux_t1",
-      "kind": "menu",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "menu",
-      "mfc_id_name": null,
-      "mfc_id_value": null
-    },
-    {
-      "id": "mfc_aux_t1_e1",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_BLUE",
-      "mfc_id_value": "215"
-    },
-    {
-      "id": "mfc_aux_t1_e2",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_BLACK",
-      "mfc_id_value": "216"
-    },
-    {
-      "id": "mfc_aux_t1_e3",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_SILVER",
-      "mfc_id_value": "217"
-    },
-    {
-      "id": "mfc_aux_t1_e4",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[4]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2007_AQUA",
-      "mfc_id_value": "218"
-    },
-    {
-      "id": "mfc_aux_t1_e5",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[5]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_2003",
-      "mfc_id_value": "208"
-    },
-    {
-      "id": "mfc_aux_t1_e6",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[6]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_OFF_XP",
-      "mfc_id_value": "206"
-    },
-    {
-      "id": "mfc_aux_t1_e7",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[7]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_VS_2008",
-      "mfc_id_value": "210"
-    },
-    {
-      "id": "mfc_aux_t1_e8",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[8]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_VS_2005",
-      "mfc_id_value": "209"
-    },
-    {
-      "id": "mfc_aux_t1_e9",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[9]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_WINDOWS_7",
-      "mfc_id_value": "219"
-    },
-    {
-      "id": "mfc_aux_t1_e10",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[10]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_WIN_XP",
-      "mfc_id_value": "207"
-    },
-    {
-      "id": "mfc_aux_t1_e11",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[11]",
-      "role": "button",
-      "mfc_id_name": "ID_VIEW_APPLOOK_WIN_2000",
-      "mfc_id_value": "205"
-    },
-    {
-      "id": "mfc_aux_t2",
-      "kind": "button",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "button",
-      "mfc_id_name": "ID_APP_ABOUT",
-      "mfc_id_value": "57664",
-      "mfc_index_small": "0"
+      "mfc_id_value": "57608"
     }
   ],
   "bitmap_resources": [
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/IMAGE[1]",
       "mfc_id_name": "IDB_BUTTONS",
-      "mfc_id_value": "113"
+      "mfc_id_value": "113",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/BUTTON_MAIN[1]/IMAGE[1]",
       "mfc_id_name": "IDB_MAIN",
-      "mfc_id_value": "112"
+      "mfc_id_value": "112",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_FILESMALL",
-      "mfc_id_value": "115"
+      "mfc_id_value": "115",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_FILELARGE",
-      "mfc_id_value": "114"
+      "mfc_id_value": "114",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_WRITELARGE",
-      "mfc_id_value": "111"
+      "mfc_id_value": "111",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[2]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[2]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_WRITELARGE",
-      "mfc_id_value": "111"
+      "mfc_id_value": "111",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_WRITELARGE",
-      "mfc_id_value": "111"
+      "mfc_id_value": "111",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_WRITELARGE",
-      "mfc_id_value": "111"
+      "mfc_id_value": "111",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
       "mfc_id_name": "IDB_WRITESMALL",
-      "mfc_id_value": "110"
+      "mfc_id_value": "110",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     },
     {
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
       "mfc_id_name": "IDB_WRITELARGE",
-      "mfc_id_value": "111"
+      "mfc_id_value": "111",
+      "resolution": "unresolved",
+      "supplied_uses": 0
     }
   ],
   "warnings": [
-    {
-      "code": "context-as-tab",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]",
-      "detail": "Contextual category shown as an ordinary tab by explicit --show-contexts preview"
-    },
-    {
-      "code": "context-as-tab",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]/CATEGORIES[1]/CATEGORY[1]",
-      "detail": "Contextual category shown as an ordinary tab by explicit --show-contexts preview"
-    },
-    {
-      "code": "context-as-tab",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]/CATEGORIES[1]/CATEGORY[1]",
-      "detail": "Contextual category shown as an ordinary tab by explicit --show-contexts preview"
-    },
-    {
-      "code": "context-as-tab",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]/CATEGORIES[1]/CATEGORY[1]",
-      "detail": "Contextual category shown as an ordinary tab by explicit --show-contexts preview"
-    },
-    {
-      "code": "file-as-group",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]",
-      "detail": "Application/File menu commands projected to an ordinary group; no native backstage or recent-files service"
-    },
-    {
-      "code": "qat-as-group",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]",
-      "detail": "Quick Access is an ordinary group; repeated command state must be synchronized by the Delphi owner via original ID"
-    },
     {
       "code": "tab-elements-as-group",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/TAB_ELEMENTS[1]",
@@ -1978,28 +1934,28 @@
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/IMAGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_BUTTONS",
       "mfc_id_value": "113"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/BUTTON_MAIN[1]/IMAGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_MAIN",
       "mfc_id_value": "112"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_FILESMALL",
       "mfc_id_value": "115"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_FILELARGE",
       "mfc_id_value": "114"
     },
@@ -2011,77 +1967,77 @@
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITELARGE",
       "mfc_id_value": "111"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[2]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[2]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITELARGE",
       "mfc_id_value": "111"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[1]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITELARGE",
       "mfc_id_value": "111"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[2]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITELARGE",
       "mfc_id_value": "111"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[3]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]/CATEGORIES[1]/CATEGORY[1]/IMAGE_SMALL[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITESMALL",
       "mfc_id_value": "110"
     },
     {
       "code": "bitmap-resource",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CONTEXTS[1]/CONTEXT[4]/CATEGORIES[1]/CATEGORY[1]/IMAGE_LARGE[1]",
-      "detail": "MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it",
+      "detail": "Resource ID is not artwork; no owner-supplied pixels exist for this reference",
       "mfc_id_name": "IDB_WRITELARGE",
       "mfc_id_value": "111"
     },
@@ -2092,5 +2048,5 @@
     }
   ],
   "source_sha256": "c18b30bbd5702b51c53696a8f3ba3d0fa7bdbdfe098948afdcd673845a9cf195",
-  "ribbonx_sha256": "273011bf520746224f67e54dc2e484e784ee866d89cd51e162f5c6e63448a1e0"
+  "ribbonx_sha256": "72c3c48b5dd56dd10bd66913ab13cfe91a5630c3740bb39e5ceb0cdd60b06394"
 }

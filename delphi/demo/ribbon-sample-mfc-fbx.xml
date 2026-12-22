@@ -15,6 +15,7 @@
         </group>
         <group id="mfc_c1_p3" label="一般設定">
           <toggleButton id="mfc_c1_p3_e1" label="座標軸の表示" tag="ID_CHECK_SHOW_COORD_AXES" onAction="MfcCommand" />
+          <colorPalette id="mfc_c1_p3_e2" label="背景色" tag="ID_MY_BUTTON_BACK_COLOR" onAction="MfcCommand" onPreview="MfcPreview" defaultCommand="true" inline="false" menuResize="none" columns="5" itemWidth="22" itemHeight="22" color="#408080" simpleLook="false" otherLabel="その他" />
         </group>
       </tab>
       <tab id="mfc_c2" label="ペイン(P)" keytip="P">
@@ -59,30 +60,6 @@
         </group>
       </tab>
       <tab id="mfc_aux" label="Application">
-        <group id="mfc_aux_file" label="ファイル">
-          <button id="mfc_aux_f1" label="新規作成" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
-          <button id="mfc_aux_f2" label="開く..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
-          <button id="mfc_aux_f3" label="保存" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" />
-          <button id="mfc_aux_f4" label="名前を付けて保存..." tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
-          <splitButton id="mfc_aux_f5" label="印刷" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
-            <button id="mfc_aux_f5_action" label="印刷" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
-            <menu id="mfc_aux_f5_menu" label="印刷">
-              <label id="mfc_aux_f5_e1" label="ドキュメントのプレビューと印刷" />
-              <button id="mfc_aux_f5_e2" label="クイック印刷" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
-              <button id="mfc_aux_f5_e3" label="印刷プレビュー" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
-              <button id="mfc_aux_f5_e4" label="印刷設定" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />
-            </menu>
-          </splitButton>
-          <separator id="mfc_aux_f6" />
-          <button id="mfc_aux_f7" label="閉じる" tag="ID_FILE_CLOSE" onAction="MfcCommand" />
-          <button id="mfc_aux_f8" label="アプリケーションの終了" tag="ID_APP_EXIT" onAction="MfcCommand" />
-        </group>
-        <group id="mfc_aux_qat" label="Quick Access">
-          <button id="mfc_aux_q1" label="新規作成" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" visible="true" />
-          <button id="mfc_aux_q2" label="開く..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" visible="true" />
-          <button id="mfc_aux_q3" label="保存" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" visible="true" />
-          <button id="mfc_aux_q4" label="クイック印刷" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" visible="true" />
-        </group>
         <group id="mfc_aux_tabs" label="Tab commands">
           <menu id="mfc_aux_t1" label="スタイル">
             <button id="mfc_aux_t1_e1" label="Office 2007 (ブルー スタイル)" tag="ID_VIEW_APPLOOK_OFF_2007_BLUE" onAction="MfcCommand" />
@@ -95,5 +72,31 @@
         </group>
       </tab>
     </tabs>
+    <backstage id="mfc_aux_file" label="ファイル" keytip="F">
+      <page id="mfc_aux_file_page" label="ファイル" recent="true" recentLabel="最近使ったドキュメント" recentWidth="300">
+        <button id="mfc_aux_f1" label="新規作成" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+        <button id="mfc_aux_f2" label="開く..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
+        <button id="mfc_aux_f3" label="保存" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" />
+        <button id="mfc_aux_f4" label="名前を付けて保存..." tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
+        <splitButton id="mfc_aux_f5" label="印刷" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
+          <button id="mfc_aux_f5_action" label="印刷" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
+          <menu id="mfc_aux_f5_menu" label="印刷">
+            <label id="mfc_aux_f5_e1" label="ドキュメントのプレビューと印刷" />
+            <button id="mfc_aux_f5_e2" label="クイック印刷" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
+            <button id="mfc_aux_f5_e3" label="印刷プレビュー" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
+            <button id="mfc_aux_f5_e4" label="印刷設定" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />
+          </menu>
+        </splitButton>
+        <separator id="mfc_aux_f6" />
+        <button id="mfc_aux_f7" label="閉じる" tag="ID_FILE_CLOSE" onAction="MfcCommand" />
+        <button id="mfc_aux_f8" label="アプリケーションの終了" tag="ID_APP_EXIT" onAction="MfcCommand" />
+      </page>
+    </backstage>
+    <qat id="mfc_aux_qat" position="above">
+      <item id="mfc_aux_q1" ref="mfc_aux_f1" pinned="true" />
+      <item id="mfc_aux_q2" ref="mfc_aux_f2" pinned="true" />
+      <item id="mfc_aux_q3" ref="mfc_aux_f3" pinned="true" />
+      <item id="mfc_aux_q4" ref="mfc_aux_f5_e2" pinned="true" />
+    </qat>
   </ribbon>
 </customUI>

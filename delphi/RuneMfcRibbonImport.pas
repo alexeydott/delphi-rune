@@ -7,7 +7,7 @@ interface
 
 uses
 {$IFDEF FPC} SysUtils, Classes, {$ELSE} System.SysUtils, System.Classes, {$ENDIF}
-  RuneMfcRibbonOutput;
+  RuneMfcRibbonOutput, RuneMfcRibbonAssets;
 
 type
   /// <summary>A completed local projection; UTF-8 output uses LF and contains no BOM.</summary>
@@ -25,12 +25,12 @@ type
   /// <summary>Invalid input or an output that cannot meet the bounded Rune contract.</summary>
   EMfcRibbonError = class(EMfcConversionError);
 
-/// <summary>Convert original local resource bytes, preserving their XML encoding/BOM and SHA-256. Context tabs start hidden unless gallery preview is explicitly requested.</summary>
-function ConvertMfcRibbonBytes(const Data: TBytes; ShowContexts: Boolean = False): TMfcRibbonResult;
-/// <summary>Consume from the caller's current position to EOF without seeking, taking ownership, or resolving any external reference. Accepts at most 4 MiB.</summary>
-function ConvertMfcRibbonStream(Input: TStream; ShowContexts: Boolean = False): TMfcRibbonResult;
-/// <summary>Convert already-decoded Unicode text. The source hash identifies its canonical UTF-8 serialization; use the byte/stream overload to preserve an original file hash.</summary>
-function ConvertMfcRibbonText(const Xml: UnicodeString; ShowContexts: Boolean = False): TMfcRibbonResult;
+/// <summary>Convert original local resource bytes, preserving their XML encoding/BOM and SHA-256. Context groups start hidden unless gallery preview is requested; the optional resolver may return caller-owned image bytes for exact source identities.</summary>
+function ConvertMfcRibbonBytes(const Data: TBytes; ShowContexts: Boolean = False; Resolver: TMfcRibbonAssetResolver = nil): TMfcRibbonResult;
+/// <summary>Consume from the caller's current position to EOF without seeking or taking ownership (4 MiB maximum). Only an explicitly supplied resolver can provide source artwork; no files are opened by the importer.</summary>
+function ConvertMfcRibbonStream(Input: TStream; ShowContexts: Boolean = False; Resolver: TMfcRibbonAssetResolver = nil): TMfcRibbonResult;
+/// <summary>Convert already-decoded Unicode text. The source hash identifies its canonical UTF-8 serialization; use the byte/stream overload to preserve an original file hash when binding a resolver.</summary>
+function ConvertMfcRibbonText(const Xml: UnicodeString; ShowContexts: Boolean = False; Resolver: TMfcRibbonAssetResolver = nil): TMfcRibbonResult;
 
 implementation
 
@@ -40,7 +40,7 @@ uses
 
 const
   NS = 'http://schemas.microsoft.com/office/2009/07/customui';
-  ControlKinds: array[0..17] of UnicodeString = ('button','comboBox','dropDown','editBox','fontComboBox','group','hyperlink','item','label','menu','menuSeparator','progress','separator','slider','spinBox','splitButton','tab','toggleButton');
+  ControlKinds: array[0..25] of UnicodeString = ('backstage','button','colorPalette','comboBox','contextGroup','dropDown','editBox','fontComboBox','gallery','group','hyperlink','item','itemGroup','label','menu','menuSeparator','page','progress','qat','separator','slider','spinBox','splitButton','tab','toggleButton','undoList');
   StandardNames: array[0..12] of UnicodeString =
    ('ID_EDIT_PASTE','ID_EDIT_COPY','ID_EDIT_CUT','ID_EDIT_SELECT_ALL','ID_EDIT_UNDO','ID_EDIT_REDO',
     'ID_FILE_NEW','ID_FILE_OPEN','ID_FILE_SAVE','ID_FILE_SAVE_AS','ID_FILE_PRINT','ID_FILE_PRINT_DIRECT','ID_FILE_PRINT_PREVIEW');
@@ -53,7 +53,12 @@ type
   TProjector = class
   private
     FSrc,FBar: TMfcNode; // borrowed
-    FRoot,FTabs: TMfcOut;
+    FRoot,FRibbon,FTabs,FCommandDefs: TMfcOut;
+    FRoutes: TDictionary<TMfcNode,UnicodeString>;
+    FAssetUses: TDictionary<UnicodeString,Integer>;
+    FSourceSHA:UnicodeString;
+    FResolver:TMfcRibbonAssetResolver;
+    FAssetBudget:TMfcRibbonAssetBudget;
     FShow, FImageIndex: Boolean;
     FCount: array[Low(ControlKinds)..High(ControlKinds)] of Integer;
     FControls,FItems,FWarnings,FCategories,FPanels,FReportBytes,FExpansionSteps: Integer;
@@ -71,10 +76,17 @@ type
     procedure Command(S: TMfcNode; var A: TMfcAttrs; Route: Boolean; Radio: Boolean=False);
     procedure Emit(P: TMfcOut; S: TMfcNode; const Id: UnicodeString; Origin: TMfcNode=nil);
     procedure EmitInput(P: TMfcOut; S: TMfcNode; const Id,Typ: UnicodeString; Origin: TMfcNode);
-    procedure Category(S: TMfcNode; const Id: UnicodeString; Context: TMfcNode=nil);
+    procedure Category(Pages:TMfcOut; S:TMfcNode; const Id:UnicodeString; Context:TMfcNode=nil);
+    procedure EmitCollection(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
+    function AssetRequest(S,Resource:TMfcNode; const Id:UnicodeString; Use:TMfcRibbonAssetUse; Index,W,H:Integer; out Assets:TMfcRibbonAssets):Boolean;
+    function ResolveCommandImage(S:TMfcNode; const Id:UnicodeString; out Image,ResourceAt:UnicodeString; out Index:Integer):Boolean;
+    procedure AppendGalleryAssets(D:TMfcOut; S,Resource:TMfcNode; const Id:UnicodeString; W,H:Integer);
+    procedure ProjectQat(Qt:TMfcNode);
+    procedure ProjectBackstage(Main:TMfcNode);
+    procedure ProjectTabStrip(Te:TMfcNode);
     procedure Extras;
   public
-    constructor Create(S: TMfcNode; Show: Boolean);
+    constructor Create(S:TMfcNode; Show:Boolean; Resolver:TMfcRibbonAssetResolver);
     destructor Destroy; override;
     function Run(const SrcHash: UnicodeString): TMfcRibbonResult;
   end;
@@ -119,19 +131,20 @@ begin Result:=Collect(S,'',True) end;
 function AsArray(B:TMfcBuffer; Depth:Integer):UTF8String;
 begin if B.Size=0 then Result:='[]' else Result:=Cat8(['['+#10,B.Bytes,#10,Spaces(Depth*2),']']) end;
 
-constructor TProjector.Create(S:TMfcNode; Show:Boolean);
+constructor TProjector.Create(S:TMfcNode; Show:Boolean; Resolver:TMfcRibbonAssetResolver);
 begin
   inherited Create;
-  FSrc:=S; FBar:=S.Find('RIBBON_BAR'); FShow:=Show;
+  FSrc:=S; FBar:=S.Find('RIBBON_BAR'); FShow:=Show; FResolver:=Resolver;
+  FRoutes:=TDictionary<TMfcNode,UnicodeString>.Create; FAssetUses:=TDictionary<UnicodeString,Integer>.Create;
   FById:=TDictionary<UnicodeString,TMfcNode>.Create;
   FUsed:=TDictionary<UnicodeString,Byte>.Create; FWarned:=TDictionary<UnicodeString,Byte>.Create;
   FNodes:=TMfcBuffer.Create(MfcMaxReport);
   FResources:=TMfcBuffer.Create(MfcMaxReport); FNotices:=TMfcBuffer.Create(MfcMaxReport); FLog:=TMfcBuffer.Create(MfcMaxReport);
-  FRoot:=TMfcOut.Create('customUI'); FRoot.Attrs.Put('xmlns',NS); FTabs:=FRoot.Append('ribbon').Append('tabs');
+  FRoot:=TMfcOut.Create('customUI'); FRoot.Attrs.Put('xmlns',NS); FRibbon:=FRoot.Append('ribbon'); FTabs:=FRibbon.Append('tabs');
   Scan(FSrc,True,False)
 end;
 destructor TProjector.Destroy;
-begin FRoot.Free; FById.Free; FUsed.Free; FWarned.Free; FNodes.Free;
+begin FRoot.Free; FRoutes.Free; FAssetUses.Free; FById.Free; FUsed.Free; FWarned.Free; FNodes.Free;
   FResources.Free; FNotices.Free; FLog.Free; inherited end;
 
 procedure TProjector.Row(B:TMfcBuffer; const Fields:UTF8String; Depth:Integer);
@@ -156,12 +169,12 @@ begin
 end;
 
 procedure TProjector.Scan(S:TMfcNode; Index,InBar:Boolean);
-var I:Integer; Cmd,Value,Typ:UnicodeString; J: UTF8String;
+var I,UsesCount:Integer; Cmd,Value,Typ:UnicodeString; J:UTF8String;
 begin
   InBar:=InBar or (S=FBar);
   if Index then begin
     if S.Name='ELEMENT' then begin Typ:=S.Value('ELEMENT_NAME');
-      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','Edit','ComboBox','ComboBox_Font','FontComboBox','Slider','Button_LinkCtrl']) then begin
+      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','Edit','ComboBox','ComboBox_Font','FontComboBox','Slider','Button_LinkCtrl','Button_Color','Button_Gallery','Button_Undo']) then begin
         Cmd:=S.Value('ID/NAME'); Value:=S.Value('ID/VALUE');
         if (Cmd<>'') and not FById.ContainsKey('n:'+Cmd) then FById.Add('n:'+Cmd,S);
         if (Value<>'') and not FById.ContainsKey('v:'+Value) then FById.Add('v:'+Value,S)
@@ -172,8 +185,18 @@ begin
       Cmd:=S.Value('ID/NAME'); Value:=S.Value('ID/VALUE');
       if (Cmd<>'') or (Value<>'') then begin
         J:=''; JField(J,'source',JsonQuote(S.Location),2); JField(J,'mfc_id_name',JsonNullable(Cmd),2);
-        JField(J,'mfc_id_value',JsonNullable(Value),2); Row(FResources,J,2);
-        Warn('bitmap-resource',S,'MFC bitmap strip not embedded; supply an appropriate Rune icon or render the control without it')
+        JField(J,'mfc_id_value',JsonNullable(Value),2);
+        UsesCount:=0;
+        if not MfcResourceKeyValid(Cmd,Value) then begin
+          JField(J,'resolution',JsonQuote('invalid-identifier'),2);
+          Warn('invalid-bitmap-ref',S,'Native image identifier is not an opaque resource number/name; never interpreted as a file or URI')
+        end else if FAssetUses.TryGetValue(S.Location,UsesCount) and (UsesCount>0) then
+          JField(J,'resolution',JsonQuote('owner-supplied-uses'),2)
+        else begin
+          JField(J,'resolution',JsonQuote('unresolved'),2);
+          Warn('bitmap-resource',S,'Resource ID is not artwork; no owner-supplied pixels exist for this reference')
+        end;
+        JField(J,'supplied_uses',UTF8Encode(Num(UsesCount)),2); Row(FResources,J,2)
       end
     end;
     if (S.Name='RECENT_FILE_LIST') and IsTrue(S.Value('ENABLE')) then
@@ -197,9 +220,11 @@ begin
   Result:=JObject(Result,3);
 end;
 
+function CollectionSourceFields(S:TMfcNode):UTF8String; forward;
+
 function TProjector.Add(P:TMfcOut; const Kind,Id:UnicodeString; S:TMfcNode; const L:UnicodeString;
   const A:TMfcAttrs; const Role:UnicodeString; Origin,Context:TMfcNode):TMfcOut;
-var I:Integer; Src,Name,Number,Img,X:UnicodeString; J:UTF8String;
+var I,Idx:Integer; Src,Name,Number,Img,X,Image,ResourceAt:UnicodeString; J:UTF8String;
 begin
   if Kind='item' then begin Inc(FItems); if FItems>4096 then raise EMfcRibbonError.Create('Generated dropdown items exceed Rune''s 4096-item limit') end
   else begin Inc(FControls); if FControls>4096 then raise EMfcRibbonError.Create('Generated controls exceed Rune''s 4096-control limit') end;
@@ -211,7 +236,11 @@ begin
     for I:=0 to High(StandardNames) do if Name=StandardNames[I] then begin Img:=StandardImages[I]; Break end;
   J:=''; JField(J,'id',JsonQuote(Id),2); JField(J,'kind',JsonQuote(Kind),2); JField(J,'source',JsonQuote(Src),2);
   JField(J,'role',JsonQuote(First(Role,Kind)),2); JField(J,'mfc_id_name',JsonNullable(Name),2); JField(J,'mfc_id_value',JsonNullable(Number),2);
-  if Img<>'' then begin Result.Attrs.Put('imageMso',Img); JField(J,'semantic_icon',JsonQuote(Img),2) end;
+  if (Role<>'split-menu') and Any(Kind,['button','toggleButton','menu','splitButton','dropDown']) and ResolveCommandImage(S,Id,Image,ResourceAt,Idx) then begin
+    Result.Attrs.Put('imagePng',Image); JField(J,'resolved_image_resource',JsonQuote(ResourceAt),2); JField(J,'resolved_image_index',Num8(Idx),2)
+  end else if Img<>'' then begin Result.Attrs.Put('imageMso',Img); JField(J,'semantic_icon',JsonQuote(Img),2) end;
+  if (Result.Attrs.Get('onAction')<>'') or (Result.Attrs.Get('onChange')<>'') then
+    if not FRoutes.ContainsKey(S) then FRoutes.Add(S,Id);
   X:=S.Value('INDEX_SMALL'); if not Any(X,['','-1']) then JField(J,'mfc_index_small',JsonQuote(X),2);
   X:=S.Value('INDEX_LARGE'); if not Any(X,['','-1']) then JField(J,'mfc_index_large',JsonQuote(X),2);
   if Origin<>nil then begin JField(J,'occurrence_source',JsonQuote(Origin.Location),2);
@@ -224,6 +253,8 @@ begin
   end;
   if Any(Kind,['editBox','spinBox','comboBox','fontComboBox']) then
     JField(J,'mfc_input',InputSourceFields(S),2);
+  if Kind='contextGroup' then JField(J,'mfc_context_color',JsonNullable(S.Value('COLOR')),2);
+  if Any(Kind,['colorPalette','gallery','undoList']) then JField(J,'mfc_collection',CollectionSourceFields(S),2);
   Row(FNodes,J,2);
   for I:=0 to High(ControlKinds) do if Kind=ControlKinds[I] then begin Inc(FCount[I]); Exit end;
   raise EMfcRibbonError.Create('Internal: unexpected generated kind '+Kind)
@@ -436,6 +467,185 @@ begin
   end else if Count>256 then D.Attrs.Put('maxLength','4096');
 end;
 
+// Native control values are source data, not UI defaults: never infer a palette,
+// a Gallery tile count or an undo history from a bitmap resource ID.
+function NativeParts(const Raw,At:UnicodeString; N,Bound:Integer; var Values:array of Integer):Boolean;
+var I,J,K,V:Integer; P:UnicodeString;
+begin
+  Result:=False; P:=Strip(Raw); I:=1;
+  for J:=0 to N-1 do begin
+    while (I<=Length(P)) and White(P[I]) do Inc(I);
+    K:=I; V:=0;
+    while (I<=Length(P)) and (P[I]>='0') and (P[I]<='9') do begin
+      V:=V*10+Ord(P[I])-48; if V>Bound then Exit; Inc(I)
+    end;
+    if I=K then Exit; Values[J]:=V;
+    while (I<=Length(P)) and White(P[I]) do Inc(I);
+    if J<N-1 then begin if (I>Length(P)) or (P[I]<>',') then Exit; Inc(I) end
+  end;
+  Result:=I>Length(P)
+end;
+
+function NativeColor(const Raw,At:UnicodeString):UnicodeString;
+var V:array[0..2] of Integer;
+begin
+  if not NativeParts(Raw,At,3,255,V) then raise EMfcRibbonError.Create('Expected decimal R,G,B with channels 0..255 at '+At);
+  Result:='#'+UnicodeString(IntToHex(V[0],2))+UnicodeString(IntToHex(V[1],2))+UnicodeString(IntToHex(V[2],2))
+end;
+
+function TextOn(B:Boolean):UnicodeString;
+begin if B then Result:='true' else Result:='false' end;
+
+function ScalarFields(S:TMfcNode; Depth:Integer):UTF8String;
+var I:Integer; C:TMfcNode;
+begin
+  Result:=''; if S<>nil then for I:=0 to S.Count-1 do begin C:=S.Children[I];
+    if (C.Count=0) and (C.Name<>'ELEMENTS') and (C.Name<>'SUBITEMS') then
+      JField(Result,UTF8Encode(C.Name),JsonQuote(C.Text),Depth)
+  end; Result:=JObject(Result,Depth)
+end;
+
+function CollectionSourceFields(S:TMfcNode):UTF8String;
+const Scalars:array[0..12] of UnicodeString=('ELEMENT_NAME','DEFAULT_COMMAND','BUTTON_MODE','MENU_RESIZE',
+  'MENU_RESIZE_VERTICAL','ICONS_IN_ROW','SIZE_ICON','COLOR','SIMPLE_LOOK','PALETTE_TOP','ALWAYS_LARGE','INDEX_SMALL','INDEX_LARGE');
+var I:Integer; N:TMfcNode;
+begin
+  Result:='';
+  for I:=0 to High(Scalars) do begin N:=S.Find(Scalars[I]); if N<>nil then JField(Result,UTF8Encode(N.Name),JsonQuote(N.Text),3) end;
+  N:=S.Find('AUTOMATIC_BTN'); if N<>nil then JField(Result,'AUTOMATIC_BTN',ScalarFields(N,4),3);
+  N:=S.Find('OTHER_BTN'); if N<>nil then JField(Result,'OTHER_BTN',ScalarFields(N,4),3);
+  N:=S.Find('IMAGE/ID'); if N<>nil then JField(Result,'IMAGE_ID',ScalarFields(N,4),3);
+  Result:=JObject(Result,3)
+end;
+
+function TProjector.AssetRequest(S,Resource:TMfcNode; const Id:UnicodeString; Use:TMfcRibbonAssetUse; Index,W,H:Integer; out Assets:TMfcRibbonAssets):Boolean;
+var Req:TMfcRibbonAssetRequest;
+begin
+  Assets:=nil; Result:=False;
+  if (not Assigned(FResolver)) or (Resource=nil) then Exit;
+  Req.ResourceName:=Resource.Value('ID/NAME'); Req.ResourceValue:=Resource.Value('ID/VALUE');
+  if not MfcResourceKeyValid(Req.ResourceName,Req.ResourceValue) then Exit;
+  Req.SourceSHA256:=FSourceSHA; Req.Occurrence:=S.Location; Req.ResourcePath:=Resource.Location; Req.ControlId:=Id;
+  Req.Use:=Use; Req.Index:=Index; Req.CellWidth:=W; Req.CellHeight:=H;
+  try Result:=FResolver(Req,Assets)
+  except
+    on E:EOutOfMemory do raise;
+    on E:Exception do raise EMfcRibbonError.Create('Owner image resolver failed at '+S.Location+': '+UnicodeString(E.Message))
+  end;
+  if not Result then begin Assets:=nil; Exit end;
+  if (Length(Assets)=0) or (Length(Assets)>128) then
+    raise EMfcRibbonError.Create('Explicit owner result requires 1..128 actual tiles at '+S.Location)
+end;
+
+function TProjector.ResolveCommandImage(S:TMfcNode; const Id:UnicodeString; out Image,ResourceAt:UnicodeString; out Index:Integer):Boolean;
+var C,Res:TMfcNode; A:TMfcRibbonAssets; I,Used:Integer; Big:Boolean; Use:TMfcRibbonAssetUse; Field:UnicodeString;
+begin
+  Result:=False; Image:=''; ResourceAt:=''; Index:=-1; if not Assigned(FResolver) then Exit;
+  Big:=IsTrue(S.Value('ALWAYS_LARGE'));
+  for I:=0 to 1 do begin
+    if Big then begin Use:=mrauLargeCommand; Field:='INDEX_LARGE' end else begin Use:=mrauSmallCommand; Field:='INDEX_SMALL' end;
+    Index:=MfcRangeInt(S,Field,-1); Res:=nil;
+    if Index>=0 then begin C:=S.Parent;
+      while C<>nil do begin
+        if (C.Name='ELEMENT') and (C.Value('ELEMENT_NAME')='Group') and (C.Find('IMAGE/ID')<>nil) then begin
+          Res:=C.Find('IMAGE'); Break
+        end;
+        if Any(C.Name,['CATEGORY','CATEGORY_MAIN']) then begin
+          if Big then Res:=C.Find('IMAGE_LARGE') else Res:=C.Find('IMAGE_SMALL'); Break
+        end;
+        if C=FBar then begin Res:=C.Find('IMAGE'); Break end;
+        C:=C.Parent
+      end;
+      if AssetRequest(S,Res,Id,Use,Index,0,0,A) then begin
+        if Length(A)<>1 then raise EMfcRibbonError.Create('A command requires exactly one PNG at '+S.Location);
+        Image:=MfcPngHex(A[0].Png,FAssetBudget); ResourceAt:=Res.Location;
+        if not FAssetUses.TryGetValue(ResourceAt,Used) then Used:=0;
+        FAssetUses.AddOrSetValue(ResourceAt,Used+1); Exit(True)
+      end
+    end;
+    Big:=not Big
+  end
+end;
+
+procedure TProjector.AppendGalleryAssets(D:TMfcOut; S,Resource:TMfcNode; const Id:UnicodeString; W,H:Integer);
+var A:TMfcRibbonAssets; X:TMfcAttrs; I,Prev:Integer; ItemId,LastGroup,LastCaption:UnicodeString; Group:TMfcOut;
+begin
+  if not AssetRequest(S,Resource,Id,mrauGalleryTiles,-1,W,H,A) then begin
+    Warn('owner-gallery-items',S,'No authored tile identities/labels and no owner-supplied tiles; the real gallery is empty until populated'); Exit
+  end;
+  LastGroup:=''; LastCaption:=''; Group:=D;
+  for I:=0 to High(A) do begin
+    if (A[I].GroupKey='')<>(A[I].GroupCaption='') then raise EMfcRibbonError.Create('Owner tile group needs both key and caption at '+S.Location);
+    if A[I].GroupKey<>LastGroup then begin
+      LastGroup:=A[I].GroupKey; LastCaption:=A[I].GroupCaption; Group:=D;
+      if LastGroup<>'' then begin
+        if not MfcTileKeyValid(LastGroup) or (Strip(LastCaption)='') then raise EMfcRibbonError.Create('Invalid owner gallery group at '+S.Location);
+        Group:=Add(D,'itemGroup',Id+'_ag_'+LastGroup,S,LastCaption,EmptyAttrs,'owner-supplied-group')
+      end
+    end else if LastCaption<>A[I].GroupCaption then raise EMfcRibbonError.Create('Changing owner gallery group caption at '+S.Location);
+    if not MfcTileKeyValid(A[I].Key) or (Strip(A[I].Caption)='') then raise EMfcRibbonError.Create('Explicit gallery tile needs a stable key and nonempty label at '+S.Location);
+    ItemId:=Id+'_asset_'+A[I].Key; X:=EmptyAttrs; X.Put('imagePng',MfcPngHex(A[I].Png,FAssetBudget));
+    if A[I].Tag<>'' then X.Put('tag',SafeLabel(A[I].Tag,'owner gallery tag'));
+    Add(Group,'item',ItemId,S,A[I].Caption,X,'owner-supplied-tile')
+  end;
+  if not FAssetUses.TryGetValue(Resource.Location,Prev) then Prev:=0;
+  FAssetUses.AddOrSetValue(Resource.Location,Prev+Length(A));
+end;
+
+procedure TProjector.EmitCollection(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
+var K,Name,Number,Txt,Tip,Detail:UnicodeString; A:TMfcAttrs; D:TMfcOut; Auto,Other,Resource:TMfcNode;
+    Kids:TNodeArray; I,Cols:Integer; HW:array[0..1] of Integer; Resize,Vertical:Boolean;
+begin
+  if not Any(P.Kind,['group','page']) then begin Warn('unsupported-placement',S,Typ+' needs a Ribbon group or backstage page; no substitute command is executed'); Exit end;
+  if Typ='Button_Color' then K:='colorPalette' else if Typ='Button_Gallery' then K:='gallery' else K:='undoList';
+  A:=State(S,True); Command(S,A,True);
+  if A.Get('onAction')<>'' then A.Put('onPreview','MfcPreview'); // adapter route; no native callback code is executed
+  if S.Find('DEFAULT_COMMAND')<>nil then A.Put('defaultCommand',TextOn(MfcRangeBool(S,'DEFAULT_COMMAND')));
+  Tip:=FoldSpace(S.Value('TOOLTIP')); Detail:=FoldSpace(S.Value('DESCRIPTION')); if (Detail<>'') and (Detail<>Tip) then begin if Tip<>'' then Tip:=Tip+' - '; Tip:=Tip+Detail end;
+  if Tip<>'' then A.Put('tooltip',SafeLabel(Tip,S.Location+' tooltip'));
+  if S.Find('BUTTON_MODE')<>nil then A.Put('inline',TextOn(not MfcRangeBool(S,'BUTTON_MODE')));
+  Resize:=MfcRangeBool(S,'MENU_RESIZE'); Vertical:=MfcRangeBool(S,'MENU_RESIZE_VERTICAL');
+  if Vertical and not Resize then raise EMfcRibbonError.Create('Vertical menu resize without MENU_RESIZE at '+S.Location);
+  if Resize then begin if Vertical then A.Put('menuResize','vertical') else A.Put('menuResize','both') end else A.Put('menuResize','none');
+  Cols:=MfcRangeInt(S,'ICONS_IN_ROW',-1); if (Cols< -1) or (Cols>64) then raise EMfcRibbonError.Create('Unsupported ICONS_IN_ROW bound at '+S.Location);
+  if Cols<0 then Cols:=0; A.Put('columns',Num(Cols));
+  HW[0]:=0; HW[1]:=0;
+  if S.Find('SIZE_ICON')<>nil then begin
+    if not NativeParts(S.Value('SIZE_ICON'),S.Location,2,512,HW) or ((HW[0]=0)<>(HW[1]=0)) then raise EMfcRibbonError.Create('Invalid SIZE_ICON pair at '+S.Location);
+    if HW[0]>0 then begin A.Put('itemWidth',Num(HW[0])); A.Put('itemHeight',Num(HW[1])) end
+  end;
+  Resource:=S.Find('IMAGE');
+  if Resource<>nil then begin Name:=Resource.Value('ID/NAME'); Number:=Resource.Value('ID/VALUE');
+    if MfcResourceKeyValid(Name,Number) then A.Put('resourceRef',First(Number,Name))
+  end;
+  if K='colorPalette' then begin
+    if S.Find('COLOR')<>nil then A.Put('color',NativeColor(S.Value('COLOR'),S.Location));
+    if S.Find('SIMPLE_LOOK')<>nil then A.Put('simpleLook',TextOn(MfcRangeBool(S,'SIMPLE_LOOK')));
+    Auto:=S.Find('AUTOMATIC_BTN'); Other:=S.Find('OTHER_BTN');
+    if (Auto<>nil) and (Auto.Value('LABEL')<>'') then begin
+      A.Put('automaticLabel',SafeLabel(Caption(Auto.Value('LABEL'),''),Auto.Location));
+      if Auto.Find('COLOR')<>nil then A.Put('automaticColor',NativeColor(Auto.Value('COLOR'),Auto.Location));
+      Txt:=Auto.Value('TOOLTIP'); if Txt<>'' then A.Put('automaticTooltip',SafeLabel(FoldSpace(Txt),Auto.Location));
+      if Auto.Find('PALETTE_TOP')<>nil then A.Put('automaticTop',TextOn(MfcRangeBool(Auto,'PALETTE_TOP')));
+      if Auto.Find('BORDER')<>nil then A.Put('automaticBorder',TextOn(MfcRangeBool(Auto,'BORDER')))
+    end;
+    if (Other<>nil) and (Other.Value('LABEL')<>'') then begin
+      A.Put('otherLabel',SafeLabel(Caption(Other.Value('LABEL'),''),Other.Location));
+      Txt:=Other.Value('TOOLTIP'); if Txt<>'' then A.Put('otherTooltip',SafeLabel(FoldSpace(Txt),Other.Location))
+    end
+  end;
+  D:=Add(P,K,Id,S,L,A,'',Origin);
+  if K='gallery' then AppendGalleryAssets(D,S,Resource,Id,HW[0],HW[1])
+  else if K='undoList' then Warn('owner-undo-history',S,'The application owns the undo history; the imported list starts empty')
+  else Warn('owner-color-palette',S,'The resource supplies a current color and optional commands, not a list of named swatches; the owner may supply it');
+  if (S.Find('GROUPS')<>nil) or (S.Find('ITEMS')<>nil) or (S.Find('COLORS')<>nil) or (S.Find('HISTORY')<>nil) then
+    Warn('collection-native-data',S,'Unrecognized standalone native item/group data is not interpreted; provide verified owner entries');
+  Kids:=ChildrenOf(S);
+  for I:=0 to High(Kids) do
+    if (K='gallery') and (Kids[I].Value('ELEMENT_NAME')='Button') then Emit(D,Kids[I],Id+'_e'+Num(I+1),Origin)
+    else begin Warn('collection-child-placement',Kids[I],'Additional source command moved beside the collection, not treated as a selectable tile'); Emit(P,Kids[I],Id+'_e'+Num(I+1),Origin) end
+end;
+
 procedure TProjector.EmitValue(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
 var A:TMfcAttrs; K,Tip,Detail,Target,LabelText:UnicodeString; LowV,HighV,PosV,Step:Integer;
 begin
@@ -511,6 +721,9 @@ begin
   if T='Separator' then begin if P.Kind='menu' then Kind:='menuSeparator' else Kind:='separator';
     Add(P,Kind,Id,S,'',State(S),'',Origin); Exit
   end;
+  if Any(T,['Button_Color','Button_Gallery','Button_Undo']) then begin
+    EmitCollection(P,S,Id,L,T,Origin); Exit
+  end;
   if Any(T,['Edit','ComboBox','ComboBox_Font','FontComboBox']) then begin
     EmitInput(P,S,Id,T,Origin);
     if Length(Kids)>0 then begin
@@ -548,19 +761,15 @@ begin
   Command(S,A,True,T='Button_Radio'); Pressed(A); Add(P,Kind,Id,S,L,A,'',Origin);
 end;
 
-procedure TProjector.Category(S:TMfcNode; const Id:UnicodeString; Context:TMfcNode);
+procedure TProjector.Category(Pages:TMfcOut; S:TMfcNode; const Id:UnicodeString; Context:TMfcNode);
 const Launchers:array[0..1] of UnicodeString=('LAUNCH_BUTTON','BUTTON_LAUNCH');
 const LowerLaunchers:array[0..1] of UnicodeString=('launch_button','button_launch');
 var L,Role,Gid:UnicodeString; A:TMfcAttrs; Tab,G:TMfcOut; Panels,Kids,Launch:TNodeArray; P,N:TMfcNode; I,J,K,H:Integer;
 begin
   Inc(FCategories); L:=Caption(S.Value('NAME',S.Value('TEXT')),'Tab '+Num(FCategories)); Role:='category';
-  if Context<>nil then begin
-    Role:='context-category'; L:=Caption(Context.Value('TEXT',Context.Value('NAME')),'Context')+': '+L;
-    if FShow then Warn('context-as-tab',S,'Contextual category shown as an ordinary tab by explicit --show-contexts preview')
-    else Warn('context-as-tab',S,'Contextual category starts hidden. Delphi must activate the proper context with SetVisible')
-  end;
-  A:=State(S); if (Context<>nil) and not FShow then A.Put('visible','false');
-  Tab:=Add(FTabs,'tab',Id,S,L,A,Role,nil,Context); Panels:=Collect(S,'PANELS/PANEL');
+  if Context<>nil then Role:='context-category';
+  A:=State(S);
+  Tab:=Add(Pages,'tab',Id,S,L,A,Role,nil,Context); Panels:=Collect(S,'PANELS/PANEL');
   for I:=0 to High(Panels) do begin
     P:=Panels[I]; Inc(FPanels); Gid:=Id+'_p'+Num(I+1); G:=Add(Tab,'group',Gid,P,Caption(P.Value('NAME'),'Panel '+Num(I+1)),State(P),'panel');
     Kids:=ChildrenOf(P); for J:=0 to High(Kids) do Emit(G,Kids[J],Gid+'_e'+Num(J+1));
@@ -582,55 +791,110 @@ begin
   end
 end;
 
-procedure TProjector.Extras;
-var Main,Qt,Te,Ref,Def:TMfcNode; M,Q,T:TNodeArray; Id,Name,Number:UnicodeString; A,Override:TMfcAttrs; Tab,G:TMfcOut; I,J,Start:Integer;
+procedure TProjector.ProjectTabStrip(Te:TMfcNode);
+var Commands:TNodeArray; T,G:TMfcOut; I:Integer;
 begin
-  Main:=FBar.Find('CATEGORY_MAIN'); Qt:=FBar.Find('QAT_ELEMENTS'); Te:=FBar.Find('TAB_ELEMENTS');
-  M:=ChildrenOf(Main); Q:=Collect(Qt,'ITEMS/ITEM'); T:=ChildrenOf(Te);
-  if (Length(M)=0) and (Length(Q)=0) and (Length(T)=0) then Exit;
-  Tab:=Add(FTabs,'tab','mfc_aux',FBar,'Application',EmptyAttrs,'projected-auxiliary-tab');
-  if Length(M)>0 then begin
-    Warn('file-as-group',Main,'Application/File menu commands projected to an ordinary group; no native backstage or recent-files service');
-    G:=Add(Tab,'group','mfc_aux_file',Main,Caption(Main.Value('NAME'),'File'),EmptyAttrs,'application-menu');
-    for I:=0 to High(M) do Emit(G,M[I],'mfc_aux_f'+Num(I+1))
+  Commands:=ChildrenOf(Te); if Length(Commands)=0 then Exit;
+  Warn('tab-elements-as-group',Te,'Tab-row controls are projected to an ordinary group');
+  // Only tab-row commands remain on this compatibility tab. File and QAT are real surfaces.
+  T:=Add(FTabs,'tab','mfc_aux',FBar,'Application',EmptyAttrs,'projected-auxiliary-tab');
+  G:=Add(T,'group','mfc_aux_tabs',Te,'Tab commands',EmptyAttrs,'tab-elements');
+  for I:=0 to High(Commands) do Emit(G,Commands[I],'mfc_aux_t'+Num(I+1))
+end;
+
+procedure TProjector.ProjectBackstage(Main:TMfcNode);
+var Items:TNodeArray; A:TMfcAttrs; R,B:TMfcNode; Surface,Page:TMfcOut; I,W:Integer; L,T:UnicodeString;
+begin
+  if Main=nil then Exit;
+  L:=Caption(Main.Value('NAME'),'File'); B:=FBar.Find('BUTTON_MAIN');
+  if B=nil then A:=EmptyAttrs else begin
+    A:=State(B); T:=FoldSpace(B.Value('TOOLTIP')); if T<>'' then A.Put('tooltip',SafeLabel(T,B.Location));
   end;
-  if Length(Q)>0 then begin
-    Warn('qat-as-group',Qt,'Quick Access is an ordinary group; repeated command state must be synchronized by the Delphi owner via original ID');
-    G:=Add(Tab,'group','mfc_aux_qat',Qt,'Quick Access',EmptyAttrs,'qat');
-    for I:=0 to High(Q) do begin Ref:=Q[I]; Id:='mfc_aux_q'+Num(I+1);
-      Name:=Ref.Value('ID/NAME'); Number:=Ref.Value('ID/VALUE'); Def:=nil;
+  Surface:=Add(FRibbon,'backstage','mfc_aux_file',Main,L,A,'application-menu');
+  A:=EmptyAttrs; R:=Main.Find('RECENT_FILE_LIST');
+  if R<>nil then begin
+    A.Put('recent',TextOn(MfcRangeBool(R,'ENABLE')));
+    T:=Caption(R.Value('LABEL'),''); if T<>'' then A.Put('recentLabel',SafeLabel(T,R.Location));
+    W:=MfcRangeInt(R,'WIDTH',0); if (W<0) or (W>2048) then raise EMfcRibbonError.Create('Recent files WIDTH outside 1..2048 at '+R.Location);
+    if W>0 then A.Put('recentWidth',Num(W))
+  end;
+  Page:=Add(Surface,'page','mfc_aux_file_page',Main,L,A,'application-page');
+  Items:=ChildrenOf(Main); for I:=0 to High(Items) do Emit(Page,Items[I],'mfc_aux_f'+Num(I+1))
+end;
+
+procedure TProjector.ProjectQat(Qt:TMfcNode);
+var Items:TNodeArray; A:TMfcAttrs; Q:TMfcOut; S,Def,ByNumber:TMfcNode; I:Integer;
+    Id,Name,Number,Target,Key,L:UnicodeString; Local:TDictionary<UnicodeString,UnicodeString>; Seen:TDictionary<UnicodeString,Byte>;
+begin
+  if Qt=nil then Exit; A:=EmptyAttrs;
+  if (Qt.Find('QAT_TOP')=nil) or MfcRangeBool(Qt,'QAT_TOP') then A.Put('position','above') else A.Put('position','below');
+  Q:=Add(FRibbon,'qat','mfc_aux_qat',Qt,'',A,'qat'); Items:=Collect(Qt,'ITEMS/ITEM');
+  if Length(Items)>256 then raise EMfcRibbonError.Create('Quick Access exceeds the 256-pin limit at '+Qt.Location);
+  Local:=nil; Seen:=nil;
+  try
+    Local:=TDictionary<UnicodeString,UnicodeString>.Create; Seen:=TDictionary<UnicodeString,Byte>.Create;
+    for I:=0 to High(Items) do begin S:=Items[I]; Id:='mfc_aux_q'+Num(I+1);
+      Name:=S.Value('ID/NAME'); Number:=S.Value('ID/VALUE'); Def:=nil; ByNumber:=nil; Target:='';
       if Name<>'' then FById.TryGetValue('n:'+Name,Def);
-      if (Def=nil) and (Number<>'') then FById.TryGetValue('v:'+Number,Def);
-      if Def=nil then begin Warn('unresolved-qat',Ref,'No control definition matched this Quick Access command; using original ID as its caption');
-        A:=State(Ref); Command(Ref,A,True); Add(G,'button',Id,Ref,First(Name,First(Number,'Unknown')),A,'qat-reference')
-      end else begin
-        Start:=G.Count; Emit(G,Def,Id,Ref); if Start<G.Count then begin
-          Override:=State(Ref);
-          for J:=Start to G.Count-1 do begin
-            if Override.Get('enabled')<>'' then G[J].Attrs.Put('enabled',Override.Get('enabled'));
-            if Override.Get('visible')<>'' then G[J].Attrs.Put('visible',Override.Get('visible'))
-          end
+      if Number<>'' then FById.TryGetValue('v:'+Number,ByNumber);
+      if (Def<>nil) and (ByNumber<>nil) and (Def<>ByNumber) then begin
+        Warn('ambiguous-qat',S,'Native name and number refer to different definitions; no unrelated command was pinned'); Continue
+      end;
+      if Def=nil then Def:=ByNumber;
+      if Def<>nil then begin
+        if not Any(Def.Value('ELEMENT_NAME'),['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','Button_LinkCtrl']) or not FRoutes.TryGetValue(Def,Target) then begin
+          Warn('unresolved-qat',S,'Reference has no representable command target; non-command controls are not turned into buttons'); Continue
         end
-      end
+      end else begin
+        if (Name='') and (Number='') then begin Warn('unresolved-qat',S,'Quick Access item has no native command ID; no command was invented'); Continue end;
+        if Name<>'' then Key:='n:'+Name else Key:='v:'+Number;
+        if not Local.TryGetValue(Key,Target) then begin
+          if FCommandDefs=nil then FCommandDefs:=FRibbon.Append('commands');
+          Target:=Id+'_command'; A:=EmptyAttrs; Command(S,A,True);
+          L:=Caption(S.Value('TEXT'),First(Name,Number));
+          Add(FCommandDefs,'button',Target,S,L,A,'qat-only-command');
+          Local.Add(Key,Target);
+          Warn('qat-only-command',S,'No separate native definition; the command declaration retains the Quick Access original ID')
+        end
+      end;
+      // The target graph permits one placement per command, even when both
+      // entries have different occurrence IDs, or one placement is unpinned.
+      if Seen.ContainsKey(Target) then raise EMfcRibbonError.Create('Duplicate Quick Access command '+Target+' at '+S.Location);
+      Seen.Add(Target,0);
+      A:=EmptyAttrs; A.Put('ref',Target); A.Put('pinned',TextOn((S.Find('VISIBLE')=nil) or MfcRangeBool(S,'VISIBLE')));
+      if (S.Find('ENABLED')<>nil) and not MfcRangeBool(S,'ENABLED') then
+        Warn('qat-local-state',S,'A Quick Access occurrence has no independent enabled state; enable or disable its owner command');
+      Add(Q,'item',Id,S,'',A,'qat-pin')
     end
-  end;
-  if Length(T)>0 then begin
-    Warn('tab-elements-as-group',Te,'Tab-row controls are projected to an ordinary group');
-    G:=Add(Tab,'group','mfc_aux_tabs',Te,'Tab commands',EmptyAttrs,'tab-elements');
-    for I:=0 to High(T) do Emit(G,T[I],'mfc_aux_t'+Num(I+1))
-  end
+  finally Seen.Free; Local.Free end
+end;
+
+procedure TProjector.Extras;
+begin
+  ProjectTabStrip(FBar.Find('TAB_ELEMENTS'));
+  ProjectBackstage(FBar.Find('CATEGORY_MAIN'));
+  ProjectQat(FBar.Find('QAT_ELEMENTS'))
 end;
 
 function TProjector.Run(const SrcHash:UnicodeString):TMfcRibbonResult;
-var Cats,Contexts:TNodeArray; I,J:Integer; Ver:UnicodeString; N:TMfcNode; B:TMfcBuffer; R,Counts,Initial:UTF8String;
+var Cats,Contexts:TNodeArray; I,J:Integer; Ver,C:UnicodeString; N:TMfcNode; Parent:TMfcOut; A:TMfcAttrs; B:TMfcBuffer; R,Counts,Initial:UTF8String;
 begin
+  FSourceSHA:=SrcHash;
   Ver:=FSrc.Value('HEADER/VERSION');
   if (Ver<>'') and (Ver<>'1') then Warn('resource-version',FSrc,'Unrecognized MFC resource version: projecting only recognized structures');
-  Cats:=Collect(FBar,'CATEGORIES/CATEGORY'); for I:=0 to High(Cats) do Category(Cats[I],'mfc_c'+Num(I+1));
-  Contexts:=Collect(FBar,'CONTEXTS/CONTEXT'); for I:=0 to High(Contexts) do begin Cats:=Collect(Contexts[I],'CATEGORIES/CATEGORY');
-    for J:=0 to High(Cats) do Category(Cats[J],'mfc_x'+Num(I+1)+'_c'+Num(J+1),Contexts[I])
+  Cats:=Collect(FBar,'CATEGORIES/CATEGORY'); for I:=0 to High(Cats) do Category(FTabs,Cats[I],'mfc_c'+Num(I+1));
+  Contexts:=Collect(FBar,'CONTEXTS/CONTEXT'); for I:=0 to High(Contexts) do begin
+    N:=Contexts[I]; Cats:=Collect(N,'CATEGORIES/CATEGORY');
+    if Length(Cats)=0 then begin Warn('empty-context-group',N,'Native context with no tabs is not emitted'); Continue end;
+    A:=State(N); Command(N,A,False);
+    A.Put('visible',TextOn(FShow and ((N.Find('VISIBLE')=nil) or MfcRangeBool(N,'VISIBLE'))));
+    C:=N.Value('COLOR'); if Pos(',',C)>0 then A.Put('accent',NativeColor(C,N.Location))
+    else if (C<>'') and (C<>'0') then Warn('context-accent-owner',N,'Native color enumeration is not literal RGB; choose the theme accent in Delphi');
+    Parent:=Add(FTabs,'contextGroup','mfc_x'+Num(I+1),N,Caption(N.Value('TEXT',N.Value('NAME')),'Context '+Num(I+1)),A,'context-group',nil,N);
+    for J:=0 to High(Cats) do Category(Parent,Cats[J],'mfc_x'+Num(I+1)+'_c'+Num(J+1),N);
   end;
-  Extras; if FTabs.Count=0 then raise EMfcRibbonError.Create('No supported MFC categories, main menu, QAT or tab-row controls');
+  Extras;
+  if (FTabs.Count=0) and (FBar.Find('CATEGORY_MAIN')=nil) and (FBar.Find('QAT_ELEMENTS')=nil) then raise EMfcRibbonError.Create('No supported MFC categories, main menu, QAT or tab-row controls');
   Scan(FSrc,False,False);
   if FImageIndex then Warn('image-indices',FBar,'Image-strip indices cannot be resolved from the XML alone; any imageMso assigned uses an exact standard command NAME, not the bitmap index');
   for I:=0 to FBar.Count-1 do begin
@@ -656,13 +920,13 @@ begin
   Result.WarningCount:=FWarnings; Result.WarningText:=FLog.Bytes;
 end;
 
-function ConvertMfcRibbonBytes(const Data:TBytes; ShowContexts:Boolean):TMfcRibbonResult;
+function ConvertMfcRibbonBytes(const Data:TBytes; ShowContexts:Boolean; Resolver:TMfcRibbonAssetResolver):TMfcRibbonResult;
 var Source:TMfcNode; Projection:TProjector;
 begin
   try
     Source:=ParseMfcBytes(Data);
     try
-      Projection:=TProjector.Create(Source,ShowContexts);
+      Projection:=TProjector.Create(Source,ShowContexts,Resolver);
       try Result:=Projection.Run(MfcSHA256(Data)) finally Projection.Free end
     finally Source.Free end
   except
@@ -673,7 +937,7 @@ begin
   end
 end;
 
-function ConvertMfcRibbonStream(Input:TStream; ShowContexts:Boolean):TMfcRibbonResult;
+function ConvertMfcRibbonStream(Input:TStream; ShowContexts:Boolean; Resolver:TMfcRibbonAssetResolver):TMfcRibbonResult;
 var Data:TBytes; Buf:array[0..16383] of Byte; N,Total,Want:Integer; M:TMemoryStream;
 begin
   if Input=nil then raise EMfcRibbonError.Create('Input stream must not be nil');
@@ -694,7 +958,7 @@ begin
     until False;
     SetLength(Data,Total); if Total>0 then Move(M.Memory^,Data[0],Total)
   finally M.Free end;
-  Result:=ConvertMfcRibbonBytes(Data,ShowContexts)
+  Result:=ConvertMfcRibbonBytes(Data,ShowContexts,Resolver)
 end;
 
 function CanonicalText(const Xml:UnicodeString):UnicodeString;
@@ -733,7 +997,7 @@ begin
   end
 end;
 
-function ConvertMfcRibbonText(const Xml:UnicodeString; ShowContexts:Boolean):TMfcRibbonResult;
-begin Result:=ConvertMfcRibbonBytes(Utf8Bytes(UTF8Encode(CanonicalText(Xml))),ShowContexts) end;
+function ConvertMfcRibbonText(const Xml:UnicodeString; ShowContexts:Boolean; Resolver:TMfcRibbonAssetResolver):TMfcRibbonResult;
+begin Result:=ConvertMfcRibbonBytes(Utf8Bytes(UTF8Encode(CanonicalText(Xml))),ShowContexts,Resolver) end;
 
 end.

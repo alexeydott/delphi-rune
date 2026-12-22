@@ -32,7 +32,15 @@ build/win64/MfcRibbonToRibbonX.exe delphi/demo/ribbon-sample-mfc-fbx.mfcribbon-m
 build/win64/RuneRibbonGallery.exe --xml Fbx.converted.xml
 ```
 
-Notes: MFC resource IDs and sprite indices are not Office imageMso identifiers;
-no resources or third-party bitmaps are included. A small exact command-NAME whitelist (ordinary Copy, Paste, Undo, Redo, New, Open, Save and Print commands) receives semantically matching local Rune symbols, never a guessed sprite index. Numeric or project-specific IDs keep their text labels. The gallery conversions use `--show-contexts` to expose normally contextual tabs for inspection; default conversions leave contextual tabs hidden for the Delphi owner to show. Contextual tabs, QAT and
-application-menu projections are not claims of native MFC behavior. Consult
-per-file conversion reports for losses and the supported subset.
+MFC resource IDs and sprite indices are not Office imageMso identifiers. No
+original third-party bitmaps are included: the reports retain all 55 native
+strip references. A small exact command-name whitelist uses local semantic
+symbols for standard commands, not guessed original artwork.
+
+The samples use actual Rune Quick Access references, Backstage pages and
+context groups. The galleries, color palettes and Undo list do not invent
+thumbnails, swatches or application history. The checked-in XML uses
+`--show-contexts` for inspection; default conversions leave context groups
+hidden for the Delphi owner to reveal. For the resolver contract and remaining
+conversion limits, see [MFC resources](../../docs/RIBBON-MFC-RESOURCES.md)
+in the source checkout or `docs/RIBBON-MFC-RESOURCES.md` in the package.

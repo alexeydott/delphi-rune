@@ -6,7 +6,7 @@ unit RuneMfcRibbonFiles;
 interface
 
 uses
-  RuneMfcRibbonImport;
+  RuneMfcRibbonImport, RuneMfcRibbonAssets;
 
 /// <summary>Converts one local MFC resource. The XML and optional report are staged
 /// beside their destinations. Each replacement is atomic; the report is published
@@ -15,9 +15,9 @@ uses
 /// <remarks>Input, output and report must be distinct regular files. An output may
 /// not be a symlink or another name of the input/report. Ordinary long absolute/relative Win32
 /// paths are handled natively without changing the OS policy; caller-supplied device namespaces
-/// and alternate streams are not accepted. No directories are created.</remarks>
+/// and alternate streams are not accepted. No directories are created. An optional caller-supplied pixel resolver runs before staging; a rejected result leaves both previous outputs in place.</remarks>
 function ConvertMfcRibbonFile(const Source, Output, Report: string;
-  ShowContexts: Boolean = False): TMfcRibbonResult;
+  ShowContexts: Boolean = False; Resolver: TMfcRibbonAssetResolver = nil): TMfcRibbonResult;
 
 implementation
 
@@ -441,7 +441,7 @@ begin
 end;
 
 function ConvertMfcRibbonFile(const Source, Output, Report: string;
-  ShowContexts: Boolean): TMfcRibbonResult;
+  ShowContexts: Boolean; Resolver: TMfcRibbonAssetResolver): TMfcRibbonResult;
 var
   Input: string;
   H: TNativeFile;
@@ -466,7 +466,7 @@ begin
     end;
 
     Stream := THandleStream.Create(H);
-    try Result := ConvertMfcRibbonStream(Stream, ShowContexts) finally Stream.Free end;
+    try Result := ConvertMfcRibbonStream(Stream, ShowContexts, Resolver) finally Stream.Free end;
 
     XmlTemp := Default(TTempFile); JsonTemp := Default(TTempFile); Backup := Default(TTempFile);
     try

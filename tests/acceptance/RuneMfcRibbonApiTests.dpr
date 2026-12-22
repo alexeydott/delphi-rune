@@ -5,7 +5,7 @@ program RuneMfcRibbonApiTests;
 uses
 {$IFDEF FPC} {$IFDEF UNIX}cwstring,{$ENDIF} SysUtils, Classes,
 {$ELSE} System.SysUtils, System.Classes, {$ENDIF}
-  RuneMfcRibbonImport;
+  RuneMfcRibbonImport, RuneMfcCollectionChecks;
 
 type
   // Deliberately rejects seeking and Size; every Read returns a short chunk.
@@ -197,6 +197,6 @@ begin
   C:=ConvertMfcRibbonText(Markup); Check(C.Nodes=8,'next call succeeds after independent failures')
 end;
 begin
-  try Run; TestRibbonValues; TestRibbonEditors; WriteLn(Checks,' Pascal MFC converter API checks passed.')
+  try Run; TestRibbonValues; TestRibbonEditors; RunMfcCollectionChecks(Checks); WriteLn(Checks,' Pascal MFC converter API checks passed.')
   except on E:Exception do begin WriteLn(ErrOutput,E.ClassName,': ',E.Message); Halt(1) end end
 end.
