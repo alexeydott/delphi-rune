@@ -15,7 +15,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 from ribbon_wave1_reference import verify_licensed_summary
-from ribbon_wave2_reference import verify_delta
+from ribbon_wave3_reference import verify_licensed
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent / "reference"))
@@ -211,13 +211,13 @@ class ConverterTests(unittest.TestCase):
         for name in BASES:
             with self.subTest(name=name):
                 raw = sample(name).read_bytes()
-                legacy, legacy_report = mfc.convert(raw, show_contexts=True)
                 actual = sample(name).with_suffix(".xml").read_bytes()
                 report = json.loads(sample(name).with_suffix(".json").read_bytes())
                 self.assertEqual(report["source_sha256"], hashlib.sha256(raw).hexdigest())
                 self.assertEqual(report["ribbonx_sha256"], hashlib.sha256(actual).hexdigest())
-                coverage = verify_delta(raw, actual, report, legacy, legacy_report, context=name, licensed=name)
-                verify_licensed_summary(name, coverage["wave1"])
+                verify_licensed(raw, actual, report, name, show=True)
+                verify_licensed_summary(name,{"types":{
+                    k:v for k,v in report["counts"].items() if k in ("label","slider","progress","hyperlink")}})
 
     @unittest.skipUnless(os.environ.get("RUNE_BRIDGE_LIB_PATH"), "set RUNE_BRIDGE_LIB_PATH to test the installed native ABI")
     def test_real_sources_import_into_paired_bridge_and_patches_roundtrip(self):

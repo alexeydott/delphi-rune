@@ -26,7 +26,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from ribbon_wave1_reference import verify_licensed_summary
-from ribbon_wave2_reference import EDITOR_KINDS, verify_delta
+from ribbon_wave2_reference import EDITOR_KINDS
+from ribbon_wave3_reference import verify_licensed, verify_synthetic, verify_typed_chrome
 
 ROOT = Path(__file__).resolve().parents[2]
 NS = "http://schemas.microsoft.com/office/2009/07/customui"
@@ -142,7 +143,7 @@ def inspect_contract(source, wire, report, show_contexts):
             "report counts do not match actual XML")
 
     original = source_index(source)
-    controls_by_id = dict(zip(ids, controls))
+    parents = {child:parent for parent in root.iter() for child in parent}
     for xml_node, row in zip(controls, report["nodes"]):
         kind = xml_node.tag.removeprefix(NAMESPACE)
         require(row["kind"] == kind, f"{row['id']}: kind mismatch")
@@ -159,10 +160,13 @@ def inspect_contract(source, wire, report, show_contexts):
             context = original.get(row["context_source"])
             require(context is not None and identity(context) == (row["context_id_name"], row["context_id_value"]),
                     f"{row['id']}: contextual source/ID lost")
-            if not show_contexts:
-                require(xml_node.get("visible") == "false", f"{row['id']}: active by default")
+            host = parents.get(xml_node)
+            require(host is not None and host.tag == NAMESPACE+"contextGroup"
+                    and (host.get("visible")=="true")==show_contexts,
+                    f"{row['id']}: default contextual state must belong to its real wrapper")
         if xml_node.get("onAction") is not None:
-            require(xml_node.get("onAction") == "MfcCommand" and kind in ("button", "toggleButton", "dropDown", "slider", "hyperlink")
+            require(xml_node.get("onAction") == "MfcCommand" and kind in ("button", "toggleButton", "dropDown", "slider", "hyperlink",
+                                 "colorPalette", "gallery", "undoList")
                     and xml_node.get("tag") == (name or number) and (name or number),
                     f"{row['id']}: false or unidentified executable action")
         if xml_node.get("onChange") is not None:
@@ -254,6 +258,7 @@ class Command:
                     f"expected a diagnosed refusal (not a crash/silent success), got {proc.returncode}: {brief}")
         else:
             require(proc.returncode == 0, f"conversion failed ({proc.returncode}): {brief}")
+        return brief
 
 
 class Bridge:
@@ -361,11 +366,13 @@ class Bridge:
             rc = self.load(host, target, actual_xml)
             require(rc == 0, f"{name}: compiled converter output rejected by Ribbon ABI: {rc}")
             before = self.state(host, target)
-            expected_controls = {r["id"] for r in actual_report["nodes"] if r["kind"] != "item"}
+            expected_controls = {r["id"] for r in actual_report["nodes"]
+                                 if r["kind"] not in ("item","itemGroup","qat")}
             expected_tabs = [r["id"] for r in actual_report["nodes"] if r["kind"] == "tab"]
             require(set(before["controls"]) == expected_controls and before["tabs"] == expected_tabs,
                     f"{name}: actual bridge control IDs/tab order mismatches compiled converter report")
             typed = self.verify_typed_state(name, actual_xml, before)
+            typed_surfaces = verify_typed_chrome(name, actual_xml, before)
             owner_patch = dict(actual_report["initial_patch"])
             owner_patch.update(generation=before["generation"], revision=before["revision"])
             wire = json.dumps(owner_patch, ensure_ascii=False, separators=(",",":")).encode()
@@ -387,7 +394,7 @@ class Bridge:
                 selections.append((entry["id"], entry["selected_id"]))
             self.checks.append(dict(case=name, controls=len(expected_controls),
                                     tabs=len(expected_tabs), verified_selections=selections,
-                                    verified_typed_controls=typed))
+                                    verified_typed_controls=typed, verified_wave3_surfaces=typed_surfaces))
         finally:
             self.destroy(host)
 
@@ -403,10 +410,11 @@ def first_result(cmd, reference, source, case, *, show=False, golden=None, twice
     require({p.name for p in base.iterdir()} == {xml.name, report.name}, "stray staging files")
     actual = load_report(sidecar)
     root = inspect_contract(frozen_source, wire, actual, show)
-    oracle_xml, oracle_report = reference.convert(frozen_source, show_contexts=show)
-    # Freeze the old oracle; test allowed differences on their explicit source paths
-    # and keep unaffected XML/report records exact across both waves.
-    verify_delta(frozen_source, wire, actual, oracle_xml, oracle_report, context=case.name, licensed=licensed)
+    if licensed is not None:
+        verify_licensed(frozen_source, wire, actual, licensed, show)
+    else:
+        oracle_xml, oracle_report = reference.convert(frozen_source, show_contexts=show)
+        verify_synthetic(frozen_source, wire, actual, oracle_xml, oracle_report, show, case.name)
     if golden is not None:
         golden_xml, golden_json = golden
         require(wire == golden_xml.read_bytes(),
@@ -451,10 +459,12 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
             added = {k:v for k,v in r["counts"].items() if k in ("label","slider","progress","hyperlink")}
             verify_licensed_summary(name, {"types":added})
             nested = sum(1 for n in r["nodes"] if n["kind"]=="label" and "/CATEGORY_MAIN[" in n["source"])
+            mapping = verify_licensed(origin.read_bytes(),wire,r,name,show)
             receipts.append(dict(fixture=name, show_contexts=show, source_sha256=r["source_sha256"],
                                  ribbonx_sha256=sha(wire), wave1_types=added, nested_file_labels=nested,
                                  wave2_types={k:v for k,v in r["counts"].items() if k in EDITOR_KINDS},
-                                 wave2_static_items=sum(len(n) for n in root.iter(NAMESPACE+"comboBox"))))
+                                 wave2_static_items=sum(len(n) for n in root.iter(NAMESPACE+"comboBox")),
+                                 wave3=mapping))
             pair[show] = (wire, r, root)
             if bridge is not None:
                 bridge.verify(f"{name}/{mode}", wire, r)
@@ -465,9 +475,11 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
             require(len(ids) == 4 and [n["id"] for n in b["nodes"] if n["role"] == "context-category"] == ids,
                     "Tulip expected four stable contextual tabs")
             for ident in ids:
-                query = f".//{NAMESPACE}tab[@id='{ident}']"
-                require(default.find(query).get("visible") == "false" and preview.find(query).get("visible") != "false",
-                        f"Tulip context must stay hidden by default: {ident}")
+                wrapper = ident.rsplit("_",1)[0]
+                query = f".//{NAMESPACE}contextGroup[@id='{wrapper}']"
+                require(default.find(query).get("visible") == "false"
+                        and preview.find(query).get("visible") == "true",
+                        f"Tulip context ancestor must stay hidden by default: {wrapper}")
         print(f"PASS {name}: both modes deterministic; shipped XML/JSON byte parity; report provenance")
     return receipts
 
@@ -497,8 +509,10 @@ def synthetic_cases(cmd, reference, dest, bridge=None):
     require([n["id"] for n in snapshots["locale-changed"][1]["nodes"]] == [n["id"] for n in base_report["nodes"]],
             "localizing text changed occurrence IDs")
     copy = [n for n in expected_xml.iter() if n.get("tag") == "ID_EDIT_COPY" and n.get("onAction")]
-    require(len(copy) == 4 and len({n.get("id") for n in copy}) == 4 and copy[-1].get("visible") == "false",
-            "repeated original command/QAT occurrence semantics lost")
+    pin=expected_xml.find(f".//{NAMESPACE}qat/{NAMESPACE}item")
+    require(len(copy) == 3 and len({n.get("id") for n in copy}) == 3
+            and pin is not None and pin.get("ref")==copy[0].get("id") and pin.get("pinned")=="false",
+            "true repeated source actions and the unpinned QAT reference no longer agree")
     require(copy[0].get("label") == "R&D" and copy[0].get("size") == "large"
             and copy[0].get("keytip") == "R", "mnemonic/literal ampersand/size not preserved")
     guess = [n for n in expected_xml.iter() if n.get("tag") == "ID_OTHER_COPY"]
@@ -582,13 +596,15 @@ def rejected_cases(cmd, reference, dest):
     report.write_bytes(PREVIOUS_REPORT)
     notes = []
 
-    def refuse(label, payload, output=None, sidecar=None, extra=()):
+    def refuse(label, payload, output=None, sidecar=None, extra=(), diagnostic=None):
         src.write_bytes(payload)
         files = [src, out, report, *extra]
         expected = {p: p.read_bytes() for p in files}
         old_entries = {p.name for p in dest.iterdir()}
-        cmd.run(src, out if output is None else output, report if sidecar is None else sidecar,
-                cwd=dest, invalid=True)
+        got=cmd.run(src, out if output is None else output, report if sidecar is None else sidecar,
+                    cwd=dest, invalid=True)
+        if diagnostic:
+            require(diagnostic.lower() in got.lower(),f"{label}: wrong refusal reason: {got!r}")
         require(all(p.is_file() and p.read_bytes() == before for p, before in expected.items()),
                 f"{label}: rejection changed a source/previous output")
         require({p.name for p in dest.iterdir()} == old_entries, f"{label}: rejection left output/staging debris")
@@ -603,6 +619,20 @@ def rejected_cases(cmd, reference, dest):
             raise AssertionError(f"oracle fixture is not invalid: {name}")
         refuse(name, payload)
 
+    # The historical group-like projection silently cloned repeated QAT
+    # references. The new true toolbar may not emit an unloadable graph.
+    def source_pin(name,no,pinned=True):
+        return (f"<ITEM><ID><NAME>{name}</NAME><VALUE>{no}</VALUE></ID>"
+                f"<VISIBLE>{'TRUE' if pinned else 'FALSE'}</VISIBLE></ITEM>")
+    def source_qat(rows):
+        return "<QAT_ELEMENTS><QAT_TOP>TRUE</QAT_TOP><ITEMS>"+"".join(rows)+"</ITEMS></QAT_ELEMENTS>"
+    duplicate=wrap(element("Button","Save","ID_QSAVE","642"),source_qat(
+        [source_pin("ID_QSAVE","642"),source_pin("ID_QSAVE","642",False)])).encode()
+    refuse("duplicate canonical Quick Access reference",duplicate,diagnostic="Duplicate Quick Access command")
+    commands=[(f"ID_QA_{i}",str(3600+i)) for i in range(257)]
+    too_many=wrap("".join(element("Button","Command",name,no) for name,no in commands),
+                  source_qat([source_pin(name,no) for name,no in commands])).encode()
+    refuse("Quick Access exceeds exact pin limit",too_many,diagnostic="256")
     shadow = dest / "alias segment"
     shadow.mkdir()
     refuse("source/output same file", base, output=src)

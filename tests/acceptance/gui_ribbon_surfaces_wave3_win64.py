@@ -1,0 +1,425 @@
+"""Wave 3 actual isolated Win64 HWND/UIA/Delphi callback acceptance, no owner API injection."""
+from __future__ import annotations
+
+import argparse
+import ctypes as C
+import json
+import os
+from pathlib import Path
+import time
+
+import native_gui_probe as ng
+import theme_native_win64 as snapshots
+from atlas_content_theme_win64 import box_in_client
+from gui_ribbon_controls_win64 import events, gallery_appearance, verify_owned_module_after_launch
+from gui_ribbon_editors_wave2_win64 import GUI,TITLE,TTF_SHA,digest,native_ime_inventory
+from isolated_win32 import TestDesktop
+from verify_mfc_ribbon_pascal import require
+from verify_ribbon_surfaces_wave3 import XML
+
+
+BUTTON=("Button",)
+GRID=("DataGrid","Table")
+GRID_CELL=("DataItem",)
+LIST=("List",)
+ITEM=("ListItem",)
+DIALOG=("Window","Pane")
+TAB=("TabItem",)
+VK_RETURN,VK_ESCAPE=13,27
+CASES=("color","gallery","undo","qat","file","context","licensed-missing")
+
+
+def native_xml():
+    # The extra buttons are inert outside the trace-only context fixture
+    # handler in the Delphi owner; no artificial user callbacks are emitted.
+    result=XML
+    replacements=(
+        (b'<item id="quick_remote" ref="remote" pinned="false"/>',
+         b'<item id="quick_remote" ref="remote" pinned="false"/>'
+         b'<item id="quick_disabled" ref="inactive" pinned="true"/>'
+         b'<item id="quick_hidden" ref="never_shown" pinned="true"/>'),
+        (b'<button id="save" label="Save snapshot" onAction="SaveSnapshot"/>',
+         b'<button id="save" label="Save snapshot" onAction="SaveSnapshot"/>'
+         b'<button id="inactive" label="Disabled shared source" enabled="false" onAction="Inactive"/>'
+         b'<button id="never_shown" label="Hidden shared source" visible="false" onAction="NeverShown"/>'
+         b'<button id="ctx_show" label="Show photo context" onAction="ToggleContext"/>'),
+        (b'<button id="crop" label="Crop test image" onAction="Crop"/>',
+         b'<button id="crop" label="Crop test image" onAction="Crop"/>'
+         b'<button id="ctx_hide" label="Hide photo context" onAction="ToggleContext"/>'),
+    )
+    for old,new in replacements:
+        require(result.count(old)==1,"native fixture no longer agrees with shared authored XML")
+        result=result.replace(old,new)
+    return result
+
+
+def roles(r):
+    return r["role"].rsplit(".",1)[-1]
+
+
+def shown(g,kinds,name):
+    return [r for r in g.rows() if roles(r) in kinds and r["name"]==name and r["box"] and not r["offscreen"]]
+
+
+def inside(row,parent):
+    x,y,w,h=row["box"]
+    a,b,p,q=parent["box"]
+    return a<=x+w*.5<a+p and b<=y+h*.5<b+q
+
+
+def scoped(g,kinds,name,parentk,parentname,count=1):
+    def matching():
+        rows=[r for r in g.rows() if r["box"] and not r["offscreen"]]
+        matching=[r for r in rows if roles(r) in parentk and r["name"]==parentname]
+        require(len(matching)<=1, f"ambiguous native surface {parentname!r}")
+        if not matching:
+            return None
+        found=[r for r in rows if roles(r) in kinds and r["name"]==name and inside(r,matching[0])]
+        require(len(found)<=count,f"too many native {name} rows: {found!r}")
+        return sorted(found,key=lambda r:(round(r["box"][1]),r["box"][0])) if len(found)==count else None
+    result=ng.await_observed(f"{parentname} has {count} typed {name} cells",matching,5)
+    return result[0] if count==1 else result
+
+
+def single_event(g,at,ident,event,**expected):
+    def exact():
+        hits=[r for r in events(g.path,at,ident,event) if all(r.get(k)==v for k,v in expected.items())]
+        return hits[0] if hits else None
+    e=ng.await_observed(f"actual {event} {ident} {expected}",exact,6)
+    require(e.get("snapshot_revision")==e.get("revision") if event!="context_toggle" else True,
+            f"{ident} callback preceded owner-visible publication: {e!r}")
+    time.sleep(.15)
+    matching=[r for r in events(g.path,at,ident,event) if all(r.get(k)==v for k,v in expected.items())]
+    require(len(matching)==1,f"duplicate {event} {ident}: {matching!r}")
+    if event in ("ribbon_change","ribbon_action","ribbon_navigation"):
+        semantic=[r for r in events(g.path,at) if r["event"] in ("ribbon_change","ribbon_action","ribbon_navigation")]
+        require(semantic==[e], f"one action unexpectedly published another mutation: {semantic!r}")
+    return e
+
+
+def hover(g,row):
+    g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(*g.d.physical(*g.xy(row))))
+
+
+def tile_ink(g,row,color):
+    x,y,r,b=box_in_client(g.d,row)
+    frame=g.d.visible_frame()
+    if frame is None or not (0<=x<r<=frame.width and 0<=y<b<=frame.height):
+        return 0
+    data=frame.region(x,y,r-x,b-y)
+    val=bytes(color)
+    return sum(data[i:i+3]==val for i in range(0,len(data),3))
+
+
+def hidden(g,kinds,name):
+    ng.await_observed(f"actual {name} no longer visible",lambda: not shown(g,kinds,name),5)
+
+
+def colors(g,rec):
+    at=g.mark()
+    g.click(g.control(BUTTON,"Apply current: Accent paint"))
+    applied=single_event(g,at,"paint","ribbon_action",phase="commit",action="apply_current",
+                         color="#112233",snapshot_color="#112233",automatic=False)
+    require(not shown(g,GRID,"Accent paint"),"primary opened a chooser instead of applying current paint")
+    rec["primary"]=applied
+
+    at=g.mark()
+    g.click(g.control(BUTTON,"Options for Accent paint"))
+    g.control(GRID,"Accent paint")
+    locked=scoped(g,GRID_CELL,"Locked yellow",GRID,"Accent paint")
+    require(not locked["enabled"] and not locked["focusable"],"disabled swatch became actionable")
+    require(not shown(g,GRID_CELL,"Hidden amber"),"hidden swatch appeared in the live pane")
+    poppy=scoped(g,GRID_CELL,"Poppy",GRID,"Accent paint")
+    ng.await_observed("real red swatch paint",lambda: tile_ink(g,poppy,(226,32,50))>=16,5)
+    hover(g,poppy)
+    peek=single_event(g,at,"paint","ribbon_preview",phase="preview",item_id="c_poppy",
+                      color="#E22032",snapshot_color="#112233",revision=applied["revision"])
+    g.quiet(at)
+    rest=g.mark()
+    g.d.key(VK_ESCAPE)
+    rec["preview"]=[peek,single_event(g,rest,"paint","ribbon_preview",phase="cancel",
+                                      snapshot_color="#112233",revision=applied["revision"])]
+    g.quiet(rest)
+    hidden(g,GRID,"Accent paint")
+
+    def choose(label):
+        g.click(g.control(BUTTON,"Options for Accent paint"))
+        r=scoped(g,GRID_CELL,label,GRID,"Accent paint")
+        at=g.mark()
+        g.click(r)
+        return at
+
+    rec["no_pigment"]=single_event(g,choose("No pigment"),"paint","ribbon_change",action="no_color",
+                                  color=None,automatic=False,no_color=True,snapshot_no_color=True)
+    rec["automatic"]=single_event(g,choose("Automatic ink"),"paint","ribbon_change",color="#0D173B",
+                                  automatic=True,no_color=False,snapshot_automatic=True,snapshot_no_color=False)
+    rec["other_request"]=single_event(g,choose("Custom ink"),"paint","ribbon_action",phase="request",
+                                      action="other_color",color=None,snapshot_color="#0D173B",
+                                      revision=rec["automatic"]["revision"])
+
+
+def gallery(g,rec):
+    at=g.mark()
+    g.click(g.control(BUTTON,"Templates"))
+    g.control(GRID,"Templates")
+    red,blue=scoped(g,GRID_CELL,"Same label",GRID,"Templates",2)
+    require(red["runtime_id"]!=blue["runtime_id"],"two actual asset tiles were merged by caption")
+    ng.await_observed("distinct real red and blue raster pixels",
+                      lambda: tile_ink(g,red,(219,44,37))>=16 and tile_ink(g,blue,(19,80,209))>=16,5)
+    missing=scoped(g,GRID_CELL,"Optional art unavailable",GRID,"Templates")
+    require(tile_ink(g,missing,(219,44,37))==tile_ink(g,missing,(19,80,209))==0,
+            "missing item silently reused real art")
+    require(not scoped(g,GRID_CELL,"Locked",GRID,"Templates")["enabled"],"disabled gallery cell became actionable")
+    g.capture("01-two-real-thumbnails")
+    hover(g,blue)
+    preview=single_event(g,at,"preview","ribbon_preview",phase="preview",item_id="tile_blue",
+                         snapshot_selected_id="tile_red")
+    g.quiet(at)
+    select=g.mark()
+    g.click(blue)
+    chosen=single_event(g,select,"preview","ribbon_change",phase="commit",item_id="tile_blue",
+                        snapshot_selected_id="tile_blue",revision=preview["revision"]+1)
+    rec.update(asset_pixels_scoped=True,preview=preview,commit=chosen)
+
+    # Real narrow route through the parent group (not an unrelated fallback
+    # menu masquerading as a Gallery). Find the typed grid again and cancel.
+    g.d.resize(340,500)
+    w,_=g.d.logical_size()
+    g.d.stable_frame((0,90,w-2,156),"02-real-narrow-after-gallery-commit")
+    if not shown(g,BUTTON,"Templates"):
+        g.click(g.control(BUTTON,"Format"))
+    g.click(g.control(BUTTON,"Templates"))
+    g.control(GRID,"Templates")
+    g.capture("03-real-narrow-gallery-grid")
+    nosave=g.mark()
+    g.d.key(VK_ESCAPE)
+    g.quiet(nosave)
+    hidden(g,GRID,"Templates")
+    rec["narrow_real_grid"]=True
+
+
+def undo(g,rec):
+    at=g.mark()
+    g.click(g.control(BUTTON,"Undo latest: Undo history"))
+    one=single_event(g,at,"undo","ribbon_action",phase="commit",action="apply_current",
+                     undo_ids=["undo_a"],count=1)
+    require(not shown(g,LIST,"Undo history"),"primary showed history instead of the newest action")
+    at=g.mark()
+    g.click(g.control(BUTTON,"Options for Undo history"))
+    g.control(LIST,"Undo history")
+    second=scoped(g,ITEM,"Second",LIST,"Undo history")
+    require(not scoped(g,ITEM,"Unavailable boundary",LIST,"Undo history")["enabled"] and
+            not scoped(g,ITEM,"Must not cross boundary",LIST,"Undo history")["enabled"],
+            "a stale or disabled prefix can skip the unavailable boundary")
+    hover(g,second)
+    preview=single_event(g,at,"undo","ribbon_preview",phase="preview",undo_ids=["undo_a","undo_b"],
+                         count=2,revision=one["revision"])
+    unroll=g.mark()
+    g.d.key(VK_ESCAPE)
+    canceled=single_event(g,unroll,"undo","ribbon_preview",phase="cancel",revision=one["revision"])
+    g.quiet(unroll)
+    hidden(g,LIST,"Undo history")
+    g.click(g.control(BUTTON,"Options for Undo history"))
+    second=scoped(g,ITEM,"Second",LIST,"Undo history")
+    do=g.mark()
+    g.click(second)
+    done=single_event(g,do,"undo","ribbon_action",phase="commit",undo_ids=["undo_a","undo_b"],count=2)
+    g.click(g.control(BUTTON,"Options for Undo history"))
+    scoped(g,ITEM,"Newest",LIST,"Undo history")
+    scoped(g,ITEM,"Second",LIST,"Undo history")  # owner history did not auto-delete its first two entries
+    g.d.key(VK_ESCAPE)
+    rec.update(primary=one,preview=preview,cancel=canceled,commit=done,owner_history_retained=True)
+
+
+def qat(g,rec):
+    toolbar=("ToolBar",)
+    initial=g.control(toolbar,"Shortcuts")
+    disabled=scoped(g,BUTTON,"Disabled shared source",toolbar,"Shortcuts")
+    require(not disabled["enabled"] and not disabled["focusable"],"disabled source can be activated through its pin")
+    require(not shown(g,BUTTON,"Hidden shared source"),"hidden target leaked through a QAT ref")
+    zero=g.mark()
+    g.click(disabled)
+    g.quiet(zero)
+    require(not shown(g,BUTTON,"Original remote tool"),"original inactive-tab command was duplicated/unpinned")
+    customize="Customize Quick Access Toolbar"
+    def nav(label,**kw):
+        at=g.mark()
+        g.click(g.control(BUTTON,label))
+        return single_event(g,at,"quick","ribbon_navigation",source="qat",phase="commit",**kw)
+    g.click(g.control(BUTTON,customize))
+    g.control(DIALOG,customize)
+    pin=nav("Pin Original remote tool",action="pin",source_id="quick_remote",pinned=True)
+    require("quick_remote" in pin["snapshot_qat_pinned"],"pin not present in actual owner snapshot")
+    move=nav("Move Original remote tool earlier",action="move",source_id="quick_remote")
+    require(move["snapshot_qat_ids"][:2]==["quick_remote","quick_save"],"QAT is cosmetic, not actually reordered")
+    pos=nav("Show Quick Access Toolbar below Ribbon",action="position",position="below",snapshot_qat_position="below")
+    g.click(g.control(BUTTON,"Done"))
+    hidden(g,DIALOG,customize)
+    after=ng.await_observed("native toolbar actually moved below its former row",
+                            lambda: (n if (n:=g.control(toolbar,"Shortcuts"))["box"][1]>initial["box"][1]+10 else None),5)
+    src=scoped(g,BUTTON,"Original remote tool",toolbar,"Shortcuts")
+    at=g.mark()
+    g.click(src)
+    routed=single_event(g,at,"remote","ribbon_action",callback="ToggleRemote",source="qat",
+                        source_id="quick_remote",snapshot_active_tab="home")
+    g.click(g.control(BUTTON,customize))
+    unpin=nav("Unpin Original remote tool",action="pin",source_id="quick_remote",pinned=False)
+    require("quick_remote" not in unpin["snapshot_qat_pinned"],"owner didn't see unpin")
+    g.click(g.control(BUTTON,"Done"))
+    hidden(g,BUTTON,"Original remote tool")
+    rec.update(pin=pin,reorder=move,position=pos,route=routed,unpin=unpin,
+               toolbar_y_before_after=[initial["box"][1],after["box"][1]])
+
+
+def backstage(g,rec):
+    at=g.mark()
+    g.click(g.control(BUTTON,"File"))
+    opened=single_event(g,at,"file","ribbon_navigation",action="open",source="backstage",open=True,
+                        snapshot_backstage_open=True,snapshot_backstage_page="start")
+    pane=g.control(DIALOG,"File")
+    _,_,pw,ph=pane["box"]
+    cw,ch=g.d.client()
+    require(pw>=cw*.86 and ph>=ch*.86,"File did not open a true full-client Backstage surface")
+    g.control(("Tab",),"File pages")
+    at=g.mark()
+    g.click(g.control(BUTTON,"New demo page"))
+    made=single_event(g,at,"newdoc","ribbon_action",callback="NewDemo",snapshot_backstage_open=True)
+    at=g.mark()
+    g.click(g.control(TAB,"Recent"))
+    page=single_event(g,at,"file","ribbon_navigation",action="page",source="backstage",active_page="history",
+                      snapshot_backstage_page="history")
+    require(not shown(g,BUTTON,"New demo page") and not shown(g,BUTTON,"Hidden fixture"),
+            "Backstage page routing leaked inaccessible controls")
+    at=g.mark()
+    g.click(g.control(BUTTON,"Owner supplied preview"))
+    recent=single_event(g,at,"history","ribbon_action",callback="RecentDemo",source="backstage",
+                        item_id="recent_opaque",item_tag="opaque-asset-id",snapshot_backstage_open=True)
+    at=g.mark()
+    g.d.key(VK_ESCAPE)
+    closed=single_event(g,at,"file","ribbon_navigation",action="open",source="backstage",open=False,
+                        snapshot_backstage_open=False)
+    hidden(g,DIALOG,"File")
+    # Win32 UIA keyboard focus on an unactivated desktop isn't authoritative.
+    # Prove focus return through the first actual Enter accepting File again.
+    at=g.mark()
+    g.d.key(VK_RETURN)
+    refocused=single_event(g,at,"file","ribbon_navigation",action="open",source="backstage",open=True)
+    g.click(g.control(BUTTON,"Back to document"))
+    hidden(g,DIALOG,"File")
+    rec.update(open=opened,owned_command=made,navigate=page,recent=recent,close=closed,focus_return=refocused,
+               pane_client_fraction=[pw/cw,ph/ch])
+
+
+def contextual(g,rec):
+    require(not shown(g,TAB,"Photo"),"default-hidden actual contextual tab is actionable")
+    at=g.mark()
+    g.click(g.control(BUTTON,"Show photo context"))
+    showing=single_event(g,at,"ctx_show","ribbon_action",callback="ToggleContext")
+    revealed=single_event(g,at,None,"context_toggle",source_id="ctx_show",context_id="photo_ctx",
+                          context_visible=True,active_tab="photo_tab",source_revision=showing["revision"],
+                          revision=showing["revision"]+1)
+    photo=g.control(TAB,"Photo")
+    require(photo["enabled"] and any(r["name"]=="Photo tools" and not r["offscreen"] for r in g.rows()),
+            "context appears as pretend flat tab, inaccessible group or invisible label")
+    g.capture("01-visible-real-photo-context")
+    at=g.mark()
+    g.click(g.control(BUTTON,"Hide photo context"))
+    hiding=single_event(g,at,"ctx_hide","ribbon_action",callback="ToggleContext",snapshot_active_tab="photo_tab")
+    retained=single_event(g,at,None,"context_toggle",source_id="ctx_hide",context_id="photo_ctx",
+                         context_visible=False,active_tab="home",source_revision=hiding["revision"],
+                         revision=hiding["revision"]+1)
+    hidden(g,TAB,"Photo")
+    require(not shown(g,BUTTON,"Crop test image") and not shown(g,BUTTON,"Hide photo context"),
+            "old context can still be activated")
+    rec.update(reveal=revealed,fallback=retained)
+
+
+def licensed_missing(g,rec):
+    at=g.mark()
+    g.click(g.control(TAB,"Palette Buttons"))
+    g.await_event(at,"mfc_c2","ribbon_select_tab")
+    g.click(g.control(BUTTON,"Groups & Subitems"))
+    def missing():
+        return next((r for r in g.rows() if not r["offscreen"] and r["box"] and
+                     any("Missing resource: 164" in (r.get(k) or "") for k in ("name","value","help"))),None)
+    rec["missing_real_sprite_status"]=ng.await_observed("honest missing MFC sprite 164",missing,5)["role"]
+    require(not shown(g,GRID,"Groups & Subitems"),"missing bitmap surfaced fake tile grid")
+    at=g.mark()
+    g.click(g.control(("MenuItem","Button"),"Item 1"))
+    rec["original_secondary"]=single_event(g,at,"mfc_c2_p2_e3_e1","ribbon_action",
+                                           callback="MfcCommand",tag="32864")
+    rec["actual_themes"]=gallery_appearance(g.d.win.desktop,g.d,g.base,g.path)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    for name in ("gallery","bridge","samples-dir","out"):
+        parser.add_argument("--"+name,type=Path,required=True)
+    parser.add_argument("--gallery-sha256",required=True)
+    parser.add_argument("--bridge-sha256",required=True)
+    parser.add_argument("--expect-dpi",type=int)
+    parser.add_argument("--private-font",type=Path,default=Path(__file__).resolve().parents[1]/"ru-signs-font"/"RuSignsFont-Regular.ttf")
+    parser.add_argument("--cases",nargs="+",choices=CASES,default=list(CASES))
+    a=parser.parse_args()
+    exe,lib=a.gallery.resolve(strict=True),a.bridge.resolve(strict=True)
+    exe_sha,lib_sha=digest(exe),digest(lib)
+    require(exe_sha==a.gallery_sha256.lower() and lib_sha==a.bridge_sha256.lower(),"wrong exact Win64 pin")
+    font=a.private_font.resolve(strict=True)
+    require(digest(font)==TTF_SHA,"wrong private font fixture")
+    out=a.out.resolve()
+    out.mkdir(parents=False,exist_ok=False)
+    helper=snapshots.build_client(out)
+    fixture=out/"wave3-authored-native.xml"
+    fixture.write_bytes(native_xml())
+    saved=os.environ.get("RUNE_BRIDGE_LIB_PATH")
+    os.environ["RUNE_BRIDGE_LIB_PATH"]=str(lib)
+    report=dict(ok=False,exe_sha256=exe_sha,bridge_sha256=lib_sha,fixture_sha256=digest(fixture),
+                native_ime=native_ime_inventory(),cases={})
+    probes=dict(color=colors,gallery=gallery,undo=undo,qat=qat,file=backstage,context=contextual,
+                **{"licensed-missing":licensed_missing})
+    try:
+        for probe in a.cases:
+            evidence=out/probe
+            evidence.mkdir()
+            path=evidence/"window"/"events.txt"
+            args=["--samples-dir",str(a.samples_dir.resolve(strict=True)),"--trace",str(path),"--font",str(font)]
+            args.extend(["--sample","mfc-gadgets"] if probe=="licensed-missing" else ["--xml",str(fixture)])
+            if probe=="context":
+                args.extend(["--toggle-context","photo_ctx","photo_tab"])
+            record=report["cases"][probe]={"ok":False}
+            try:
+                with TestDesktop() as desktop:
+                    win=ng.WindowSystem(desktop)
+                    context=win.set_dpi(C.c_void_p(-4))
+                    try:
+                        with ng.Demo(win,exe,TITLE,evidence/"window",args) as demo:
+                            demo.start()
+                            ng.await_observed("real Gallery paint",demo.visible_frame,8)
+                            verify_owned_module_after_launch(demo,lib)
+                            dpi=round(demo.scale()*96)
+                            require(not a.expect_dpi or a.expect_dpi==dpi,f"unexpected DPI {dpi}")
+                            record["dpi"]=dpi
+                            runner=GUI(demo,helper,evidence,path)
+                            probes[probe](runner,record)
+                            demo.close()
+                        record["trace_sha256"]=digest(path)
+                        record["ok"]=True
+                    finally:
+                        if context:
+                            win.set_dpi(context)
+            except Exception as exc:
+                record["error"]=str(exc)
+            print(probe,record,flush=True)
+        require(digest(exe)==exe_sha and digest(lib)==lib_sha,"consumer/bridge pin changed mid-run")
+        report["ok"]=all(r["ok"] for r in report["cases"].values())
+    finally:
+        if saved is None:
+            del os.environ["RUNE_BRIDGE_LIB_PATH"]
+        else:
+            os.environ["RUNE_BRIDGE_LIB_PATH"]=saved
+        (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
+    require(report["ok"],"at least one strict native Wave 3 case failed; see report")
+
+
+if __name__=="__main__":
+    main()

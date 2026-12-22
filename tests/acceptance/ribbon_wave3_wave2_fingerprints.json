@@ -1,0 +1,33 @@
+{
+  "source_commit": "1389a176eef35be7a9427cb829ca89924f9e763e",
+  "fixtures": {
+    "bim": {
+      "normal": "7756b4f7248c7c4d3dba26f62b65e6926513e6140df6918f32f18c468350f440",
+      "file_commands": "273bdb4ce611c3259f025a67b3d4cf459441c55ccf906d34b15a62fce2654781",
+      "tab_row": "4d64e13e2beb2bfe8f4b691bc7aed17021b2157e93cb2e1d41537f3e3cc38b0b",
+      "warnings": "548586bf7613228a17b1bad1e13e7a3d66140332862f0afc6f3437d045b4b154",
+      "headers": "f39181fd60d62ac23d3df134b2f4f659af53b3a43f3d0f02770cb61303bda9d9"
+    },
+    "fbx": {
+      "normal": "06fd9a3582f64826eac147ac9d33908c107fedb2974a7841ae04180b01d20649",
+      "file_commands": "b658c44ade33424d6cdd4a5265dcee79bedd1c3608b849a56ee39ffbf534fc93",
+      "tab_row": "68aa46376fe895d2ae1c9e80ba04c6574e003efae2af386812a6c894e530956c",
+      "warnings": "8b18adaec1a6b10221311bce5c478054e0688d603d0a9db37c304dcd3546f3cc",
+      "headers": "bb7b528048a25a5ce887d02ab56fe3ee32f39d03f6bbc39f1b8706a7f05f56af"
+    },
+    "gadgets": {
+      "normal": "ee226798d43f5f48b28fefc7ad1a90f698841d7149dc97de03e54191966ce25c",
+      "file_commands": "052f0dc46cdd8de97f1f5c28f8a46c728c0769a1728428308fbf7a9843b316b0",
+      "tab_row": "fe03f30a525b156d14e12aa2d85915f1940f3b15eee07c256567b3e6bad72d12",
+      "warnings": "6b710871d7ecef53c416e82948fbd2f4bd4efd640bfaf881b69c40f596142e8f",
+      "headers": "e17f59947870f48b68878ebf7cd8deb9cd8f681f82756261dabdf7dd46d07b9e"
+    },
+    "tulip": {
+      "normal": "83537b460ba20112d24fb0ba7ea4baaa777d12ac070d162d11d3807f32f2d813",
+      "file_commands": "b41181448583bd2aed1dbda02a7b6722d7899489e56074e238647676464ad96b",
+      "tab_row": "76e981b33c9161a6813cd533ef0ac633625dbfe64689fd217b99a224f6666dcc",
+      "warnings": "2f438ebc5d9048f8271c5eb794abe5cb88c803d801cc99de4aa9f3a7410467bd",
+      "headers": "9b2a72284d1bea8a47d77267f2f3c76c9604c2838696fa1b2e7951d9cde638d7"
+    }
+  }
+}

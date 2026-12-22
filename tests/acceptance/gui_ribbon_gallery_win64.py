@@ -15,7 +15,7 @@ SAMPLES = {
     "drafting": "Contour Desk", "records": "Ledger Bench",
     "mfc-bim": "BIM Viewer", "mfc-fbx": "FbxModelViewer",
     "mfc-gadgets": "RibbonGadgets", "mfc-tulip": "Tulip",
-    "icons": "Icon Studio",
+    "icons": "Icon Studio", "surfaces": "Studio surfaces",
 }
 TITLE = "Ribbon Gallery - Delphi / Rune"
 
