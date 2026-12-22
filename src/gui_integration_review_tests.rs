@@ -50,6 +50,7 @@ fn collapsed_modal_and_shortcuts_and_pointer_tooltip_compose() {
     let snapshot = client.snapshot(None).unwrap().unwrap();
     assert_eq!(snapshot.overlays.popup.as_ref().unwrap().name, "Owner");
     let mut state = WindowState {
+                theme: crate::theme::WindowTheme::preview(true),
         #[cfg(all(feature = "bench-telemetry", windows))]
         trace: None,
         #[cfg(all(feature = "bench-telemetry", windows))]

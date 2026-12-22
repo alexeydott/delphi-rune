@@ -84,7 +84,7 @@ def prepare(work, source):
         shutil.copy2(ROOT / rel, dest)
     patch_cfg = stage / "rune-patch.toml"
     lines = ['[patch."https://github.com/anomalyco/rune"]']
-    for name in ("rune", "rune-kit-core", "rune-svg"):
+    for name in ("rune", "rune-host", "rune-kit-core", "rune-svg"):
         path = (upstream / "crates" / name).as_posix()
         lines.append(f'{name} = {{ path = {json.dumps(path)} }}')
     patch_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -206,6 +206,7 @@ def check_fpc(lib, work):
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
+                         ("rune-theme-demo", "delphi/demo/RuneThemeDemo.dpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
                          ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
@@ -219,6 +220,11 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
+    # Use the distro Python for apt's dbus/gi modules. This starts its own Xvfb
+    # and session bus, never the CI runner's or a developer's real desktop.
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxThemePortal.py",
+        lib, cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
     probe = stage / "linux-svg-fenv"

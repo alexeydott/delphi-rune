@@ -14,6 +14,9 @@ pub use fill_patch::rune_bridge_patch_fill;
 #[cfg(any(windows, target_os = "linux"))]
 mod gui;
 mod fonts;
+mod theme;
+mod theme_ffi;
+pub use theme_ffi::{rune_bridge_get_theme_v1,rune_bridge_set_theme_v1};
 mod host;
 mod image;
 mod layout;
@@ -682,9 +685,10 @@ pub unsafe extern "C" fn rune_bridge_render_headless_png(
         if path.is_empty() {
             return Err(BAD_ARGUMENT);
         }
+        let dark = h.theme_info().dark;
         h.run(move |s| {
             let tree = s.tree.as_ref().ok_or(UNKNOWN_CONTROL)?;
-            render_tree_to_png_file(Some(tree), width, height, &path).map_err(|_| IO_ERROR)
+            rune_renderer::render_tree_to_png_themed(Some(tree), width, height, &path,dark).map_err(|_| IO_ERROR)
         })
     })
 }

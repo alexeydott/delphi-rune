@@ -140,6 +140,19 @@ const
   RUNE_LAYOUT_UNAVAILABLE = -11;
   /// <summary>The selected dynamic library lacks the complete optional Ribbon v1 group.</summary>
   RUNE_RIBBON_UNAVAILABLE = -12;
+  /// <summary>The selected dynamic library lacks the complete optional per-host theme v1 group.</summary>
+  RUNE_THEME_UNAVAILABLE = -13;
+
+/// <summary>Whether the selected native library provides both theme v1 operations.</summary>
+/// <remarks>Probing lazily loads the library. A missing/broken library is a load error, not an unsupported feature.</remarks>
+function RuneBridgeSupportsTheme: Boolean;
+/// <summary>Request System=0, Light=1, or Dark=2 for this live host; emits no event and does not reload the UI.</summary>
+/// <remarks>May be used before loading a tree and while the window is running. An unrecognised mode returns RUNE_BAD_RANGE.</remarks>
+function rune_bridge_set_theme_v1(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
+/// <summary>Read one coherent snapshot: requested (0/1/2), effective (1/2), and source (explicit=0, system=1, fallback=2).</summary>
+/// <remarks>Pass three distinct, aligned, writable Cardinals. Errors do not publish partial output.
+/// Dynamic mode returns RUNE_THEME_UNAVAILABLE when either entry point is missing.</remarks>
+function rune_bridge_get_theme_v1(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
 
 /// <summary>Whether the selected bridge supports XML import, atomic patches and state reads as one capability.</summary>
 function RuneBridgeSupportsRibbon: Boolean;
@@ -422,6 +435,8 @@ type
     Position, Target: Single;
     RemainingMs: Cardinal;
   end;
+  TNativeThemeSet = function(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
+  TNativeThemeGet = function(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
   TNativeRibbonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
   TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
     ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
@@ -430,6 +445,10 @@ type
   TNativeAnimation = function(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal;
     Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}
+function NativeThemeSet(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_set_theme_v1';
+function NativeThemeGet(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_get_theme_v1';
 function NativeRibbonLoad(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
   external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_load_v1';
 function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
@@ -539,6 +558,37 @@ begin
   SetExceptionMask(SavedMask);
 end;
 {$ENDIF}
+
+function RuneBridgeSupportsTheme: Boolean;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := True; // Direct imports require a matching native module at startup.
+{$ELSE}
+  Result := RequireBridgeProc(rbThemeSetV1) <> nil;
+{$ENDIF}
+end;
+
+function rune_bridge_set_theme_v1(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeThemeSet;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeThemeSet(AHost, Requested);
+{$ELSE}
+  Proc := TNativeThemeSet(RequireBridgeProc(rbThemeSetV1));
+  if Assigned(Proc) then Result := Proc(AHost, Requested) else Result := RUNE_THEME_UNAVAILABLE;
+{$ENDIF}
+end;
+
+function rune_bridge_get_theme_v1(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeThemeGet;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeThemeGet(AHost, Requested, Effective, Source);
+{$ELSE}
+  Proc := TNativeThemeGet(RequireBridgeProc(rbThemeGetV1));
+  if Assigned(Proc) then Result := Proc(AHost, Requested, Effective, Source) else Result := RUNE_THEME_UNAVAILABLE;
+{$ENDIF}
+end;
 
 function RuneBridgeSupportsRibbon: Boolean;
 begin
@@ -716,6 +766,8 @@ begin
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
     RUNE_IO_ERROR:
       raise ERuneBridgeIOError.CreateStatus(Operation, Code);
+    RUNE_THEME_UNAVAILABLE:
+      raise ERuneThemeUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with both theme v1 entry points');
     RUNE_RIBBON_UNAVAILABLE:
       raise ERuneRibbonUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with the complete Ribbon v1 API');
     RUNE_LAYOUT_UNAVAILABLE:

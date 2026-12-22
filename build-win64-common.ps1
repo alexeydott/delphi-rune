@@ -67,6 +67,7 @@ function New-RuneWin64BuildStage([string]$Root,[string]$RuneSource) {
     $cfg=Join-Path $stage 'rune-patch.toml'
     $text=@('[patch."https://github.com/anomalyco/rune"]',
         ('rune = {{ path = "{0}/crates/rune" }}' -f $safe),
+        ('rune-host = {{ path = "{0}/crates/rune-host" }}' -f $safe),
         ('rune-kit-core = {{ path = "{0}/crates/rune-kit-core" }}' -f $safe),
         ('rune-svg = {{ path = "{0}/crates/rune-svg" }}' -f $safe))
     [IO.File]::WriteAllLines($cfg,$text,[Text.UTF8Encoding]::new($false))
@@ -133,7 +134,7 @@ function Write-RuneWin64Manifest([string]$Out) {
     foreach($name in @('rune_bridge.dll','RuneGuiDemo.exe','RuneHeadlessDemo.exe',
         'RuneRenderStress.exe','RuneRenderStressRust.exe','RuneCompareFmx.exe',
         'RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','MfcRibbonToRibbonX.exe',
+        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','MfcRibbonToRibbonX.exe',
         'headless_preview.png','fmx_preview.png','Inter-Regular.ttf','README.md')){
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Leaf){$items+=Get-Item -LiteralPath $path}

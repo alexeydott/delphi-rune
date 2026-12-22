@@ -9,6 +9,8 @@ For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`).
 
+For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
+
 ### Import an MFC Ribbon Designer resource
 
 Use `build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o ribbon.xml --report ribbon.json`, or the Linux `mfc-ribbon-to-ribbonx` binary. Python is not a runtime dependency. Application code can call the same Delphi/FPC unit with Unicode strings, exact bytes or non-seekable streams. See [MFC conversion and ownership](docs/RIBBON-UI.md#mfc-ribbon-designer-import) for platform dependencies, limits, and applying optional initial state.

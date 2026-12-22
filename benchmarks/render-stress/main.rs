@@ -127,6 +127,11 @@ fn main() -> Result<(), String> {
     if host.0.is_null() {
         return Err("could not create Rune host".into());
     }
+    // Keep comparisons independent of the current desktop color scheme.
+    let status = unsafe { rune_bridge_set_theme_v1(host.0, 2) };
+    if status != OK {
+        return Err(format!("set benchmark theme: {status}"));
+    }
     let tree = CString::new(stress_blueprint(options.grid, WIDTH, HEIGHT).to_string())
         .map_err(|e| e.to_string())?;
     let status = unsafe { rune_bridge_load_tree(host.0, tree.as_ptr()) };

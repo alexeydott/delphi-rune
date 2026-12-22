@@ -10,7 +10,7 @@ uses
 {$ELSE}
   System.SysUtils, System.Classes, System.SyncObjs, Winapi.Windows,
 {$ENDIF}
-  RuneBridge, RuneErrors;
+  RuneBridge, RuneTheme, RuneErrors;
 
 const
   Scene: UTF8String = '{"kind":"form","name":"Root","w":180,"h":96,"children":[{"kind":"edit","name":"Entry","text":"initial","w":100,"h":33}]}';
@@ -102,6 +102,57 @@ begin
   end;
   Writeln('ribbon_status=',Code);
 end;
+procedure ProbeMalformedTheme(const P:string);
+var H:PRuneHost; S:TRuneThemeState;
+begin
+  LoadBridgeLib(P);
+  if not RuneBridgeSupportsTheme then raise Exception.Create('Invalid fixture: missing exports');
+  H:=rune_host_create(nil,nil);
+  if H=nil then raise Exception.Create('Invalid fixture: no host');
+  try
+    try S:=GetRuneTheme(H); raise Exception.CreateFmt('Invalid theme accepted (requested %d)',[Ord(S.Requested)]);
+    except on ERuneProtocolError do Writeln('protocol_error=1') end;
+  finally rune_host_destroy(H) end;
+end;
+procedure ProbeTheme(const P:string;IsLegacy:Boolean);
+var H:PRuneHost; A,B,C:Cardinal; State:TRuneThemeState; Code:Integer;
+begin
+  if P<>'' then LoadBridgeLib(P);
+  Writeln('theme_supported=',Ord(RuneBridgeSupportsTheme));
+  if IsLegacy then begin
+    if RuneBridgeSupportsTheme then raise Exception.Create('Incomplete theme pair published');
+    A:=12; B:=34; C:=56;
+    Code:=rune_bridge_set_theme_v1(nil,1);
+    if (Code<>RUNE_THEME_UNAVAILABLE) or
+       (rune_bridge_get_theme_v1(nil,@A,@B,@C)<>Code) or
+       (A<>12) or (B<>34) or (C<>56) then raise Exception.Create('Partial theme pair exposed');
+    try SetRuneTheme(nil,rtmLight); raise Exception.Create('Old setter silently succeeded')
+    except on E:ERuneThemeUnavailableError do
+      if E.Status<>RUNE_THEME_UNAVAILABLE then raise Exception.Create('Wrong theme status') end;
+    try State:=GetRuneTheme(nil); raise Exception.CreateFmt('Old getter fabricated policy %d',[Ord(State.Requested)])
+    except on E:ERuneThemeUnavailableError do
+      if E.Status<>RUNE_THEME_UNAVAILABLE then raise Exception.Create('Wrong theme status') end;
+  end else begin
+    if not RuneBridgeSupportsTheme then raise Exception.Create('Current theme pair unavailable');
+    H:=rune_host_create(nil,nil);
+    if H=nil then raise Exception.Create('Host nil');
+    try
+      State:=GetRuneTheme(H);
+      if State.Requested<>rtmSystem then raise Exception.Create('Not System by default');
+      SetRuneTheme(H,rtmLight); State:=GetRuneTheme(H);
+      if (State.Requested<>rtmLight) or (State.Effective<>retLight) or (State.Source<>rtsExplicit)
+        then raise Exception.Create('Explicit light not observed');
+      SetRuneTheme(H,rtmDark); State:=GetRuneTheme(H);
+      if (State.Requested<>rtmDark) or (State.Effective<>retDark) or (State.Source<>rtsExplicit)
+        then raise Exception.Create('Explicit dark not observed');
+      SetRuneTheme(H,rtmSystem); Code:=rune_bridge_get_theme_v1(H,@A,@B,@C);
+      CheckRune('get System',Code);
+      if (A<>0) or (B<1) or (B>2) or (C<1) or (C>2) or ((C=2) and (B<>2)) then
+        raise Exception.Create('System/fallback source invalid');
+    finally rune_host_destroy(H) end;
+  end;
+  Writeln('theme_status=',Code);
+end;
 procedure ProbeLayout(const P:string;IsLegacy:Boolean);
 var H:PRuneHost;Before:string;RC:Integer;Patch:UTF8String;
 begin
@@ -178,6 +229,9 @@ begin
     else if M='mix' then Mix(P,Arg(3))
     else if M='layout-current' then ProbeLayout(P,False)
     else if M='layout-legacy' then ProbeLayout(P,True)
+    else if M='theme-malformed' then ProbeMalformedTheme(P)
+    else if M='theme-current' then ProbeTheme(P,False)
+    else if M='theme-legacy' then ProbeTheme(P,True)
     else if M='ribbon-current' then ProbeRibbon(P,False)
     else if M='ribbon-legacy' then ProbeRibbon(P,True)
     else if M='static' then RealCall

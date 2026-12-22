@@ -15,14 +15,14 @@ if(-not $stage.StartsWith($target,[StringComparison]::OrdinalIgnoreCase) -or
 if(@(Get-ChildItem -LiteralPath $stage -Recurse -Force -Attributes ReparsePoint).Count){throw 'Stage contains a filesystem link.'}
 $names=@('RuneGuiDemo.exe','RuneHeadlessDemo.exe','RuneRenderStress.exe','RuneRenderStressRust.exe',
     'RuneCompareFmx.exe','RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','MfcRibbonToRibbonX.exe')
+    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','MfcRibbonToRibbonX.exe')
 if(@(Get-Process -Name ($names|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_)}) -ErrorAction SilentlyContinue).Count){
     throw 'Close the Rune demo applications before installation.'
 }
 foreach($name in $names+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
     if(-not(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Stage missing $name"}
 }
-foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','MfcRibbonToRibbonX')){
+foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','MfcRibbonToRibbonX')){
     Assert-RuneDelphiManifest (Join-Path $stage "$name.exe")
 }
 Assert-RuneBridgeVersion $root (Join-Path $stage 'rune_bridge.dll')

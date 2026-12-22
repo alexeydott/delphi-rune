@@ -8,7 +8,7 @@ use crate::{host::ViewStamp, UiNode};
 use rune::{el, El};
 use rune_kit_core::shell::{SplitAxis, SplitPane, TabItem, TabOrientation, TabStrip};
 use rune_kit_core::{
-    Cell, Collapsible, Kit, SortDir, Table, TableColumn, TableState, Tree, TreeModel,
+    Cell, Collapsible, SortDir, Table, TableColumn, TableState, Tree, TreeModel,
 };
 use std::borrow::Cow;
 #[path = "gui_editable_grid.rs"]
@@ -33,7 +33,6 @@ pub(super) struct Cache {
     dead_tree: TreeModel<String>,
     dead_table: TableState,
     dead_grid: GridEditState,
-    pub(super) kit: Kit,
 }
 impl Default for Cache {
     fn default() -> Self {
@@ -43,7 +42,6 @@ impl Default for Cache {
             dead_tree: TreeModel::new(),
             dead_table: TableState::new(),
             dead_grid: GridEditState::new(),
-            kit: Kit::neutral(true),
         }
     }
 }
@@ -224,7 +222,7 @@ pub(super) fn control(
     if spec.empty_view {
         return frame;
     }
-    let kit = &s.nav.kit;
+    let kit = s.theme.kit();
     let stamp = s.snapshot.stamp;
     let name = &n.name;
     let key = view::node_key(stamp, name);

@@ -54,6 +54,7 @@ fn rune_routes_visible_drops_shortcuts_and_filters_typing_and_key_repeat() {
     let snapshot = client.snapshot(None).unwrap().unwrap();
     let marker_key = view::node_key(snapshot.stamp, "marker");
     let mut state = WindowState {
+                theme: crate::theme::WindowTheme::preview(true),
         #[cfg(all(feature = "bench-telemetry", windows))]
         trace: None,
         #[cfg(all(feature = "bench-telemetry", windows))]

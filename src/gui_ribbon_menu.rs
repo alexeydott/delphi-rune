@@ -127,7 +127,7 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
     }
     let icon_source = super::symbol_source(doc, c);
     if icon_source.icon.is_some() {
-        if let Some(lead) = super::command_symbol(icon_source, 16., Color::srgb(ICON)) {
+        if let Some(lead) = super::command_symbol(icon_source, 16., Color::srgb(p.palette.icon)) {
             entry = entry.lead(lead);
         }
     } else if let Some(i) = glyph(icon_source) {
@@ -309,7 +309,7 @@ pub(super) fn trigger(
         }
     }
     let at = layers.len();
-    let trigger = menu.build(&p.s.nav.kit, layers).size(w, h);
+    let trigger = menu.build(p.s.theme.kit(), layers).size(w, h);
     if let Some(g) = gate.as_ref().filter(|_| before.is_some_and(|p| p.keytips)) {
         for surface in &mut layers[at..] {
             let o = owner.clone();

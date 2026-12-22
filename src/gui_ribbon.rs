@@ -2,7 +2,7 @@
 //! document. Only transient keyboard/menu state lives on the window thread.
 use super::{geometry::Placed, view::node_key, ViewStamp, WindowState};
 use crate::ribbon::{RibbonControl as Control, RibbonKind as Kind, RibbonModel as Model};
-use crate::UiNode;
+use crate::{theme::Palette, UiNode};
 use rune::{el, icon, text, Color, Cursor, El, Icon, Key, KeyEvent, Tx};
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -18,6 +18,9 @@ mod menu;
 #[cfg(test)]
 #[path = "gui_ribbon_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "gui_ribbon_theme_tests.rs"]
+mod theme_tests;
 
 #[derive(Clone)]
 struct Owner {
@@ -196,20 +199,6 @@ fn title(c: &Control) -> &str {
         &c.label
     }
 }
-const FG: u32 = 0xf3f6fa;
-const PANEL: u32 = 0x202936;
-const TAB_PANEL: u32 = 0x192331;
-const EDGE: u32 = 0x425062;
-const FIELD: u32 = 0x253241;
-const MUTED: u32 = 0xb9c6d6;
-const FOCUS: u32 = 0x81b6ff;
-const ICON: u32 = 0xb9d8fa;
-const HOVER: u32 = 0x374b61;
-const PRESS: u32 = 0x405e7a;
-const SELECT: u32 = 0x304d6c;
-fn ink() -> Color {
-    Color::srgb(FG)
-}
 #[path = "gui_ribbon_icons.rs"]
 mod icons;
 use icons::{command_symbol, glyph, has_icon, identifiable, symbol_source};
@@ -245,19 +234,21 @@ fn visible<'a>(m: &'a Model, ids: &'a [String]) -> impl Iterator<Item = &'a Cont
 fn separator(c: &Control) -> bool {
     matches!(c.kind, Kind::Separator | Kind::MenuSeparator)
 }
-fn tip_badge(id: &str, w: f32) -> El {
+fn tip_badge(id: &str, w: f32, t: &Palette) -> El {
     el().absolute(1., 1.)
         .size((id.chars().count() as f32 * 8. + 6.).min(w.max(1.)), 14.)
         .radius(3.)
-        .fill(Color::srgb(0xf9cb72))
+        .fill(Color::srgb(t.keytip))
         .center()
         .child(
             text(id)
                 .font(rune::TextStyle::new(10., 600.))
-                .color(Color::srgb(0x162030)),
+                .color(Color::srgb(t.keytip_ink)),
         )
 }
 struct Paint<'a> {
+    palette: &'static Palette,
+    normal_ink: Color,
     s: &'a WindowState,
     m: &'a Model,
     o: Owner,
@@ -277,6 +268,7 @@ impl Paint<'_> {
         enabled: bool,
     ) -> El {
         use rune_kit_core::glyphs as gl;
+        let t = self.palette;
         let checked = c.kind == Kind::ToggleButton && c.pressed;
         let active = c.kind == Kind::Tab && self.m.active_tab.as_deref() == Some(c.id.as_str());
         let open = self
@@ -300,9 +292,9 @@ impl Paint<'_> {
             .clip_rounded(2.)
             .radius(2.)
             .fill(if checked || open {
-                Color::srgb(SELECT)
+                Color::srgb(t.selected)
             } else if list_field {
-                Color::srgb(FIELD)
+                Color::srgb(t.field)
             } else {
                 Color::TRANSPARENT
             })
@@ -310,7 +302,7 @@ impl Paint<'_> {
             .label(title(c))
             .focusable(enabled)
             .disabled(!enabled)
-            .focus_ring(2., 0., Color::srgb(FOCUS));
+            .focus_ring(2., 0., Color::srgb(t.focus));
         // Only reveal a tool tip when it adds information. Rune uses the real
         // shaped label (not a character-width estimate) to decide truncation.
         b = if matches!(face, Face::Arrow | Face::Icon)
@@ -328,7 +320,7 @@ impl Paint<'_> {
             }
         }
         if list_field {
-            b = b.border(1., Color::srgb(EDGE));
+            b = b.border(1., Color::srgb(t.edge));
         }
         if c.kind == Kind::Tab {
             b = b.a11y_selected(active).focus_selected(active);
@@ -344,13 +336,13 @@ impl Paint<'_> {
             b = b
                 .cursor(Cursor::Pointer)
                 .press_on_return()
-                .hover_fill(Color::srgb(HOVER))
-                .press_fill(Color::srgb(PRESS));
+                .hover_fill(Color::srgb(t.hover))
+                .press_fill(Color::srgb(t.press));
         }
         let fg = if (checked || open) && enabled {
-            Color::srgb(0xe4f0ff)
+            Color::srgb(t.selected_ink)
         } else {
-            ink()
+            self.normal_ink
         };
         let text_box = |msg: &str,
                         x: f32,
@@ -378,7 +370,7 @@ impl Paint<'_> {
                 .absolute((cx - sz / 2.).max(0.), (cy - sz / 2.).max(0.))
         };
         let arrow =
-            |cx: f32, cy: f32| icon_box(&gl::CHEVRON_DOWN, 12., cx, cy, Color::srgb(0xc8d4e4));
+            |cx: f32, cy: f32| icon_box(&gl::CHEVRON_DOWN, 12., cx, cy, Color::srgb(t.icon));
         let display = if face == Face::Tab { title(c) } else { caption };
         match face {
             Face::Tab => {
@@ -397,7 +389,7 @@ impl Paint<'_> {
                     b = b.child(
                         el().absolute(7., (h - 2.).max(0.))
                             .size((w - 14.).max(1.), 2.)
-                            .fill(Color::srgb(FOCUS)),
+                            .fill(Color::srgb(t.focus)),
                     );
                 }
             }
@@ -421,14 +413,14 @@ impl Paint<'_> {
                 if roomy {
                     let source = symbol_source(self.m, c);
                     let symbol =
-                        command_symbol(source, sz, Color::srgb(ICON)).unwrap_or_else(|| {
+                        command_symbol(source, sz, Color::srgb(t.icon)).unwrap_or_else(|| {
                             let fallback = match c.kind {
                                 Kind::Group => &gl::FOLDER,
                                 Kind::Menu | Kind::DropDown => &gl::FOLDER_OPEN,
                                 Kind::ToggleButton if checked => &gl::CHECK,
                                 _ => &gl::FILE,
                             };
-                            icon(fallback, sz).color(Color::srgb(ICON))
+                            icon(fallback, sz).color(Color::srgb(t.icon))
                         });
                     b = b.child(
                         symbol
@@ -470,7 +462,7 @@ impl Paint<'_> {
             }
             Face::Icon => {
                 let src = symbol_source(self.m, c);
-                if let Some(pic) = command_symbol(src, 16., Color::srgb(ICON)) {
+                if let Some(pic) = command_symbol(src, 16., Color::srgb(t.icon)) {
                     let iw = if menu { w - 14. } else { w };
                     b = b.child(
                         pic.absolute((iw - 16.).max(0.) / 2., (h - 16.).max(0.) / 2.)
@@ -483,7 +475,8 @@ impl Paint<'_> {
             }
             Face::Normal => {
                 let mut x = 6.;
-                if let Some(pic) = command_symbol(symbol_source(self.m, c), 16., Color::srgb(ICON))
+                if let Some(pic) =
+                    command_symbol(symbol_source(self.m, c), 16., Color::srgb(t.icon))
                 {
                     b = b.child(
                         pic.absolute(x, (h - 16.).max(0.) / 2.)
@@ -492,9 +485,9 @@ impl Paint<'_> {
                     x += 21.;
                 } else if c.kind == Kind::ToggleButton {
                     let mark = if checked {
-                        Color::srgb(0x9ccbff)
+                        Color::srgb(t.focus)
                     } else {
-                        Color::srgb(0x8998aa)
+                        Color::srgb(t.edge)
                     };
                     let mut box_el = el()
                         .absolute(x, (h - 13.).max(0.) / 2.)
@@ -503,8 +496,8 @@ impl Paint<'_> {
                         .border(1., mark);
                     if checked {
                         box_el = box_el
-                            .fill(Color::srgb(0x386abd))
-                            .child(icon(&gl::CHECK_SMALL, 12.).color(Color::WHITE));
+                            .fill(Color::srgb(t.button))
+                            .child(icon(&gl::CHECK_SMALL, 12.).color(Color::srgb(t.button_ink)));
                     }
                     b = b.child(box_el);
                     x += 18.;
@@ -528,18 +521,19 @@ impl Paint<'_> {
         }
         if self.tips.is_some_and(|mode| mode.scope == scope) {
             if let Some(code) = self.badges.get(c.id.as_str()) {
-                b = b.child(tip_badge(code, w));
+                b = b.child(tip_badge(code, w, t));
             }
         }
         b
     }
     fn cmd(&self, c: &Control, w: f32, h: f32, face: Face, layers: &mut Vec<El>) -> El {
+        let t = self.palette;
         let en = self.enabled && self.m.effectively_enabled(&c.id);
         if separator(c) {
             return el().size(w, h).child(
                 el().absolute((w / 2.).floor(), 2.)
                     .size(1., (h - 4.).max(0.))
-                    .fill(Color::srgb(EDGE)),
+                    .fill(Color::srgb(t.edge)),
             );
         }
         if c.kind == Kind::SplitButton {
@@ -605,13 +599,13 @@ impl Paint<'_> {
                     btn.child(
                         el().absolute(4., 0.)
                             .size((aw - 8.).max(0.), 1.)
-                            .fill(Color::srgb(EDGE)),
+                            .fill(Color::srgb(t.edge)),
                     )
                 } else {
                     btn.child(
                         el().absolute(0., 3.)
                             .size(1., (ah - 6.).max(0.))
-                            .fill(Color::srgb(EDGE)),
+                            .fill(Color::srgb(t.edge)),
                     )
                 };
                 out = out.child(menu::trigger(self, m, btn, aw, ah, en, layers).absolute(ax, ay));
@@ -649,6 +643,13 @@ pub(super) fn control(
     enabled: bool,
     layers: &mut Vec<El>,
 ) -> El {
+    let t = s.theme.palette();
+    // Even an unbound or temporarily tiny mount is a Ribbon surface. The generic
+    // unknown-kind fallback is black; it must not leak through in Light mode.
+    let frame = frame.fill(t.authored(
+        n.model.fill.as_deref(),
+        Color::srgb(t.panel),
+    ));
     let Some(m) = n.model.ribbon.as_deref() else {
         return frame;
     };
@@ -659,7 +660,7 @@ pub(super) fn control(
     // Use the identical Kit strip as scroll_chrome. At microscopic heights
     // prefer an operable tab row with wheel/arrow navigation to overlapping
     // a scrollbar on top of a button. No global Alt/F10 binding without tabs.
-    let strip = rune_kit_core::ScrollBarStyle::windows(&s.nav.kit)
+    let strip = rune_kit_core::ScrollBarStyle::windows(s.theme.kit())
         .horizontal()
         .strip();
     let header_scroll = header_span > w && h >= 22. + strip;
@@ -698,6 +699,11 @@ pub(super) fn control(
         &command_hints
     };
     let p = Paint {
+        palette: t,
+        normal_ink: t.authored(
+            n.model.text_color.as_deref(),
+            Color::srgb(t.ink),
+        ),
         s,
         m,
         o: o.clone(),
@@ -717,11 +723,11 @@ pub(super) fn control(
     let mut headers = el()
         .role("tablist")
         .label("Ribbon tabs")
-        .fill(Color::srgb(TAB_PANEL))
+        .fill(Color::srgb(t.tab))
         .child(
             el().absolute(0., (header_hit - 1.).max(0.))
                 .size(w.max(header_span), 1.)
-                .fill(Color::srgb(EDGE)),
+                .fill(Color::srgb(t.edge)),
         );
     for tab in tab_iter() {
         let tw = tab_width(tab);
@@ -750,7 +756,7 @@ pub(super) fn control(
             .clip_rounded(0.)
             .child(body.size(span.max(w), hh).min_w(span.max(w)));
         if show_chrome {
-            super::view::scroll_chrome(sc, Some("x"), &s.nav.kit, enabled)
+            super::view::scroll_chrome(sc, Some("x"), s.theme.kit(), enabled)
         } else {
             sc
         }
@@ -760,7 +766,6 @@ pub(super) fn control(
         .role("toolbar")
         .label("Ribbon")
         .clip_rounded(0.)
-        .fill(Color::srgb(PANEL))
         .child(
             viewport(
                 o.key("header", ""),
@@ -788,14 +793,14 @@ pub(super) fn control(
                 text(empty)
                     .role("note")
                     .font(rune::TextStyle::new(12., 400.))
-                    .color(Color::srgb(MUTED))
+                    .color(Color::srgb(t.muted))
                     .absolute(9., 3.)
                     .size((w - 18.).max(0.), 22.)
                     .align_y(rune::Align::Center)
                     .truncate(),
             );
         }
-        for (g, t, gw) in groups {
+        for (g, tier, gw) in groups {
             let cap_y = TOP + deck.height + 1.;
             let max_group_h = if deck.rows == 0 {
                 body_hit
@@ -803,7 +808,7 @@ pub(super) fn control(
                 cap_y + CAPTION
             };
             let gh = body_hit.min(max_group_h).max(0.);
-            if t == Tier::Collapsed {
+            if tier == Tier::Collapsed {
                 body = body.child(
                     p.cmd(
                         g,
@@ -823,7 +828,7 @@ pub(super) fn control(
                     .role("group")
                     .label(title(g));
                 // Consume exactly the measured plan, including separators and partially filled columns.
-                pack(m, g, t, deck, |slot| {
+                pack(m, g, tier, deck, |slot| {
                     group.push_child(
                         p.cmd(slot.c, slot.w, slot.h, slot.face, layers)
                             .absolute(slot.x, slot.y),
@@ -834,7 +839,7 @@ pub(super) fn control(
                     text(title(g))
                         .key(o.key("caption", &g.id))
                         .font(rune::TextStyle::new(11., 400.))
-                        .color(Color::srgb(MUTED))
+                        .color(Color::srgb(t.muted))
                         .truncate()
                         .align(rune::Align::Center)
                         .align_y(rune::Align::Center)
@@ -846,7 +851,7 @@ pub(super) fn control(
             body = body.child(
                 el().absolute((gx + gw - 1.).max(0.), TOP + 2.)
                     .size(1., (gh - TOP - 7.).max(0.))
-                    .fill(Color::srgb(EDGE)),
+                    .fill(Color::srgb(t.edge)),
             );
             gx += gw + GROUP_GAP;
         }

@@ -647,6 +647,8 @@ fn worker_drops_waiters_and_fresh_host_works_after_a_test_only_internal_failure(
 #[test]
 fn replacing_a_scrolled_list_with_fewer_rows_paints_its_remaining_content() {
     let h = Harness::new();
+    // Compare scroll snapshots, not the initial asynchronous Linux desktop answer.
+    assert_eq!(unsafe { rune_bridge_set_theme_v1(h.host, 2) }, OK);
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("list.png");
     let new_rows = vec![Row {

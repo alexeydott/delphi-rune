@@ -6,7 +6,7 @@ procedure RunAnimationBridge;
 
 implementation
 uses System.SysUtils, System.Classes, System.IOUtils, Winapi.Windows, Winapi.Messages,
-  RuneBridge, RuneErrors, RuneAnimationBridgeTrace, RuneDemoRenderMode;
+  RuneBridge, RuneTheme, RuneErrors, RuneAnimationBridgeTrace, RuneDemoRenderMode;
 
 const BaseTitle='Rune Animation - Bridge';
 type
@@ -443,6 +443,8 @@ begin
   BeginT:=AnimationClock;
   H:=rune_host_create(@FromRune,Self);if H=nil then raise EInvalidOpException.Create('Rune host creation failed');
   try
+    // Match the native and FMX workload. Older bridge libraries were dark-only.
+    if RuneBridgeSupportsTheme then SetRuneTheme(H,rtmDark);
     P:=Scene(O.Grid,O.Path<>''); CheckRune('load animation scene',rune_bridge_load_tree(H,PAnsiChar(P))); P:='';
     BindTargets(O.Count);T.Build(BeginT,AnimationClock);
     ArmMeter;
