@@ -147,7 +147,8 @@ def test(bridge):
                 and [r["id"] for r in c["groups"]]==["warm","cold"]
                 and [r["group_id"] for r in c["entries"]]==["warm","warm","warm","cold"]
                 and c["entries"][0]["color"]=="#E22032" and not c["entries"][1]["visible"]
-                and not c["entries"][2]["enabled"] and c["automatic_color"]=="#0D173B",
+                and not c["entries"][2]["enabled"] and c["automatic_color"]=="#0D173B"
+                and c["automatic_tooltip"]=="Use design ink",
                 "swatch identity, RGB, hidden/disabled or automatic state lost")
         require(g["selected_id"]=="tile_red" and g["inline"] and not g["default_command"]
                 and g["resource_ref"]=="sample:bitmap-no-bytes"
@@ -198,6 +199,28 @@ def test(bridge):
         ok(patch(dict(controls=[dict(id="start",visible=False)])),"withdraw last eligible File page")
         require(not state()["backstage"]["open"] and state()["backstage"]["active_page"] is None,
                 "no-page state left a modal Backstage trap")
+
+        asset_before=state()
+        stable_tiles=collection(asset_before,"preview")["entries"]
+        replaced=[dict(row) for row in stable_tiles]
+        replaced[0]["icon"]={"kind":"png","png":GREEN.hex().upper()}
+        update=dict(controls=[dict(id="preview",collection=dict(entries=replaced))])
+        ok(patch(update),"replace one real gallery asset through the owner")
+        asset_after=state()
+        committed_tiles=collection(asset_after,"preview")["entries"]
+        require(asset_after["revision"]==asset_before["revision"]+1
+                and committed_tiles[0]==dict(stable_tiles[0],icon={"kind":"png","png":GREEN.hex()})
+                and committed_tiles[1:]==stable_tiles[1:]
+                and collection(asset_after,"preview")["selected_id"]=="tile_blue",
+                "owner asset replacement changed a stable identity, another asset, or selection")
+        ok(patch(update),"same canonical asset and entries")
+        require(state()==asset_after,"same uppercase image source published a second revision")
+        for reason,png in (("invalid PNG data in owner asset replacement","0001"),
+                           ("valid oversized PNG in owner asset replacement",bitmap((10,20,30,255),257,1).hex())):
+            corrupt=[dict(row) for row in committed_tiles]
+            corrupt[0]["icon"]={"kind":"png","png":png}
+            refuse(reason,dict(controls=[dict(id="save",label="Do not partially publish"),
+                                         dict(id="preview",collection=dict(entries=corrupt))]))
 
         reject=[
             ("force open an empty Backstage",dict(backstage=dict(open=True))),
@@ -257,7 +280,7 @@ def test(bridge):
         bridge.destroy(h)
     require(not notices,f"silent owner path unexpectedly generated callback(s): {notices!r}")
     return {"ok":True,"library_sha256":bridge.sha256,"refusals":refusals,
-            "fixture_sha256":sha(XML),"rgba_asset_sha256":{"red":sha(RED),"blue":sha(BLUE)},
+            "fixture_sha256":sha(XML),"rgba_asset_sha256":{"red":sha(RED),"blue":sha(BLUE),"green_replacement":sha(GREEN)},
             "owner_echo_count":len(notices),"scope":"Public exact C ABI with actual small embedded PNG input; not keyboard, displayed pixels, decode count or OS IME."}
 
 

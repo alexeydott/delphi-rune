@@ -333,6 +333,10 @@ def main():
                 "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_editors_wave2.py",
                 "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_surfaces_wave3.py",
+                "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_studio_sample.py",
+                "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
             package(args.out.resolve(), lib, version, target, toolchain)

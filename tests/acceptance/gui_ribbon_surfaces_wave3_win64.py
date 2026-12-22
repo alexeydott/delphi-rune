@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import ctypes as C
+import ctypes.wintypes as W
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -13,7 +15,7 @@ import theme_native_win64 as snapshots
 from atlas_content_theme_win64 import box_in_client
 from gui_ribbon_controls_win64 import events, gallery_appearance, verify_owned_module_after_launch
 from gui_ribbon_editors_wave2_win64 import GUI,TITLE,TTF_SHA,digest,native_ime_inventory
-from isolated_win32 import TestDesktop
+from isolated_win32 import TestDesktop,api,check_os
 from verify_mfc_ribbon_pascal import require
 from verify_ribbon_surfaces_wave3 import XML
 
@@ -25,8 +27,9 @@ LIST=("List",)
 ITEM=("ListItem",)
 DIALOG=("Window","Pane")
 TAB=("TabItem",)
-VK_RETURN,VK_ESCAPE=13,27
-CASES=("color","gallery","undo","qat","file","context","licensed-missing")
+VK_RETURN,VK_ESCAPE,VK_DOWN=13,27,40
+STUDIO_SHA="47bd084871b84ade1c3a8d5e2d6866ca0d427cc92980338b0430845f89e56e32"
+CASES=("color","gallery","undo","qat","file","context","licensed-missing","studio")
 
 
 def native_xml():
@@ -57,8 +60,15 @@ def roles(r):
     return r["role"].rsplit(".",1)[-1]
 
 
+def has_role(row,kinds):
+    # Win UIA maps both GridCell and Row to DataItem, sometimes repeating the
+    # only cell's accessible name on the Row. A real selectable cell provides
+    # SelectionItem.IsSelected, even when it is currently disabled.
+    return roles(row) in kinds and (kinds!=GRID_CELL or row["selected"] is not None)
+
+
 def shown(g,kinds,name):
-    return [r for r in g.rows() if roles(r) in kinds and r["name"]==name and r["box"] and not r["offscreen"]]
+    return [r for r in g.rows() if has_role(r,kinds) and r["name"]==name and r["box"] and not r["offscreen"]]
 
 
 def inside(row,parent):
@@ -74,7 +84,7 @@ def scoped(g,kinds,name,parentk,parentname,count=1):
         require(len(matching)<=1, f"ambiguous native surface {parentname!r}")
         if not matching:
             return None
-        found=[r for r in rows if roles(r) in kinds and r["name"]==name and inside(r,matching[0])]
+        found=[r for r in rows if has_role(r,kinds) and r["name"]==name and inside(r,matching[0])]
         require(len(found)<=count,f"too many native {name} rows: {found!r}")
         return sorted(found,key=lambda r:(round(r["box"][1]),r["box"][0])) if len(found)==count else None
     result=ng.await_observed(f"{parentname} has {count} typed {name} cells",matching,5)
@@ -86,7 +96,7 @@ def single_event(g,at,ident,event,**expected):
         hits=[r for r in events(g.path,at,ident,event) if all(r.get(k)==v for k,v in expected.items())]
         return hits[0] if hits else None
     e=ng.await_observed(f"actual {event} {ident} {expected}",exact,6)
-    require(e.get("snapshot_revision")==e.get("revision") if event!="context_toggle" else True,
+    require(e.get("snapshot_revision")==e.get("revision") if event not in {"context_toggle","studio_ink","studio_undo","studio_context"} else True,
             f"{ident} callback preceded owner-visible publication: {e!r}")
     time.sleep(.15)
     matching=[r for r in events(g.path,at,ident,event) if all(r.get(k)==v for k,v in expected.items())]
@@ -95,6 +105,30 @@ def single_event(g,at,ident,event,**expected):
         semantic=[r for r in events(g.path,at) if r["event"] in ("ribbon_change","ribbon_action","ribbon_navigation")]
         require(semantic==[e], f"one action unexpectedly published another mutation: {semantic!r}")
     return e
+
+
+@contextmanager
+def owned_keyboard(g):
+    """Focus only the original owned top-level HWND on the inactive test desktop."""
+    d=g.d
+    d.check_target()
+    user=C.WinDLL("user32",use_last_error=True)
+    attach=api(user,"AttachThreadInput",W.BOOL,W.DWORD,W.DWORD,W.BOOL)
+    focus=api(user,"SetFocus",W.HWND,W.HWND)
+    activate=api(user,"SetActiveWindow",W.HWND,W.HWND)
+    focused=api(user,"GetFocus",W.HWND)
+    pid=W.DWORD()
+    target=d.win.pid(d.hwnd,C.byref(pid))
+    thread=d.win.desktop.get_thread()
+    require(bool(target) and pid.value==d.process.pid and target!=thread,"keyboard target is not the owned gallery")
+    check_os(attach(thread,target,True),"Attach only the owned gallery input queue")
+    try:
+        activate(d.hwnd)
+        focus(d.hwnd)
+        require(focused()==d.hwnd,"private test window did not receive keyboard focus")
+        yield
+    finally:
+        check_os(attach(thread,target,False),"Detach only the owned gallery input queue")
 
 
 def hover(g,row):
@@ -188,7 +222,9 @@ def gallery(g,rec):
     g.d.stable_frame((0,90,w-2,156),"02-real-narrow-after-gallery-commit")
     if not shown(g,BUTTON,"Templates"):
         g.click(g.control(BUTTON,"Format"))
-    g.click(g.control(BUTTON,"Templates"))
+        g.click(g.control(("MenuItem",),"Templates"))
+    else:
+        g.click(g.control(BUTTON,"Templates"))
     g.control(GRID,"Templates")
     g.capture("03-real-narrow-gallery-grid")
     nosave=g.mark()
@@ -220,15 +256,20 @@ def undo(g,rec):
     g.quiet(unroll)
     hidden(g,LIST,"Undo history")
     g.click(g.control(BUTTON,"Options for Undo history"))
-    second=scoped(g,ITEM,"Second",LIST,"Undo history")
+    scoped(g,ITEM,"Second",LIST,"Undo history")
     do=g.mark()
-    g.click(second)
+    g.d.key(VK_DOWN)
+    keyboard=single_event(g,do,"undo","ribbon_preview",phase="preview",undo_ids=["undo_a","undo_b"],count=2)
+    g.quiet(do)
+    do=g.mark()
+    g.d.key(VK_RETURN)
     done=single_event(g,do,"undo","ribbon_action",phase="commit",undo_ids=["undo_a","undo_b"],count=2)
     g.click(g.control(BUTTON,"Options for Undo history"))
     scoped(g,ITEM,"Newest",LIST,"Undo history")
     scoped(g,ITEM,"Second",LIST,"Undo history")  # owner history did not auto-delete its first two entries
     g.d.key(VK_ESCAPE)
-    rec.update(primary=one,preview=preview,cancel=canceled,commit=done,owner_history_retained=True)
+    rec.update(primary=one,preview=preview,cancel=canceled,keyboard_preview=keyboard,
+               keyboard_commit=done,owner_history_retained=True)
 
 
 def qat(g,rec):
@@ -351,6 +392,69 @@ def licensed_missing(g,rec):
     rec["actual_themes"]=gallery_appearance(g.d.win.desktop,g.d,g.base,g.path)
 
 
+def studio(g,rec):
+    """The shipped sample itself, with real Delphi document state, not the QA hook."""
+    g.control(("Text",),"Cover proof at (24, 12)")
+    g.capture("01-studio-proof-before")
+    at=g.mark()
+    g.click(scoped(g,BUTTON,"Save preview",("ToolBar",),"Studio Quick Access"))
+    rec["safe_demo_save"]=single_event(g,at,"surface_save","ribbon_action",source="qat",
+                                       source_id="surface_pin_save",callback="ReportDemoSave",tag="demo-only")
+
+    g.click(g.control(BUTTON,"Options for Ink"))
+    choice=scoped(g,GRID_CELL,"Use studio ink #8E3B63",GRID,"Ink")
+    at=g.mark()
+    g.click(choice)
+    request=single_event(g,at,"surface_ink","ribbon_action",action="other_color",phase="request",
+                         color=None,snapshot_color="#346B83")
+    ink=single_event(g,at,None,"studio_ink",source_id="surface_ink",ink="#8E3B63",
+                     source_revision=request["revision"],revision=request["revision"]+1,
+                     previous_undo_count=3,undo_count=3)
+    rec["other_with_owner_ink"]=[request,ink]
+    hidden(g,GRID,"Ink")
+
+    g.click(g.control(BUTTON,"Options for Undo edits"))
+    choice=scoped(g,ITEM,"Rename to Cover proof",LIST,"Undo edits")
+    at=g.mark()
+    g.click(choice)
+    undo_event=single_event(g,at,"surface_undo","ribbon_action",phase="commit",count=2,
+                            undo_ids=["surface_move","surface_rename"])
+    undone=single_event(g,at,None,"studio_undo",source_id="surface_undo",
+                        source_revision=undo_event["revision"],revision=undo_event["revision"]+1,
+                        old_document="Cover proof at (24, 12)",document="Untitled at (0, 0)",
+                        previous_undo_count=3,undo_count=1)
+    g.control(("Text",),"Untitled at (0, 0)")
+    g.capture("02-studio-undo-actually-reverted-document")
+
+    at=g.mark()
+    g.click(g.control(BUTTON,"Undo latest: Undo edits"))
+    last_event=single_event(g,at,"surface_undo","ribbon_action",phase="commit",action="apply_current",
+                            count=1,undo_ids=["surface_create"])
+    exhausted=single_event(g,at,None,"studio_undo",source_id="surface_undo",
+                           source_revision=last_event["revision"],revision=last_event["revision"]+1,
+                           old_document="Untitled at (0, 0)",document="Blank document",
+                           previous_undo_count=1,undo_count=0)
+    require(not g.control(BUTTON,"Undo latest: Undo edits")["enabled"],"blank Studio document still offers primary Undo")
+    g.control(("Text",),"Blank document")
+    rec["actual_owner_history"]=[undo_event,undone,last_event,exhausted]
+
+    at=g.mark()
+    g.click(g.control(BUTTON,"Show picture tools"))
+    show=single_event(g,at,"surface_show_picture","ribbon_action",callback="TogglePictureTools")
+    context=single_event(g,at,None,"studio_context",source_id="surface_show_picture",context_visible=True,
+                         source_revision=show["revision"],revision=show["revision"]+1,active_tab="surface_picture")
+    capture=g.control(TAB,"Picture")
+    require(capture["enabled"],"the shipped sample did not turn on its Picture tools tab")
+    g.capture("03-studio-actual-picture-tab")
+    at=g.mark()
+    g.click(g.control(BUTTON,"Close picture tools"))
+    hide=single_event(g,at,"surface_hide_picture","ribbon_action",callback="TogglePictureTools")
+    returned=single_event(g,at,None,"studio_context",source_id="surface_hide_picture",context_visible=False,
+                          source_revision=hide["revision"],revision=hide["revision"]+1,active_tab="surface_home")
+    hidden(g,TAB,"Picture")
+    rec["studio_owner_context"]=[context,returned]
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("gallery","bridge","samples-dir","out"):
@@ -376,18 +480,23 @@ def main():
     report=dict(ok=False,exe_sha256=exe_sha,bridge_sha256=lib_sha,fixture_sha256=digest(fixture),
                 native_ime=native_ime_inventory(),cases={})
     probes=dict(color=colors,gallery=gallery,undo=undo,qat=qat,file=backstage,context=contextual,
-                **{"licensed-missing":licensed_missing})
+                studio=studio,**{"licensed-missing":licensed_missing})
     try:
         for probe in a.cases:
             evidence=out/probe
             evidence.mkdir()
             path=evidence/"window"/"events.txt"
             args=["--samples-dir",str(a.samples_dir.resolve(strict=True)),"--trace",str(path),"--font",str(font)]
-            args.extend(["--sample","mfc-gadgets"] if probe=="licensed-missing" else ["--xml",str(fixture)])
+            samples={"licensed-missing":"mfc-gadgets","studio":"surfaces"}
+            args.extend(["--sample",samples[probe]] if probe in samples else ["--xml",str(fixture)])
             if probe=="context":
                 args.extend(["--toggle-context","photo_ctx","photo_tab"])
             record=report["cases"][probe]={"ok":False}
             try:
+                if probe=="studio":
+                    final_studio=a.samples_dir/"ribbon-sample-surfaces.xml"
+                    require(digest(final_studio)==STUDIO_SHA,"wrong shipped Studio source")
+                    record["sample_sha256"]=STUDIO_SHA
                 with TestDesktop() as desktop:
                     win=ng.WindowSystem(desktop)
                     context=win.set_dpi(C.c_void_p(-4))
@@ -400,7 +509,9 @@ def main():
                             require(not a.expect_dpi or a.expect_dpi==dpi,f"unexpected DPI {dpi}")
                             record["dpi"]=dpi
                             runner=GUI(demo,helper,evidence,path)
-                            probes[probe](runner,record)
+                            with owned_keyboard(runner):
+                                record["windows_input_focus_verified"]=True
+                                probes[probe](runner,record)
                             demo.close()
                         record["trace_sha256"]=digest(path)
                         record["ok"]=True
