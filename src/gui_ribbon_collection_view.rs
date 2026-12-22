@@ -147,18 +147,21 @@ fn tile(
             None
         }
     });
-    if let Some(color) = hue {
-        out = out
-            .description(format!("{name}: {color}"))
-            .help(format!("{name}: {color}"));
-    } else if let Some(src) = art_missing {
-        out = out.description(missing(src)).help(missing(src));
-    } else if let Some(help) = match &ch {
-        Choice::Automatic => v.automatic_tooltip.as_ref(),
-        Choice::NoColor => v.none_tooltip.as_ref(),
-        Choice::Other => v.other_tooltip.as_ref(),
+    let authored_help = match &ch {
+        Choice::Automatic => v.automatic_tooltip.as_deref(),
+        Choice::NoColor => v.none_tooltip.as_deref(),
+        Choice::Other => v.other_tooltip.as_deref(),
         _ => None,
-    } {
+    };
+    // RGB describes the actual paint independently of the author's instruction
+    // on hover. Only synthesize a Help string if the author provided none.
+    let detail = hue
+        .map(|color| format!("{name}: {color}"))
+        .or_else(|| art_missing.map(missing));
+    if let Some(description) = detail.as_deref() {
+        out = out.description(description);
+    }
+    if let Some(help) = authored_help.or(detail.as_deref()) {
         out = out.help(help);
     }
     if c.kind == Kind::UndoList || special {

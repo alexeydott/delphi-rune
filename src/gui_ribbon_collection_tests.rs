@@ -495,3 +495,31 @@ fn dirty_editor_to_inline_choice_and_keyboard_tab_leave_preserve_order_without_e
         assert_eq!(o.doc(&rt.state).unwrap().active_tab.as_deref(), Some("v"));
     });
 }
+
+#[test]
+fn automatic_ink_preserves_authored_help_and_exposes_rgb_independently() {
+    test_app(652., |rt, host, _, _| {
+        for explicit in [true, false] {
+            let attr = if explicit {
+                " automaticTooltip='Use the document ink'"
+            } else {
+                ""
+            };
+            let xml=format!("<colorPalette id='ink' label='Ink' automaticLabel='Automatic ink' automaticColor='#344957'{attr}/>");
+            let o = install(rt, host, &xml);
+            click(rt, &o.key("command", "ink"));
+            let e = element(rt, &o.key("automatic", "3:ink"));
+            assert_eq!(e.label.as_deref(), Some("Automatic ink"));
+            assert_eq!(e.description.as_deref(), Some("Automatic ink: #344957"));
+            assert_eq!(
+                e.help.as_deref(),
+                Some(if explicit {
+                    "Use the document ink"
+                } else {
+                    "Automatic ink: #344957"
+                })
+            );
+            key(rt, Key::Escape);
+        }
+    });
+}
