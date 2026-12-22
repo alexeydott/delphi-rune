@@ -62,6 +62,7 @@ type
     FFontReady: Boolean;
     FPrintEvents: Boolean;
     FTrace: THandleStream;
+    FMirrorFrom, FMirrorTo: string;
     procedure Add(const Key, Title, Theme, FileName: string; BuiltIn: Integer);
     procedure Scan(const Dir, Extra: string);
     function IndexOf(const Key: string): Integer;
@@ -84,6 +85,7 @@ type
     constructor Create(const Dir, Extra, Initial, FontFile: string; PrintEvents:Boolean);
     destructor Destroy; override;
     procedure OpenTrace(const FileName: string);
+    procedure ConfigureMirror(const SourceId,TargetId:string);
     procedure Run(const Initial: string);
     procedure SelfTest(const Initial: string);
   end;
@@ -383,6 +385,10 @@ end;
 
 function JsonTextOrNull(const S:string):string;
 begin if S='' then Result:='null' else Result:=Q(S) end;
+function JsonPresentText(Present:Boolean; const S:string):string;
+begin if Present then Result:=Q(S) else Result:='null' end;
+function JsonFontSource(Source:TRuneRibbonFontSource):string;
+begin case Source of rfsPrivate:Result:='"private"'; rfsSystem:Result:='"system"'; else Result:='null' end end;
 function JsonIntOrNull(Present:Boolean; Value:Integer):string;
 begin if Present then Result:=Number(Value) else Result:='null' end;
 procedure TGallery.TraceLine(const S:string);
@@ -401,8 +407,19 @@ begin
     ',"value":'+JsonIntOrNull(E.HasValue,E.Value)+',"phase":'+JsonTextOrNull(Phase)+
     ',"href":'+JsonTextOrNull(E.Href)+',"generation":'+string(UIntToStr(E.Generation))+
     ',"revision":'+string(UIntToStr(E.Revision))+',"callback":'+JsonTextOrNull(E.Callback)+
-    ',"tag":'+JsonTextOrNull(E.Tag)+',"snapshot_value":'+JsonIntOrNull(C.HasValue,C.Value)+
+    ',"tag":'+JsonTextOrNull(E.Tag)+',"text":'+JsonPresentText(E.HasText,E.Text)+
+    ',"font_source":'+JsonFontSource(E.FontSource)+',"snapshot_font_source":'+JsonFontSource(C.FontSource)+
+    ',"item_id":'+JsonTextOrNull(E.ItemId)+',"selected_index":'+JsonIntOrNull(E.SelectedIndex>=0,E.SelectedIndex)+
+    ',"snapshot_text":'+JsonPresentText(C.HasText,C.Text)+',"snapshot_selected_id":'+JsonTextOrNull(C.SelectedItemId)+
+    ',"snapshot_selected_index":'+JsonIntOrNull(C.SelectedIndex>=0,C.SelectedIndex)+
+    ',"snapshot_value":'+JsonIntOrNull(C.HasValue,C.Value)+
     ',"snapshot_revision":'+string(UIntToStr(S.Revision))+'}');
+end;
+procedure TGallery.ConfigureMirror(const SourceId,TargetId:string);
+begin
+  Require((FTrace<>nil) and (SourceId<>'') and (TargetId<>'') and (SourceId<>TargetId),
+    'Mirror requires a trace and two different editor IDs');
+  FMirrorFrom:=SourceId; FMirrorTo:=TargetId;
 end;
 procedure TGallery.UpdateGadgetProgress(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
 var Target:string; I:Integer; Next,Span:Int64; C:TRuneRibbonControl; After:TRuneRibbonSnapshot;
@@ -442,10 +459,23 @@ begin
   S:=FRibbon.ReadState;
   if E.Generation<>S.Generation then Exit; // late event from a previously loaded XML
   TraceEvent(E,S); Inc(FActions);
+  // Only an explicitly requested diagnostic on the caller's custom document.
+  // It demonstrates a guarded owner write during a real native commit, not a second event.
+  if (FMirrorFrom<>'') and (FSamples[FCurrent].Key='@file') and (E.Id=FMirrorFrom) and
+     (E.Phase=repCommit) and E.HasText then begin
+    C:=S.Control(FMirrorTo); Require(C.EditorKind=rekEdit,'Mirror target must be an editBox');
+    D:=Default(TRuneRibbonDelta); D.Fields:=[rrText]; D.Text:=E.Text;
+    FRibbon.UpdateAt(FMirrorTo,D,E.Version); S:=FRibbon.ReadState;
+    C:=S.Control(FMirrorTo);
+    TraceLine('RibbonOwner: {"event":"editor_mirror","id":'+Q(FMirrorTo)+',"source_id":'+Q(E.Id)+
+      ',"text":'+Q(C.Text)+',"generation":'+string(UIntToStr(S.Generation))+
+      ',"source_revision":'+string(UIntToStr(E.Revision))+',"revision":'+string(UIntToStr(S.Revision))+'}');
+  end;
   L:=Clean(E.Id,75)+' | '+Clean(E.Kind,28);
   if E.Callback<>'' then L:=L+' | callback: '+Clean(E.Callback,75);
   if E.Tag<>'' then L:=L+' | '+Clean(E.Tag,64);
   if E.HasValue then L:=L+' | value='+Number(E.Value);
+  if E.HasText then L:=L+' | text='+Clean(E.Text,90);
   if E.Href<>'' then L:=L+' | target (not opened): '+Clean(E.Href,70);
   if E.HasPressed then L:=L+' | pressed='+Flag(E.Pressed);
   if E.SelectedIndex>=0 then L:=L+' | item='+Clean(E.ItemId,52)+' (#'+Number(E.SelectedIndex)+')';
@@ -600,17 +630,23 @@ begin
   Base:=ExtractFilePath(ExpandFileName(ParamStr(0))); Sub:=PathIn(Base,'ribbon-samples');
   if DirectoryExists(Sub) or not FileExists(PathIn(Base,Prefix+Keys[0]+'.xml')) then Result:=Sub else Result:=Base;
 end;
-var G:TGallery; Dir,Initial,Extra,Arg,Value,TracePath,FontFile:string; I:Integer; Testing,GotDir,GotSample,Help,PrintEvents:Boolean;
+var G:TGallery; Dir,Initial,Extra,Arg,Value,TracePath,FontFile,MirrorFrom,MirrorTo:string; I:Integer; Testing,GotDir,GotSample,Help,PrintEvents:Boolean;
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:TRuneFpcFloatEnvironment;{$ENDIF}
 begin
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:=EnterRuneFpcFloatEnvironment; try{$ENDIF}
   Testing:=False; Help:=False; GotDir:=False; GotSample:=False; PrintEvents:=False;
   try
-    Dir:=DefaultDir; Initial:=Keys[0]; Extra:=''; TracePath:=''; FontFile:=''; I:=1;
+    Dir:=DefaultDir; Initial:=Keys[0]; Extra:=''; TracePath:=''; FontFile:=''; MirrorFrom:=''; MirrorTo:=''; I:=1;
     while I<=ParamCount do begin
       Arg:=ParamStr(I);
       if Arg='--selftest' then begin Require(not Testing,'Duplicate --selftest'); Testing:=True end
       else if Arg='--events' then PrintEvents:=True
+      else if Arg='--mirror-edit' then begin
+        Require((MirrorFrom='') and (I+2<=ParamCount),'--mirror-edit requires exactly two IDs and may be specified once');
+        MirrorFrom:=ParamStr(I+1);MirrorTo:=ParamStr(I+2);Inc(I,2);
+        Require((MirrorFrom<>'') and (MirrorTo<>'') and (MirrorFrom<>MirrorTo) and
+           (Copy(MirrorFrom,1,2)<>'--') and (Copy(MirrorTo,1,2)<>'--'),'Invalid --mirror-edit IDs');
+      end
       else if (Arg='--help') or (Arg='-h') then Help:=True
       else begin
         Require((Arg='--samples-dir') or (Arg='--sample') or (Arg='--xml') or (Arg='--trace') or (Arg='--font'),'Unknown argument: '+Arg);
@@ -624,13 +660,15 @@ begin
       end;
       Inc(I);
     end;
-    if Help then Output('RuneRibbonGallery [--sample <key> | --xml <local RibbonX>] [--samples-dir <dir>] [--font <private RuSignsFont TTF>] [--events] [--trace <new absolute path>] [--selftest]')
+    if Help then Output('RuneRibbonGallery [--sample <key> | --xml <local RibbonX>] [--samples-dir <dir>] [--font <private RuSignsFont TTF>] [--events] [--trace <new absolute path>] [--mirror-edit <source-id> <target-id>] [--selftest]')
     else begin
       Require(not (GotSample and (Extra<>'')),'Use either --sample or --xml');
+      if MirrorFrom<>'' then Require((TracePath<>'') and (Extra<>'') and not Testing,'--mirror-edit is only available with --trace and --xml in a real window');
       if Extra<>'' then Initial:='@file';
       G:=TGallery.Create(Dir,Extra,Initial,FontFile,PrintEvents);
       try
         if TracePath<>'' then G.OpenTrace(TracePath);
+        if MirrorFrom<>'' then G.ConfigureMirror(MirrorFrom,MirrorTo);
         if Testing then G.SelfTest(Initial) else G.Run(Initial)
       finally G.Free end;
     end;

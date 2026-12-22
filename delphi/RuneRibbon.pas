@@ -25,12 +25,29 @@ type
   TRuneRibbonItems = array of TRuneRibbonItem;
   /// <summary>Ordered control or tab IDs.</summary>
   TRuneRibbonIds = array of string;
+  /// <summary>A version of one Ribbon document. Both fields must match for a checked owner update.</summary>
+  TRuneRibbonVersion = record
+    Generation, Revision: UInt64;
+  end;
+  /// <summary>Editor specialization. Other Ribbon controls use rekNone.</summary>
+  TRuneRibbonEditorKind = (rekNone, rekEdit, rekCombo, rekSpin, rekFont);
+  /// <summary>Where Rune found a family, or rfsUnavailable for an absent selection.</summary>
+  TRuneRibbonFontSource = (rfsUnavailable, rfsPrivate, rfsSystem);
+  /// <summary>One canonical font family available to the model at XML import time.</summary>
+  TRuneRibbonFontFamily = record
+    Name: string;
+    Source: TRuneRibbonFontSource;
+  end;
+  /// <summary>Independent copy of the sorted private/system font catalog. Reading it never installs a font.</summary>
+  TRuneRibbonFontFamilies = array of TRuneRibbonFontFamily;
   /// <summary>Symbolic names declared in XML, never evaluated as Delphi methods by this wrapper.</summary>
   TRuneRibbonCallbacks = record
     OnAction, GetLabel, GetVisible, GetEnabled, GetPressed, GetItemCount, GetItemLabel,
       GetSelectedItemIndex: string;
     /// <summary>Slider preview route and optional numeric/indeterminate getters; empty if not declared.</summary>
     OnPreview, GetValue, GetIndeterminate: string;
+    /// <summary>Editor commit route and committed text provider; neither is called for a draft or IME preedit.</summary>
+    OnChange, GetText: string;
   end;
   /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
   TRuneRibbonIconKind = (rikNone, rikFont, rikSvg);
@@ -52,10 +69,21 @@ type
     Href, Tooltip: string;
     /// <summary>Signed 32-bit properties. Consult the corresponding Has flag before reading; zero is a valid value.</summary>
     Min, Max, Step, Value: Integer;
-    /// <summary>Slider and progress have bounds and a value; only a slider has a step.</summary>
+    /// <summary>Slider, spin and progress have bounds/value; slider and spin also have a step.</summary>
     HasMin, HasMax, HasStep, HasValue: Boolean;
     /// <summary>Progress display mode and slider zoom-button presentation respectively; false for other kinds.</summary>
     Indeterminate, ZoomButtons: Boolean;
+    /// <summary>Committed text only, not the current edit/IME draft. An empty string is valid when HasText is true.</summary>
+    Text: string;
+    HasText: Boolean;
+    /// <summary>Width in device-independent units and maximum permitted Unicode scalar count. Has flags distinguish absent properties.</summary>
+    Width, MaxLength: Integer;
+    HasWidth, HasMaxLength: Boolean;
+    /// <summary>True for an editable combo, not a way to identify another editor. Consult HasEditable before reading.</summary>
+    HasEditable, Editable: Boolean;
+    /// <summary>Font picker only. An imported missing family retains its text, has FontAvailable=false and rfsUnavailable.</summary>
+    HasFontAvailable, FontAvailable: Boolean;
+    FontSource: TRuneRibbonFontSource;
     /// <summary>Resolved custom source, or rikNone when a built-in symbol or no icon is assigned.</summary>
     Icon: TRuneRibbonIcon;
     Visible, Enabled, Pressed: Boolean;
@@ -66,6 +94,10 @@ type
     Callbacks: TRuneRibbonCallbacks;
     /// <summary>Read the native size as a typed value; an omitted size defaults to normal.</summary>
     function ButtonSize: TRuneRibbonSize;
+    /// <summary>Return the exact typed editor specialization without interpreting a caption or XML spelling.</summary>
+    function EditorKind: TRuneRibbonEditorKind;
+    /// <summary>Stable item ID for a selected dropdown/combobox item, or empty for a free-text/unselected value.</summary>
+    function SelectedItemId: string;
   end;
   /// <summary>An owned array of control descriptions; ordered children and tabs retain their XML order.</summary>
   TRuneRibbonControls = array of TRuneRibbonControl;
@@ -75,16 +107,27 @@ type
     ActiveTab: string;
     Tabs: TRuneRibbonIds;
     Controls: TRuneRibbonControls;
+    /// <summary>A model-wide font list captured at import, not an operating-system install or a live polling API.</summary>
+    FontFamilies: TRuneRibbonFontFamilies;
+    /// <summary>Capture both counters for a later UpdateAt. Do not mix tokens between Ribbon controllers.</summary>
+    function Version: TRuneRibbonVersion;
     /// <summary>Find one exact, case-sensitive control ID, or raise ERuneRibbonError.</summary>
     function Control(const Id: string): TRuneRibbonControl;
   end;
-  /// <summary>Only a slider gesture has a phase; preview is transient, commit is a single accepted change.</summary>
+  /// <summary>Only a slider emits previews. A slider or editor commit denotes one accepted user change.</summary>
   TRuneRibbonEventPhase = (repNone, repPreview, repCommit);
   /// <summary>Copied user event. A preview contains a candidate value; the committed snapshot is unchanged.</summary>
   TRuneRibbonEvent = record
     EventKind, Id, Kind, Callback, Tag, ItemId: string;
     /// <summary>Original XML callbacks as reported by a numeric event; Callback is the actual route for this occurrence.</summary>
     DeclaredAction, DeclaredPreview: string;
+    /// <summary>Original onChange name, when supplied. Callback is the actual dispatch route.</summary>
+    DeclaredChange: string;
+    /// <summary>Private/system provenance of a committed font choice. Empty font and other event kinds use rfsUnavailable.</summary>
+    FontSource: TRuneRibbonFontSource;
+    /// <summary>True even for a committed empty string. Spin events carry Value, not formatted text.</summary>
+    HasText: Boolean;
+    Text: string;
     /// <summary>Hyperlink target as inert application data; absent for other actions.</summary>
     Href: string;
     /// <summary>Preview, committed change, or no phase for ordinary actions.</summary>
@@ -97,17 +140,23 @@ type
     HasPressed, Pressed: Boolean;
     /// <summary>Zero-based selected index, or -1 when the action has no list selection.</summary>
     SelectedIndex: Integer;
+    /// <summary>Version delivered with this event; use it for an optional guarded reentrant UpdateAt.</summary>
+    function Version: TRuneRibbonVersion;
   end;
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible,
     rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue,
-    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip);
+    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
   /// <summary>Delta for a control. Empty SelectedId clears selection. Supply rrIcon or rrImage, never both. Clearing either removes any active icon.</summary>
   TRuneRibbonDelta = record
     Fields: TRuneRibbonFields;
     LabelText, Tag, Keytip, ImageMso, SelectedId: string;
+    /// <summary>Editor text (empty clears), Unicode scalar limit, width in DIP and combo editable flag; omitted unless selected in Fields.</summary>
+    Text: string;
+    MaxLength, Width: Integer;
+    Editable: Boolean;
     /// <summary>Only fields selected in Fields are submitted. Use rrTooltip with an empty string to clear a tooltip.</summary>
     Href, Tooltip: string;
     /// <summary>Signed 32-bit numeric fields. A complete range change can be applied atomically.</summary>
@@ -152,7 +201,7 @@ type
     function ReadState: TRuneRibbonSnapshot;
     /// <summary>Read the current state and metadata of one exact XML control ID.</summary>
     function ReadControl(const Id: string): TRuneRibbonControl;
-    /// <summary>Apply a schema-checked atomic JSON batch, optionally with expected generation and revision.</summary>
+    /// <summary>Apply a schema-checked atomic JSON batch; top-level generation and revision optionally guard it.</summary>
     procedure ApplyJson(const Patch: string);
     /// <summary>Activate a visible tab without simulating a click or emitting a user event.</summary>
     procedure SetActiveTab(const Id: string);
@@ -174,7 +223,19 @@ type
     procedure ClearIcon(const Id: string);
     /// <summary>Set the size for an existing button, toggle, menu or split button without replacing its callbacks or state.</summary>
     procedure SetSize(const Id: string; Value: TRuneRibbonSize);
-    /// <summary>Set the committed value of a slider or progress indicator without emitting a user event.</summary>
+    /// <summary>Set committed edit/combobox text, or the font picker's available family name; no user event. A free-text assignment clears the combo item identity, even when labels match.</summary>
+    procedure SetEditorText(const Id, NewText: string);
+    /// <summary>Set an editor's width (24..2048 DIP) without modifying its committed value.</summary>
+    procedure SetEditorWidth(const Id: string; Width: Integer);
+    /// <summary>Set an edit/combo/font text limit in Unicode scalars, not UTF-16 code units. Use Update for an atomic text+limit change.</summary>
+    procedure SetMaxLength(const Id: string; MaxLength: Integer);
+    /// <summary>Enable free text or switch the combobox to selection-only; the existing state must be valid in the new mode.</summary>
+    procedure SetComboEditable(const Id: string; Editable: Boolean);
+    /// <summary>Assign an available canonical/private/system family (or clear with an empty string) to a font picker. Requires a font control; never installs or loads a font.</summary>
+    procedure SetFontFamily(const Id, Family: string);
+    /// <summary>Atomically set a numeric editor's bounds, step and value; the exact upper endpoint is allowed even off the regular lattice.</summary>
+    procedure SetSpinRange(const Id: string; Min, Max, Step, Value: Integer);
+    /// <summary>Set the committed value of a slider, spin editor or progress indicator without emitting a user event.</summary>
     procedure SetValue(const Id: string; Value: Integer);
     /// <summary>Atomically set slider bounds, step and committed value (both endpoints are selectable).</summary>
     procedure SetSliderRange(const Id: string; Min, Max, Step, Value: Integer);
@@ -194,16 +255,18 @@ type
     procedure SetItems(const Id: string; const Items: TRuneRibbonItems; const SelectedId: string = '');
     /// <summary>Apply all selected fields atomically, including image, keytip and tag.</summary>
     procedure Update(const Id: string; const Delta: TRuneRibbonDelta);
+    /// <summary>Submit an atomic typed update only if both version counters still match. A stale token raises ERuneRibbonStaleError with no mutation or echo.</summary>
+    procedure UpdateAt(const Id: string; const Delta: TRuneRibbonDelta; const Expected: TRuneRibbonVersion);
     /// <summary>Collect symbolic XML getter results from OnResolve on the calling thread, and submit one version-checked patch. Failure leaves the patch unapplied.</summary>
     procedure Refresh;
-    /// <summary>Route actions/tabs to OnAction, transient slider values to OnPreview, and single committed slider changes to OnChange.
+    /// <summary>Route actions/tabs to OnAction, transient slider values to OnPreview, and one accepted slider/editor change to OnChange. Editor drafts, IME composition and cancellation are not owner events.
     /// Returns false for another node or event family. Providers and owner patches never emit these events.</summary>
     function HandleEvent(const NodeName, EventKind, Payload: string): Boolean;
     /// <summary>Explicit application event handler; XML never invokes Delphi methods by reflection.</summary>
     property OnAction: TRuneRibbonAction read FOnAction write FOnAction;
     /// <summary>Optional transient slider observer. Reading the snapshot here returns the old committed value.</summary>
     property OnPreview: TRuneRibbonAction read FOnPreview write FOnPreview;
-    /// <summary>Optional slider commit handler; the new value is already observable in ReadState.</summary>
+    /// <summary>Accepted editor or slider commit, never a draft. ReadState already contains the new value.</summary>
     property OnChange: TRuneRibbonAction read FOnChange write FOnChange;
     /// <summary>Optional synchronous resolver for XML-declared getters, used only by an explicit Refresh. Its instance must outlive the current refresh; registration changes take effect on the next call.</summary>
     property OnResolve: TRuneRibbonProvider read FOnResolve write FOnResolve;
@@ -213,7 +276,7 @@ implementation
 
 uses
 {$IFDEF FPC}
-  fpjson, jsonparser;
+  fpjson, jsonparser, fgl;
 {$ELSE}
   System.JSON, System.Generics.Collections;
 {$ENDIF}
@@ -305,6 +368,7 @@ end;
 procedure Checked(const Op: string; Code: Integer);
 begin
   if Code = RUNE_RIBBON_UNAVAILABLE then CheckRune(Op,Code);
+  if Code = RUNE_STALE then raise ERuneRibbonStaleError.CreateStatus(Op,Code);
   if Code <> RUNE_OK then raise ERuneRibbonError.CreateStatus(Op,Code);
 end;
 
@@ -331,6 +395,29 @@ begin
   if Size='large' then Exit(rrsLarge);
   raise ERuneProtocolError.Create('Unknown ribbon size: '+Size);
 end;
+
+function TRuneRibbonControl.EditorKind: TRuneRibbonEditorKind;
+begin
+  if Kind='editBox' then Exit(rekEdit);
+  if Kind='comboBox' then Exit(rekCombo);
+  if Kind='spinBox' then Exit(rekSpin);
+  if Kind='fontComboBox' then Exit(rekFont);
+  Result:=rekNone;
+end;
+
+function TRuneRibbonControl.SelectedItemId: string;
+begin
+  if SelectedIndex=-1 then Exit('');
+  if (SelectedIndex<0) or (SelectedIndex>=Length(Items)) then
+    raise ERuneProtocolError.Create('Invalid ribbon selected item index');
+  Result:=Items[SelectedIndex].Id;
+end;
+
+function TRuneRibbonSnapshot.Version: TRuneRibbonVersion;
+begin Result.Generation:=Generation; Result.Revision:=Revision end;
+
+function TRuneRibbonEvent.Version: TRuneRibbonVersion;
+begin Result.Generation:=Generation; Result.Revision:=Revision end;
 
 function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
 var I: Integer;
@@ -540,11 +627,102 @@ begin
   for I := 0 to High(Result) do Result[I] := StrNode(TJSONArray(A).Items[I],Key,False);
 end;
 
-function DecodeControl(N: TNode): TRuneRibbonControl;
-var A, Item: TNode; I: Integer; IconKind:string;
+function DecodeFontSource(const S:string; Optional:Boolean):TRuneRibbonFontSource;
 begin
+  if S='private' then Exit(rfsPrivate);
+  if S='system' then Exit(rfsSystem);
+  if Optional and (S='') then Exit(rfsUnavailable);
+  InvalidJson('font_source'); Result:=rfsUnavailable;
+end;
+
+function DecodeFontCatalog(N:TNode):TRuneRibbonFontFamilies;
+var A,AnySources,V:TNode; Sources:TJSONObject;
+{$IFDEF FPC}
+    Map:TFPGMap<UnicodeString,TRuneRibbonFontSource>; Index:Integer;
+{$ELSE}
+    Map:TDictionary<string,TRuneRibbonFontSource>;
+{$ENDIF}
+    I,Count:Integer; K:string; Source:TRuneRibbonFontSource;
+begin
+  Result:=nil; A:=Field(N,'font_families'); AnySources:=Field(N,'font_sources');
+  // Earlier v1 libraries have neither field. No editor-dependent reads or
+  // operating-system font scans are performed by this Pascal wrapper.
+  if IsNull(A) then begin
+    if not IsNull(AnySources) and (not (AnySources is TJSONObject) or (TJSONObject(AnySources).Count<>0)) then InvalidJson('font_families');
+    Exit
+  end;
+  Count:=ArraySize(A,'font_families');
+  if Count>4096 then InvalidJson('font_families length');
+  if IsNull(AnySources) and (Count=0) then Exit;
+  if not (AnySources is TJSONObject) then InvalidJson('font_sources');
+  Sources:=TJSONObject(AnySources); if Sources.Count<>Count then InvalidJson('font_sources length');
+  SetLength(Result,Count);
+{$IFDEF FPC}
+  Map:=TFPGMap<UnicodeString,TRuneRibbonFontSource>.Create;
+{$ELSE}
+  Map:=TDictionary<string,TRuneRibbonFontSource>.Create;
+{$ENDIF}
+  try
+    for I:=0 to Sources.Count-1 do begin
+{$IFDEF FPC}
+      K:=UTF8Decode(UTF8String(Sources.Names[I])); V:=Sources.Items[I];
+{$ELSE}
+      K:=Sources.Pairs[I].JsonString.Value; V:=Sources.Pairs[I].JsonValue;
+{$ENDIF}
+      if K='' then InvalidJson('font_sources name');
+{$IFNDEF FPC}
+      if Map.ContainsKey(K) then InvalidJson('font_sources name');
+{$ENDIF}
+      Map.Add(K,DecodeFontSource(StrNode(V,'font_sources',False),False));
+    end;
+{$IFDEF FPC}
+    // Build unsorted, sort once. No locale conversions of keys and no linear
+    // search per family; catalog strings remain Unicode on both compilers.
+    Map.Sorted:=True;
+    for I:=1 to Map.Count-1 do
+      if Map.Keys[I-1]=Map.Keys[I] then InvalidJson('font_sources duplicate');
+{$ENDIF}
+    for I:=0 to High(Result) do begin
+      K:=StrNode(TJSONArray(A).Items[I],'font_families',False);
+{$IFDEF FPC}
+      Index:=Map.IndexOf(K);
+      if Index<0 then InvalidJson('font_families name');
+      Source:=Map.Data[Index];
+      if Source=rfsUnavailable then InvalidJson('font_families duplicate');
+      Map.Data[Index]:=rfsUnavailable;
+{$ELSE}
+      if not Map.TryGetValue(K,Source) then InvalidJson('font_families name');
+      Map.Remove(K);
+{$ENDIF}
+      Result[I].Name:=K; Result[I].Source:=Source;
+    end;
+  finally Map.Free end;
+end;
+
+function DecodeControl(N: TNode): TRuneRibbonControl;
+var A, Item: TNode; I: Integer; IconKind:string; Editor:TRuneRibbonEditorKind;
+begin
+  Result:=Default(TRuneRibbonControl);
   Result.Id := Str(N,'id'); Result.Parent := Str(N,'parent',True);
   Result.Kind := Str(N,'kind'); Result.LabelText := Str(N,'label');
+  Editor:=Result.EditorKind;
+  Result.HasText:=not IsNull(Field(N,'text')); Result.Text:=Str(N,'text',True);
+  Result.HasWidth:=SignedNumber(N,'width',Result.Width);
+  Result.HasMaxLength:=SignedNumber(N,'max_length',Result.MaxLength);
+  Result.HasEditable:=not IsNull(Field(N,'editable'));
+  if Result.HasEditable then Result.Editable:=Bool(N,'editable');
+  Result.HasFontAvailable:=not IsNull(Field(N,'font_available'));
+  if Result.HasFontAvailable then Result.FontAvailable:=Bool(N,'font_available');
+  Result.FontSource:=DecodeFontSource(Str(N,'font_source',True),True);
+  if Editor<>rekNone then begin
+    if not Result.HasWidth or (Result.Width<24) or (Result.Width>2048) then InvalidJson('editor width');
+    if Result.HasText<>(Editor in [rekEdit,rekCombo,rekFont]) then InvalidJson('editor text');
+    if Result.HasMaxLength<>Result.HasText then InvalidJson('editor max_length');
+    if Result.HasMaxLength and ((Result.MaxLength<1) or (Result.MaxLength>4096)) then InvalidJson('editor max_length');
+    if Result.HasEditable<>(Editor=rekCombo) then InvalidJson('combo editable');
+    if Result.HasFontAvailable<>(Editor=rekFont) then InvalidJson('font availability');
+    if Result.FontAvailable<>(Result.FontSource<>rfsUnavailable) then InvalidJson('font_source');
+  end;
   Result.HasMin:=SignedNumber(N,'min',Result.Min); Result.HasMax:=SignedNumber(N,'max',Result.Max);
   Result.HasStep:=SignedNumber(N,'step',Result.Step); Result.HasValue:=SignedNumber(N,'value',Result.Value);
   if Result.Kind='progress' then Result.Indeterminate:=Bool(N,'indeterminate')
@@ -552,12 +730,12 @@ begin
   if Result.Kind='slider' then Result.ZoomButtons:=Bool(N,'zoom_buttons')
   else Result.ZoomButtons:=OptionalFlag(N,'zoom_buttons');
   Result.Tooltip:=Str(N,'tooltip',True); Result.Href:=Str(N,'href',True);
-  if (Result.Kind='slider') or (Result.Kind='progress') then begin
+  if (Result.Kind='slider') or (Result.Kind='progress') or (Editor=rekSpin) then begin
     if not (Result.HasMin and Result.HasMax and Result.HasValue) then InvalidJson('numeric bounds/value');
     if (Result.Min>=Result.Max) or (Result.Value<Result.Min) or (Result.Value>Result.Max) then InvalidJson('numeric range');
-    if Result.Kind='slider' then begin
+    if (Result.Kind='slider') or (Editor=rekSpin) then begin
       if not Result.HasStep or (Result.Step<=0) then InvalidJson('step');
-      if (Result.Value<>Result.Max) and (((Int64(Result.Value)-Result.Min) mod Result.Step)<>0) then InvalidJson('slider value');
+      if (Result.Value<>Result.Max) and (((Int64(Result.Value)-Result.Min) mod Result.Step)<>0) then InvalidJson('numeric value/step');
     end else if Result.HasStep then InvalidJson('progress step');
   end;
   if (Result.Kind='hyperlink') and (Result.Href='') then InvalidJson('href');
@@ -580,6 +758,8 @@ begin
     Result.Items[I].LabelText := Str(Item,'label'); Result.Items[I].Visible := Bool(Item,'visible');
     Result.Items[I].Enabled := Bool(Item,'enabled');
   end;
+  if Result.SelectedIndex>=Length(Result.Items) then InvalidJson('selected_index');
+  Result.Callbacks.OnChange:=Str(N,'on_change',True); Result.Callbacks.GetText:=Str(N,'get_text',True);
   Result.Callbacks.OnAction := Str(N,'on_action',True);
   Result.Callbacks.OnPreview:=Str(N,'on_preview',True);
   Result.Callbacks.GetValue:=Str(N,'get_value',True); Result.Callbacks.GetIndeterminate:=Str(N,'get_indeterminate',True);
@@ -604,6 +784,7 @@ begin
   Root := Parse(S);
   try
     Result.Generation := Number(Root,'generation'); Result.Revision := Number(Root,'revision');
+    Result.FontFamilies:=DecodeFontCatalog(Root);
     Result.ActiveTab := Str(Root,'active_tab',True); Result.Tabs := Ids(Root,'tabs');
     Controls := Field(Root,'controls'); if not (Controls is TJSONObject) then InvalidJson('controls');
     Obj := TJSONObject(Controls); SetLength(Result.Controls,Obj.Count);
@@ -639,6 +820,12 @@ begin
   B := TRibbonBuilder.Create;
   try
     B.Append('{"id":'); B.Append(Quoted(Id));
+    if (rrText in D.Fields) and (rrSelection in D.Fields) then
+      Bad('patch ribbon editor','Specify committed text or item selection, not both');
+    if rrText in D.Fields then Add('text',Quoted(D.Text));
+    if rrMaxLength in D.Fields then Add('max_length',string(IntToStr(D.MaxLength)));
+    if rrWidth in D.Fields then Add('width',string(IntToStr(D.Width)));
+    if rrEditable in D.Fields then Add('editable',BoolText(D.Editable));
     if rrLabel in D.Fields then Add('label',Quoted(D.LabelText));
     if rrTag in D.Fields then Add('tag',Quoted(D.Tag));
     if rrKeytip in D.Fields then Add('keytip',Quoted(D.Keytip));
@@ -698,6 +885,12 @@ begin
   ApplyOne(Id,Delta);
 end;
 
+procedure TRuneRibbon.UpdateAt(const Id:string; const Delta:TRuneRibbonDelta; const Expected:TRuneRibbonVersion);
+begin
+  ApplyJson('{"generation":'+string(UIntToStr(Expected.Generation))+',"revision":'+string(UIntToStr(Expected.Revision))+
+    ',"controls":['+DeltaJson(Id,Delta)+']}');
+end;
+
 procedure TRuneRibbon.SetActiveTab(const Id: string);
 begin
   ApplyJson('{"active_tab":'+Quoted(Id)+'}');
@@ -745,6 +938,39 @@ begin D.Fields:=[rrIcon]; D.Icon:=Default(TRuneRibbonIcon); ApplyOne(Id,D) end;
 procedure TRuneRibbon.SetSize(const Id: string; Value:TRuneRibbonSize);
 var D:TRuneRibbonDelta;
 begin D.Fields:=[rrSize]; D.Size:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetEditorText(const Id,NewText:string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrText]; D.Text:=NewText; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetEditorWidth(const Id:string; Width:Integer);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrWidth]; D.Width:=Width; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetMaxLength(const Id:string; MaxLength:Integer);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrMaxLength]; D.MaxLength:=MaxLength; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetComboEditable(const Id:string; Editable:Boolean);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrEditable]; D.Editable:=Editable; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetFontFamily(const Id,Family:string);
+var D:TRuneRibbonDelta; S:TRuneRibbonSnapshot;
+begin
+  S:=ReadState;
+  if S.Control(Id).EditorKind<>rekFont then Bad('set ribbon font family',Id,RUNE_BAD_TARGET);
+  D.Fields:=[rrText]; D.Text:=Family; UpdateAt(Id,D,S.Version);
+end;
+
+procedure TRuneRibbon.SetSpinRange(const Id:string; Min,Max,Step,Value:Integer);
+var D:TRuneRibbonDelta; S:TRuneRibbonSnapshot;
+begin
+  S:=ReadState;
+  if S.Control(Id).EditorKind<>rekSpin then Bad('set ribbon spin range',Id,RUNE_BAD_TARGET);
+  D.Fields:=[rrMin,rrMax,rrStep,rrValue]; D.Min:=Min; D.Max:=Max; D.Step:=Step; D.Value:=Value;
+  UpdateAt(Id,D,S.Version);
+end;
 
 procedure TRuneRibbon.SetValue(const Id:string; Value:Integer);
 var D:TRuneRibbonDelta;
@@ -805,7 +1031,7 @@ begin
         C:=S.Controls[I].Callbacks;
         if (C.GetLabel='') and (C.GetVisible='') and (C.GetEnabled='') and (C.GetPressed='') and
            (C.GetItemCount='') and (C.GetItemLabel='') and (C.GetSelectedItemIndex='') and
-           (C.GetValue='') and (C.GetIndeterminate='') then Continue;
+           (C.GetValue='') and (C.GetIndeterminate='') and (C.GetText='') then Continue;
         D:=Default(TRuneRibbonDelta); Provider(S.Controls[I],D);
         if D.Fields=[] then Continue;
         if N<>0 then B.Append(','); Inc(N); B.Append(DeltaJson(S.Controls[I].Id,D));
@@ -832,19 +1058,31 @@ begin
     E.EventKind:=EventKind; E.Id:=Str(N,'id'); E.Kind:=Str(N,'kind');
     E.Callback:=Str(N,'callback',True); E.Tag:=Str(N,'tag',True); E.ItemId:=Str(N,'item_id',True);
     E.Generation:=Number(N,'generation'); E.Revision:=Number(N,'revision');
+    E.HasText:=not IsNull(Field(N,'text')); E.Text:=Str(N,'text',True);
+    E.DeclaredChange:=Str(N,'on_change',True);
+    E.FontSource:=DecodeFontSource(Str(N,'font_source',True),True);
     E.DeclaredAction:=Str(N,'on_action',True); E.DeclaredPreview:=Str(N,'on_preview',True);
     E.Href:=Str(N,'href',True); E.HasValue:=SignedNumber(N,'value',E.Value);
+    E.SelectedIndex:=OptIndex(N,'selected_index');
     RawPhase:=Str(N,'phase',True);
     if EventKind='ribbon_preview' then begin
       if (E.Kind<>'slider') or not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview');
       E.Phase:=repPreview;
     end else if EventKind='ribbon_change' then begin
-      if (E.Kind<>'slider') or not E.HasValue or (RawPhase<>'commit') then InvalidJson('slider commit');
+      if RawPhase<>'commit' then InvalidJson('commit phase');
+      if (E.Kind='slider') or (E.Kind='spinBox') then begin
+        if not E.HasValue or E.HasText then InvalidJson('numeric commit');
+      end else if (E.Kind='editBox') or (E.Kind='comboBox') or (E.Kind='fontComboBox') then begin
+        if not E.HasText or E.HasValue then InvalidJson('text commit');
+        if (E.Kind='fontComboBox') and ((E.Text<>'')<>(E.FontSource<>rfsUnavailable)) then InvalidJson('font commit source');
+        if E.Kind='comboBox' then begin
+          if (E.SelectedIndex>=0)<>(E.ItemId<>'') then InvalidJson('combo item identity');
+        end else if (E.ItemId<>'') or (E.SelectedIndex>=0) then InvalidJson('unexpected editor selection');
+      end else InvalidJson('commit control');
       E.Phase:=repCommit;
     end else if RawPhase<>'' then InvalidJson('phase');
     if (E.Kind='hyperlink') and (E.Href='') then InvalidJson('href');
     E.HasPressed:=not IsNull(Field(N,'pressed')); E.Pressed:=E.HasPressed and Bool(N,'pressed');
-    E.SelectedIndex:=OptIndex(N,'selected_index');
   finally N.Free end;
   Route(E);
 end;

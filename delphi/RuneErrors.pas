@@ -50,6 +50,8 @@ type
 
   /// <summary>A Ribbon import, state update, or action failed. Operation and Status preserve the failed call.</summary>
   ERuneRibbonError = class(ERuneBridgeError);
+  /// <summary>The Ribbon generation or revision changed. Read the current snapshot before retrying an application-owned update.</summary>
+  ERuneRibbonStaleError = class(ERuneRibbonError);
   /// <summary>The loaded DLL does not implement all three v1 Ribbon entry points.</summary>
   ERuneRibbonUnavailableError = class(ERuneRibbonError);
 

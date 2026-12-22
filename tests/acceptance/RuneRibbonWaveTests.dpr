@@ -3,7 +3,7 @@ program RuneRibbonWaveTests;
 {$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
 {$B-}
 uses
-{$IFDEF FPC}{$IFDEF UNIX}cthreads,cwstring,{$ENDIF}SysUtils, Math,{$ELSE}System.SysUtils,{$ENDIF}
+{$IFDEF FPC}{$IFDEF UNIX}cthreads,cwstring,{$ENDIF}SysUtils, Classes, Math,{$ELSE}System.SysUtils, System.Classes,{$ENDIF}
   RuneBridge, RuneRibbon, RuneErrors;
 
 const
@@ -13,6 +13,14 @@ const
     'onAction="Commit" onPreview="Live" getValue="ReadGain"/>'+
     '<progress id="done" label="Done" min="-5" max="20" value="0" indeterminate="true" getIndeterminate="Busy"/>'+
     '<hyperlink id="link" label="Demo only" href="notepad" onAction="Approve"/>'+
+    '</group></tab></tabs></ribbon></customUI>';
+  EditorMarkup='<customUI><ribbon><tabs><tab id="home"><group id="g">'+
+    '<editBox id="name" text="initial" maxLength="8" width="160" onChange="Save" getText="ReadName"/>'+
+    '<comboBox id="picked" selectedId="choiceB" onChange="Pick">'+
+      '<item id="choiceA" label="Same"/><item id="choiceB" label="Same"/></comboBox>'+
+    '<comboBox id="fixed" editable="false" onChange="Pick"><item id="fixA" label="Fixed"/></comboBox>'+
+    '<spinBox id="count" min="-10" max="9" step="4" value="-2" onChange="Count"/>'+
+    '<fontComboBox id="font" text="Rune Missing Fixture 749A" onChange="Family"/>'+
     '</group></tab></tabs></ribbon></customUI>';
   Header='"generation":2,"revision":11,"id":"gain","kind":"slider","tag":"x"';
 type
@@ -33,6 +41,7 @@ begin
   Inc(Providers);
   if C.Callbacks.GetValue='ReadGain' then begin D.Fields:=[rrValue];D.Value:=2 end
   else if C.Callbacks.GetIndeterminate='Busy' then begin D.Fields:=[rrIndeterminate];D.Indeterminate:=False end
+  else if C.Callbacks.GetText='ReadName' then begin D.Fields:=[rrText];D.Text:='provider' end
   else raise Exception.Create('Provider called for passive metadata');
 end;
 procedure WireEvent(Context:Pointer;Name,Kind,Payload:PAnsiChar); cdecl;
@@ -92,6 +101,121 @@ begin
   Check(Fail,'passive label accepted numeric mutation');S:=R.ReadState;
   Check((S.Revision=Before) and (S.Control('gain').Value=Low(Integer)) and (Calls=0),'partial failure or echo');
 end;
+procedure EditorRoutes(R:TRuneRibbon; O:TObserver);
+const Head='"id":"editor","generation":17,"revision":45,"phase":"commit",';
+var B,P:Integer; Failed:Boolean; V:TRuneRibbonVersion;
+  procedure Reject(const S:string);
+  begin
+    Failed:=False;try R.HandleEvent('r','ribbon_change','{'+Head+S+'}') except on ERuneProtocolError do Failed:=True end;
+    Check(Failed and (O.Changes=B),'malformed editor event reached callback');
+  end;
+begin
+  B:=O.Changes; P:=O.Previews;
+  R.HandleEvent('r','ribbon_change','{'+Head+'"kind":"editBox","callback":"Save","on_change":"Save","text":""}');
+  V:=O.Last.Version;Check((O.Changes=B+1) and O.Last.HasText and (O.Last.Text='') and (O.Last.DeclaredChange='Save')
+    and (O.Last.Callback='Save') and not O.Last.HasValue and (V.Generation=17) and (V.Revision=45),'empty edit commit');
+  R.HandleEvent('r','ribbon_change','{'+Head+'"kind":"comboBox","text":"Same","item_id":"two","selected_index":1}');
+  Check((O.Last.ItemId='two') and (O.Last.SelectedIndex=1) and (O.Last.Text='Same'),'stable combo identity');
+  R.HandleEvent('r','ribbon_change','{'+Head+'"kind":"comboBox","text":"Same","item_id":null,"selected_index":null}');
+  Check((O.Last.ItemId='') and (O.Last.SelectedIndex=-1) and (O.Last.Text='Same'),'free text vs same item label');
+  R.HandleEvent('r','ribbon_change','{'+Head+'"kind":"spinBox","value":-2147483648}');
+  Check(O.Last.HasValue and (O.Last.Value=Low(Integer)) and not O.Last.HasText,'spin event carried formatted text');
+  R.HandleEvent('r','ribbon_change','{'+Head+'"kind":"fontComboBox","text":"Private Face","font_source":"private"}');
+  Check(O.Last.HasText and (O.Last.FontSource=rfsPrivate),'font source');B:=O.Changes;
+  Reject('"kind":"editBox","text":null');Reject('"kind":"comboBox","text":"x","item_id":"one"');
+  Reject('"kind":"spinBox","value":3.5'); Reject('"kind":"fontComboBox","text":"Missing","font_source":null');
+  Failed:=False;try R.HandleEvent('r','ribbon_preview','{"id":"e","kind":"editBox","generation":1,"revision":1,"phase":"preview","text":"draft"}')
+  except on ERuneProtocolError do Failed:=True end;
+  Check(Failed and (O.Previews=P),'editor draft was delivered as slider preview');
+end;
+
+function FindPrivateFixture:string;
+var N,I:Integer; Base,Parent,Rel:string;
+begin
+{$IFDEF FPC}
+  Result:=UTF8Decode(UTF8String(GetEnvironmentVariable('RUNE_RIBBON_TEST_FONT')));
+{$ELSE}
+  Result:=GetEnvironmentVariable('RUNE_RIBBON_TEST_FONT');
+{$ENDIF}
+  if Result<>'' then Exit;
+  Rel:='tests'+PathDelim+'ru-signs-font'+PathDelim+'RuSignsFont-Regular.ttf';
+  for N:=0 to 1 do begin
+    if N=0 then Base:={$IFDEF FPC}UTF8Decode(UTF8String(GetCurrentDir)){$ELSE}GetCurrentDir{$ENDIF}
+    else Base:=ExtractFileDir(ExpandFileName(ParamStr(0)));
+    for I:=0 to 12 do begin
+      Result:=IncludeTrailingPathDelimiter(Base)+Rel;
+      if FileExists(Result) then Exit;
+      Parent:=ExtractFileDir(Base);if Parent=Base then Break; Base:=Parent;
+    end;
+  end;
+  Check(False,'Set RUNE_RIBBON_TEST_FONT to the project-private RuSignsFont-Regular.ttf fixture');
+end;
+
+procedure RegisterFixture;
+var F:TFileStream; Bytes:TBytes; Family:AnsiString;
+begin
+  Family:='RuSignsFont Hybrid';F:=TFileStream.Create({$IFDEF FPC}UTF8Encode(FindPrivateFixture){$ELSE}FindPrivateFixture{$ENDIF},fmOpenRead or fmShareDenyWrite);
+  try Check((F.Size>0) and (F.Size<16*1024*1024),'invalid fixture size');
+    SetLength(Bytes,Integer(F.Size));F.ReadBuffer(Bytes[0],Length(Bytes));
+  finally F.Free end;
+  Check(rune_bridge_register_font_v1(@Bytes[0],Length(Bytes),PAnsiChar(Family))=RUNE_OK,'private font registration');
+end;
+
+procedure EditorIntegration(R:TRuneRibbon; O:TObserver; var Calls:Integer);
+const Missing='Rune Missing Fixture 749A';
+var S,After:TRuneRibbonSnapshot; C:TRuneRibbonControl; D:TRuneRibbonDelta; V:TRuneRibbonVersion;
+    Seen,Failed:Boolean; I,InitialCalls,InitialGetters:Integer; U:string; Choices:TRuneRibbonItems;
+begin
+  InitialCalls:=Calls;RegisterFixture;R.LoadXml(EditorMarkup); S:=R.ReadState; C:=S.Control('name');
+  Check((C.EditorKind=rekEdit) and C.HasText and (C.Text='initial') and C.HasWidth and (C.Width=160) and
+    C.HasMaxLength and (C.MaxLength=8) and not C.HasEditable and (C.Callbacks.OnChange='Save') and
+    (C.Callbacks.GetText='ReadName'),'edit snapshot');
+  C:=S.Control('picked'); Check((C.EditorKind=rekCombo) and C.HasEditable and C.Editable and
+    (C.Text='Same') and (C.SelectedIndex=1) and (C.SelectedItemId='choiceB'),'duplicate label stable identity');
+  C:=S.Control('fixed');Check(not C.Editable and C.HasEditable and (C.SelectedItemId='') and (C.Text=''),'readonly empty');
+  C:=S.Control('count');Check((C.EditorKind=rekSpin) and C.HasStep and (C.Value=-2) and
+    not C.HasText and not C.HasMaxLength and C.HasWidth,'spin snapshot');
+  C:=S.Control('font');Check((C.EditorKind=rekFont) and C.HasFontAvailable and not C.FontAvailable and
+    (C.FontSource=rfsUnavailable) and (C.Text=Missing),'missing on import');
+  Seen:=False;for I:=0 to High(S.FontFamilies) do begin
+    Check((S.FontFamilies[I].Name<>'') and (S.FontFamilies[I].Source in [rfsPrivate,rfsSystem]),'untyped font membership');
+    if S.FontFamilies[I].Name='RuSignsFont Hybrid' then begin Check(not Seen and (S.FontFamilies[I].Source=rfsPrivate),'private provenance'); Seen:=True end
+  end;Check(Seen,'registered private face missing');
+  R.SetFontFamily('font','RUSIGNSFONT HYBRID');C:=R.ReadControl('font');
+  Check(C.FontAvailable and (C.FontSource=rfsPrivate) and (C.Text='RuSignsFont Hybrid'),'canonical private family');
+  R.SetFontFamily('font','');C:=R.ReadControl('font');Check(C.HasText and (C.Text='') and not C.FontAvailable,'clear font');
+  R.SetEditorText('picked','Same');C:=R.ReadControl('picked');Check((C.SelectedIndex=-1) and (C.Text='Same'),'free identical combo');
+  R.SelectItem('picked','choiceA');Check(R.ReadControl('picked').SelectedItemId='choiceA','select by stable ID');
+  SetLength(Choices,2);Choices[0]:=TRuneRibbonItem.Make('different','New');Choices[1]:=TRuneRibbonItem.Make('choiceA','Renamed');
+  R.SetItems('picked',Choices,'choiceA');C:=R.ReadControl('picked');Check((C.SelectedIndex=1) and (C.Text='Renamed'),'replace and reorder');
+  R.SelectItem('fixed','fixA');Check(R.ReadControl('fixed').Text='Fixed','readonly selection');
+  R.SetComboEditable('fixed',True);R.SetEditorText('fixed','Free');Check(R.ReadControl('fixed').SelectedIndex=-1,'set editable');
+  D:=Default(TRuneRibbonDelta);D.Fields:=[rrEditable,rrSelection];D.Editable:=False;D.SelectedId:='fixA';R.Update('fixed',D);
+  R.SetSpinRange('count',Low(Integer),High(Integer),4,High(Integer));C:=R.ReadControl('count');
+  Check((C.Min=Low(Integer)) and (C.Max=High(Integer)) and (C.Value=High(Integer)),'spin exact upper endpoint');
+  R.SetValue('count',Low(Integer)); R.SetEditorWidth('picked',191);Check(R.ReadControl('picked').Width=191,'editor width');
+  InitialGetters:=O.Providers; R.OnResolve:=O.Provide;R.Refresh;R.OnResolve:=nil;
+  Check((O.Providers=InitialGetters+1) and (R.ReadControl('name').Text='provider'),'explicit getText provider');
+  D:=Default(TRuneRibbonDelta);D.Fields:=[rrText,rrMaxLength,rrWidth];D.MaxLength:=2;D.Width:=203;
+  U:=WideChar($6F22)+WideChar($D83D)+WideChar($DE80);D.Text:=U;S:=R.ReadState;V:=S.Version;R.UpdateAt('name',D,V);
+  After:=R.ReadState;C:=After.Control('name');Check((C.Text=U) and (C.Width=203) and (C.MaxLength=2) and (After.Revision=S.Revision+1),'Unicode scalar atomic edit');
+  Failed:=False;try R.UpdateAt('name',D,V) except on E:ERuneRibbonStaleError do Failed:=E.Status=RUNE_STALE end;
+  Check(Failed,'stale revision not typed');S:=R.ReadState;
+  Failed:=False;try R.SetMaxLength('name',1) except on ERuneRibbonError do Failed:=True end;Check(Failed,'truncated authored text');
+  Failed:=False;try R.SetEditorText('name',U+'x') except on ERuneRibbonError do Failed:=True end;Check(Failed,'too many scalars');
+  Failed:=False;try R.SetEditorText('name',#10) except on ERuneRibbonError do Failed:=True end;Check(Failed,'multiline accepted');
+  Failed:=False;try R.SetEditorText('fixed','Fixed') except on ERuneRibbonError do Failed:=True end;Check(Failed,'readonly accepted text');
+  Failed:=False;try R.SetFontFamily('font',Missing) except on ERuneRibbonError do Failed:=True end;Check(Failed,'new unavailable font accepted');
+  Failed:=False;try R.SetFontFamily('name','') except on ERuneRibbonError do Failed:=True end;Check(Failed,'font API accepted ordinary text field');
+  Failed:=False;try R.SetValue('count',Low(Integer)+1) except on ERuneRibbonError do Failed:=True end;Check(Failed,'spin off lattice');
+  D.Fields:=[rrSelection,rrText];D.SelectedId:='choiceA';D.Text:='oops';
+  Failed:=False;try R.Update('picked',D) except on ERuneRibbonError do Failed:=True end;Check(Failed,'ambiguous patch accepted');
+  After:=R.ReadState;Check((After.Revision=S.Revision) and (After.Control('name').Text=U) and (Calls=InitialCalls),'partial failure or echo');
+  V:=S.Version;R.LoadXml(EditorMarkup);D.Fields:=[rrText];D.Text:='retry';
+  Failed:=False;try R.UpdateAt('name',D,V) except on E:ERuneRibbonStaleError do Failed:=E.Status=RUNE_STALE end;
+  Check(Failed and (R.ReadControl('name').Text='initial') and (Calls=InitialCalls),'stale generation changed reloaded editor');
+end;
+
 procedure Main;
 var H:PRuneHost; R:TRuneRibbon; O:TObserver; Calls:Integer;
 {$IF DEFINED(FPC) AND DEFINED(LINUX)}Saved:TFPUExceptionMask;{$ENDIF}
@@ -102,8 +226,9 @@ begin
     TRuneRibbon.PrepareStandalone(H,'r'); R:=TRuneRibbon.Create(H,'r');
     try O:=TObserver.Create;
       try
-        Routes(R,O);
-        if ParamCount=0 then Integration(R,O,Calls)
+        Routes(R,O); EditorRoutes(R,O);
+        if ParamCount=0 then begin Integration(R,O,Calls);EditorIntegration(R,O,Calls) end
+        else if (ParamCount=1) and (ParamStr(1)='--legacy-only') then Integration(R,O,Calls)
         else Check((ParamCount=1) and (ParamStr(1)='--routes-only'),'Unknown arguments');
       finally O.Free end;
     finally R.Free end;
