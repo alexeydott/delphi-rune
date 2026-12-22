@@ -4,6 +4,7 @@ use super::*;
 pub(super) enum Route {
     Tab,
     Command,
+    Focus,
     Menu,
 }
 #[derive(Clone)]
@@ -108,6 +109,12 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
                 focus_tab(tx, o, &h.id);
             }
         }
+        Route::Focus => {
+            exit_tips(s, tx);
+            let key = o.key("command", &h.id);
+            tx.focus(key.clone(), true);
+            tx.scroll_into_view(key);
+        }
         Route::Command => {
             exit_tips(s, tx);
             activate(s, o, &h.id, None);
@@ -188,7 +195,10 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
     }
     for cmd in visible(m, &c.children).filter(|child| child.enabled) {
         match cmd.kind {
-            Kind::Button | Kind::ToggleButton => p.push(hint(cmd, Route::Command)),
+            Kind::Button | Kind::ToggleButton | Kind::Hyperlink => {
+                p.push(hint(cmd, Route::Command))
+            }
+            Kind::Slider => p.push(hint(cmd, Route::Focus)),
             Kind::Menu | Kind::DropDown if menu::has_entries(m, cmd) => {
                 p.push(hint(cmd, Route::Menu))
             }

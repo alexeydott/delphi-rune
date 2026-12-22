@@ -152,17 +152,16 @@ impl RibbonControl {
         (if x - lower < upper - x { lower } else { upper }) as i32
     }
 
-    /// One actual neighboring tick, including the shorter max interval in either direction.
-    pub(crate) fn step_slider(&self, current: i32, direction: i32) -> i32 {
+    /// Advance by the signed number of ticks requested by Rune: one for arrows and zoom,
+    /// ten for a page. An irregular last interval ending at max counts as one real tick.
+    pub(crate) fn step_slider(&self, current: i32, ticks: i32) -> i32 {
         let (lo, hi, step) = self.slider_bounds();
-        let x = i64::from(self.snap_slider(i64::from(current)));
-        (if direction > 0 {
-            (lo + ((x - lo) / step + 1) * step).min(hi)
-        } else if direction < 0 && x > lo {
-            lo + ((x - lo - 1) / step) * step
-        } else {
-            x
-        }) as i32
+        let current = i64::from(self.snap_slider(i64::from(current)));
+        // All intermediates fit i64, including a full-width signed i32 range.
+        let last = (hi - lo + step - 1) / step;
+        let index = if current == hi { last } else { (current - lo) / step };
+        let next = (index + i64::from(ticks)).clamp(0, last);
+        (lo + next * step).min(hi) as i32
     }
     fn slider_bounds(&self) -> (i64, i64, i64) {
         debug_assert_eq!(self.kind, RibbonKind::Slider);
@@ -283,6 +282,11 @@ mod tests {
         assert_eq!(c.snap_slider(i64::MAX), i32::MAX);
         assert_eq!(c.step_slider(i32::MIN, -1), i32::MIN);
         assert_eq!(c.step_slider(i32::MAX, 1), i32::MAX);
+        assert_eq!(c.step_slider(i32::MAX, -2), -1);
+        assert_eq!(c.step_slider(i32::MIN, 2), 2147483646);
+        assert_eq!(c.step_slider(-1, i32::MAX), i32::MAX);
+        assert_eq!(c.step_slider(-1, i32::MIN), i32::MIN);
+        assert_eq!(c.step_slider(i32::MAX, 0), i32::MAX);
         let (preview, p) = m.slider_input("S", 0, false).unwrap().unwrap();
         assert!(preview.is_none());
         assert_eq!(p["revision"], m.revision);

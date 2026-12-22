@@ -30,7 +30,7 @@ fn is_menu(c: &Control) -> bool {
 /// reopened without a document revision. Level callbacks also require their full
 /// parent path to remain open; a sibling menu at the same depth is not equivalent.
 #[derive(Clone)]
-struct Gate {
+pub(super) struct Gate {
     session: Rc<()>,
     root: Rc<str>,
     parents: Rc<[String]>,
@@ -42,6 +42,9 @@ impl Gate {
             root: pop.id.as_str().into(),
             parents: Rc::from([]),
         }
+    }
+    pub(super) fn current(&self, local: &Local) -> bool {
+        local.popup.as_ref().is_some_and(|p| self.at(p))
     }
     fn child(&self, id: &str) -> Self {
         let mut path = self.parents.to_vec();
@@ -95,7 +98,13 @@ impl Gate {
                             && c.kind == Kind::DropDown
                             && c.items.get(i).is_some_and(|v| v.visible && v.enabled)
                     }
-                    None => c.parent.as_deref() == Some(parent) && !is_menu(c) && !separator(c),
+                    None => {
+                        c.parent.as_deref() == Some(parent)
+                            && matches!(
+                                c.kind,
+                                Kind::Button | Kind::ToggleButton | Kind::Hyperlink | Kind::Tab
+                            )
+                    }
                 })
         }) || !self.dismiss(&mut s.ribbon_ui)
         {
@@ -125,6 +134,9 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
                 .a11y_description(&item.label);
         }
     }
+    if let Some(tip) = c.tooltip.as_deref() {
+        entry = entry.help(tip);
+    }
     let icon_source = super::symbol_source(doc, c);
     if icon_source.icon.is_some() {
         if let Some(lead) = super::command_symbol(icon_source, 16., Color::srgb(p.palette.icon)) {
@@ -151,6 +163,23 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
         entry = entry.checked(c.pressed);
     }
     match c.kind {
+        Kind::Label | Kind::Slider | Kind::Progress => {
+            // Let the whole +/- and track fit even when the group collapsed on
+            // an unusually small mount; the portal supplies its own margins.
+            let w = (p.surface_width - 20.).clamp(36., 200.);
+            let mut row = widgets::element(p, c, w, 26., Some(gate.clone()));
+            if c.kind == Kind::Slider
+                && !code.is_empty()
+                && p.s
+                    .ribbon_ui
+                    .popup
+                    .as_ref()
+                    .is_some_and(|pop| gate.at(pop) && pop.keytips)
+            {
+                row = row.child(tip_badge(code, w, p.palette));
+            }
+            MenuEntry::Custom(row)
+        }
         Kind::Separator | Kind::MenuSeparator => MenuEntry::Separator,
         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton => {
             let id = c.id.clone();
@@ -190,7 +219,7 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
                 },
             ))
         }
-        Kind::Button | Kind::ToggleButton | Kind::Tab => {
+        Kind::Button | Kind::ToggleButton | Kind::Tab | Kind::Hyperlink => {
             let owner = owner.clone();
             let id = c.id.clone();
             let guard = gate.clone();
@@ -315,7 +344,7 @@ pub(super) fn trigger(
             let o = owner.clone();
             let g = g.clone();
             *surface = std::mem::replace(surface, el()).chain_on_key_preview(
-                move |s: &mut WindowState, ev: &KeyEvent, _: &mut Tx| menu_tip(s, &o, &g, ev),
+                move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| menu_tip(s, &o, &g, ev, tx),
             );
         }
     }
@@ -343,7 +372,10 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
     } else {
         visible(m, &c.children)
             .filter(|child| {
-                !separator(child) && child.enabled && (!is_menu(child) || has_entries(m, child))
+                !separator(child)
+                    && !matches!(child.kind, Kind::Label | Kind::Progress)
+                    && child.enabled
+                    && (!is_menu(child) || has_entries(m, child))
             })
             .map(|child| {
                 hint(
@@ -353,6 +385,8 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
                         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton
                     ) {
                         Route::Menu
+                    } else if child.kind == Kind::Slider {
+                        Route::Focus
                     } else {
                         Route::Command
                     },
@@ -363,7 +397,7 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
     disambiguate(&mut hints);
     hints
 }
-fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent) -> bool {
+fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(pop) = s
         .ribbon_ui
         .popup
@@ -388,7 +422,15 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent) -> bool 
         Hit::Found(i) => {
             let chosen = &h[i];
             let id = chosen.id.clone();
-            if chosen.route == Route::Menu {
+            if chosen.route == Route::Focus {
+                if let Some(p) = s.ribbon_ui.popup.as_mut() {
+                    p.keytips = false;
+                    p.prefix.clear();
+                }
+                let key = o.key("command", &id);
+                tx.focus(key.clone(), true);
+                tx.scroll_into_view(key);
+            } else if chosen.route == Route::Menu {
                 if let Some(p) = s.ribbon_ui.popup.as_mut() {
                     p.prefix.clear();
                     p.path.push(id);

@@ -87,6 +87,12 @@ fn main_control<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
     }
 }
 fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
+    if matches!(
+        c.kind,
+        Kind::Label | Kind::Slider | Kind::Progress | Kind::Hyperlink
+    ) {
+        return Face::Normal;
+    }
     let main = main_control(m, c);
     let src = symbol_source(m, main);
     let lone_menu = c.kind == Kind::SplitButton && main.kind == Kind::Menu;
@@ -108,6 +114,19 @@ fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
     }
 }
 fn command_width(m: &Model, c: &Control, t: Tier, face: Face) -> f32 {
+    let pick = |full: f32, compact: f32, small: f32| match t {
+        Tier::Full => full,
+        Tier::Compact => compact,
+        _ => small,
+    };
+    match c.kind {
+        Kind::Slider => return pick(126., 108., 86.) + if c.zoom_buttons { 44. } else { 0. },
+        Kind::Progress => return pick(124., 108., 78.),
+        Kind::Label | Kind::Hyperlink => {
+            return (text_width(title(c)) + 13.).clamp(34., pick(205., 144., 95.))
+        }
+        _ => {}
+    }
     if separator(c) {
         return 6.;
     }

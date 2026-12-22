@@ -33,7 +33,7 @@ pub(super) fn frames(rt: &mut rune::Runtime<WindowState>) {
         rt.frame(0.016);
     }
 }
-fn rect(rt: &mut rune::Runtime<WindowState>, key: &str) -> [f32; 4] {
+pub(super) fn rect(rt: &mut rune::Runtime<WindowState>, key: &str) -> [f32; 4] {
     rt.elements()
         .into_iter()
         .find(|e| !e.exiting && e.key.as_deref() == Some(key))
@@ -49,7 +49,7 @@ fn rect(rt: &mut rune::Runtime<WindowState>, key: &str) -> [f32; 4] {
         })
         .rect
 }
-fn click(rt: &mut rune::Runtime<WindowState>, key: &str) {
+pub(super) fn click(rt: &mut rune::Runtime<WindowState>, key: &str) {
     let [x, y, w, h] = rect(rt, key);
     assert!(w > 0. && h > 0., "zero bounds {key} {x} {y} {w} {h}");
     let (x, y) = (x + w / 2., y + h / 2.);

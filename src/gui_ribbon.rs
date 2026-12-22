@@ -21,6 +21,11 @@ mod tests;
 #[cfg(test)]
 #[path = "gui_ribbon_theme_tests.rs"]
 mod theme_tests;
+#[cfg(test)]
+#[path = "gui_ribbon_widget_tests.rs"]
+mod widget_tests;
+#[path = "gui_ribbon_widgets.rs"]
+mod widgets;
 
 #[derive(Clone)]
 struct Owner {
@@ -106,6 +111,7 @@ struct Tips {
 }
 #[derive(Default)]
 pub(super) struct Local {
+    draft: Option<widgets::Draft>,
     popup: Option<Popup>,
     tips: Option<Tips>,
 }
@@ -117,6 +123,9 @@ impl Local {
             .is_some_and(|t| t.owner.same(owner) && (!keep_tabs || t.scope == Scope::Commands))
         {
             self.tips = None;
+        }
+        if self.draft.as_ref().is_some_and(|d| d.owner.same(owner)) {
+            self.draft = None;
         }
         if self.popup.as_ref().is_some_and(|p| p.owner.same(owner)) {
             self.popup = None;
@@ -132,6 +141,11 @@ impl Local {
                 .and_then(|n| n.ribbon.as_deref())
                 .filter(|m| m.generation == o.generation)
         };
+        if self.draft.as_ref().is_some_and(|d| {
+            !doc(&d.owner).is_some_and(|m| m.revision == d.owner.revision && m.can_activate(&d.id))
+        }) {
+            self.draft = None;
+        }
         if self.tips.as_ref().is_some_and(|t| doc(&t.owner).is_none()) {
             self.tips = None;
         }
@@ -249,6 +263,7 @@ fn tip_badge(id: &str, w: f32, t: &Palette) -> El {
 struct Paint<'a> {
     palette: &'static Palette,
     normal_ink: Color,
+    surface_width: f32,
     s: &'a WindowState,
     m: &'a Model,
     o: Owner,
@@ -305,7 +320,9 @@ impl Paint<'_> {
             .focus_ring(2., 0., Color::srgb(t.focus));
         // Only reveal a tool tip when it adds information. Rune uses the real
         // shaped label (not a character-width estimate) to decide truncation.
-        b = if matches!(face, Face::Arrow | Face::Icon)
+        b = if let Some(tip) = c.tooltip.as_deref() {
+            b.help(tip)
+        } else if matches!(face, Face::Arrow | Face::Icon)
             || (list_field && current_label(c) != title(c))
         {
             b.help(caption)
@@ -529,6 +546,12 @@ impl Paint<'_> {
     fn cmd(&self, c: &Control, w: f32, h: f32, face: Face, layers: &mut Vec<El>) -> El {
         let t = self.palette;
         let en = self.enabled && self.m.effectively_enabled(&c.id);
+        if matches!(
+            c.kind,
+            Kind::Label | Kind::Hyperlink | Kind::Slider | Kind::Progress
+        ) {
+            return widgets::element(self, c, w, h, None);
+        }
         if separator(c) {
             return el().size(w, h).child(
                 el().absolute((w / 2.).floor(), 2.)
@@ -646,10 +669,7 @@ pub(super) fn control(
     let t = s.theme.palette();
     // Even an unbound or temporarily tiny mount is a Ribbon surface. The generic
     // unknown-kind fallback is black; it must not leak through in Light mode.
-    let frame = frame.fill(t.authored(
-        n.model.fill.as_deref(),
-        Color::srgb(t.panel),
-    ));
+    let frame = frame.fill(t.authored(n.model.fill.as_deref(), Color::srgb(t.panel)));
     let Some(m) = n.model.ribbon.as_deref() else {
         return frame;
     };
@@ -699,11 +719,9 @@ pub(super) fn control(
         &command_hints
     };
     let p = Paint {
+        surface_width: w,
         palette: t,
-        normal_ink: t.authored(
-            n.model.text_color.as_deref(),
-            Color::srgb(t.ink),
-        ),
+        normal_ink: t.authored(n.model.text_color.as_deref(), Color::srgb(t.ink)),
         s,
         m,
         o: o.clone(),
