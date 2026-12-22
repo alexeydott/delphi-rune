@@ -9,6 +9,12 @@ For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`).
 
+### Import an MFC Ribbon Designer resource
+
+Use `build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o ribbon.xml --report ribbon.json`, or the Linux `mfc-ribbon-to-ribbonx` binary. Python is not a runtime dependency. Application code can call the same Delphi/FPC unit with Unicode strings, exact bytes or non-seekable streams. See [MFC conversion and ownership](docs/RIBBON-UI.md#mfc-ribbon-designer-import) for platform dependencies, limits, and applying optional initial state.
+
+To build just this utility with RAD Studio 23, run `.\build-mfc-converter-win64.ps1` (add `-Test` to run the parser, stream API and compiled CLI regressions). The full Win64 package and Linux build also include it. Linux binary-only users need Expat and libcrypto, not a Pascal compiler; GitHub's main bridge asset is a separate DLL/.so distribution. The hosted Linux CI builds and tests the actual FPC program; the proprietary Win64 compiler is verified locally.
+
 ## Bridge version and Windows distribution
 
 The package version in Cargo.toml is the single source of truth.
@@ -401,7 +407,7 @@ has its own interactive Rune window and a headless PNG test.
 Prerequisites: `rustup`, a C compiler and linker, Git, `pkg-config`,
 Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
 are `build-essential binutils git ca-certificates pkg-config fp-compiler
-fp-units-fcl`. The script installs pinned Rust 1.99.1 into the project's
+fp-units-fcl python3`. The MFC converter also uses the system Expat and OpenSSL runtime libraries (Ubuntu 24.04: `libexpat1 libssl3t64`). The script installs pinned Rust 1.99.1 into the project's
 Linux cache when missing; it does not change the default toolchain or
 install system packages.
 
