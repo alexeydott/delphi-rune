@@ -712,6 +712,7 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 // A mistyped mnemonic in an explicitly armed level must not
                 // dirty its automatically focused first text field.
                 return explicit
+                    && edit_widgets::is_editor_focus(s, tx)
                     && !ev.mods.alt
                     && !tx.key_modifier_state().alt_graph()
                     && matches!(&ev.key, Key::Text(k) if k.chars().count() == 1 && k.chars().all(char::is_alphanumeric));

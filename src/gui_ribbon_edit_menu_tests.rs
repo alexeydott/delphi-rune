@@ -73,6 +73,37 @@ fn collapsed_real_editor_keeps_sibling_mnemonic_letters_for_click_and_keytip_foc
     }
 }
 #[test]
+fn explicitly_opened_pure_command_menu_preserves_native_label_typeahead() {
+    let xml = r#"<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H">
+      <group id="g" label="Actions"><menu id="file" label="File" keytip="F">
+      <button id="open" label="Open document" keytip="A" onAction="Open"/>
+      <button id="quit" label="Quit" keytip="Z" onAction="Quit"/>
+      </menu></group></tab></tabs></ribbon></customUI>"#;
+    test_app(675., |rt, host, _, events| {
+        let o = put_xml(rt, host, xml);
+        key(rt, Key::Function(10));
+        key(rt, Key::Text("h".into()));
+        key(rt, Key::Text("f".into()));
+        let pop = rt.state.ribbon_ui.popup.as_ref().unwrap();
+        assert_eq!(pop.id, "file");
+        assert!(pop.keytips);
+        events.borrow_mut().clear();
+        // Q is deliberately NOT a KeyTip. The Kit's native typeahead should
+        // move focus to "Quit" without firing its action or closing the menu.
+        key(rt, Key::Text("q".into()));
+        assert!(events.borrow().is_empty());
+        assert!(rt.state.ribbon_ui.popup.is_some());
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some(o.key("entry", "quit").as_str())
+        );
+        key(rt, Key::Enter);
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(events.borrow()[0].0, "ribbon_action");
+        assert_eq!(events.borrow()[0].1["id"], "quit");
+    });
+}
+#[test]
 fn first_editor_does_not_swallow_armed_popup_keytips_or_lose_normal_typing() {
     // When the real Menu mounts, its first focusable row is auto-focused.
     // KeyTip input must still work even when that row is itself a TextEdit.
