@@ -95,8 +95,10 @@ def main():
                 expect(lambda: demo.click(50, 75), "back", active="home")
 
                 demo.resize(320, 490)
+                time.sleep(.45)
                 demo.save_frame("08-narrow")
                 demo.resize(920, 490)
+                time.sleep(.45)
                 demo.save_frame("09-restored")
                 demo.close()
         finally:

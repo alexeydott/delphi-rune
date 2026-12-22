@@ -64,7 +64,7 @@ type
     rrPressed, rrItems, rrSelection);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
-  /// <summary>Delta for a control. Select by stable item ID; empty clears selection.</summary>
+  /// <summary>Delta for a control. An empty SelectedId clears selection; an empty ImageMso removes the icon.</summary>
   TRuneRibbonDelta = record
     Fields: TRuneRibbonFields;
     LabelText, Tag, Keytip, ImageMso, SelectedId: string;
@@ -258,7 +258,7 @@ begin
     Bad('standalone ribbon','Expected host, target and positive dimensions');
   if not RuneBridgeSupportsRibbon then Checked('standalone ribbon',RUNE_RIBBON_UNAVAILABLE);
   RootName := NodeName + '_window';
-  Tree := Encoded('{"kind":"form","name":'+Quoted(RootName)+',"w":'+string(IntToStr(ClientWidth))+',"h":'+
+  Tree := Encoded('{"kind":"form","fmx_layout":true,"name":'+Quoted(RootName)+',"w":'+string(IntToStr(ClientWidth))+',"h":'+
     string(IntToStr(ClientHeight))+',"children":[{"kind":"ribbon","name":'+Quoted(NodeName)+
     ',"align":"client","w":'+string(IntToStr(ClientWidth))+',"h":'+string(IntToStr(ClientHeight))+'}]}');
   Checked('standalone ribbon',rune_bridge_load_tree(AHost,PAnsiChar(Tree)));
@@ -485,7 +485,8 @@ begin
     if rrLabel in D.Fields then Add('label',Quoted(D.LabelText));
     if rrTag in D.Fields then Add('tag',Quoted(D.Tag));
     if rrKeytip in D.Fields then Add('keytip',Quoted(D.Keytip));
-    if rrImage in D.Fields then Add('image_mso',Quoted(D.ImageMso));
+    if rrImage in D.Fields then
+      if D.ImageMso='' then Add('image_mso','null') else Add('image_mso',Quoted(D.ImageMso));
     if rrVisible in D.Fields then Add('visible',BoolText(D.Visible));
     if rrEnabled in D.Fields then Add('enabled',BoolText(D.Enabled));
     if rrPressed in D.Fields then Add('pressed',BoolText(D.Pressed));

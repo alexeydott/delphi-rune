@@ -13,10 +13,10 @@ uses
   RuneBridge, RuneRibbon, RuneErrors;
 
 const
-  Tree = '{"kind":"form","name":"Document","w":920,"h":490,"children":['+
+  Tree = '{"kind":"form","name":"Document","w":920,"h":490,"fmx_layout":true,"children":['+
     '{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":920,"h":160},'+
-    '{"kind":"label","name":"Status","x":22,"y":194,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},'+
-    '{"kind":"edit","name":"Editor","x":22,"y":252,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
+    '{"kind":"label","name":"Status","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":194,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},'+
+    '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":252,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
   Xml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>'+
     '<tab id="home" label="Home" keytip="H"><group id="document" label="Document">'+
     '<button id="save" label="Save" imageMso="FileSave" keytip="S" onAction="SaveDocument" tag="document"/>'+
@@ -240,7 +240,7 @@ begin {$IFDEF FPC}Result:=0;{$ENDIF} raise EStreamError.Create('Non-seekable tes
 
 procedure TDemo.SelfTest;
 var S, T: TRuneRibbonSnapshot; Items: TRuneRibbonItems; Pipe: TReadOnlyPipe; U,Prefix: UTF8String;
-    Name: string; Failed: Boolean; M: TMemoryStream; BeforeEdit: string; C: TRuneRibbonControl;
+    Name: string; Failed: Boolean; M: TMemoryStream; BeforeEdit: string; C: TRuneRibbonControl; Delta: TRuneRibbonDelta;
 begin
   Initialize;
   S:=Ribbon.ReadState;
@@ -260,6 +260,11 @@ begin
   BeforeEdit:=ReadRuneEditJson(Host,'Editor');
   Name:=#$0416+#$6F22+#$D83D+#$DE80+' "A\B"';
   Ribbon.SetLabel('save',Name); Require(Ribbon.ReadControl('save').LabelText=Name,'Unicode, quote or slash corrupted');
+  Delta:=Default(TRuneRibbonDelta); Delta.Fields:=[rrTag,rrImage,rrKeytip]; Delta.Tag:=Name;
+  Delta.ImageMso:='FileOpen'; Delta.Keytip:='K'; Ribbon.Update('save',Delta);
+  C:=Ribbon.ReadControl('save'); Require((C.Tag=Name) and (C.Keytip='K') and (C.ImageMso='FileOpen'),'command metadata not updated');
+  Delta.Fields:=[rrImage]; Delta.ImageMso:=''; Ribbon.Update('save',Delta);
+  Require(Ribbon.ReadControl('save').ImageMso='','typed icon removal failed');
   Ribbon.SetPressed('editing',True); Require(Ribbon.ReadControl('editing').Pressed,'toggle not patched');
   Ribbon.SetEnabled('save',False); Require(not Ribbon.ReadControl('save').Enabled,'disable failed');
   Ribbon.SetVisible('more',False); Require(not Ribbon.ReadControl('more').Visible,'visibility failed');
