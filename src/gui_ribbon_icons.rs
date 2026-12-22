@@ -112,8 +112,13 @@ pub(super) fn symbol_source<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
 /// Only builds a retained paint node; faces were registered and SVG decoded
 /// by the owner/importer. Never parse markup or look up a file while drawing.
 pub(super) fn command_symbol(c: &Control, points: f32, color: Color) -> Option<El> {
-    match c.icon.as_ref() {
-        Some(RibbonIcon::Font { face, glyph, .. }) => Some(
+    if let Some(icon) = &c.icon { return custom_symbol(icon, points, color); }
+    glyph(c).map(|g| icon(g, points).color(color))
+}
+/// Image data and font handles were resolved on the owner side, never during paint.
+pub(super) fn custom_symbol(source: &RibbonIcon, points: f32, color: Color) -> Option<El> {
+    match source {
+        RibbonIcon::Font { face, glyph, .. } => Some(
             text(glyph.as_str())
                 .font(
                     rune::TextStyle::new(points, 400.)
@@ -125,13 +130,12 @@ pub(super) fn command_symbol(c: &Control, points: f32, color: Color) -> Option<E
                 .color(color)
                 .size(points, points),
         ),
-        Some(RibbonIcon::Svg { raster, .. }) => Some(crate::image::paint(
+        RibbonIcon::Svg { raster, .. } | RibbonIcon::Png { raster, .. } => Some(crate::image::paint(
             el().size(points, points),
             Some(raster),
             Some("fit"),
             points,
             points,
         )),
-        None => glyph(c).map(|g| icon(g, points).color(color)),
     }
 }

@@ -16,6 +16,7 @@ mod guard_tests;
 /// A menu can open to explanatory disabled rows, but never to separators or an
 /// empty list. A selection-only list becomes interactive after the owner sets items.
 pub(super) fn has_entries(m: &Model, c: &Control) -> bool {
+    if collections::is_kind(c.kind) { return collections::presentable(m,c); }
     if c.kind == Kind::DropDown {
         c.items.iter().any(|i| i.visible)
     } else {
@@ -23,7 +24,7 @@ pub(super) fn has_entries(m: &Model, c: &Control) -> bool {
     }
 }
 fn is_menu(c: &Control) -> bool {
-    matches!(
+    collections::is_kind(c.kind) || matches!(
         c.kind,
         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton
     )
@@ -39,6 +40,7 @@ pub(super) struct Gate {
     parents: Rc<[String]>,
 }
 impl Gate {
+    pub(super) fn root_id(&self) -> &str { &self.root }
     fn new(pop: &Popup) -> Self {
         Self {
             session: pop.session.clone(),
@@ -78,6 +80,7 @@ impl Gate {
         if (pop.path.get(depth).map(String::as_str) == Some(id)) == open {
             return false;
         }
+        pop.level_session = Rc::new(());
         pop.path.truncate(depth);
         if open {
             pop.path.push(id.to_owned());
@@ -93,7 +96,7 @@ impl Gate {
         pop.prefix.clear();
         true
     }
-    fn dismiss(&self, local: &mut Local) -> bool {
+    pub(super) fn dismiss(&self, local: &mut Local) -> bool {
         if !local.popup.as_ref().is_some_and(|p| self.at(p)) {
             return false;
         }
@@ -131,6 +134,7 @@ impl Gate {
         {
             return false;
         }
+        collections::cancel_level(s,self);
         s.flush_edits();
         if s.shutdown.get().is_some() || !self.current(&s.ribbon_ui) {
             return false;
@@ -218,6 +222,7 @@ fn item(
         entry = entry.checked(c.pressed);
     }
     match c.kind {
+        Kind::Backstage | Kind::Page | Kind::ContextGroup => MenuEntry::Label(title(c).into()),
         Kind::Label | Kind::Slider | Kind::Progress => {
             // Let the whole +/- and track fit even when the group collapsed on
             // an unusually small mount; the portal supplies its own margins.
@@ -254,7 +259,7 @@ fn item(
             MenuEntry::Custom(field)
         }
         Kind::Separator | Kind::MenuSeparator => MenuEntry::Separator,
-        Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton => {
+        Kind::ColorPalette | Kind::Gallery | Kind::UndoList | Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton => {
             let id = c.id.clone();
             let depth = gate.parents.len();
             let open =
@@ -286,6 +291,9 @@ fn item(
                     }) {
                         return;
                     }
+                    let changes = s.ribbon_ui.popup.as_ref().is_some_and(|pop|guard.at(pop) && (pop.path.get(guard.parents.len()).map(String::as_str)==Some(&id)) != visible);
+                    if changes {collections::cancel_level(s,&guard);}
+                    if !owner.doc(s).is_some_and(|m|m.revision==owner.revision && m.can_activate(&id)){return;}
                     if let Some(pop) = &mut s.ribbon_ui.popup {
                         guard.change_path(pop, &id, visible);
                     }
@@ -316,18 +324,25 @@ fn entries(p: &Paint<'_>, c: &Control, gate: &Gate, input_layers: &mut Vec<El>) 
             .iter()
             .map(|h| (h.id.as_str(), h.tip.as_str()))
             .collect();
-        return visible(p.m, &c.children)
-            .map(|child| {
-                item(
+        let mut rows = Vec::new();
+        if collections::is_kind(c.kind) {
+            rows.push(MenuEntry::Custom(collections::panel(p,c,gate)));
+            if visible(p.m,&c.children).next().is_some(){rows.push(MenuEntry::Separator);}
+        }
+        for child in visible(p.m,&c.children){
+            if child.collection.as_ref().is_some_and(|v|v.default_command) {
+                rows.push(collections::group_apply(p,child,gate));
+            }
+            rows.push(item(
                     p,
                     child,
                     gate,
                     codes.get(child.id.as_str()).copied().unwrap_or(""),
                     native_mnemonics,
                     input_layers,
-                )
-            })
-            .collect();
+                ));
+        }
+        return rows;
     }
     c.items
         .iter()
@@ -392,7 +407,7 @@ pub(super) fn trigger(
         .standard()
         .focus_return(owner.key("command", &id))
         .min_width(125.0_f32.min((p.window_width - 12.).max(1.)))
-        .max_width(310.0_f32.min((p.window_width - 12.).max(1.)))
+        .max_width(if before.and_then(|pop|p.m.controls.get(pop.path.last().unwrap_or(&pop.id))).and_then(|c|c.collection.as_ref()).is_some_and(|v|v.menu_resize=="both"){(p.window_width-12.).max(1.)}else{310.0_f32.min((p.window_width - 12.).max(1.))})
         .on_toggle(move |s: &mut WindowState| {
             if same_session(was.as_ref(), s.ribbon_ui.popup.as_ref()) {
                 toggle_menu(s, &on_toggle, &id);
@@ -400,6 +415,7 @@ pub(super) fn trigger(
         })
         .on_close(move |s: &mut WindowState| {
             if let Some(g) = &on_close {
+                collections::cancel_level(s,g);
                 g.dismiss(&mut s.ribbon_ui);
             }
         });
@@ -422,7 +438,7 @@ pub(super) fn trigger(
                 || p.m
                     .controls
                     .get(pop.path.last().unwrap_or(&pop.id))
-                    .is_some_and(|c| contains_editor(p.m, c))
+                    .is_some_and(|c| contains_editor(p.m, c) || collections::is_kind(c.kind))
         })
     }) {
         for surface in &mut layers[at..] {
@@ -465,6 +481,7 @@ pub(super) fn trigger(
     // shield eat clicks intended for the inner list.
     layers.append(&mut input_layers);
     trigger.on_unmount(move |s: &mut WindowState, tx: &mut Tx| {
+        if let Some(g)=&gate { collections::cancel_level(s,g); }
         if gate.as_ref().is_some_and(|g| g.dismiss(&mut s.ribbon_ui)) {
             if let Some(tab) = owner.doc(s).and_then(|m| m.active_tab.clone()) {
                 focus_tab(tx, &owner, &tab);
@@ -497,7 +514,7 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
             .map(|child| {
                 hint(
                     child,
-                    if matches!(
+                    if collections::is_kind(child.kind) || matches!(
                         child.kind,
                         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton
                     ) {
@@ -604,6 +621,7 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
         }
         return false;
     }
+    if collections::navigation(s,gate,ev,tx){return true;}
     if ev.key == Key::Tab {
         if gate.disarm_keytips(&mut s.ribbon_ui) {
             tx.set_keyboard_cues(false);
@@ -681,8 +699,11 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 tx.focus(key.clone(), true);
                 tx.scroll_into_view(key);
             } else if chosen.route == Route::Menu {
+                let into_grid = doc.controls.get(&id).is_some_and(|c| collections::is_kind(c.kind) && c.collection.as_ref().is_some_and(|v|v.entries.iter().any(|e|e.visible) || v.automatic_label.is_some() || v.none_label.is_some() || v.other_label.is_some()));
+                if into_grid { tx.focus_when_shown(o.key("collection-view", &id), true); }
                 if let Some(p) = s.ribbon_ui.popup.as_mut() {
                     p.prefix.clear();
+                    p.level_session = Rc::new(());
                     p.path.push(id);
                 }
             } else {

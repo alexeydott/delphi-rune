@@ -338,7 +338,7 @@ impl Receipt {
     fn for_control(&self, o: &Owner, id: &str) -> bool {
         self.o.mount == o.mount
             && self.focus_key.as_ref().is_none_or(|key| {
-                ["command", "entry", "tab", "up", "down", "open", "combo"]
+                ["command", "collection-apply", "entry", "tab", "up", "down", "open", "combo"]
                     .iter()
                     .any(|part| {
                         let k = self.o.key(part, id);
@@ -348,9 +348,12 @@ impl Receipt {
                     })
                     || {
                         // A drop-down choice key encodes "<owner-byte-length>:<owner-id><stable-option-id>".
-                        let prefix = self.o.key("choice", &format!("{}:{id}", id.len()));
-                        key.split('/')
-                            .any(|p| p.len() > prefix.len() && p.starts_with(&prefix))
+                        let owner = format!("{}:{id}", id.len());
+                        ["choice", "inline-choice"].iter().any(|part| {
+                            let prefix = self.o.key(part, &owner);
+                            key.split('/').any(|p| p.len() > prefix.len() && p.starts_with(&prefix))
+                        }) || ["automatic", "no-color", "other", "inline-automatic", "inline-no-color", "inline-other"]
+                            .iter().any(|part| key.split('/').any(|p| p == self.o.key(part, &owner)))
                     }
             })
     }

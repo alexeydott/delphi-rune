@@ -10,6 +10,7 @@ fn make_popup(root: &str) -> Popup {
             revision: 1,
         },
         session: Rc::new(()),
+        level_session: Rc::new(()),
         id: root.into(),
         path: Vec::new(),
         keytips: true,

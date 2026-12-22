@@ -1,5 +1,6 @@
 //! Ribbon layout in DIPs. Measure the same column packing that is painted, so
 //! a breakpoint never hides a command solely because of an estimate of rows.
+use super::collections;
 use super::{
     has_icon, identifiable, separator, symbol_source, title, visible, Control, Kind, Model, Tier,
 };
@@ -87,6 +88,9 @@ fn main_control<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
     }
 }
 fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
+    if collections::is_kind(c.kind) {
+        return if (c.size == "large" || matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v| v.inline)) && t == Tier::Full && d.rows >= 2 { Face::Large } else { Face::Normal };
+    }
     if c.kind.is_editor() || matches!(
         c.kind,
         Kind::Label | Kind::Slider | Kind::Progress | Kind::Hyperlink
@@ -119,6 +123,9 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face) -> f32 {
         Tier::Compact => compact,
         _ => small,
     };
+    if collections::is_kind(c.kind) {
+        return if matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v|v.inline) && face == Face::Large { 168. } else { (text_width(title(c)) + if c.kind == Kind::ColorPalette {46.} else {30.}).clamp(54., pick(166., 130., 88.)) };
+    }
     if c.kind.is_editor() {
         let field = f32::from(c.width.unwrap_or(120));
         let label = if c.label.is_empty() { 0. } else { (text_width(&c.label) + 7.).min(102.) };

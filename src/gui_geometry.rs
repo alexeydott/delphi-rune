@@ -118,6 +118,10 @@ impl Cache {
     pub(super) fn viewport_width(&self) -> Option<f32> {
         self.0.borrow().as_ref().map(|(key, _)| f32::from_bits(key.viewport[0]))
     }
+    /// Physical client height expressed in Rune layout units, not an authored node height.
+    pub(super) fn viewport_height(&self) -> Option<f32> {
+        self.0.borrow().as_ref().map(|(key, _)| f32::from_bits(key.viewport[1]))
+    }
     pub(super) fn project(
         &self,
         stamp: ViewStamp,
