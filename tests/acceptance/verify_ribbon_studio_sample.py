@@ -56,8 +56,10 @@ def original_art(data):
         kinds.append(kind)
         pos += 12 + n
     require(kinds[0] == b"IHDR" and kinds[-1] == b"IEND" and compressed, "PNG chunks incomplete")
-    raw = zlib.decompress(b"".join(compressed))
     stride = 32 * 4 + 1
+    reader = zlib.decompressobj()
+    raw = reader.decompress(b"".join(compressed), stride * 24 + 1)
+    require(reader.eof and not reader.unused_data and not reader.unconsumed_tail, "unexpected size or trailing data in studio PNG")
     require(len(raw) == stride * 24 and all(raw[y * stride] == 0 for y in range(24)), "actual expected filter-zero image absent")
     palette = {tuple(raw[y * stride + 1 + x * 4:y * stride + 5 + x * 4]) for y in range(24) for x in range(32)}
     require(palette == {(0, 0, 0, 0), (239, 117, 86, 255), (45, 75, 111, 255), (145, 191, 185, 255)}, "original transparent four-color artwork changed")

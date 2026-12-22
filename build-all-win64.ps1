@@ -35,6 +35,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $root "docs\$doc") -Destination (Join-Path $stage "docs\$doc") -Force
     }
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md') -Force
+    & python -B (Join-Path $root 'tests/acceptance/verify_ribbon_studio_sample.py') `
+        --samples-dir (Join-Path $stage 'ribbon-samples') --guide (Join-Path $stage 'docs/RIBBON-SURFACES.md') `
+        --bridge (Join-Path $stage 'rune_bridge.dll')
+    if($LASTEXITCODE -ne 0){throw 'The packaged Studio sample or a Ribbon guide example failed on the staged DLL.'}
     & (Join-Path $root 'install-win64-package.ps1') -Stage $stage
     $completed=$true
 }finally{
