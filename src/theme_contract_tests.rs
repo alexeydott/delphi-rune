@@ -538,6 +538,33 @@ fn theme_png_plain_controls_and_authored_graphics_do_not_mask_each_other() {
     );
 }
 
+/// The secondary text is 11 DIP, so a selected row must retain normal-text
+/// contrast. Check both the declared palette and the pixels of a real PNG.
+#[test]
+fn theme_selected_list_detail_preserves_small_text_contrast_in_both_modes() {
+    fn luminance(c: u32) -> f64 {
+        let gamma = |x: u32| {
+            let v = f64::from(x & 255) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126*gamma(c >> 16) + 0.7152*gamma(c >> 8) + 0.0722*gamma(c)
+    }
+    let h = Host::new(None);
+    h.load(json!({"name":"F","kind":"form","w":236,"h":99,"children":[
+        {"name":"List","kind":"list","x":0,"y":0,"w":230,"h":96,"item_height":44,
+         "selected_index":0,"items":[{"key":"a","text":"Card","detail":"Print ready"},{"key":"b","text":"Other","detail":"Unselected detail"}]}]}));
+    for (mode, t) in [(DARK, &crate::theme::DARK),(LIGHT, &crate::theme::LIGHT)] {
+        assert_eq!(h.set(mode), OK);
+        let fg=luminance(t.selected_detail);
+        let bg=luminance(t.selected_row);
+        assert!((fg.max(bg)+0.05)/(fg.min(bg)+0.05)>=4.5, "selected detail on row in theme {mode}");
+        let rgb=|v:u32|[(v>>16)as u8,(v>>8)as u8,v as u8];
+        let f=h.frame(236,99);
+        assert!(f.contains(rgb(t.selected_detail),4,[5,23,99,15]), "selected detail foreground, theme {mode}");
+        assert!(f.contains(rgb(t.selected_row),0,[120,4,50,12]), "selected background unexpectedly changed");
+    }
+}
+
 #[test]
 fn theme_png_retained_input_navigation_and_ribbon_use_the_effective_host_palette() {
     let h = Host::new(None);

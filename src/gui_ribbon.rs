@@ -26,6 +26,11 @@ mod theme_tests;
 mod widget_tests;
 #[path = "gui_ribbon_widgets.rs"]
 mod widgets;
+#[path = "gui_ribbon_edit_widgets.rs"]
+mod edit_widgets;
+#[cfg(test)]
+#[path = "gui_ribbon_edit_widget_tests.rs"]
+mod edit_widget_tests;
 
 #[derive(Clone)]
 struct Owner {
@@ -111,12 +116,14 @@ struct Tips {
 }
 #[derive(Default)]
 pub(super) struct Local {
+    editors: edit_widgets::Editors,
     draft: Option<widgets::Draft>,
     popup: Option<Popup>,
     tips: Option<Tips>,
 }
 impl Local {
     fn retire_surface(&mut self, owner: &Owner, keep_tabs: bool) {
+        self.editors.retire(owner);
         if self
             .tips
             .as_ref()
@@ -136,6 +143,7 @@ impl Local {
             *self = Self::default();
             return;
         }
+        self.editors.prune(root);
         let doc = |o: &Owner| {
             find_active(root, &o.mount)
                 .and_then(|n| n.ribbon.as_deref())
@@ -176,9 +184,13 @@ fn activate(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bo
     if s.shutdown.get().is_some() {
         return false;
     }
+    let Some(revision) = edit_widgets::action_revision(s, o, id) else { return false; };
+    activate_at(s, o, id, item, revision)
+}
+fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, revision: u64) -> bool {
     let code = s
         .client
-        .ribbon_activate(o.stamp, &o.mount, o.generation, o.revision, id, item);
+        .ribbon_activate(o.stamp, &o.mount, o.generation, revision, id, item);
     s.refresh();
     matches!(code, Ok(()) | Err(crate::NO_CALLBACK))
 }
@@ -264,6 +276,7 @@ struct Paint<'a> {
     palette: &'static Palette,
     normal_ink: Color,
     surface_width: f32,
+    window_width: f32,
     s: &'a WindowState,
     m: &'a Model,
     o: Owner,
@@ -546,6 +559,9 @@ impl Paint<'_> {
     fn cmd(&self, c: &Control, w: f32, h: f32, face: Face, layers: &mut Vec<El>) -> El {
         let t = self.palette;
         let en = self.enabled && self.m.effectively_enabled(&c.id);
+        if c.kind.is_editor() {
+            return edit_widgets::element(self, c, w, h, None, layers);
+        }
         if matches!(
             c.kind,
             Kind::Label | Kind::Hyperlink | Kind::Slider | Kind::Progress
@@ -718,6 +734,7 @@ pub(super) fn control(
     };
     let p = Paint {
         surface_width: w,
+        window_width: s.geometry.viewport_width().unwrap_or_else(||s.snapshot.tree.w.max(w)).max(0.),
         palette: t,
         normal_ink: t.authored(n.model.text_color.as_deref(), Color::srgb(t.ink)),
         s,

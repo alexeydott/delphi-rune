@@ -114,6 +114,10 @@ struct Key {
 pub(super) struct Cache(RefCell<Option<(Key, Projection)>>);
 
 impl Cache {
+    /// Real projected client width; independent from an authored control’s width.
+    pub(super) fn viewport_width(&self) -> Option<f32> {
+        self.0.borrow().as_ref().map(|(key, _)| f32::from_bits(key.viewport[0]))
+    }
     pub(super) fn project(
         &self,
         stamp: ViewStamp,

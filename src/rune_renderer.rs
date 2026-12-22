@@ -122,7 +122,7 @@ fn list_content(mut view: El, node: &UiNode, w: f32, h: f32,t:&Palette) -> El {
             t.authored(node.text_color.as_deref(),Color::srgb(if selected{t.selected_ink}else{t.ink})),
         ));
         if two {
-            row = row.child(caption(&item.detail, 6.0, rh * 0.5, rw - 12.0, 11.0, Color::srgb(t.muted)));
+            row = row.child(caption(&item.detail, 6.0, rh * 0.5, rw - 12.0, 11.0, Color::srgb(if selected && item.enabled { t.selected_detail } else { t.muted })));
         }
         view = view.child(row);
     }

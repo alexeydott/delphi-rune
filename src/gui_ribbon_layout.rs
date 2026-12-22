@@ -87,7 +87,7 @@ fn main_control<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
     }
 }
 fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
-    if matches!(
+    if c.kind.is_editor() || matches!(
         c.kind,
         Kind::Label | Kind::Slider | Kind::Progress | Kind::Hyperlink
     ) {
@@ -119,6 +119,11 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face) -> f32 {
         Tier::Compact => compact,
         _ => small,
     };
+    if c.kind.is_editor() {
+        let field = f32::from(c.width.unwrap_or(120));
+        let label = if c.label.is_empty() { 0. } else { (text_width(&c.label) + 7.).min(102.) };
+        return pick(field + label, field.min(126.) + label.min(76.), field.min(88.) + label.min(50.));
+    }
     match c.kind {
         Kind::Slider => return pick(126., 108., 86.) + if c.zoom_buttons { 44. } else { 0. },
         Kind::Progress => return pick(124., 108., 78.),

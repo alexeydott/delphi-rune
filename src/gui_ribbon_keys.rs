@@ -199,6 +199,7 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
                 p.push(hint(cmd, Route::Command))
             }
             Kind::Slider => p.push(hint(cmd, Route::Focus)),
+            k if k.is_editor() && edit_widgets::focusable(cmd) => p.push(hint(cmd, Route::Focus)),
             Kind::Menu | Kind::DropDown if menu::has_entries(m, cmd) => {
                 p.push(hint(cmd, Route::Menu))
             }
@@ -257,7 +258,7 @@ pub(super) fn bind_keys(
             }
         })
         .on_menu_bar_key(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
-            if tabs.is_empty() || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
+            if tabs.is_empty() || edit_widgets::has_composition(s) || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
                 return false;
             }
             let already = s

@@ -260,7 +260,7 @@ fn list_row(
         row = row
             .child(primary.absolute(10.0, (h - font - 17.0).max(0.0) * 0.45))
             .child(
-                caption(&item.detail, 11.0, Color::srgb(t.muted), w - 20.0)
+                caption(&item.detail, 11.0, Color::srgb(if selected && item.enabled { t.selected_detail } else { t.muted }), w - 20.0)
                     .absolute(10.0, (h * 0.52).min(h - 11.0)),
             )
             .description(item.detail.clone());
