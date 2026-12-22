@@ -27,8 +27,8 @@ XML=f'''<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><
    <item id="one" label="Same"/><item id="two" label="Same"/>
    <item id="ghost" label="Hidden" visible="false"/><item id="locked" label="Locked" enabled="false"/>
  </comboBox>
- <comboBox id="readonly" label="Selection only" editable="false" selectedId="one" width="24">
-   <item id="one" label="One"/><item id="two" label="Two"/>
+ <comboBox id="readonly" label="Selection only" editable="false" selectedId="first_ro" width="24">
+   <item id="first_ro" label="One"/><item id="second_ro" label="Two"/>
  </comboBox>
  <comboBox id="empty" label="Runtime choices" editable="false"/>
  <comboBox id="unbound" label="Unbound short choice" maxLength="3"/>

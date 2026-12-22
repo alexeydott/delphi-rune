@@ -46,13 +46,23 @@ def sample(box, rgb_stream, expected_background):
     require(bg == expected_background and count >= .60 * n,
             f"unexpected card fill in subtitle {box}: #{bytes(bg).hex()}, {count}/{n}; "
             f"expected #{bytes(expected_background).hex()}")
-    # Disallow a single fringe/outline pixel from pretending to be the 11 DIP ink.
-    durable = [(contrast(color, bg), pixels, color) for color, pixels in counts.items()
-               if color != bg and pixels >= 8]
-    require(durable, "no substantive subtitle glyph ink")
-    ratio, ink_count, ink = max(durable)
+    # Different antialias coverage can give every real stroke a different
+    # RGB value. Require the 12th strongest actual foreground pixel, not the
+    # most contrasting color with an accidentally identical coverage count.
+    strength = sorted(((contrast(color, bg), pixels, color) for color, pixels in counts.items()
+                       if color != bg), reverse=True)
+    threshold = 12
+    qualifying = sum(pixels for ratio, pixels, _ in strength if ratio >= 4.5)
+    accumulated = 0
+    for ratio, ink_rgb_pixels, ink in strength:
+        accumulated += ink_rgb_pixels
+        if accumulated >= threshold:
+            break
+    else:
+        raise AssertionError("fewer than twelve subtitle glyph pixels")
     return {"rect": list(box), "background": "#" + bytes(bg).hex(), "ink": "#" + bytes(ink).hex(),
-            "ink_pixels": ink_count, "contrast": ratio, "passes": ratio >= 4.5}
+            "ink_rgb_pixels": ink_rgb_pixels, "qualifying_ink_pixels": qualifying,
+            "max_measured_contrast": strength[0][0], "contrast": ratio, "passes": ratio >= 4.5}
 
 
 def check(samples, expected_pass):
@@ -67,25 +77,39 @@ def bare(lib, out):
             {"key": "second", "text": OTHER, "detail": "In progress"}]
     result = {}
 
+    def image(h,tag):
+        # The public renderer lays out this authored bare list; no screenshot
+        # fixture or color values are passed as paint instructions.
+        api.load(h, {"kind":"form", "name":"Root", "w":360, "h":170, "children":[
+            {"kind":"list", "name":"Rows", "x":24, "y":20, "w":290, "h":100,
+             "item_height":48, "items":rows},
+        ]})
+        return api.render(h, tag, size=(360, 170))
+
+    box = (28, 44, 134, 64)  # row y=20; detail begins at y + 24
+    def pixels(frame):
+        ch = frame.channels
+        return (tuple(frame.rows[y][x*ch:x*ch+3])
+                for y in range(box[1], box[3]) for x in range(box[0], box[2]))
+
     def render(h):
         for theme, mode in (("Dark", 2), ("Light", 1)):
             require(api.dll.rune_bridge_set_theme_v1(h, mode) == 0, f"choose {theme}")
             for selected in (True, False):
                 for i, row in enumerate(rows):
                     row["selected"] = ((i == 0) == selected)
-                # The public renderer lays out this authored bare list; no screenshot
-                # fixture or color values are passed as paint instructions.
-                api.load(h, {"kind":"form", "name":"Root", "w":360, "h":170, "children":[
-                    {"kind":"list", "name":"Rows", "x":24, "y":20, "w":290, "h":100,
-                     "item_height":48, "items":rows},
-                ]})
                 suffix = theme.lower() + ("-selected" if selected else "-unselected")
-                frame = api.render(h, suffix, size=(360, 170))
-                box = (28, 44, 134, 64)  # row y=20, detail starts at y + 24; title is above
-                ch = frame.channels
-                pixels = (tuple(frame.rows[y][x*ch:x*ch+3])
-                          for y in range(box[1], box[3]) for x in range(box[0], box[2]))
-                result[suffix] = sample(box, pixels, (SELECTED if selected else BASE)[theme])
+                result[suffix] = sample(box, pixels(image(h,suffix)), (SELECTED if selected else BASE)[theme])
+            # A space retains the very same two-line layout and title, but
+            # draws no detail glyph. Prove neither title, border nor a card
+            # accent can make this crop pass.
+            rows[0]["selected"], rows[1]["selected"] = True, False
+            rows[0]["detail"] = " "
+            blank = image(h,theme.lower()+"-empty-detail-control")
+            blank_ink = sum(pixel != SELECTED[theme] for pixel in pixels(blank))
+            require(blank_ink == 0, f"{theme} subtitle ROI overlaps another painted control")
+            result[theme.lower()+"-selected"]["isolated_crop_nonbackground_control_pixels"] = blank_ink
+            rows[0]["detail"] = DETAIL
 
     api.on_host(render)
     return result

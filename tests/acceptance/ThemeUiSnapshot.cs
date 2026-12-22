@@ -48,6 +48,7 @@ internal static class ThemeUiSnapshot
                 row["role"] = e.Current.ControlType.ProgrammaticName;
                 row["name"] = e.Current.Name; row["id"] = e.Current.AutomationId;
                 row["enabled"] = e.Current.IsEnabled; row["focused"] = e.Current.HasKeyboardFocus;
+                row["focusable"] = e.Current.IsKeyboardFocusable;
                 row["offscreen"] = e.Current.IsOffscreen; row["box"] = box;
                 row["value"] = Readable(e, ValuePattern.ValueProperty);
                 row["toggle"] = Readable(e, TogglePattern.ToggleStateProperty);

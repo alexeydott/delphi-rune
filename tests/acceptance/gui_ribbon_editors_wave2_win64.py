@@ -42,8 +42,12 @@ AUTHOR_XML=r'''<customUI xmlns="http://schemas.microsoft.com/office/2009/07/cust
   <spinBox id="amount" label="Narrow number" min="-10" max="9" value="0" step="1" width="210" onChange="EditAmount" keytip="N"/>
  </group>
  <group id="actions" label="Existing actions" keytip="A"><button id="save" label="Save snapshot" keytip="S" onAction="SaveSnapshot"/></group>
-</tab><tab id="else" label="Other tab" keytip="O"><group id="second" label="Other controls"><label id="passive" label="No editor here"/></group>
-</tab></tabs></ribbon>
+</tab><tab id="else" label="Other tab" keytip="O"><group id="second" label="Other controls">
+  <editBox id="disabled" label="Disabled input" text="Do not change" onChange="EditDisabled" enabled="false"/>
+  <editBox id="hidden" label="Hidden input" text="Do not show" onChange="EditHidden" visible="false"/>
+  <editBox id="scalar_unit" label="Single scalar input" text="" maxLength="1" width="188" onChange="EditScalar"/>
+  <fontComboBox id="font_short" label="Two-scalar font picker" text="" maxLength="2" width="188" onChange="ShortFont"/>
+ </group></tab></tabs></ribbon>
 </customUI>'''.encode()
 
 
@@ -60,14 +64,13 @@ class GUI:
         self.seq+=1
         return snapshots.ui_snapshot(self.d,self.helper,f"uia-{self.seq:03}")
 
-    def control(self,roles,name=None,only_focused=False):
+    def control(self,roles,name=None):
         def find():
             seen=[r for r in self.rows() if r["box"] and not r["offscreen"]
-                  and r["role"].split(".")[-1] in roles and (name is None or r["name"]==name)
-                  and (not only_focused or r["focused"])]
+                  and r["role"].split(".")[-1] in roles and (name is None or r["name"]==name)]
             require(len(seen)<=1,f"ambiguous UIA {roles}/{name}: {seen!r}")
             return seen[0] if seen else None
-        return ng.await_observed(f"owned {roles} {name} focus={only_focused}",find,5)
+        return ng.await_observed(f"owned {roles} {name}",find,5)
 
     def xy(self,row,xf=.5):
         x,y,w,h=row["box"]
@@ -158,9 +161,15 @@ def gadgets(g,rec):
     g.quiet(at)
     at=g.mark()
     g.click(g.control(("ComboBox",),GADGET_CHOICE))
-    search=g.control(("Edit",),only_focused=True)
-    require(search["runtime_id"]!=choice["runtime_id"],"popup search focus is not distinct from its owning edit")
+    search_name="Search "+GADGET_CHOICE
+    search=g.control(("ComboBox",),search_name)
+    require(search["runtime_id"]!=choice["runtime_id"],"popup filter is not distinct from its owning edit")
+    # HasKeyboardFocus describes the real input desktop. This desktop is
+    # intentionally never activated. The actual unclicked filter receives the
+    # characters and changes its visible/UIA value instead of the owner field.
     g.d.text("Item 19")
+    require(g.control(("ComboBox",),search_name)["value"]=="Item 19",
+            "opening did not route subsequent keys to the local filter")
     pick=g.control(("ListItem",),"Item 19")
     require(not any(r["name"]=="Item 18" and r["role"]=="ControlType.ListItem" and not r["offscreen"]
                     for r in g.rows()),"committed owner list was not filtered by local search")
@@ -228,14 +237,19 @@ def delivery(g,rec,mirror=False):
     names=[r.get("name") for r in g.rows() if r["role"]=="ControlType.Edit" and not r["offscreen"]]
     require("Source editor" not in names,"narrow case must exercise an actually collapsed editor group")
     g.d.key(VK_F10)
-    for code in ("h","g","e"):
+    for code in ("h","g"):
         time.sleep(.12)
-        g.d.text(code)
-    field=g.control(("Edit",),"Source editor",only_focused=True)
-    require(field["enabled"],"collapsed KeyTip did not focus the actual enabled editor")
+        g.d.key(ord(code.upper()))
+    field=g.control(("Edit",),"Source editor")
     at=g.mark()
+    # Press a real virtual key, rather than a direct WM_CHAR for KeyTip
+    # activation. The owned Win32 loop performs normal key translation.
+    g.d.key(ord("E"))
     g.d.key(VK_END)
     g.d.text("X")
+    draft=g.control(("Edit",),"Source editor")
+    require(field["enabled"] and draft["value"]==word+"X",
+            f"collapsed KeyTip selected the wrong target or became part of the draft: {draft['value']!r}")
     g.quiet(at)
     g.d.key(VK_RETURN)
     rec["collapsed_keytip_edit"]=g.checked_commit(at,"source",text=word+"X",item_id=None)
@@ -248,14 +262,14 @@ def delivery(g,rec,mirror=False):
         g.d.key(VK_F10)
         for code in ("h","g",key):
             time.sleep(.12)
-            g.d.text(code)
+            g.d.key(ord(code.upper()))
     collapsed_keytip("n")
-    g.control(("Spinner",),"Narrow number",only_focused=True)
+    g.control(("Spinner",),"Narrow number")
     at=g.mark()
     g.d.key(0x26)  # Up, one real numeric tick in the popup
     rec["collapsed_spin"]=g.checked_commit(at,"amount",value=1,text=None)
     collapsed_keytip("c")
-    g.control(("Edit",),"Pair choices",only_focused=True)
+    g.control(("Edit",),"Pair choices")
     at=g.mark()
     g.d.key(VK_DOWN)
     def twin_options():
@@ -274,6 +288,46 @@ def delivery(g,rec,mirror=False):
     g.click(g.control(("Button",),"Save snapshot"))
     g.await_event(at,"save","ribbon_action")
     require(not events(g.path,at,"source","ribbon_change"),"old popup continued to publish after resize")
+
+
+def state_controls(g,rec):
+    at=g.mark()
+    g.click(g.control(("TabItem",),"Other tab"))
+    g.await_event(at,"else","ribbon_select_tab")
+    disabled=g.control(("Edit",),"Disabled input")
+    require(not disabled["enabled"] and not disabled["focusable"],
+            "disabled authored Edit remains actionable in the real UI")
+    require(not any(r["name"]=="Hidden input" and not r["offscreen"] for r in g.rows()),
+            "hidden authored Edit has a visible/pointer target")
+    at=g.mark()
+    g.click(disabled)
+    g.d.text("x")
+    g.d.key(VK_RETURN)
+    g.quiet(at)
+    single=g.control(("Edit",),"Single scalar input")
+    at=g.mark()
+    g.insert(single,"","\U0001f642")
+    g.d.text("Q")  # second scalar must not erase the first Unicode character
+    g.quiet(at)
+    g.d.key(VK_RETURN)
+    rec["single_unicode_scalar"]=g.checked_commit(at,"scalar_unit",text="\U0001f642",item_id=None)
+
+    # The full registered face is still offered by the ordinary font UI. Here
+    # a two-scalar field must not offer the same face as a possible commit.
+    small=g.control(("ComboBox",),"Two-scalar font picker")
+    short_edit=g.control(("Edit",),"Two-scalar font picker")
+    require(short_edit["enabled"] and short_edit["focusable"],"an empty list incorrectly disabled its text input")
+    at=g.mark()
+    if small["enabled"] and small["focusable"]:
+        g.click(small)
+        g.d.text(PRIVATE_FONT)
+        require(not any(r["name"]==PRIVATE_FONT and r["enabled"] and not r["offscreen"]
+                        for r in g.rows()),"full registered font is illegally selectable in a short input")
+        g.d.key(VK_ESCAPE)
+    else:
+        require(not small["focusable"],"an empty font chooser is still reachable by keyboard")
+    g.quiet(at)
+    rec["disabled_hidden_and_short_font"]=True
 
 
 def native_ime_inventory():
@@ -299,8 +353,8 @@ def main():
     parser.add_argument("--bridge-sha256",required=True)
     parser.add_argument("--expect-dpi",type=int)
     parser.add_argument("--private-font",type=Path,default=Path(__file__).resolve().parents[1]/"ru-signs-font"/"RuSignsFont-Regular.ttf")
-    parser.add_argument("--cases",nargs="+",choices=("gadgets","readonly","author","mirror"),
-                        default=["gadgets","readonly","author","mirror"])
+    cases=("gadgets","readonly","author","mirror","states")
+    parser.add_argument("--cases",nargs="+",choices=cases,default=list(cases))
     a=parser.parse_args()
     exe,lib=a.gallery.resolve(strict=True),a.bridge.resolve(strict=True)
     xe,lb=digest(exe),digest(lib)
@@ -344,6 +398,7 @@ def main():
                             runner=GUI(demo,helper,evidence,path)
                             if case=="gadgets": gadgets(runner,record)
                             elif case=="readonly": readonly_fbx(runner,record)
+                            elif case=="states": state_controls(runner,record)
                             else: delivery(runner,record,mirror=case=="mirror")
                             demo.close()
                         record["trace_sha256"]=digest(path)
