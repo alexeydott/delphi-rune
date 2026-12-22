@@ -180,3 +180,7 @@ fn slider_fifo_phases_and_inert_links_preserve_owner_authority() {
 #[cfg(any(windows, target_os = "linux"))]
 #[path = "ribbon_editors_fifo_tests.rs"]
 mod editor_fifo;
+
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "ribbon_surface_fifo_tests.rs"]
+mod surface_fifo;

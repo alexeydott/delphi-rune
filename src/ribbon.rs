@@ -21,6 +21,13 @@ pub(crate) use values::Values;
 mod editors;
 pub(crate) use editors::RibbonEdit;
 pub(crate) use editors::FontCatalog;
+#[path = "ribbon_compound.rs"]
+mod compound;
+pub(crate) use compound::{Collection, CollectionEntry, CompoundChoice, CompoundPhase};
+#[path = "ribbon_chrome.rs"]
+mod chrome;
+pub(crate) use chrome::{ChromeAction, QatPosition, RibbonQat, RibbonBackstage};
+
 
 pub(crate) const MAX_XML_BYTES: usize = 1024 * 1024;
 const MAX_CONTROLS: usize = 4096;
@@ -53,6 +60,7 @@ pub(crate) enum RibbonKind {
     ComboBox,
     SpinBox,
     FontComboBox,
+    ColorPalette, Gallery, UndoList, Backstage, Page, ContextGroup,
 }
 
 impl RibbonKind {
@@ -76,6 +84,8 @@ impl RibbonKind {
             "comboBox" => ComboBox,
             "spinBox" => SpinBox,
             "fontComboBox" => FontComboBox,
+            "colorPalette" => ColorPalette, "gallery" => Gallery, "undoList" => UndoList,
+            "backstage" => Backstage, "page" => Page, "contextGroup" => ContextGroup,
             _ => return None,
         })
     }
@@ -84,9 +94,13 @@ impl RibbonKind {
         use RibbonKind::*;
         match self {
             Tab => other == Group,
+            ContextGroup => other == Tab,
+            Backstage => other == Page,
+            Page => matches!(other, Group | Button | ToggleButton | Menu | SplitButton | Separator | MenuSeparator | Label | Hyperlink),
+            Gallery => matches!(other, Button | ToggleButton | Menu | Separator | MenuSeparator | Hyperlink),
             Group => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox
+                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox | ColorPalette | Gallery | UndoList
             ),
             Menu => matches!(
                 other,
@@ -121,6 +135,11 @@ pub(crate) struct RibbonItem {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct RibbonControl {
+    pub(crate) collection: Option<Collection>,
+    pub(crate) accent: Option<String>,
+    pub(crate) recent: bool,
+    pub(crate) recent_width: u16,
+    pub(crate) recent_label: Option<String>,
     pub(crate) id: String,
     pub(crate) kind: RibbonKind,
     pub(crate) parent: Option<String>,
@@ -157,6 +176,10 @@ fn serialize_controls<S: Serializer>(v: &ControlMap, s: S) -> Result<S::Ok, S::E
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct RibbonModel {
+    pub(crate) qat: Option<RibbonQat>,
+    pub(crate) backstage: Option<RibbonBackstage>,
+    pub(crate) context_groups: Vec<String>,
+    pub(crate) commands: Vec<String>,
     pub(crate) generation: u64,
     pub(crate) revision: u64,
     pub(crate) active_tab: Option<String>,
@@ -285,6 +308,7 @@ fn only_child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Result<Node<'a, 'i>, Co
 }
 
 fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
+    if chrome::surface_attrs(kind, a) { return true; }
     use RibbonKind::*;
     match a {
         "id" | "label" | "tag" | "tooltip" | "visible" | "enabled" | "getLabel" | "getVisible"
@@ -300,10 +324,10 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
         "editable" | "selectedId" => kind == ComboBox,
         "indeterminate" | "getIndeterminate" => kind == Progress,
         "href" => kind == Hyperlink,
-        "imageFont" | "imageGlyph" | "imageSvg" => {
-            matches!(kind, Button | ToggleButton | Menu | SplitButton | DropDown)
+        "imageFont" | "imageGlyph" | "imageSvg" | "imagePng" => {
+            matches!(kind, Button | ToggleButton | Menu | SplitButton | DropDown | ColorPalette | Gallery | UndoList)
         }
-        "size" => matches!(kind, Button | ToggleButton | Menu | SplitButton),
+        "size" => matches!(kind, Button | ToggleButton | Menu | SplitButton | ColorPalette | Gallery | UndoList),
         "onAction" => kind.is_action() || kind == Tab,
         "pressed" | "getPressed" => kind == ToggleButton,
         "getItemCount" | "getItemLabel" | "getSelectedItemIndex" => matches!(kind, DropDown | ComboBox),
@@ -368,7 +392,7 @@ impl Builder<'_> {
         )?;
         let kind = RibbonKind::from_xml(node.tag_name().name()).ok_or(INVALID_SCHEMA)?;
         checked(
-            parent_kind.map_or(kind == RibbonKind::Tab, |p| p.accepts(kind)),
+            parent_kind.map_or(matches!(kind, RibbonKind::Tab|RibbonKind::ContextGroup|RibbonKind::Backstage), |p| p.accepts(kind)),
             INVALID_SCHEMA,
         )?;
         check_element(node, self.namespace, |a| allowed_attr(kind, a))?;
@@ -404,7 +428,10 @@ impl Builder<'_> {
             checked(v.is_none_or(key_ok), INVALID_SCHEMA)?;
             Ok(v.map(str::to_owned))
         };
+        let (accent, recent, recent_width, recent_label) = chrome::page_meta(kind,node)?;
+        let collection = Collection::from_xml(self,kind,node,recent)?;
         let mut c = RibbonControl {
+            accent, recent, recent_width, recent_label, collection,
             id: id.clone(),
             kind,
             parent: parent.map(str::to_owned),
@@ -418,7 +445,7 @@ impl Builder<'_> {
                 .map(|icon| self.assets.prepare(icon, None))
                 .transpose()?,
             size: size.into(),
-            visible: parse_bool(node.attribute("visible"), true)?,
+            visible: parse_bool(node.attribute("visible"), kind != RibbonKind::ContextGroup)?,
             enabled: parse_bool(node.attribute("enabled"), true)?,
             pressed: parse_bool(node.attribute("pressed"), false)?,
             items: vec![],
@@ -434,6 +461,8 @@ impl Builder<'_> {
             values: Values::from_xml(kind, node)?,
         };
         for child in node.children().filter(Node::is_element) {
+            if (kind.is_compound() || (kind == RibbonKind::Page && recent))
+                && matches!(child.tag_name().name(), "item"|"itemGroup") { continue; }
             if matches!(kind, RibbonKind::DropDown | RibbonKind::ComboBox) && child.tag_name().name() == "item" {
                 c.items.push(self.item(child)?);
             } else {
@@ -481,6 +510,10 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Optio
 #[serde(deny_unknown_fields)]
 struct Patch {
     #[serde(default, deserialize_with = "present")]
+    qat: Option<chrome::QatPatch>,
+    #[serde(default, deserialize_with = "present")]
+    backstage: Option<chrome::BackstagePatch>,
+    #[serde(default, deserialize_with = "present")]
     generation: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     revision: Option<u64>,
@@ -493,6 +526,10 @@ struct Patch {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ControlPatch {
+    #[serde(default, deserialize_with = "present")]
+    collection: Option<compound::CollectionPatch>,
+    #[serde(default, deserialize_with = "present")]
+    accent: Option<Option<String>>,
     id: String,
     #[serde(default, deserialize_with = "present")]
     text: Option<String>,
@@ -566,6 +603,11 @@ impl ControlPatch {
             INVALID_SCHEMA,
         )?;
         c.values.apply(c.kind, &self)?;
+        if let Some(v) = self.accent {
+            checked(c.kind == RibbonKind::ContextGroup, INVALID_SCHEMA)?;
+            c.accent = v.as_deref().map(compound::rgb).transpose()?;
+        }
+        if let Some(v) = self.collection { c.collection.as_mut().ok_or(INVALID_SCHEMA)?.patched(c.kind, v, assets)?; }
         if let Some(v) = self.visible {
             c.visible = v;
         }
@@ -690,8 +732,6 @@ impl RibbonModel {
         check_element(root, ns, |_| false)?;
         let ribbon = only_child(root, "ribbon")?;
         check_element(ribbon, ns, |_| false)?;
-        let tabs_node = only_child(ribbon, "tabs")?;
-        check_element(tabs_node, ns, |_| false)?;
         let mut b = Builder {
             namespace: ns,
             controls: BTreeMap::new(),
@@ -700,15 +740,7 @@ impl RibbonModel {
             anon: 0,
             assets: IconAssets::default(),
         };
-        let mut tabs = Vec::new();
-        for n in tabs_node.children().filter(Node::is_element) {
-            tabs.push(b.control(n, None, None, 1)?);
-        }
-        checked(!tabs.is_empty(), INVALID_SCHEMA)?;
-        let active_tab = tabs
-            .iter()
-            .find(|t| b.controls[*t].visible && b.controls[*t].enabled)
-            .cloned();
+        let sh = b.shell(ribbon)?;
         // The local catalogue is captured only when needed and is shared by every
         // Font Combo. Import is portable: preserve a missing authored family explicitly.
         let fonts = if b.controls.values().any(|c| c.kind == RibbonKind::FontComboBox) {
@@ -720,15 +752,15 @@ impl RibbonModel {
         }
         let text_bytes = b.controls.values().map(|c| c.text.as_ref().map_or(0, String::len)).sum();
         checked(text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
-        Ok(Self {
-            fonts,
-            text_bytes,
-            generation: 0,
-            revision: 1,
-            active_tab,
-            tabs,
-            controls: Arc::new(b.controls),
-        })
+        let mut result = Self {
+            fonts, text_bytes, generation: 0, revision: 1, active_tab: None,
+            qat:sh.qat, backstage:sh.backstage, commands:sh.commands,
+            context_groups:sh.context_groups, tabs:sh.tabs, controls:Arc::new(b.controls),
+        };
+        result.validate_graph()?;
+        let initial = result.backstage.as_ref().map(chrome::BackstagePatch::initial);
+        result.normalize_shell(None, initial)?;
+        Ok(result)
     }
 
     fn ancestors_allow(&self, id: &str, predicate: impl Fn(&RibbonControl) -> bool) -> bool {
@@ -749,7 +781,6 @@ impl RibbonModel {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn effectively_visible(&self, id: &str) -> bool {
         self.ancestors_allow(id, |n| n.visible)
     }
@@ -761,12 +792,15 @@ impl RibbonModel {
         let Some(c) = self.controls.get(id) else {
             return false;
         };
-        !c.kind.passive() && self.ancestors_allow(id, |a| {
-            a.enabled
-                && a.visible
-                && (a.kind != RibbonKind::Tab
-                    || c.kind == RibbonKind::Tab
-                    || self.active_tab.as_deref() == Some(&a.id))
+        if c.kind.passive() || (c.parent.is_none() && self.commands.iter().any(|key|key==id)) { return false; }
+        let file = self.backstage.as_ref();
+        self.ancestors_allow(id, |a| {
+            a.enabled && a.visible && match a.kind {
+                RibbonKind::Tab => !file.is_some_and(|b|b.open)
+                    && (c.kind == RibbonKind::Tab || self.active_tab.as_deref() == Some(&a.id)),
+                RibbonKind::Page => file.is_some_and(|b|b.open && b.active_page.as_deref()==Some(a.id.as_str())),
+                _ => true,
+            }
         })
     }
 
@@ -784,20 +818,17 @@ impl RibbonModel {
         let mut assets = IconAssets::default();
         // Pre-account only unaffected icons. Swapping icons and clearing one to make
         // room for another must be atomic, independent of the order of the batch.
-        if p.controls.iter().any(ControlPatch::changes_icon) {
-            let replaced: HashSet<_> = p
-                .controls
-                .iter()
-                .filter(|v| v.changes_icon())
-                .map(|v| v.id.as_str())
-                .collect();
-            for c in self
-                .controls
-                .values()
-                .filter(|c| !replaced.contains(c.id.as_str()))
-            {
-                if let Some(RibbonIcon::Svg { svg, .. }) = &c.icon {
-                    assets.reserve_svg(svg.len())?;
+        if p.controls.iter().any(|p|p.changes_icon() || p.collection.as_ref().is_some_and(|v|v.replaces_entries())) {
+            let updates:BTreeMap<_,_> = p.controls.iter().map(|p|(p.id.as_str(),p)).collect();
+            for c in self.controls.values() {
+                let p=updates.get(c.id.as_str());
+                if !p.is_some_and(|p|p.changes_icon()) {
+                    if let Some(i)=&c.icon { assets.keep(i)?; }
+                }
+                if !p.is_some_and(|p|p.collection.as_ref().is_some_and(|v|v.replaces_entries())) {
+                    if let Some(v)=&c.collection {
+                        for i in v.entries.iter().filter_map(|e|e.icon.as_ref()) {assets.keep(i)?;}
+                    }
                 }
             }
         }
@@ -810,7 +841,7 @@ impl RibbonModel {
             checked(seen.insert(id.clone()), INVALID_SCHEMA)?;
             let before = self.controls.get(&id).ok_or(UNKNOWN_CONTROL)?;
             let mut c = (**before).clone();
-            let items = update.items.is_some();
+            let items = update.items.is_some() || update.collection.as_ref().is_some_and(|p|p.changes_membership());
             update.apply(&mut c, &mut assets, &self.fonts)?;
             if **before != c {
                 next.text_bytes = next.text_bytes - before.text.as_ref().map_or(0, String::len) + c.text.as_ref().map_or(0, String::len);
@@ -820,37 +851,11 @@ impl RibbonModel {
             }
         }
         checked(next.text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
-        if changed_items {
-            let mut ids = HashSet::new();
-            let mut count = 0;
-            for c in next.controls.values() {
-                for item in &c.items {
-                    count += 1;
-                    checked(count <= MAX_ITEMS, OUT_OF_RANGE)?;
-                    checked(
-                        !next.controls.contains_key(&item.id) && ids.insert(&item.id),
-                        INVALID_SCHEMA,
-                    )?;
-                }
-            }
-        }
-        let valid_tab = |id: &str| {
-            next.controls
-                .get(id)
-                .is_some_and(|c| c.kind == RibbonKind::Tab && c.visible && c.enabled)
-        };
-        let active = if let Some(id) = p.active_tab {
-            let tab = next.controls.get(&id).ok_or(UNKNOWN_CONTROL)?;
-            checked(tab.kind == RibbonKind::Tab, INVALID_SCHEMA)?;
-            checked(valid_tab(&id), OUT_OF_RANGE)?;
-            Some(id)
-        } else if next.active_tab.as_deref().is_some_and(valid_tab) {
-            next.active_tab.clone()
-        } else {
-            next.tabs.iter().find(|s| valid_tab(s)).cloned()
-        };
-        changed |= next.active_tab != active;
-        next.active_tab = active;
+        let check_qat = p.qat.as_ref().is_some_and(|q|q.changes_membership());
+        if let Some(q)=p.qat {next.apply_qat(q)?;}
+        if changed_items || check_qat {next.validate_graph()?;}
+        next.normalize_shell(p.active_tab.as_deref(),p.backstage)?;
+        changed |= next.active_tab!=self.active_tab || next.qat!=self.qat || next.backstage!=self.backstage;
         if changed {
             next.revision = next.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
         }
@@ -890,11 +895,19 @@ impl RibbonModel {
         id: &str,
         item_index: Option<usize>,
     ) -> Result<(Self, Value), Code> {
+        self.activate_routed(id, item_index, false)
+    }
+
+    fn activate_routed(&self, id: &str, item_index:Option<usize>, qat: bool) -> Result<(Self,Value),Code> {
         let c = self.controls.get(id).ok_or(UNKNOWN_CONTROL)?;
-        checked(self.can_activate(id), STALE)?;
+        checked(if qat {self.target_available(id)}else{self.can_activate(id)}, STALE)?;
         let mut next = self.clone();
         let mut payload = json!({"id":id,"kind":c.kind,"tag":c.tag,"callback":c.on_action,
             "on_action":c.on_action,"generation":self.generation});
+        if !qat && self.backstage.as_ref().is_some_and(|b|b.open) &&
+           !self.ancestors_allow(id,|n|n.kind!=RibbonKind::Page) {
+            payload["source"]=json!("backstage"); payload["phase"]=json!("commit");
+        }
         let changed = match c.kind {
             RibbonKind::Tab if item_index.is_none() => {
                 let changed = next.active_tab.as_deref() != Some(id);
@@ -1209,3 +1222,7 @@ mod tests {
         assert!(p.controls["b"].keytip.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "ribbon_surface_tests.rs"]
+pub(crate) mod wave3_tests;

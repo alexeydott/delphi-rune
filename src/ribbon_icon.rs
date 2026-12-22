@@ -22,6 +22,12 @@ pub(crate) enum RibbonIcon {
         #[serde(skip)]
         face: rune::Family,
     },
+    Png {
+        #[serde(serialize_with = "serialize_svg")]
+        png: Arc<str>,
+        #[serde(skip)]
+        raster: crate::image::Raster,
+    },
     Svg {
         #[serde(serialize_with = "serialize_svg")]
         svg: Arc<str>,
@@ -50,6 +56,7 @@ impl PartialEq for RibbonIcon {
                     ..
                 },
             ) => a == c && b == d,
+            (Self::Png { png: a, .. }, Self::Png { png: b, .. }) => Arc::ptr_eq(a, b) || a == b,
             (Self::Svg { svg: a, .. }, Self::Svg { svg: b, .. }) => Arc::ptr_eq(a, b) || a == b,
             _ => false,
         }
@@ -62,6 +69,7 @@ impl Eq for RibbonIcon {}
 pub(super) enum IconInput {
     Font { family: String, glyph: String },
     Svg { svg: String },
+    Png { png: String },
 }
 impl IconInput {
     pub(super) fn xml(n: Node<'_, '_>) -> Result<Option<Self>, Code> {
@@ -69,13 +77,15 @@ impl IconInput {
             n.attribute("imageFont"),
             n.attribute("imageGlyph"),
             n.attribute("imageSvg"),
+            n.attribute("imagePng"),
         ) {
-            (None, None, None) => Ok(None),
-            (Some(family), Some(glyph), None) => Ok(Some(Self::Font {
+            (None, None, None, None) => Ok(None),
+            (Some(family), Some(glyph), None, None) => Ok(Some(Self::Font {
                 family: family.into(),
                 glyph: glyph.into(),
             })),
-            (None, None, Some(svg)) => Ok(Some(Self::Svg { svg: svg.into() })),
+            (None, None, None, Some(png)) => Ok(Some(Self::Png { png: png.into() })),
+            (None, None, Some(svg), None) => Ok(Some(Self::Svg { svg: svg.into() })),
             _ => Err(INVALID_SCHEMA),
         }
     }
@@ -187,21 +197,112 @@ fn local_fragment(s: &str) -> bool {
 pub(super) struct IconAssets {
     svg_count: usize,
     svg_bytes: usize,
+    pixels: u64,
+    png: BTreeMap<Arc<str>, crate::image::Raster>,
     // Source-keyed reuse lasts only for this batch (no global pixel/source cache).
     svg: BTreeMap<Arc<str>, crate::image::Raster>,
     fonts: crate::fonts::IconFonts,
 }
 impl IconAssets {
-    // Count each use, including duplicates. 128 * (96 * 96) destination pixels
-    // worst case; short skinny icons cannot evade the number-of-decodes budget.
-    pub(super) fn reserve_svg(&mut self, n: usize) -> Result<(), Code> {
+    // Per-occurrence quotas apply before allocation/decode. Even repeated assets
+    // are charged, but share a decoded immutable raster within a transaction.
+    fn reserve(&mut self, n: usize, area: u64) -> Result<(), Code> {
+        const MAX_AREA: u64 = 128 * 96 * 96;
         checked(
-            n <= MAX_SVG && self.svg_count < MAX_SVG_COUNT && n <= MAX_SVG_SUM - self.svg_bytes,
+            n <= MAX_SVG
+                && self.svg_count < MAX_SVG_COUNT
+                && n <= MAX_SVG_SUM - self.svg_bytes
+                && area <= MAX_AREA - self.pixels,
             OUT_OF_RANGE,
         )?;
         self.svg_count += 1;
         self.svg_bytes += n;
+        self.pixels += area;
         Ok(())
+    }
+    pub(super) fn reserve_svg(&mut self, n: usize) -> Result<(), Code> {
+        self.reserve(n, u64::from(SIDE).pow(2))
+    }
+    pub(super) fn keep(&mut self, icon: &RibbonIcon) -> Result<(), Code> {
+        match icon {
+            RibbonIcon::Svg { svg, raster } => {
+                self.reserve_svg(svg.len())?;
+                self.svg
+                    .entry(svg.clone())
+                    .or_insert_with(|| raster.clone());
+            }
+            RibbonIcon::Png { png, raster } => {
+                self.reserve(png.len() / 2, raster.area())?;
+                self.png
+                    .entry(png.clone())
+                    .or_insert_with(|| raster.clone());
+            }
+            RibbonIcon::Font { .. } => {}
+        }
+        Ok(())
+    }
+    fn png(&mut self, mut hex: String, old: Option<&RibbonIcon>) -> Result<RibbonIcon, Code> {
+        checked(hex.len() <= MAX_SVG * 2, OUT_OF_RANGE)?;
+        checked(
+            hex.len() >= 48
+                && hex.len().is_multiple_of(2)
+                && hex.bytes().all(|v| v.is_ascii_hexdigit()),
+            INVALID_SCHEMA,
+        )?;
+        hex.make_ascii_lowercase();
+        // The entire admitted byte string is one PNG, not a path, data URI
+        // or a valid image followed by unrelated ignored data.
+        checked(hex.ends_with("0000000049454e44ae426082"), INVALID_SCHEMA)?;
+        checked(
+            hex.starts_with("89504e470d0a1a0a0000000d49484452"),
+            INVALID_SCHEMA,
+        )?;
+        let w = u32::from_str_radix(&hex[32..40], 16).map_err(|_| INVALID_SCHEMA)?;
+        let h = u32::from_str_radix(&hex[40..48], 16).map_err(|_| INVALID_SCHEMA)?;
+        checked(
+            (1..=256).contains(&w) && (1..=256).contains(&h),
+            OUT_OF_RANGE,
+        )?;
+        self.reserve(hex.len() / 2, u64::from(w) * u64::from(h))?;
+        if let Some(RibbonIcon::Png { png, raster }) = old {
+            if png.as_ref() == hex {
+                self.png
+                    .entry(png.clone())
+                    .or_insert_with(|| raster.clone());
+            }
+        }
+        if let Some((source, raster)) = self.png.get_key_value(hex.as_str()) {
+            return Ok(RibbonIcon::Png {
+                png: source.clone(),
+                raster: raster.clone(),
+            });
+        }
+        // A PNG decoder can legally stop at the first IEND. Reject any bytes
+        // after that chunk even if a second terminal chunk was appended. No
+        // chunk payload is interpreted or expanded by this length-only walk.
+        let mut bytes = Vec::with_capacity(hex.len() / 2);
+        for at in (0..hex.len()).step_by(2) {
+            bytes.push(u8::from_str_radix(&hex[at..at + 2], 16).map_err(|_| INVALID_SCHEMA)?);
+        }
+        let mut off = 8usize;
+        loop {
+            let head = bytes.get(off..off + 8).ok_or(INVALID_SCHEMA)?;
+            let n = u32::from_be_bytes(head[..4].try_into().map_err(|_| INVALID_SCHEMA)?) as usize;
+            let end = off
+                .checked_add(12)
+                .and_then(|v| v.checked_add(n))
+                .ok_or(INVALID_SCHEMA)?;
+            checked(end <= bytes.len(), INVALID_SCHEMA)?;
+            if &head[4..8] == b"IEND" {
+                checked(n == 0 && end == bytes.len(), INVALID_SCHEMA)?;
+                break;
+            }
+            off = end;
+        }
+        let raster = crate::image::decode(&bytes)?;
+        let png: Arc<str> = hex.into();
+        self.png.insert(png.clone(), raster.clone());
+        Ok(RibbonIcon::Png { png, raster })
     }
     pub(super) fn prepare(
         &mut self,
@@ -209,6 +310,7 @@ impl IconAssets {
         old: Option<&RibbonIcon>,
     ) -> Result<RibbonIcon, Code> {
         match input {
+            IconInput::Png { png } => self.png(png, old),
             IconInput::Font { family, glyph } => {
                 if let Some(
                     icon @ RibbonIcon::Font {
@@ -231,8 +333,9 @@ impl IconAssets {
             }
             IconInput::Svg { svg } => {
                 self.reserve_svg(svg.len())?;
-                if let Some(icon @ RibbonIcon::Svg { svg: s, .. }) = old {
+                if let Some(icon @ RibbonIcon::Svg { svg: s, raster }) = old {
                     if s.as_ref() == svg {
+                        self.svg.entry(s.clone()).or_insert_with(|| raster.clone());
                         return Ok(icon.clone());
                     }
                 }

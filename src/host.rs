@@ -610,6 +610,16 @@ impl GuiClient {
         })
     }
 
+    pub(crate) fn ribbon_compound(&self, stamp:ViewStamp, target:&str, generation:u64, revision:u64,
+        id:&str, choice:crate::ribbon::CompoundChoice, phase:crate::ribbon::CompoundPhase) -> Result<u64,Code> {
+        let id=id.to_owned();
+        self.ribbon_gesture(stamp,target,generation,revision,move|m|m.compound_input(&id,choice,phase))
+    }
+    pub(crate) fn ribbon_chrome(&self, stamp:ViewStamp, target:&str, generation:u64, revision:u64,
+        action:crate::ribbon::ChromeAction) -> Result<u64,Code> {
+        self.ribbon_gesture(stamp,target,generation,revision,move|m|m.chrome_input(action))
+    }
+
     /// Revalidate the active tree, modal state and owner revision inside the FIFO.
     /// No Delphi callback is invoked while the worker holds that state.
     fn ribbon_gesture<F>(&self, stamp: ViewStamp, target: &str, generation: u64, revision: u64, action: F) -> Result<u64, Code>
@@ -639,7 +649,11 @@ impl GuiClient {
                 Ok(((committed, Some((kind, payload))), changed))
             })
         })?;
-        if let Some((kind,payload)) = dispatch { endpoint.events.emit(&target, kind, &payload)?; }
+        // A sink is optional. A committed native gesture still has a revision when
+        // the application observes only snapshots. Do not mask actual sink failures.
+        if endpoint.events.callback.is_some() {
+            if let Some((kind,payload)) = dispatch { endpoint.events.emit(&target, kind, &payload)?; }
+        }
         Ok(committed)
     }
 
