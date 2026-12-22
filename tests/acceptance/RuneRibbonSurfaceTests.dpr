@@ -67,6 +67,23 @@ begin
   Failed:=False;try R.HandleEvent('r','ribbon_action',H+'"kind":"undoList","phase":"commit","item_id":"two","undo_ids":["one"],"count":1}')
     except on ERuneProtocolError do Failed:=True end;
   Check(Failed and (O.Actions=5),'bad terminal item reached application');
+  R.HandleEvent('r','ribbon_action',H+'"kind":"button","source":"qat","source_id":"pin","phase":"commit","callback":"Save"}');
+  Check((O.Actions=6) and (O.Last.Phase=repCommit) and (O.Last.SourceId='pin') and (O.Last.Id='surface') and (O.Last.Callback='Save'),'committed QAT target');
+  R.HandleEvent('r','ribbon_action',H+'"kind":"button","source":"backstage","phase":"commit","callback":"NewDemo"}');
+  Check((O.Actions=7) and (O.Last.Phase=repCommit) and (O.Last.Source=rsoBackstage) and (O.Last.Callback='NewDemo'),'committed Backstage command');
+  R.HandleEvent('r','ribbon_action',H+'"kind":"toggleButton","source":"qat","source_id":"p","phase":"commit","pressed":false}');
+  Check((O.Actions=8) and O.Last.HasPressed and not O.Last.Pressed,'QAT target pressed state');
+  R.HandleEvent('r','ribbon_action',H+'"kind":"hyperlink","source":"backstage","phase":"commit","href":"just-an-id"}');
+  Check((O.Actions=9) and (O.Last.Href='just-an-id'),'Backstage hyperlink remains data');
+  Failed:=False;try R.HandleEvent('r','ribbon_action',H+'"kind":"button","source":"qat","phase":"commit"}')
+    except on ERuneProtocolError do Failed:=True end;
+  Check(Failed and (O.Actions=9),'QAT command missing placement');
+  Failed:=False;try R.HandleEvent('r','ribbon_action',H+'"kind":"button","source":"control","phase":"commit"}')
+    except on ERuneProtocolError do Failed:=True end;
+  Check(Failed and (O.Actions=9),'unrouted ordinary command invented phase');
+  Failed:=False;try R.HandleEvent('r','ribbon_action',H+'"kind":"button","source":"backstage","phase":"preview"}')
+    except on ERuneProtocolError do Failed:=True end;
+  Check(Failed and (O.Actions=9),'Backstage command wrong phase');
 end;
 
 function TinyPng:TBytes;

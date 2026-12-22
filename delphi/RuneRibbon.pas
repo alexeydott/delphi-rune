@@ -1245,6 +1245,15 @@ begin
       if E.UndoIds[E.Count-1]<>E.ItemId then InvalidJson('undo terminal entry'); E.Phase:=repCommit;
     end else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Source=rsoBackstage) and (E.Kind='page') then begin
       if E.ItemId='' then InvalidJson('recent item');E.Phase:=repCommit;
+    end else if (EventKind='ribbon_action') and (RawPhase='commit') and
+      (E.Source in [rsoQuickAccess,rsoBackstage]) and (E.Action='') and
+      ((E.Kind='button') or (E.Kind='toggleButton') or (E.Kind='hyperlink') or
+       ((E.Source=rsoBackstage) and (E.Kind='dropDown'))) then begin
+      { An alias dispatches the target's ordinary action, not a second selection. }
+      if (E.Source=rsoQuickAccess) and (E.SourceId='') then InvalidJson('QAT placement');
+      if (E.Kind='toggleButton') and IsNull(Field(N,'pressed')) then InvalidJson('toggle pressed');
+      if (E.Kind='dropDown') and ((E.SelectedIndex<0) or (E.ItemId='')) then InvalidJson('dropdown selection');
+      E.Phase:=repCommit;
     end else if RawPhase<>'' then InvalidJson('phase');
     if (E.Kind='hyperlink') and (E.Href='') then InvalidJson('href');
     E.HasPressed:=not IsNull(Field(N,'pressed')); if E.HasPressed then E.Pressed:=Bool(N,'pressed');
