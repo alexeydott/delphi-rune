@@ -51,6 +51,13 @@ AUTHOR_XML=r'''<customUI xmlns="http://schemas.microsoft.com/office/2009/07/cust
 </customUI>'''.encode()
 
 
+PURE_XML=(b'<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H">'
+          b'<group id="g" label="Actions"><menu id="file" label="File" keytip="F">'
+          b'<button id="open" label="Open document" keytip="A" onAction="Open"/>'
+          b'<button id="quit" label="Quit" keytip="Z" onAction="Quit"/>'
+          b'</menu></group></tab></tabs></ribbon></customUI>')
+
+
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
@@ -248,10 +255,10 @@ def begin_collapsed_mnemonic(g):
     g.d.key(VK_F10)
     wait_native_badges(g,tab_scope=True)
     at=g.mark()
-    g.d.key(ord("H"))
+    g.d.text("h")  # standard translated ASCII character, independent of OS layout
     g.await_event(at,"home","ribbon_select_tab")
     wait_native_badges(g,tab_scope=False)
-    g.d.key(ord("G"))
+    g.d.text("g")
     return g.control(("Edit",),"Source editor")
 
 
@@ -289,10 +296,11 @@ def delivery(g,rec,mirror=False):
     field=begin_collapsed_mnemonic(g)
     require(field["enabled"] and field["value"]==word,"armed menu altered the first native draft")
     at=g.mark()
-    # Press real virtual keys, rather than directly sending WM_CHAR for
-    # KeyTips. Let the OS translate E before queuing the extra test text.
+    # Send the known translated mnemonic separately from native function
+    # and navigation keys. This isolates Rune's input routing, not the
+    # unactivated desktop's currently selected keyboard layout.
     g.d.key(VK_BACK)  # empty KeyTip prefix is not a request to edit the first field
-    g.d.key(ord("E"))
+    g.d.text("e")
     time.sleep(.15)
     g.d.key(VK_END)
     g.d.text("X")
@@ -323,7 +331,7 @@ def delivery(g,rec,mirror=False):
         w,_=g.d.logical_size()
         g.d.stable_frame((0,90,w-2,132),"rearm-narrow-"+key)
         begin_collapsed_mnemonic(g)
-        g.d.key(ord(key.upper()))
+        g.d.text(key)
         time.sleep(.15)
     collapsed_keytip("n")
     g.control(("Spinner",),"Narrow number")
@@ -465,6 +473,49 @@ def native_ime_inventory():
             "native_ime_pass":False,"note":"No real OS candidate/preedit injected. This test posts owned HWND Unicode characters only; no input profile or user desktop changes."}
 
 
+def pure_commands(g,rec,explicit):
+    g.d.key(VK_F10)
+    wait_native_badges(g,tab_scope=True)
+    at=g.mark()
+    g.d.text("h")  # standard translated ASCII character, independent of OS layout
+    g.await_event(at,"home","ribbon_select_tab")
+    wait_native_badges(g,tab_scope=False)
+    g.d.text("f")
+    g.control(("MenuItem","Button"),"Open document")
+    g.control(("MenuItem","Button"),"Quit")
+    g.capture("01-command-only-file-menu")
+    at=g.mark()
+    if explicit:
+        g.d.text("z")  # declared shortcut executes without a later Enter
+    else:
+        g.d.text("q")  # no explicit Q binding; ordinary Menu typeahead
+        g.quiet(at)
+        g.control(("MenuItem","Button"),"Quit")  # non-mnemonic Q must not close/activate
+        g.d.key(VK_RETURN)
+    ng.await_observed("the first physical File menu action",
+                      lambda: bool(events(g.path,at,kind="ribbon_action")),5)
+    time.sleep(.15)
+    invoked=events(g.path,at,kind="ribbon_action")
+    require([(e["id"],e["callback"]) for e in invoked]==[("quit","Quit")],
+            f"wrong command delivered from {'explicit Z' if explicit else 'native Q then Enter'}: {invoked!r}")
+    rec["invoked"]=invoked[0]
+    rec["input"]="F10, H, F, "+("Z" if explicit else "Q, Enter")
+
+
+def owned_keyboard_language(demo):
+    demo.check_target()
+    u=C.WinDLL("user32")
+    u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
+    u.GetWindowThreadProcessId.restype=W.DWORD
+    u.GetKeyboardLayout.argtypes=[W.DWORD]
+    u.GetKeyboardLayout.restype=W.HANDLE
+    pid=W.DWORD()
+    thread=u.GetWindowThreadProcessId(demo.hwnd,C.byref(pid))
+    require(thread and pid.value==demo.process.pid,"not the owned window's keyboard thread")
+    layout=u.GetKeyboardLayout(thread)
+    return f"{int(layout)&0xffff:04x}" if layout else None
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("gallery","bridge","samples-dir","out"):
@@ -473,7 +524,7 @@ def main():
     parser.add_argument("--bridge-sha256",required=True)
     parser.add_argument("--expect-dpi",type=int)
     parser.add_argument("--private-font",type=Path,default=Path(__file__).resolve().parents[1]/"ru-signs-font"/"RuSignsFont-Regular.ttf")
-    cases=("gadgets","readonly","author","mirror","states","resize")
+    cases=("gadgets","readonly","author","mirror","states","resize","pure-typeahead","pure-explicit")
     parser.add_argument("--cases",nargs="+",choices=cases,default=list(cases))
     a=parser.parse_args()
     exe,lib=a.gallery.resolve(strict=True),a.bridge.resolve(strict=True)
@@ -486,10 +537,14 @@ def main():
     helper=snapshots.build_client(out)
     fixture=out/"wave2-native-author.xml"
     fixture.write_bytes(AUTHOR_XML)
+    pure_fixture=out/"wave2-pure-command.xml"
+    pure_fixture.write_bytes(PURE_XML)
     environment=os.environ.get("RUNE_BRIDGE_LIB_PATH")
     os.environ["RUNE_BRIDGE_LIB_PATH"]=str(lib)
     report=dict(ok=False,exe_sha256=xe,bridge_sha256=lb,author_fixture_sha256=digest(fixture),
-                native_ime=native_ime_inventory(),cases={})
+                pure_fixture_sha256=digest(pure_fixture),native_ime=native_ime_inventory(),
+                input="Owned HWND native function/navigation keys and pretranslated ASCII WM_CHAR; no OS layout modified",
+                cases={})
     try:
         for case in a.cases:
             evidence=out/case
@@ -499,7 +554,7 @@ def main():
             if case in ("gadgets","readonly"):
                 args.extend(["--sample","mfc-gadgets" if case=="gadgets" else "mfc-fbx"])
             else:
-                args.extend(["--xml",str(fixture)])
+                args.extend(["--xml",str(pure_fixture if case.startswith("pure-") else fixture)])
             if case=="mirror":
                 args.extend(["--mirror-edit","source","mirror"])
             record=report["cases"][case]={"ok":False}
@@ -515,11 +570,13 @@ def main():
                             dpi=round(demo.scale()*96)
                             require(not a.expect_dpi or a.expect_dpi==dpi,f"unexpected DPI {dpi}")
                             record["dpi"]=dpi
+                            record["input_layout_language_id"]=owned_keyboard_language(demo)
                             runner=GUI(demo,helper,evidence,path)
                             if case=="gadgets": gadgets(runner,record)
                             elif case=="readonly": readonly_fbx(runner,record)
                             elif case=="states": state_controls(runner,record)
                             elif case=="resize": resize_controls(runner,record)
+                            elif case.startswith("pure-"): pure_commands(runner,record,explicit=case=="pure-explicit")
                             else: delivery(runner,record,mirror=case=="mirror")
                             demo.close()
                         record["trace_sha256"]=digest(path)
