@@ -589,15 +589,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         due: None,
         pending_start: args.load.then_some(Origin::Auto),
     };
-    // Fixed benchmark scene and chrome: never mix desktop-dependent visual baselines.
-    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view)
-        .color_scheme(rune::ColorScheme::Dark);
+    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view);
     spec.poll = Some(|scene, _, tx| {
         scene.poll(tx);
         false
     });
+    // Fixed benchmark scene and chrome: set the native policy on App, not AppSpec.
     let app = spec
         .with_state(scene)
+        .color_scheme(rune::ColorScheme::Dark)
         .args([])
         .on_visibility(Scene::visibility)
         .on_close_request(|s, tx| {
