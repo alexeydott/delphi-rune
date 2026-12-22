@@ -32,7 +32,7 @@ begin
     L.BeginUpdate;
     try
       L.TopLeft:=Bounds.TopLeft; L.MaxSize:=PointF(Bounds.Width,Bounds.Height);
-      L.Font.Family:=Family; L.Font.Size:=Size; L.Color:=$FF202B38;
+      L.Font.Family:=Family; L.Font.Size:=Size; L.Color:=$FF17202F;
       L.HorizontalAlign:=Align; L.VerticalAlign:=TTextAlign.Center;
       L.Trimming:=TTextTrimming.None; L.WordWrap:=Wrap; L.Text:=Text;
     finally L.EndUpdate end;

@@ -23,6 +23,7 @@
     <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
   </PropertyGroup>
   <ItemGroup>
+    <DCCReference Include="RuSignsFmxAppearance.pas" />
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="RuneSignCatalog.pas" /><DCCReference Include="RuSignsFmxDrawing.pas" />
     <DCCReference Include="RuSignsFmxPrivateFace.pas" /><DCCReference Include="RuSignsFmxUiFont.pas" />

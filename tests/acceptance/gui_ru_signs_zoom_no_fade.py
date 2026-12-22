@@ -21,7 +21,7 @@ import native_gui_probe as ng
 from isolated_win32 import TestDesktop
 from visual_probe import require
 
-BACKGROUND = (242, 244, 248)
+WINDOW_COLORS = {(247, 248, 251), (21, 26, 34)}  # Light and Dark host role
 POINTS = [(6, 12), (6, 70), (6, 125), (500, 10), (650, 10)]
 
 
@@ -73,15 +73,15 @@ def run_trial(exe: Path, mode: str, renderer: str, out: Path) -> dict:
                     while time.perf_counter() - start < .72:
                         im, colors = shot()
                         ms = round(1000 * (time.perf_counter() - start), 1)
-                        loss = median(sum(BACKGROUND) - sum(c) for c in colors) / 3
-                        max_delta = max(abs(a - b) for c in colors for a, b in zip(BACKGROUND, c))
+                        loss = median(sum(background) - sum(c) for c in colors) / 3
+                        max_delta = max(abs(a - b) for c in colors for a, b in zip(background, c))
                         samples.append({"ms_after_up": ms, "colors": colors, "brightness_loss": loss,
                                         "max_channel_delta": max_delta})
                         if worst is None or max_delta > worst[0]:
                             worst = (max_delta, im)
                         time.sleep(.008)
                     last, colors = shot()
-                    require(colors == [BACKGROUND] * len(POINTS), "Background did not recover")
+                    require(colors == [background] * len(POINTS), "Background did not recover")
                     changed = label_distance(label(last), previous_label) >= 20
                     if must_change:
                         require(changed, "Size label did not change")
@@ -95,7 +95,9 @@ def run_trial(exe: Path, mode: str, renderer: str, out: Path) -> dict:
                     return sample_action(lambda: d.click(x, 111), previous_label)
 
                 initial, colors = shot()
-                require(colors == [BACKGROUND] * len(POINTS), "Invalid baseline pixels; capture unavailable")
+                background = colors[0]
+                require(background in WINDOW_COLORS and colors == [background] * len(POINTS),
+                        f"Expected uniform Light or Dark chrome, got {colors}")
                 orig_label = label(initial)
                 trials = []
                 for i in range(3):
@@ -123,7 +125,7 @@ def run_trial(exe: Path, mode: str, renderer: str, out: Path) -> dict:
                 end = time.perf_counter() + .72
                 while time.perf_counter() < end:
                     r, colors = shot()
-                    rapid_max_delta = max(rapid_max_delta, max(abs(x-y) for c in colors for x,y in zip(c,BACKGROUND)))
+                    rapid_max_delta = max(rapid_max_delta, max(abs(x-y) for c in colors for x,y in zip(c,background)))
                     time.sleep(.008)
                 rapid_roundtrip = label_distance(label(r), orig_label) <= 16
                 require(rapid_roundtrip, "Rapid +/- did not restore original font size")

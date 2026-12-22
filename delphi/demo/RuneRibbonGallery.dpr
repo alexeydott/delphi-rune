@@ -10,7 +10,7 @@ uses
 {$ELSE}
   Winapi.Windows, System.SysUtils, System.Classes, System.JSON,
 {$ENDIF}
-  RuneBridge, RuneRibbon, RuneErrors;
+  RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance;
 
 const
   Prefix = 'ribbon-sample-';
@@ -27,8 +27,8 @@ const
     ('Plan view','Reflected view','Section view'),('Working set','Needs review','Archived set'));
   Aw = '"anchors":{"left":true,"right":true,"top":true,"bottom":false}';
   PickerStep = 115; // all nine shipped titles fit the 1044 DIP selector at desktop width
-  TreeStart = '{"kind":"form","name":"Gallery","w":1080,"h":500,"fmx_layout":true,"children":['+
-    '{"kind":"label","name":"Heading","x":18,"y":7,"w":1044,"h":26,"font_size":18,"text":"Ribbon gallery",'+Aw+'},'+
+  TreeStart = '{"kind":"form","name":"Gallery","w":1080,"h":500,"fmx_layout":true,"children":[@buttons@'+
+    '{"kind":"label","name":"Heading","x":18,"y":7,"w":812,"h":26,"font_size":18,"text":"Ribbon gallery",'+Aw+'},'+
     '{"kind":"list","name":"Samples","axis":"x","font_size":13,"item_height":';
   TreeEnd = ',"x":18,"y":38,"w":1044,"h":43,"items":[],'+Aw+'},'+
     '{"kind":"ribbon","name":"Tools","x":0,"y":90,"w":1080,"h":136,'+Aw+'},'+
@@ -247,11 +247,12 @@ begin
   // Never synthesize a selection event or replace/reorder rows to bring one into view.
   Offset:=Int64(I)*PickerStep;
   if Offset>1048576 then Offset:=1048576; // bridge geometry ceiling
-  U:=UTF8Encode(TreeStart+Number(PickerStep)+',"scroll_x":'+string(IntToStr(Offset))+TreeEnd);
+  U:=UTF8Encode(WithDemoThemes(TreeStart,850,5,True)+Number(PickerStep)+',"scroll_x":'+string(IntToStr(Offset))+TreeEnd);
   if not RuneBridgeSupportsRibbon then CheckRune('gallery needs ribbon support',RUNE_RIBBON_UNAVAILABLE);
   if (FontFile<>'') or (IndexOf('icons')>=0) then RegisterSignFont(Dir,FontFile);
   FHost:=rune_host_create(@Callback,Self); Require(FHost<>nil,'Unable to create Rune host');
   CheckRune('gallery tree',rune_bridge_load_tree(FHost,PAnsiChar(U)));
+  SyncDemoThemeButtons(FHost);
   FRibbon:=TRuneRibbon.Create(FHost,'Tools'); FRibbon.OnAction:=Action; UpdatePicker;
 end;
 destructor TGallery.Destroy;
@@ -421,6 +422,7 @@ end;
 procedure TGallery.Receive(const Name,Kind,Payload:string);
 var I:Integer; K:string;
 begin
+  if HandleDemoTheme(FHost,Name,Kind) then Exit;
   if (Name='Samples') and (Kind='select') then begin
     K:=KeyFromEvent(Payload); I:=IndexOf(K); Require(I>=0,'Unknown selection key');
     if FCurrent<>I then OpenSample(I); Exit
@@ -476,6 +478,17 @@ begin
     CheckRune('choose sample',rune_bridge_select_item(FHost,'Samples',I));
     Require((FCurrent=I) and (FError=''),'Switch failed for '+FSamples[I].Key+': '+FError);
     S:=FRibbon.ReadState;
+    if I=0 then begin
+      BeforeCount:=FActions;
+      CheckRune('gallery dark',rune_bridge_emit_test_event(FHost,'ThemeDark','press','{}'));
+      Require(GetRuneTheme(FHost).Requested=rtmDark,'Gallery cannot select dark');
+      CheckRune('gallery light',rune_bridge_emit_test_event(FHost,'ThemeLight','press','{}'));
+      Require(GetRuneTheme(FHost).Requested=rtmLight,'Gallery cannot select light');
+      CheckRune('gallery system',rune_bridge_emit_test_event(FHost,'ThemeSystem','press','{}'));
+      T:=FRibbon.ReadState;
+      Require((GetRuneTheme(FHost).Requested=rtmSystem) and (S.Generation=T.Generation) and (S.Revision=T.Revision)
+        and (BeforeCount=FActions) and (FCurrent=I) and (ReadRuneEditJson(FHost,'Notes')=Notes),'Appearance changed gallery state');
+    end;
     Require((Length(S.Tabs)>0) and (Length(S.Controls)>=Length(S.Tabs)), 'No ribbon content: '+FSamples[I].Key);
     if S.ActiveTab<>'' then Require(S.Control(S.ActiveTab).Kind='tab','Invalid active tab');
     if FSamples[I].BuiltIn>=0 then begin

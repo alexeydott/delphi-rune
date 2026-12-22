@@ -19,7 +19,7 @@ from pathlib import Path
 from visual_probe import Frame, require
 
 TITLE = "Rune FPC - Notebook"
-SELECTED = 0x275CAD
+SELECTED = 0x2362BA  # resolved Dark selected_row role
 
 
 def poll(label, observe, seconds=8.0):
@@ -43,16 +43,25 @@ def headless(exe, out):
     env = elf_scope()
     for name in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"):
         env.pop(name, None)
-    completed = SP.run([exe, "--png", png], env=env, cwd=out, check=True,
+    completed = SP.run([exe, "--theme", "dark", "--png", png], env=env, cwd=out, check=True,
                        capture_output=True, text=True, timeout=30)
     require("headless PASS" in completed.stdout, "the FPC-owned checks did not pass")
     frame = Frame(png, (760, 440))
-    require(frame.bbox_rgb((35, 72, 101)) == (18, 18, 742, 80),
-            "headless header fill or geometry did not reach actual pixels")
+    # The footer shares the header role. Check the header's own corners instead of a whole-image bbox.
+    dark_header = bytes.fromhex("192331")
+    for x,y in [(27,22),(730,72),(500,45)]:
+        require(frame.crop((x,y,x+1,y+1))[:3] == dark_header, "dark header did not reach actual pixels")
+    for x,y in [(16,48),(747,48)]:
+        require(frame.crop((x,y,x+1,y+1))[:3] != dark_header, "header extended beyond its authored bounds")
+    light_png=out/"fpc-preview-light.png"
+    SP.run([exe,"--png",light_png,"--theme","light"],env=env,cwd=out,check=True,capture_output=True,timeout=30)
+    light=Frame(light_png,(760,440))
+    require(light.crop((500,45,501,46))[:3]==bytes.fromhex("e7edf5"), "explicit light PNG palette not applied")
+    require(light.crop((600,240,601,241))[:3]==bytes.fromhex("d1e4fa"), "leftover dark selected row in light output")
     # Selected note is the 3rd list row, away from text and rounded corners.
     require(frame.crop((600, 240, 601, 241))[:3] == bytes((35, 98, 186)),
             "FPC add/select dispatch did not paint the third row selected")
-    require(frame.crop((30, 37, 300, 58)).count(bytes((233, 239, 248))) > 20,
+    require(frame.crop((30, 37, 300, 58)).count(bytes((243, 246, 250))) > 20,
             "Rune did not paint the Pascal-authored heading glyphs")
     return {"size": [760, 440], "header": True, "glyphs": True, "selected_row": 2}
 
@@ -186,18 +195,23 @@ def native(exe, out):
     win = None
     try:
         with log.open("wb") as stream:
-            proc = SP.Popen([exe, "--gui", "--report", report], cwd=out,
+            proc = SP.Popen([exe, "--gui", "--theme", "dark", "--report", report], cwd=out,
                             env=elf_scope(), stdout=stream, stderr=stream)
             win = poll("the real Rune FPC X11 window", lambda: xinfo(TITLE))[0]
             x.verify_window(win, proc)
             require(xinfo(TITLE)[3:] == (760, 440), "native initial logical size differs")
-            poll("the native rendered header", lambda: x.pixel(win, 500, 48) == 0x234865)
+            poll("the native dark header", lambda: x.pixel(win,460,48)==0x192331)
+            x.click(win,618,48)
+            poll("the native light button",lambda:x.pixel(win,460,48)==0xe7edf5)
+            x.click(win,684,48)
+            poll("the native dark button",lambda:x.pixel(win,460,48)==0x192331)
+            x.verify_window(win,proc)
             x.resize(x.d, win, 680, 430)
             x.sync(x.d, 0)
             poll("a real native resize", lambda: xinfo(TITLE)[3:] == (680, 430))
             # The header stretches to keep the 18-pixel right margin.
-            poll("resized Rune header", lambda: x.pixel(win, 659, 48) == 0x234865
-                 and x.pixel(win, 666, 48) != 0x234865)
+            poll("resized Rune header", lambda: x.pixel(win, 659, 48) == 0x192331
+                 and x.pixel(win, 666, 48) != 0x192331)
             # Edit through actual XTest input; unlike the headless smoke, no ABI
             # test-event shortcut is involved.
             x.click(win, 115, 167)
@@ -208,14 +222,15 @@ def native(exe, out):
             x.move(win, 30, 48)  # test canonical selection color, not hover
             poll("click selecting row one", lambda: x.pixel(win, 560, 158) == SELECTED)
             x.click(win, 213, 216)
-            poll("native delete removing third row", lambda: x.pixel(win, 560, 158) != SELECTED
-                 and x.pixel(win, 560, 242) == 0x202C3E)
+            poll("native delete removing third row", lambda: x.pixel(win, 560, 158) == 0x26354A
+                 and x.pixel(win, 560, 242) == 0x202936)
             x.click(win, 440, 199)
             x.move(win, 30, 48)
             poll("click selecting moved row two", lambda: x.pixel(win, 560, 199) == SELECTED)
             x.close(win)
             require(proc.wait(timeout=12) == 0, "FPC did not return normally from Rune window")
         model = json.loads(report.read_text(encoding="utf-8"))
+        require(model["theme"]=="Dark", "unrelated input changed selected theme")
         require(model["notes"] == [{"id": 2, "text": "Second note"},
                                    {"id": 3, "text": "native smoke"}],
                 f"the Pascal model did not receive user actions: {model}")

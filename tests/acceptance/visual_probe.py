@@ -535,6 +535,7 @@ def verify_demo_pixels(bridge, exe):
                             "y": 8,
                             "w": 160,
                             "h": 32,
+                            "text_color": "#f3f6faff",
                             "text": "Заказы / Orders",
                         }
                     ],

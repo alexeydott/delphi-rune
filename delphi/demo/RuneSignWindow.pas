@@ -32,10 +32,10 @@ type
 
 implementation
 
-uses System.IOUtils, System.Math, System.StrUtils;
+uses System.IOUtils, System.Math, System.StrUtils, RuneDemoAppearance;
 // The catalog has no valid code shorter than three characters (e.g. 1.1).
 // At most 128 whitespace-separated codes fit into the 512 UTF-16-unit native edit.
-const W=1040; H=730; MaxInput=512; MaxPreviewTokens=(MaxInput+1) div 4; Ink='#17202fff'; Muted='#425370ff'; Paper='#ffffffff'; Blue='#315eabff';
+const W=1040; H=730; MaxInput=512; MaxPreviewTokens=(MaxInput+1) div 4; Ink='@ink'; Muted='@muted'; GlyphInk='#17202fff'; GlyphPaper='#ffffffff';
 
 function Box(const Id,Kind:string;X,Y,Width,Height:Integer; Parent:TJSONArray=nil):TJSONObject;
 begin
@@ -142,10 +142,10 @@ var Root,Card,Scroll:TJSONObject; Nodes,Grid,C,Preview:TJSONArray; J:UTF8String;
     E:TRuneSignEntry; Codes:TArray<string>; PuaTxt,Diag,Key,PU:string;
   procedure Edit(const Id,V,Accessible:string;X,Y,Width:Integer);
   var O:TJSONObject;
-  begin O:=Box(Id,'edit',X,Y,Width,34,Nodes);Styled(O,V,16,Ink);O.AddPair('fill','#e9eef7ff');O.AddPair('input_label',Accessible);O.AddPair('max_length',TJSONNumber.Create(MaxInput));if Id='CodeEdit' then Anchored(O,True,True,True,False) else Anchored(O,False,True,True,False) end;
-  procedure Button(const Id,V:string;X,Y,BW:Integer);
+  begin O:=Box(Id,'edit',X,Y,Width,34,Nodes);Styled(O,V,16,Ink);O.AddPair('fill','@field');O.AddPair('input_label',Accessible);O.AddPair('max_length',TJSONNumber.Create(MaxInput));if Id='CodeEdit' then Anchored(O,True,True,True,False) else Anchored(O,False,True,True,False) end;
+  procedure Button(const Id,V:string;X,Y,BW:Integer; BH:Integer=34;Pt:Integer=15);
   var O:TJSONObject;
-  begin O:=Box(Id,'button',X,Y,BW,34,Nodes);Styled(O,V,15,Paper);O.AddPair('fill',Blue);Anchored(O,False,True,True,False) end;
+  begin O:=Box(Id,'button',X,Y,BW,BH,Nodes);Styled(O,V,Pt,'@button_ink');O.AddPair('fill','@button');Anchored(O,False,True,True,False) end;
   function ZoomBox(Arr:TJSONArray;Part:TZoomPart;Ix:Integer;const Kind:string):TJSONObject;
   var B:TSignBounds;
   begin B:=Layout.Bounds(Part,Ix);Result:=Box(PartId(Part,Ix),Kind,B.X,B.Y,B.W,B.H,Arr) end;
@@ -153,12 +153,12 @@ var Root,Card,Scroll:TJSONObject; Nodes,Grid,C,Preview:TJSONArray; J:UTF8String;
   var B:TSignBounds;
   begin B:=Layout.Bounds(Part,Ix);Result:=LabelNode(Arr,PartId(Part,Ix),V,B.X,B.Y,B.W,B.H,B.Pt,Colour,Family) end;
   function Glyph(Arr:TJSONArray;Part:TZoomPart;Ix:Integer;const V:string;Liga:Boolean):TJSONObject;
-  begin Result:=ZoomLabel(Arr,Part,Ix,V,Ink,FCatalog.Family);Result.AddPair('ligatures',TJSONBool.Create(Liga)) end;
+  begin Result:=ZoomLabel(Arr,Part,Ix,V,GlyphInk,FCatalog.Family);Result.AddPair('fill',GlyphPaper);Result.AddPair('ligatures',TJSONBool.Create(Liga)) end;
   procedure PreviewStrip(OuterPart,TokenPart:TZoomPart;Liga:Boolean);
   var Outer,Node:TJSONObject; Children:TJSONArray; I:Integer; V:string;
   begin
     Outer:=ZoomBox(Preview,OuterPart,0,'scroll');
-    Outer.AddPair('align','scale');Outer.AddPair('axis','x');Outer.AddPair('fill','#f2f4f8ff');
+    Outer.AddPair('align','scale');Outer.AddPair('axis','x');Outer.AddPair('fill','@window');
     Children:=AddChildren(Outer);
     for I:=0 to MaxPreviewTokens-1 do
     begin
@@ -175,8 +175,10 @@ begin
   // The input preview stays in view while the independently scrollable gallery changes size.
   Layout:=TSignZoom.At(FSize);Root:=Box('SignsForm','form',0,0,W,H);
   try
-    Root.AddPair('fill','#f2f4f8ff');Root.AddPair('fmx_layout',TJSONBool.Create(True));Nodes:=AddChildren(Root);
-    LabelNode(Nodes,'Title','Дорожные знаки · RuSignsFont',20,8,680,38,26,Ink);
+    Root.AddPair('fill','@window');Root.AddPair('fmx_layout',TJSONBool.Create(True));Nodes:=AddChildren(Root);
+    Anchored(LabelNode(Nodes,'Title','Дорожные знаки · RuSignsFont',20,8,W-262,38,26,Ink),True,True,True,False);
+    Button('ThemeSystem','System',W-230,10,72,30,13);Button('ThemeLight','Light',W-152,10,64,30,13);
+    Button('ThemeDark','Dark',W-82,10,62,30,13);
     LabelNode(Nodes,'FamilyLabel',Format('%s · %d знака · локальный TrueType, без установки',[FCatalog.Family,FCatalog.Count]),20,45,970,24,14,Muted);
     LabelNode(Nodes,'CodeTitle','Коды знаков (через пробел)',20,74,340,20,13,Muted);
     Anchored(LabelNode(Nodes,'FilterTitle','Фильтр по коду',680,74,162,20,13,Muted),False,True,True,False);
@@ -187,21 +189,22 @@ begin
     Card:=ZoomBox(Nodes,zpPreviews,0,'layout');Anchored(Card,True,True,True,False);Preview:=AddChildren(Card);
     LabelNode(Preview,'RawTitle','GSUB',20,4,54,22,12,Muted).AddPair('align','scale');PreviewStrip(zpRawScroll,zpRawToken,True);
     LabelNode(Preview,'PuaTitle','PUA',510,4,44,22,12,Muted).AddPair('align','scale');PreviewStrip(zpDirectScroll,zpPuaToken,False);
-    ZoomLabel(Nodes,zpValidation,0,Diag,'#ad2d43ff');
+    ZoomLabel(Nodes,zpValidation,0,Diag,'@error');
     Scroll:=ZoomBox(Nodes,zpSignGrid,0,'scroll');Anchored(Scroll,True,True,True,True);Scroll.AddPair('axis','xy');Scroll.AddPair('layout_children','flow');
-    Scroll.AddPair('padding',TJSONObject.Create.AddPair('left',TJSONNumber.Create(8)).AddPair('top',TJSONNumber.Create(6)).AddPair('right',TJSONNumber.Create(8)));Scroll.AddPair('fill','#e2e7eeff');Grid:=AddChildren(Scroll);
+    Scroll.AddPair('padding',TJSONObject.Create.AddPair('left',TJSONNumber.Create(8)).AddPair('top',TJSONNumber.Create(6)).AddPair('right',TJSONNumber.Create(8)));Scroll.AddPair('fill','@panel');Grid:=AddChildren(Scroll);
     for I:=0 to FCatalog.Count-1 do begin
       if I<Length(Match) then K:=Match[I] else K:=-1;FShown[I]:=K;Key:='';PU:='';if K>=0 then begin E:=FCatalog.Items[K];Key:=E.Code;PU:=FCatalog.PuaText(Key)end;
       Card:=ZoomBox(Grid,zpCard,I,'button');
       // Catalog tiles are interactive without a hover/press tint, as in the native Rune specimen.
       // Keep the normal button role, focus ring, cursor, click and keyboard activation.
       Card.AddPair('button_feedback',TJSONBool.Create(False));
-      Card.AddPair('fill',Paper);Card.AddPair('radius',TJSONNumber.Create(0));Styled(Card,Key,13,'#00000000');Card.AddPair('margins',TJSONObject.Create.AddPair('right',TJSONNumber.Create(6)).AddPair('bottom',TJSONNumber.Create(6)));Card.AddPair('visible',TJSONBool.Create(K>=0));C:=AddChildren(Card);
+      Card.AddPair('fill','@row');Card.AddPair('radius',TJSONNumber.Create(0));Styled(Card,Key,13,'#00000000');Card.AddPair('margins',TJSONObject.Create.AddPair('right',TJSONNumber.Create(6)).AddPair('bottom',TJSONNumber.Create(6)));Card.AddPair('visible',TJSONBool.Create(K>=0));C:=AddChildren(Card);
       if K>=0 then PuaTxt:=PuaName(E.Codepoint)else PuaTxt:='';ZoomLabel(C,zpCellCode,I,Key,Ink);ZoomLabel(C,zpCellPua,I,PuaTxt,Muted);
       Glyph(C,zpCellLiga,I,Key,True);Glyph(C,zpCellDirect,I,PU,False);
       ZoomLabel(C,zpHintLiga,I,'лига',Muted);ZoomLabel(C,zpHintPua,I,'PUA',Muted);
     end;
     J:=UTF8String(Root.ToJSON);CheckRune('load specimen layout',rune_bridge_load_tree(FHost,PAnsiChar(J)));
+    SyncDemoThemeButtons(FHost);
   finally Root.Free end;
 end;
 procedure TRuneSignWindow.ChangeSize(NewSize:Integer);
@@ -289,7 +292,9 @@ begin
 end;
 procedure TRuneSignWindow.Handle(const Id,Kind,Payload:string);
 var V:TJSONValue;J:TJSONObject;S:string;SlotIndex,CatalogIndex:Integer;
-begin if (Kind='change') and ((Id='CodeEdit') or (Id='FilterEdit'))then begin
+begin
+  if HandleDemoTheme(FHost,Id,Kind) then Exit;
+  if (Kind='change') and ((Id='CodeEdit') or (Id='FilterEdit'))then begin
     V:=TJSONObject.ParseJSONValue(Payload);try if not (V is TJSONObject) then Exit;J:=TJSONObject(V);if not J.TryGetValue<string>('text',S) then Exit;
       if Id='CodeEdit' then begin FInput:=S;RefreshPreview end else begin FFilter:=S;RefreshGrid end;
     finally V.Free end;

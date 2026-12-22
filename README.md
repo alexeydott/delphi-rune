@@ -10,12 +10,29 @@ For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`).
 
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
+Normal GUI examples expose real **System / Light / Dark** controls: the Atlas footer,
+the document Ribbon, the Ribbon Gallery heading, the FPC Notebook heading and all three
+road-sign specimens. The current policy is disabled; the other two remain selectable.
+Choosing a palette does not rebuild the document or change Windows/Linux settings.
+The native, Delphi Bridge and standalone FMX sign catalogues use the same shell colours,
+private fonts, and unchanged sign-glyph colours. The FMX specimen does not load the Rune DLL.
+
+`RuneHeadlessDemo.exe [--fmx] --theme light` writes the selected PNG in the working directory;
+`--fmx` uses an off-screen FMX blueprint, not a second interactive application.
+On Linux, use `rune-fpc-demo --theme dark --gui` or
+`rune-fpc-demo --theme light --png preview.png`. Both accept `system|light|dark`
+and default to the system preference. The animation/comparison/render-stress scenes are
+deliberately fixed Dark on every renderer, with no mid-run selector, to keep frame measurements comparable.
 
 ### Import an MFC Ribbon Designer resource
 
 Use `build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o ribbon.xml --report ribbon.json`, or the Linux `mfc-ribbon-to-ribbonx` binary. Python is not a runtime dependency. Application code can call the same Delphi/FPC unit with Unicode strings, exact bytes or non-seekable streams. See [MFC conversion and ownership](docs/RIBBON-UI.md#mfc-ribbon-designer-import) for platform dependencies, limits, and applying optional initial state.
 
 To build just this utility with RAD Studio 23, run `.\build-mfc-converter-win64.ps1` (add `-Test` to run the parser, stream API and compiled CLI regressions). The full Win64 package and Linux build also include it. Linux binary-only users need Expat and libcrypto, not a Pascal compiler; GitHub's main bridge asset is a separate DLL/.so distribution. The hosted Linux CI builds and tests the actual FPC program; the proprietary Win64 compiler is verified locally.
+
+### Optional live appearance checks (Win64)
+
+In an interactive Win64 session, run `python -B tests/acceptance/demo_appearance_win64.py --bin build/win64 --out <new-directory>` to exercise the six ordinary GUI examples. For the Theme Lab, use `python -B tests/acceptance/theme_native_win64.py --exe build/win64/RuneThemeDemo.exe --exe-sha <frozen-exe-sha256> --dll-sha <frozen-dll-sha256> --out <new-directory>`. This opt-in test uses Python 3.11+, .NET Framework 4 x64 with WPF UI Automation, and its own private desktop. No test changes the system appearance. The two PNG paths can be checked without showing a window: `python -B tests/acceptance/demo_headless_appearance_win64.py --bin build/win64 --out <new-directory>` (Pillow required).
 
 ## Bridge version and Windows distribution
 
@@ -31,7 +48,7 @@ resource compiler path; the standard build locates the SDK automatically.
 
 For a complete clean demo rebuild and verified installation, run
     .\build-all-win64.ps1
-This builds all nine demo executables into a fresh staging directory, checks
+This rebuilds the demo and utility executables into a fresh staging directory, checks
 the DLL metadata and file hashes, archives previous EXEs under build/win64/.old,
 replaces the payload, and removes known obsolete DLL variants, ZIPs, DCUs and
 separate checksum lists. It does not increment the version.

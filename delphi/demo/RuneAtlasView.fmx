@@ -106,6 +106,45 @@ object AtlasForm: TAtlasForm
       Anchors = [akLeft, akTop, akRight]
     end
   end
+  object AppearanceBar: TLayout
+    Align = Bottom
+    Size.Width = 940.0
+    Size.Height = 34.0
+    Size.PlatformDefault = False
+    object AppearanceCaption: TLabel
+      Position.X = 14.0
+      Position.Y = 2.0
+      Size.Width = 64.0
+      Size.Height = 30.0
+      Size.PlatformDefault = False
+      HitTest = False
+      Text = 'Theme'
+    end
+    object ThemeSystem: TButton
+      Position.X = 85.0
+      Position.Y = 2.0
+      Size.Width = 72.0
+      Size.Height = 30.0
+      Size.PlatformDefault = False
+      Text = 'System'
+    end
+    object ThemeLight: TButton
+      Position.X = 163.0
+      Position.Y = 2.0
+      Size.Width = 64.0
+      Size.Height = 30.0
+      Size.PlatformDefault = False
+      Text = 'Light'
+    end
+    object ThemeDark: TButton
+      Position.X = 233.0
+      Position.Y = 2.0
+      Size.Width = 62.0
+      Size.Height = 30.0
+      Size.PlatformDefault = False
+      Text = 'Dark'
+    end
+  end
   object PageHost: TLayout
     Align = Client
     Position.Y = 34.0

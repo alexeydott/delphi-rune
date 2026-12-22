@@ -2,8 +2,12 @@
 
 interface
 
-procedure RunHeadlessDemo;
-procedure RunFmxDemo;
+uses RuneTheme;
+
+/// <summary>Render the direct Rune sample into a PNG using this host's requested palette.</summary>
+procedure RunHeadlessDemo(Mode:TRuneThemeMode=rtmSystem);
+/// <summary>Render the hidden FMX-authored sample through Rune using the chosen palette.</summary>
+procedure RunFmxDemo(Mode:TRuneThemeMode=rtmSystem);
 
 implementation
 
@@ -17,7 +21,7 @@ const
   DemoHeight = 400;
   SampleTree =
     '{"name":"MainForm","kind":"form","w":640,"h":400,"children":[' +
-    '{"name":"rectHeader","kind":"rect","x":16,"y":16,"w":608,"h":56,"fill":"#22304aff"},' +
+    '{"name":"rectHeader","kind":"rect","x":16,"y":16,"w":608,"h":56,"fill":"@tab"},' +
     '{"name":"edtPhone","kind":"edit","x":16,"y":88,"w":300,"h":36,"text":"+7 999 000-00-00"},' +
     '{"name":"btnSave","kind":"button","x":332,"y":88,"w":120,"h":36,"text":"Save"},' +
     '{"name":"lstOrders","kind":"list","x":16,"y":140,"w":608,"h":220,"item_height":32,' +
@@ -87,6 +91,9 @@ begin
   Header.YRadius := 7;
   AnonymousLabel := TLabel.Create(Header);
   AnonymousLabel.Parent := Header;
+  // This authored blue sample is deliberately invariant, so give its title invariant contrasting ink.
+  AnonymousLabel.StyledSettings := AnonymousLabel.StyledSettings - [TStyledSetting.FontColor];
+  AnonymousLabel.TextSettings.FontColor := TAlphaColor($FFF3F6FA);
   AnonymousLabel.Text := 'Заказы / Orders';
   AnonymousLabel.SetBounds(8, 8, 160, 32);
 
@@ -167,7 +174,7 @@ begin
   raise Exception.Create('Ineligible var-parameter method was called');
 end;
 
-procedure ExerciseHost(Form: TDemoForm; const Tree, Output: string);
+procedure ExerciseHost(Form: TDemoForm; const Tree, Output: string; Mode:TRuneThemeMode);
 var
   D: TRuneDispatcher;
   Host: PRuneHost;
@@ -183,6 +190,7 @@ begin
     Host := rune_host_create(@RuneEventTrampoline, D);
     Require(Host <> nil, 'create host');
     try
+      SetRuneTheme(Host,Mode);
       D.RegisterHandler('btnSave', 'press',
         procedure(const S: string)
         begin
@@ -268,10 +276,10 @@ begin
   end;
 end;
 
-procedure RunHeadlessDemo;
+procedure RunHeadlessDemo(Mode:TRuneThemeMode);
 begin
   // No TForm, message loop, window creation, sleeps or timing assumptions.
-  ExerciseHost(nil, SampleTree, 'headless_preview.png');
+  ExerciseHost(nil, SampleTree, 'headless_preview.png',Mode);
 end;
 
 procedure CheckFmxContracts(F: TDemoForm);
@@ -340,7 +348,7 @@ begin
   finally D.Free; end;
 end;
 
-procedure RunFmxDemo;
+procedure RunFmxDemo(Mode:TRuneThemeMode);
 var F: TDemoForm; Tree: string;
 begin
   Application.Initialize;
@@ -357,7 +365,7 @@ begin
       (Pos('"axis":"y"', Tree) > 0), 'logical scrollbox contents present');
     Require(FindRuneControl(F, '@/0/0') = F.AnonymousLabel,
       'anonymous logical child address resolves on the same form');
-    ExerciseHost(F, Tree, 'fmx_preview.png');
+    ExerciseHost(F, Tree, 'fmx_preview.png',Mode);
     Writeln('Verified runtime FMX serialization and all three dispatch routes.');
   finally F.Free; end;
 end;

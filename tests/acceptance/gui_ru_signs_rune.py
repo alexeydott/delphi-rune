@@ -209,7 +209,7 @@ def run():
                     y=round(293*scale);line=im.crop((0,y,im.width,y+1))
                     runs=[];cur=0
                     for pixel in (line.get_flattened_data() if hasattr(line,"get_flattened_data") else line.getdata()):
-                        if pixel==(255,255,255):cur+=1
+                        if pixel in ((255,255,255),(38,53,74)):cur+=1  # @row in either theme
                         elif cur:
                             if cur>80*scale:runs.append(cur)
                             cur=0
