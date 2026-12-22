@@ -1,0 +1,286 @@
+//! Scoped Ribbon keyboard routing and deterministic visible mnemonics.
+use super::*;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    Tab,
+    Command,
+    Menu,
+}
+#[derive(Clone)]
+pub(super) struct Hint {
+    pub(super) id: String,
+    pub(super) tip: String,
+    pub(super) route: Route,
+}
+pub(super) fn hint(c: &Control, route: Route) -> Hint {
+    Hint {
+        id: c.id.clone(),
+        tip: c.keytip.to_uppercase(),
+        route,
+    }
+}
+// Several controls may author the same mnemonic. Resolve exact conflicts in
+// document order; keep the printed badge and input path identical. A short
+// complete prefix of a longer code can explicitly commit with Enter.
+pub(super) fn disambiguate(h: &mut [Hint]) {
+    use std::collections::{HashMap, HashSet};
+    let mut counts = HashMap::<String, usize>::new();
+    let mut used = HashSet::new();
+    for x in h.iter().filter(|x| !x.tip.is_empty()) {
+        *counts.entry(x.tip.clone()).or_default() += 1;
+        used.insert(x.tip.clone());
+    }
+    let mut next = HashMap::<String, usize>::new();
+    for x in h
+        .iter_mut()
+        .filter(|x| counts.get(&x.tip).copied().unwrap_or(0) > 1)
+    {
+        let n = next.entry(x.tip.clone()).or_insert(1);
+        loop {
+            let candidate = format!("{}{}", x.tip, n);
+            *n += 1;
+            if used.insert(candidate.clone()) {
+                x.tip = candidate;
+                break;
+            }
+        }
+    }
+}
+pub(super) enum Hit {
+    No,
+    Prefix(String),
+    Found(usize),
+}
+pub(super) fn resolve(h: &[Hint], prefix: &str, ev: &KeyEvent) -> Hit {
+    let next = match &ev.key {
+        Key::Enter if !prefix.is_empty() => {
+            return h
+                .iter()
+                .position(|x| x.tip == prefix)
+                .map_or(Hit::No, Hit::Found)
+        }
+        Key::Text(s)
+            if (s.chars().count() == 1 && s.chars().all(char::is_alphanumeric))
+                && !ev.mods.cmd
+                && !ev.mods.ctrl
+                && !ev.mods.logo =>
+        {
+            format!("{}{}", prefix, s.to_uppercase())
+        }
+        _ => return Hit::No,
+    };
+    let mut matches = h
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| !x.tip.is_empty() && x.tip.starts_with(&next));
+    match matches.next() {
+        Some((i, x)) if x.tip == next && matches.next().is_none() => Hit::Found(i),
+        Some(_) => Hit::Prefix(next),
+        None => Hit::No,
+    }
+}
+fn exit_tips(s: &mut WindowState, tx: &mut Tx) {
+    if let Some(t) = s.ribbon_ui.tips.take() {
+        if let Some(was) = t.return_to {
+            tx.focus(was, true)
+        } else {
+            tx.blur();
+        }
+    }
+}
+pub(super) fn focus_tab(tx: &mut Tx, o: &Owner, id: &str) {
+    let k = o.key("tab", id);
+    tx.focus(k.clone(), true);
+    tx.scroll_into_view(k);
+}
+fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx) {
+    match h.route {
+        Route::Tab => {
+            if activate(s, o, &h.id, None) {
+                if let Some(t) = s.ribbon_ui.tips.as_mut() {
+                    t.scope = Scope::Commands;
+                    t.prefix.clear();
+                }
+                focus_tab(tx, o, &h.id);
+            }
+        }
+        Route::Command => {
+            exit_tips(s, tx);
+            activate(s, o, &h.id, None);
+        }
+        Route::Menu => {
+            toggle_menu(s, o, &h.id);
+            if let Some(p) = s.ribbon_ui.popup.as_mut() {
+                p.keytips = true;
+            }
+        }
+    }
+}
+fn try_tip(s: &mut WindowState, o: &Owner, h: &[Hint], ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(t) = s.ribbon_ui.tips.as_mut().filter(|t| t.owner.same(o)) else {
+        return false;
+    };
+    if ev.mods.ctrl || ev.mods.cmd || ev.mods.logo {
+        return false;
+    }
+    if ev.key == Key::Tab {
+        s.ribbon_ui.tips = None;
+        return false;
+    }
+    if ev.key == Key::Escape {
+        if !t.prefix.is_empty() {
+            t.prefix.clear();
+        } else if t.scope == Scope::Commands {
+            t.scope = Scope::Tabs;
+        } else {
+            exit_tips(s, tx)
+        }
+        return true;
+    }
+    if ev.key == Key::Backspace && !t.prefix.is_empty() {
+        t.prefix.pop();
+        return true;
+    }
+    match resolve(h, &t.prefix, ev) {
+        Hit::Found(i) => {
+            follow(s, o, &h[i], tx);
+            true
+        }
+        Hit::Prefix(p) => {
+            t.prefix = p;
+            true
+        }
+        Hit::No => {
+            if let Key::Text(_) = ev.key {
+                t.prefix.clear();
+                return true;
+            }
+            false
+        }
+    }
+}
+pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
+    if !m.effectively_enabled(&c.id) {
+        return;
+    }
+    if t == Tier::Collapsed {
+        p.push(hint(c, Route::Menu));
+        return;
+    }
+    for cmd in visible(m, &c.children).filter(|child| child.enabled) {
+        match cmd.kind {
+            Kind::Button | Kind::ToggleButton => p.push(hint(cmd, Route::Command)),
+            Kind::Menu | Kind::DropDown => p.push(hint(cmd, Route::Menu)),
+            Kind::SplitButton => {
+                for part in visible(m, &cmd.children).filter(|n| n.enabled) {
+                    let route = if part.kind == Kind::Menu {
+                        Route::Menu
+                    } else {
+                        Route::Command
+                    };
+                    let mut h = hint(part, route);
+                    if route == Route::Menu && !cmd.keytip.is_empty() {
+                        h.tip = cmd.keytip.to_uppercase()
+                    }
+                    p.push(h)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+pub(super) fn bind_keys(
+    frame: El,
+    o: Owner,
+    tabs: Vec<Hint>,
+    commands: Vec<Hint>,
+    active: Option<String>,
+) -> El {
+    let tabs = std::rc::Rc::new(tabs);
+    let tabs2 = tabs.clone();
+    let owner = o.clone();
+    let selected = active;
+    let blur_owner = o.clone();
+    frame
+        .on_focus_within_change(move |s: &mut WindowState, within, tx: &mut Tx| {
+            if !within
+                && s.ribbon_ui
+                    .tips
+                    .as_ref()
+                    .is_some_and(|t| t.owner.same(&blur_owner))
+            {
+                s.ribbon_ui.tips = None;
+            } else {
+                tx.live_only();
+            }
+        })
+        .on_menu_bar_key(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
+            if tabs.is_empty() || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
+                return false;
+            }
+            let already = s
+                .ribbon_ui
+                .tips
+                .as_ref()
+                .is_some_and(|t| t.owner.same(&owner));
+            if already && !matches!(ev.key, Key::Text(_)) {
+                exit_tips(s, tx);
+                return true;
+            }
+            if !already
+                && matches!(ev.key, Key::Text(_))
+                && matches!(resolve(&tabs, "", ev), Hit::No)
+            {
+                return false;
+            }
+            if !already {
+                s.ribbon_ui.tips = Some(Tips {
+                    owner: owner.clone(),
+                    scope: Scope::Tabs,
+                    prefix: String::new(),
+                    return_to: tx.focused().map(str::to_owned),
+                });
+            }
+            let tgt = selected
+                .as_ref()
+                .and_then(|sel| tabs.iter().find(|t| &t.id == sel))
+                .unwrap_or(&tabs[0]);
+            focus_tab(tx, &owner, &tgt.id);
+            if matches!(ev.key, Key::Text(_)) {
+                let _ = try_tip(s, &owner, &tabs, ev, tx);
+            }
+            true
+        })
+        .on_key_preview(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
+            if let Some(t) = s.ribbon_ui.tips.as_ref().filter(|t| t.owner.same(&o)) {
+                let h = if t.scope == Scope::Tabs {
+                    &tabs2[..]
+                } else {
+                    &commands[..]
+                };
+                if try_tip(s, &o, h, ev, tx) {
+                    return true;
+                }
+            }
+            let Some(i) = tabs2
+                .iter()
+                .position(|t| tx.focused() == Some(&o.key("tab", &t.id)))
+            else {
+                return false;
+            };
+            if ev.mods != Default::default() {
+                return false;
+            }
+            let j = match ev.key {
+                Key::Left => (i + tabs2.len() - 1) % tabs2.len(),
+                Key::Right => (i + 1) % tabs2.len(),
+                Key::Home => 0,
+                Key::End => tabs2.len() - 1,
+                _ => return false,
+            };
+            if activate(s, &o, &tabs2[j].id, None) {
+                focus_tab(tx, &o, &tabs2[j].id)
+            }
+            true
+        })
+}

@@ -7,6 +7,8 @@ Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
 
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
+For Office Ribbon XML import and bidirectional Delphi control, see [Ribbon UI](docs/RIBBON-UI.md).
+
 ## Bridge version and Windows distribution
 
 The package version in Cargo.toml is the single source of truth.

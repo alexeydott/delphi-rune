@@ -56,7 +56,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.JSON, System.Types, System.UITypes, System.Math, RuneErrors, RuneIdentity,
-  System.Generics.Collections, System.Generics.Defaults, RuneInputs, RuneOverlayControls, RuneEventGraphics, RuneDataNavigation,
+  System.Generics.Collections, System.Generics.Defaults, RuneInputs, RuneOverlayControls, RuneEventGraphics, RuneDataNavigation, RuneRibbonFmx,
   FMX.Types, FMX.Graphics, FMX.TabControl, FMX.StdCtrls, FMX.Objects, FMX.Layouts, FMX.Edit;
 
 type
@@ -137,6 +137,7 @@ end;
 
 function ContentOf(AParent: TFmxObject): TFmxObject;
 begin
+  if IsRuneRibbonLayout(AParent) then Exit(nil);
   if (AParent is TControl) and RuneIsInputLeaf(TControl(AParent)) then Exit(nil);
   if IsRuneTabControl(AParent) then Exit(AParent);
   if AParent is TTabItem then Exit(TTabAccess(AParent).Content);
@@ -462,7 +463,11 @@ var
           AddFinite(O, 'scroll_x', View.X);
           AddFinite(O, 'scroll_y', View.Y);
         end;
-        if ExportRuneEventGraphics(C, O) then
+        if IsRuneRibbonLayout(C) then begin
+          ValidateRuneRibbonLeaf(C);
+          O.AddPair('kind','ribbon');
+        end
+        else if ExportRuneEventGraphics(C, O) then
         begin { Custom drawable kind supplied by the descriptor. } end
         else if TryWriteRuneDataControl(C, O) then
         begin { Complete typed data/navigation control. } end

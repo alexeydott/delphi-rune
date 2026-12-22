@@ -73,6 +73,7 @@ fn collapsed_modal_and_shortcuts_and_pointer_tooltip_compose() {
         pointer: Default::default(),
         geometry: Default::default(),
         overlay_input: Default::default(),
+        ribbon_ui: Default::default(),
     };
     state.update_fields(true);
     let mut spec = rune::AppSpec::without_init("review", (360., 240.), view::view);

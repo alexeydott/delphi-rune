@@ -28,6 +28,9 @@ pub(crate) struct State {
     pub(crate) tree: Option<UiNode>,
     animation_index: Option<animation_index::AnimationIndex>,
     image_area: u64,
+    // Never reset on load_tree; a previous ribbon handle/gesture must not
+    // match a freshly imported document even when the same node is reused.
+    ribbon_generation: u64,
     pub(crate) overlays: crate::overlay_model::Sessions,
     stamp: ViewStamp,
 }
@@ -46,6 +49,33 @@ impl State {
         self.tree = Some(tree);
         self.animation_index = None;
         self.stamp.epoch = self.stamp.epoch.wrapping_add(1);
+    }
+
+    pub(crate) fn install_ribbon(
+        &mut self, name: &str, mut model: crate::ribbon::RibbonModel,
+    ) -> Result<(), Code> {
+        if self.node(name, false)?.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
+        let next = self.ribbon_generation.checked_add(1).ok_or(crate::OUT_OF_RANGE)?;
+        model.generation = next;
+        self.node(name, false)?.ribbon = Some(Arc::new(model));
+        self.ribbon_generation = next;
+        Ok(())
+    }
+
+    pub(crate) fn ribbon_model(
+        &mut self, name: &str, interactive: bool,
+    ) -> Result<Arc<crate::ribbon::RibbonModel>, Code> {
+        let node = self.node(name, interactive)?;
+        if node.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
+        node.ribbon.clone().ok_or(UNKNOWN_CONTROL)
+    }
+
+    pub(crate) fn patch_ribbon(&mut self, name: &str, json: &str) -> Result<bool, Code> {
+        let old = self.ribbon_model(name, false)?;
+        let new = old.patched(json)?;
+        if old.revision == new.revision { return Ok(false); }
+        self.node(name, false)?.ribbon = Some(Arc::new(new));
+        Ok(true)
     }
 
     pub(crate) fn set_image(
@@ -523,6 +553,43 @@ impl GuiClient {
     /// Render-only endpoint: no queue, event callback, operating-system window or timer.
     pub(crate) fn render_only() -> Self {
         Self(Weak::new())
+    }
+
+    /// Commit only a gesture of the current, visible ribbon and current model.
+    /// Never enter a foreign handler while the FIFO state worker is occupied.
+    pub(crate) fn ribbon_activate(
+        &self, stamp: ViewStamp, target: &str, generation: u64, revision: u64,
+        id: &str, item_index: Option<usize>,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let target = target.to_owned();
+        let worker_target = target.clone();
+        let id = id.to_owned();
+        let (kind, payload) = endpoint.queue.run(move |s| {
+            s.mutate_if(false, |s| {
+                s.check_epoch(stamp)?;
+                // Flushing an edit can synchronously call Delphi, which can
+                // open a modal or a blocking popup before this gesture arrives.
+                // Recheck the authoritative overlay, not just the old frame.
+                if s.overlays.popup.as_ref().and_then(|popup|
+                    s.tree.as_ref().and_then(|tree| crate::overlay_model::target(tree, &popup.name))
+                ).is_some_and(|spec| matches!(spec.kind,
+                    crate::overlay_model::Kind::Modal | crate::overlay_model::Kind::ContextMenu | crate::overlay_model::Kind::Popover)) {
+                    return Err(STALE);
+                }
+                let old = s.ribbon_model(&worker_target, true)?;
+                if old.generation != generation || old.revision != revision { return Err(STALE); }
+                let (new, event) = old.activate(&id, item_index)?;
+                let kind = if event.get("kind").and_then(serde_json::Value::as_str) == Some("tab") {
+                    "ribbon_select_tab"
+                } else { "ribbon_action" };
+                let payload = serde_json::to_string(&event).map_err(|_| HOST_ERROR)?;
+                let changed = new.revision != old.revision;
+                if changed { s.node(&worker_target, true)?.ribbon = Some(Arc::new(new)); }
+                Ok(((kind, payload), changed))
+            })
+        })?;
+        endpoint.events.emit(&target, kind, &payload)
     }
 
     pub(crate) fn data_nav(

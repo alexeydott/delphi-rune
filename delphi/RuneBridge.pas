@@ -138,6 +138,20 @@ const
   RUNE_FILL_UNAVAILABLE = -10;
   /// <summary>The selected dynamic library does not export the optional retained-layout v1 API.</summary>
   RUNE_LAYOUT_UNAVAILABLE = -11;
+  /// <summary>The selected dynamic library lacks the complete optional Ribbon v1 group.</summary>
+  RUNE_RIBBON_UNAVAILABLE = -12;
+
+/// <summary>Whether the selected bridge supports XML import, atomic patches and state reads as one capability.</summary>
+function RuneBridgeSupportsRibbon: Boolean;
+/// <summary>Atomically import NUL-terminated UTF-8 RibbonX into the named ribbon node on a live host.</summary>
+function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
+/// <summary>Atomically patch a named ribbon with NUL-terminated UTF-8 JSON. Programmatic updates do not emit user events.</summary>
+function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+/// <summary>Read the current ribbon snapshot as UTF-8 JSON; nil/zero queries the required size including the terminator.</summary>
+function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+/// <summary>Read an owned Unicode snapshot of the named ribbon, retrying boundedly if it grows between calls.</summary>
+function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
 
 /// <summary>Whether the selected bridge can patch existing node geometry without loading a new tree.</summary>
 /// <remarks>Dynamic builds probe on first use; loading a missing or invalid library raises EBridgeLoadError.
@@ -408,11 +422,21 @@ type
     Position, Target: Single;
     RemainingMs: Cardinal;
   end;
+  TNativeRibbonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
+  TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+    ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   TNativeLayoutPatch = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TNativeFill = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TNativeAnimation = function(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal;
     Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}
+function NativeRibbonLoad(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_load_v1';
+function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_patch_v1';
+function NativeRibbonGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_get_v1';
 function NativeLayoutPatch(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   external RUNE_BRIDGE_DLL name 'rune_bridge_patch_layout_v1';
 function NativeFill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
@@ -516,6 +540,49 @@ begin
 end;
 {$ENDIF}
 
+function RuneBridgeSupportsRibbon: Boolean;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := True;
+{$ELSE}
+  Result := RequireBridgeProc(rbRibbonLoadV1) <> nil;
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeRibbonWrite;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonLoad(AHost, AName, AXml);
+{$ELSE}
+  Proc := TNativeRibbonWrite(RequireBridgeProc(rbRibbonLoadV1));
+  if Assigned(Proc) then Result := Proc(AHost, AName, AXml) else Result := RUNE_RIBBON_UNAVAILABLE;
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeRibbonWrite;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonPatch(AHost, AName, APatch);
+{$ELSE}
+  Proc := TNativeRibbonWrite(RequireBridgeProc(rbRibbonPatchV1));
+  if Assigned(Proc) then Result := Proc(AHost, AName, APatch) else Result := RUNE_RIBBON_UNAVAILABLE;
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonRead;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonGet(AHost, AName, ABuffer, ACapacity, ARequired);
+{$ELSE}
+  Proc := TNativeJsonRead(RequireBridgeProc(rbRibbonGetV1));
+  if Assigned(Proc) then Result := Proc(AHost, AName, ABuffer, ACapacity, ARequired) else Result := RUNE_RIBBON_UNAVAILABLE;
+{$ENDIF}
+end;
+
 function RuneBridgeSupportsLayout: Boolean;
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
@@ -595,7 +662,7 @@ procedure TRuneAnimation.Invoke(Command: Cardinal; Value: Single; DurationMs: Ca
 var Code: Integer;
 {$IFNDEF RUNE_BRIDGE_STATIC}Proc: TNativeAnimation;{$ENDIF}
 begin
-  if (FHost = nil) or (FName = '') then
+  if (FHost = nil) or (Length(FName) = 0) then
     raise ERuneAnimationError.CreateStatus('animation', RUNE_BAD_ARGUMENT, 'Unbound animation');
 {$IFDEF RUNE_BRIDGE_STATIC}
   Code := NativeAnimation(FHost, PAnsiChar(FName), Command, Value, DurationMs, Info);
@@ -649,6 +716,8 @@ begin
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
     RUNE_IO_ERROR:
       raise ERuneBridgeIOError.CreateStatus(Operation, Code);
+    RUNE_RIBBON_UNAVAILABLE:
+      raise ERuneRibbonUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with the complete Ribbon v1 API');
     RUNE_LAYOUT_UNAVAILABLE:
       raise ERuneLayoutUnavailableError.CreateStatus(Operation, Code,
         'The loaded Rune bridge lacks layout v1. Use the paired rune_bridge library');
@@ -661,12 +730,13 @@ begin
   end;
 end;
 
-function ReadRuneEditJson(AHost: PRuneHost; const AName: UTF8String): string;
+function ReadRuneJson(ARead: TNativeJsonRead; AHost: PRuneHost; const AName: UTF8String;
+  const Op: string): string;
 const
   MaxReadAttempts = 8;
   // The host accepts 16 MiB text. JSON may expand each input byte to 6
   // characters (e.g. escaped ASCII control codes); reserve extra headroom.
-  MaxEditJsonBytes = 128 * 1024 * 1024;
+  MaxReadJsonBytes = 128 * 1024 * 1024;
 var
   Required, Size: Cardinal;
   Data: TBytes;
@@ -678,45 +748,56 @@ var
 {$ENDIF}
 begin
   if (Length(AName) = 0) or (Pos(#0, string(AName)) > 0) then
-    raise ERuneBridgeInputError.CreateStatus('get_edit', RUNE_BAD_ARGUMENT,
+    raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_ARGUMENT,
       'a nonempty, NUL-free control name is required');
   Required := 0;
-  CheckRune('get_edit(size)', rune_bridge_get_edit(AHost, PAnsiChar(AName), nil, 0, @Required));
+  CheckRune(Op + '(size)', ARead(AHost, PAnsiChar(AName), nil, 0, @Required));
   for Attempt := 1 to MaxReadAttempts do
   begin
-    if (Required < 2) or (Required > MaxEditJsonBytes) then
-      raise ERuneProtocolError.Create('get_edit returned an invalid buffer size');
+    if (Required < 2) or (Required > MaxReadJsonBytes) then
+      raise ERuneProtocolError.Create(Op + ' returned an invalid buffer size');
     Size := Required;
     SetLength(Data, Integer(Size));
-    Code := rune_bridge_get_edit(AHost, PAnsiChar(AName), PAnsiChar(@Data[0]), Size, @Required);
+    Code := ARead(AHost, PAnsiChar(AName), PAnsiChar(@Data[0]), Size, @Required);
     if Code <> RUNE_BUFFER_TOO_SMALL then Break;
     if Required <= Size then
-      raise ERuneProtocolError.Create('get_edit rejected a buffer without giving a larger size');
+      raise ERuneProtocolError.Create(Op + ' rejected a buffer without giving a larger size');
     if Attempt = MaxReadAttempts then
-      raise ERuneProtocolError.Create('get_edit changed size repeatedly; retry after the edit settles');
+      raise ERuneProtocolError.Create(Op + ' changed size repeatedly; retry when the state settles');
   end;
-  CheckRune('get_edit', Code);
+  CheckRune(Op, Code);
   if (Required < 2) or (Required > Size) then
-    raise ERuneProtocolError.Create('get_edit returned an inconsistent byte count');
+    raise ERuneProtocolError.Create(Op + ' returned an inconsistent byte count');
   if Data[Required-1] <> 0 then
-    raise ERuneProtocolError.Create('get_edit result is not NUL terminated');
+    raise ERuneProtocolError.Create(Op + ' result is not NUL terminated');
   for I := 0 to Integer(Required)-2 do
-    if Data[I] = 0 then raise ERuneProtocolError.Create('get_edit result contains an embedded NUL');
+    if Data[I] = 0 then raise ERuneProtocolError.Create(Op + ' result contains an embedded NUL');
   Utf8Length := Integer(Required) - 1;
 {$IFDEF MSWINDOWS}
   WideLength := MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
     PAnsiChar(@Data[0]), Utf8Length, nil, 0);
-  if WideLength <= 0 then raise ERuneProtocolError.Create('get_edit returned invalid UTF-8');
+  if WideLength <= 0 then raise ERuneProtocolError.Create(Op + ' returned invalid UTF-8');
   SetLength(Result, WideLength);
   if MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
     PAnsiChar(@Data[0]), Utf8Length, PWideChar(Result), WideLength) <> WideLength then
-    raise ERuneProtocolError.Create('Could not decode the get_edit result');
+    raise ERuneProtocolError.Create('Could not decode ' + Op);
 {$ELSE}
   if not IsStrictUtf8(Data, Utf8Length) then
-    raise ERuneProtocolError.Create('get_edit returned invalid UTF-8');
+    raise ERuneProtocolError.Create(Op + ' returned invalid UTF-8');
   SetString(Utf8, PAnsiChar(@Data[0]), Utf8Length);
   Result := UTF8Decode(Utf8);
 {$ENDIF}
+end;
+
+
+function ReadRuneEditJson(AHost: PRuneHost; const AName: UTF8String): string;
+begin
+  Result := ReadRuneJson(rune_bridge_get_edit, AHost, AName, 'get_edit');
+end;
+
+function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
+begin
+  Result := ReadRuneJson(rune_bridge_ribbon_get_v1, AHost, AName, 'get_ribbon');
 end;
 
 {$IFNDEF RUNE_BRIDGE_STATIC}

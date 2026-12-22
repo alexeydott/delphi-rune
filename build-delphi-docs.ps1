@@ -32,7 +32,9 @@ $output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    Invoke-RuneDelphiWin64Build $DelphiRoot $project $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'))) {
+        Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+    }
 } finally {
     Pop-Location
 }
@@ -44,6 +46,8 @@ $required = [ordered] @{
         'TRuneEventCallback', 'TRuneCloseQuery', 'TRuneAnimationPhase', 'TRuneAnimationState', 'TRuneAnimation',
         'Supported', 'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
         'RUNE_ANIMATION_UNAVAILABLE', 'RUNE_FILL_UNAVAILABLE', 'RuneBridgeSupportsFill', 'RUNE_LAYOUT_UNAVAILABLE', 'RuneBridgeSupportsLayout',
+        'RuneBridgeSupportsRibbon', 'RUNE_RIBBON_UNAVAILABLE', 'rune_bridge_ribbon_load_v1',
+        'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1', 'ReadRuneRibbonJson',
         'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
         'RUNE_BRIDGE_DLL', 'RUNE_BRIDGE_FILE_NAME', 'RUNE_LOAD_UNSUPPORTED', 'RUNE_LOAD_NOT_FOUND',
         'RUNE_LOAD_OPEN_FAILED', 'RUNE_LOAD_MISSING_EXPORT', 'RUNE_LOAD_REENTRANT',
@@ -59,9 +63,17 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
+    RuneRibbonFmx = @('TRuneRibbonLayout', 'ConfigureRuneRibbon', 'IsRuneRibbonLayout', 'ValidateRuneRibbonLeaf')
+    RuneRibbon = @(
+        'TRuneRibbonItem', 'TRuneRibbonItems', 'TRuneRibbonIds', 'TRuneRibbonCallbacks', 'TRuneRibbonControl',
+        'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
+        'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
+        'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
+        'SetPressed', 'SelectItem', 'SetItems', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnResolve'
+    )
     RuneIdentity = @('RuneIdKey')
     RuneErrors = @(
-        'ERuneError', 'ERuneBridgeError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
+        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
         'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
         'ERuneSerializationError', 'ERuneDispatchError', 'CreateStatus', 'Operation',
         'Status', 'CreateEvent', 'CreateCause', 'ControlName', 'EventKind', 'CauseClass',
@@ -123,6 +135,17 @@ foreach ($unit in $required.Keys) {
         throw 'DCC64 XML is missing the opaque PRuneHost type.'
     }
     foreach ($symbol in $required[$unit]) {
+        # DCC64 omits devnotes for dynamic-array aliases, even with source summaries.
+        # Check both the actual exported array type and the corresponding source XML-doc.
+        if ($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls')) {
+            $pas = [IO.File]::ReadAllText((Join-Path $delphi 'RuneRibbon.pas'))
+            $pattern = '(?m)^\s*/// <summary>[^<]+</summary>\r?\n\s*'+[regex]::Escape($symbol)+' = array of '
+            if ($null -eq $xml.SelectSingleNode("/namespace/array[@name='$symbol']") -or $pas -notmatch $pattern) {
+                throw "Missing documented array alias $unit.$symbol."
+            }
+            $coverage += 1
+            continue
+        }
         $summary = $xml.SelectSingleNode("//*[@name='$symbol']/devnotes/summary")
         if ($null -eq $summary -or [string]::IsNullOrWhiteSpace($summary.InnerText)) {
             throw "Missing XML summary for $unit.$symbol."

@@ -158,6 +158,20 @@ def prepare():
              '/out:'+str(legacy),'/implib:'+str(fx/'baseline.lib'),obj])
     else:
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',legacy,spec])
+    # Exporting just load is still not a Ribbon-capable library. Its raw stub
+    # must never be reached through any wrapper.
+    partial=base/'ribbon-partial'/libname
+    partial.parent.mkdir(exist_ok=True)
+    spec=fx/'ribbon_partial.c'
+    spec.write_text('\n'.join(f'{decl} int {name}(void) {{return 0;}}' for name in
+                              required+['rune_bridge_ribbon_load_v1']),encoding='ascii')
+    if w:
+        obj=fx/'ribbon_partial.obj'
+        run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
+        run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64',
+             '/out:'+str(partial),'/implib:'+str(fx/'ribbon_partial.lib'),obj])
+    else:
+        run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',partial,spec])
     build_info['source_inputs_before']=source_input_hashes()
     build_info['library']=str(args.lib); build_info['source_sha256']=digest(args.lib)
     build_info['utc']=datetime.now(timezone.utc).isoformat(); build_info['core']=str(args.core)
@@ -239,6 +253,15 @@ def suite():
         ensure(v.get('layout_supported')==('0' if legacy else '1') and
                v.get('layout_status')==('-11' if legacy else '0'),v)
         return v
+    def ribbon(library, legacy, application=None):
+        v=invoke('ribbon-legacy' if legacy else 'ribbon-current',
+                 *([library] if application is None else []),app=application)
+        ensure(v.get('ribbon_supported')==('0' if legacy else '1') and
+               v.get('ribbon_status')==('-12' if legacy else '0'),v)
+    test('missing Ribbon group reports typed unavailability',lambda:ribbon(base/'baseline-only'/libname,True))
+    test('partial Ribbon group cannot dispatch a write',lambda:ribbon(base/'ribbon-partial'/libname,True))
+    test('current Ribbon load/patch/get: dynamic',lambda:ribbon(good,False))
+    test('current Ribbon load/patch/get: static',lambda:ribbon(good,False,base/'static'/exe))
     test('old 23-export baseline loads: layout v1 reports typed unavailability',lambda:layout('layout-legacy'))
     test('retained layout v1: optional dynamic dispatch preserves edit state',lambda:layout('layout-current'))
     test('retained layout v1: static import preserves edit state',lambda:layout('layout-current',base/'static'/exe))

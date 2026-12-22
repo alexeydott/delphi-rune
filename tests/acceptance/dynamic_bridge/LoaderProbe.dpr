@@ -77,6 +77,31 @@ begin
   finally rune_host_destroy(H) end;
 end;
 // The legacy fixture contains the 23 required names only; never call its symbol-only ABI.
+procedure ProbeRibbon(const P:string; IsLegacy:Boolean);
+var Code:Integer; H:PRuneHost; Need:Cardinal;
+begin
+  if P<>'' then LoadBridgeLib(P);
+  Writeln('ribbon_supported=',Ord(RuneBridgeSupportsRibbon));
+  if IsLegacy then begin
+    if RuneBridgeSupportsRibbon then raise Exception.Create('Incomplete ribbon exports published');
+    Code:=rune_bridge_ribbon_load_v1(nil,nil,nil);
+    if (Code<>RUNE_RIBBON_UNAVAILABLE) or
+       (rune_bridge_ribbon_patch_v1(nil,nil,nil)<>Code) or
+       (rune_bridge_ribbon_get_v1(nil,nil,nil,0,nil)<>Code) then raise Exception.Create('Partial Ribbon group exposed');
+    try CheckRune('load ribbon',Code); raise Exception.Create('Expected typed ribbon error')
+    except on ERuneRibbonUnavailableError do end;
+  end else begin
+    H:=rune_host_create(nil,nil);
+    try
+      CheckRune('test tree',rune_bridge_load_tree(H,'{"name":"f","kind":"form","children":[{"name":"tools","kind":"ribbon"}]}'));
+      CheckRune('test XML',rune_bridge_ribbon_load_v1(H,'tools','<customUI><ribbon><tabs><tab id="t" label="T"/></tabs></ribbon></customUI>'));
+      CheckRune('test patch',rune_bridge_ribbon_patch_v1(H,'tools','{"controls":[{"id":"t","label":"Edited"}]}'));
+      Need:=0; Code:=rune_bridge_ribbon_get_v1(H,'tools',nil,0,@Need); CheckRune('test snapshot',Code);
+      if Need<=1 then raise Exception.Create('Missing snapshot');
+    finally rune_host_destroy(H) end;
+  end;
+  Writeln('ribbon_status=',Code);
+end;
 procedure ProbeLayout(const P:string;IsLegacy:Boolean);
 var H:PRuneHost;Before:string;RC:Integer;Patch:UTF8String;
 begin
@@ -153,6 +178,8 @@ begin
     else if M='mix' then Mix(P,Arg(3))
     else if M='layout-current' then ProbeLayout(P,False)
     else if M='layout-legacy' then ProbeLayout(P,True)
+    else if M='ribbon-current' then ProbeRibbon(P,False)
+    else if M='ribbon-legacy' then ProbeRibbon(P,True)
     else if M='static' then RealCall
     else raise Exception.Create('Unknown mode');
   except on E:Exception do begin Writeln('fatal=',E.ClassName); Show('fatal_detail',ExceptionText(E)); ExitCode:=2 end end;

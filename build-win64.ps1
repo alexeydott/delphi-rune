@@ -136,7 +136,7 @@ try {
     $env:RUNE_BRIDGE_LIB_PATH = Join-Path $out 'rune_bridge.dll'
     $licenses = Join-Path $out 'licenses'
     [void] [IO.Directory]::CreateDirectory($licenses)
-    foreach ($notice in @('Rune-MIT.txt', 'Rune-SVG-BSD-3-Clause.txt', 'Inter-OFL.txt')) {
+    foreach ($notice in @('Rune-MIT.txt', 'Rune-SVG-BSD-3-Clause.txt', 'Inter-OFL.txt', 'roxmltree-MIT.txt', 'roxmltree-APACHE-2.0.txt')) {
         Copy-Item -LiteralPath (Join-Path $root "licenses\$notice") -Destination $licenses -Force
     }
 

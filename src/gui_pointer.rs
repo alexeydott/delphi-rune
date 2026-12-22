@@ -371,6 +371,7 @@ mod tests {
                 nav: Default::default(),
                 geometry: Default::default(),
                 overlay_input: Default::default(),
+                ribbon_ui: Default::default(),
                 close_query: None,
                 client,
                 snapshot,

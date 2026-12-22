@@ -32,3 +32,5 @@ By default, the two retained outputs are `target/loader-acceptance/{win64,linux6
 
 On Linux the matrix also atomically replaces a private copy at a loaded path.
 A request for that path is rejected with code 183; ordinary calls still use the original bridge.
+
+Ribbon v1 is an atomic optional group. The legacy and a deliberately partial DLL must return -12 consistently for load, patch and get, and CheckRune must raise ERuneRibbonUnavailableError. The complete current DLL/SO must load XML, apply a patch and return a snapshot via both dynamic and static bindings.

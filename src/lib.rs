@@ -19,6 +19,9 @@ mod layout_patch;
 pub use layout_patch::rune_bridge_patch_layout_v1;
 mod model;
 mod overlay_model;
+mod ribbon;
+mod ribbon_ffi;
+pub use ribbon_ffi::{rune_bridge_ribbon_get_v1, rune_bridge_ribbon_load_v1, rune_bridge_ribbon_patch_v1};
 mod rune_renderer;
 #[cfg(feature = "render-stress")]
 mod stress_fixture;
@@ -722,3 +725,6 @@ pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) {
 mod bridge_properties;
 #[cfg(test)]
 mod bridge_tests;
+
+#[cfg(test)]
+mod ribbon_bridge_tests;

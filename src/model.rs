@@ -47,6 +47,10 @@ pub struct UiNode {
     pub(crate) multiline: bool,
     #[serde(default)]
     pub(crate) data_nav: Option<crate::data_nav::Nav>,
+    /// A parsed ribbon is attached only by the validated ribbon ABI; authored
+    /// JSON provides a named, sized leaf. The immutable snapshot is shared.
+    #[serde(skip)]
+    pub(crate) ribbon: Option<std::sync::Arc<crate::ribbon::RibbonModel>>,
     #[serde(default)]
     pub(crate) read_only: bool,
     // Zero is the FMX default: unrestricted. This contract is single-line only.
@@ -310,6 +314,11 @@ impl UiNode {
             return Err(INVALID_SCHEMA);
         }
         crate::data_nav::validate(self)?;
+        if (self.ribbon.is_some() && self.kind != "ribbon")
+            || (self.kind == "ribbon" && (!self.children.is_empty() || self.overlay.is_some()))
+        {
+            return Err(INVALID_SCHEMA);
+        }
         if !(crate::data_nav::is_kind(&self.kind)
             || matches!(
                 self.kind.as_str(),
@@ -327,6 +336,7 @@ impl UiNode {
                     | "input"
                     | "canvas"
                     | "svg"
+                    | "ribbon"
             ))
             || [self.x, self.y, self.scroll_x, self.scroll_y]
                 .into_iter()

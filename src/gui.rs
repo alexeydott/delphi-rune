@@ -20,6 +20,8 @@ mod inputs;
 #[path = "gui_overlays.rs"]
 mod overlays;
 
+#[path = "gui_ribbon.rs"]
+mod ribbon;
 #[path = "gui_pointer.rs"]
 mod pointer;
 #[path = "gui_view.rs"]
@@ -149,6 +151,7 @@ struct WindowState {
     inputs: inputs::Inputs,
     pointer: pointer::InputState,
     overlay_input: overlays::Hints,
+    ribbon_ui: ribbon::Local,
     #[cfg(feature = "render-stress")]
     stress: Option<Rc<stress::Stress>>,
     #[cfg(feature = "render-stress")]
@@ -189,6 +192,7 @@ impl WindowState {
                     changed(&self.snapshot.tree, &snapshot.tree);
                 }
                 self.overlay_input.prune(&snapshot.tree);
+                self.ribbon_ui.prune(&snapshot.tree, reopen || ribbon::blocked_by_app_overlay(&snapshot));
                 self.snapshot = snapshot;
                 self.update_fields(reopen);
                 true
@@ -382,6 +386,7 @@ impl WindowState {
             inputs: inputs::Inputs::default(),
             pointer: pointer::InputState::default(),
             overlay_input: Default::default(),
+            ribbon_ui: Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,
             #[cfg(feature = "render-stress")]

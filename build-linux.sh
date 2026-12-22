@@ -74,12 +74,18 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-extended-tests"
 )
 
+# Exercise the Ribbon string/stream controller against the same staged ELF.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-ribbon-demo "$root/delphi/demo/RuneRibbonDemo.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-demo" --selftest
+install -m 755 -- "$stage/rune-ribbon-demo" "$out/rune-ribbon-demo.pending"
+mv -f -- "$out/rune-ribbon-demo.pending" "$out/rune-ribbon-demo"
 install -m 755 -- "$stage/librune_bridge.so" "$out/librune_bridge.so.pending"
 install -m 755 -- "$stage/rune-fpc-demo" "$out/rune-fpc-demo.pending"
 mv -f -- "$out/librune_bridge.so.pending" "$out/librune_bridge.so"
 mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
 install -m 644 -- "$preview" "$out/fpc-preview.png"
 mkdir -p -- "$out/licenses"
-install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$out/licenses"
+install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$root/licenses/roxmltree-MIT.txt" "$root/licenses/roxmltree-APACHE-2.0.txt" "$out/licenses"
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

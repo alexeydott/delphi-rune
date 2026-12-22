@@ -45,6 +45,11 @@ type
   /// <summary>The selected bridge does not provide in-place layout updates for existing controls.</summary>
   ERuneLayoutUnavailableError = class(ERuneBridgeError);
 
+  /// <summary>A Ribbon import, state update, or action failed. Operation and Status preserve the failed call.</summary>
+  ERuneRibbonError = class(ERuneBridgeError);
+  /// <summary>The loaded DLL does not implement all three v1 Ribbon entry points.</summary>
+  ERuneRibbonUnavailableError = class(ERuneRibbonError);
+
   /// <summary>The native bridge could not be found, loaded, or fully resolved.</summary>
   /// <remarks>No partially resolved bridge is exposed; Message describes the failing lookup,
   /// candidate or required export. The positive ErrorCode is not a Rust operation status.</remarks>

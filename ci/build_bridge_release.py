@@ -135,6 +135,32 @@ def check_payload(lib, work, is_windows):
             raise RuntimeError("ABI headless render failed")
         if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("ABI smoke returned no PNG")
+        # Same real loaded DLL/SO, now exercise the Ribbon ABI separately.
+        for name in ("rune_bridge_ribbon_load_v1", "rune_bridge_ribbon_patch_v1"):
+            fn = getattr(dll, name)
+            fn.argtypes = [C.c_void_p, C.c_char_p, C.c_char_p]
+            fn.restype = C.c_int
+        dll.rune_bridge_ribbon_get_v1.argtypes = [C.c_void_p, C.c_char_p, C.c_void_p, C.c_uint32, C.POINTER(C.c_uint32)]
+        dll.rune_bridge_ribbon_get_v1.restype = C.c_int
+        ribbon_tree = b'{"name":"root","kind":"form","w":300,"h":120,"children":[{"name":"Tools","kind":"ribbon","w":300,"h":120}]}'
+        xml = b'<customUI><ribbon><tabs><tab id="home" label="Home"><group id="doc" label="Document"><button id="save" label="Save" onAction="OnSave"/></group></tab></tabs></ribbon></customUI>'
+        if dll.rune_bridge_load_tree(h, ribbon_tree) != 0 or dll.rune_bridge_ribbon_load_v1(h, b"Tools", xml) != 0:
+            raise RuntimeError("Ribbon ABI XML import failed")
+        if dll.rune_bridge_ribbon_patch_v1(h, b"Tools", b'{"controls":[{"id":"save","label":"Save draft","enabled":false}]}') != 0:
+            raise RuntimeError("Ribbon ABI patch failed")
+        needed = C.c_uint32()
+        if dll.rune_bridge_ribbon_get_v1(h, b"Tools", None, 0, C.byref(needed)) != 0 or not 1 < needed.value < 1024 * 1024:
+            raise RuntimeError("Ribbon ABI read size failed")
+        buf = C.create_string_buffer(needed.value)
+        if dll.rune_bridge_ribbon_get_v1(h, b"Tools", buf, len(buf), C.byref(needed)) != 0:
+            raise RuntimeError("Ribbon ABI read failed")
+        saved = json.loads(buf.value)["controls"]["save"]
+        if saved["label"] != "Save draft" or saved["enabled"] is not False:
+            raise RuntimeError("Ribbon ABI state mismatch")
+        ribbon_preview = work / "ribbon-smoke.png"
+        if dll.rune_bridge_render_headless_png(h, 300, 120, str(ribbon_preview).encode("utf-8")) != 0 or not ribbon_preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Ribbon headless smoke failed")
+        print("Ribbon ABI smoke passed: XML import, owner patch, state query and PNG", flush=True)
     finally:
         dll.rune_host_destroy(h)
     print(f"ABI smoke passed; all {len(syms)} exports are present", flush=True)
@@ -149,7 +175,8 @@ def check_fpc(lib, work):
     env.pop("LD_LIBRARY_PATH", None)
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
-                         ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr")):
+                         ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
+                         ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", ROOT / source, cwd=stage)
     preview = stage / "fpc-preview.png"
@@ -157,6 +184,7 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
 
 
 def package(out, lib, version, target, toolchain):

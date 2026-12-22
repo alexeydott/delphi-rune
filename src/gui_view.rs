@@ -61,7 +61,7 @@ fn axis_scroll(el: El, axis: Option<&str>) -> El {
 // The raw Rune scroll viewport provides scrolling, but not visible chrome.
 // Mount a real Kit thumb/track only for an overflowing axis. Inside placement
 // preserves FMX-authored viewport bounds, scroll keys and offset observers.
-fn scroll_chrome(viewport: El, axis: Option<&str>, kit: &Kit, enabled: bool) -> El {
+pub(super) fn scroll_chrome(viewport: El, axis: Option<&str>, kit: &Kit, enabled: bool) -> El {
     let style = ScrollBarStyle::windows(kit).inside().always_visible();
     let composite = match axis {
         Some("x") => viewport.scroll_bar_styled(style.horizontal()),
@@ -496,6 +496,11 @@ pub(super) fn control(
         });
     }
     let font = node.font_size.unwrap_or(15.0);
+    if kind == "ribbon" {
+        let frame = super::ribbon::control(state, placed, out, enabled, layers);
+        let frame = super::pointer::bind(frame, node, stamp, enabled);
+        return Some(super::overlays::bind(frame, node, stamp, enabled));
+    }
     if crate::data_nav::is_kind(kind) {
         let out = super::data_nav::control(state, placed, out, enabled, layers, control);
         return Some(super::pointer::bind(out, node, stamp, enabled));
@@ -742,7 +747,7 @@ fn preview_widget(
     inherited: bool,
 ) -> Option<El> {
     let data = crate::data_nav::is_kind(&authored.kind);
-    if !data && authored.input.is_none() && !authored.multiline {
+    if !data && authored.kind != "ribbon" && authored.input.is_none() && !authored.multiline {
         return None;
     }
     let rect = Rect::from(bounds);

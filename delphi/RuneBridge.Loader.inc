@@ -375,7 +375,7 @@ end;
 
 function IsOptionalBridgeSymbol(S:TBridgeSymbol):Boolean;
 begin
-  Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1];
+  Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1];
 end;
 
 function NativeBridgeExport(AModule: TBridgeModule; AName: PAnsiChar): Pointer;
@@ -514,6 +514,14 @@ begin
           ' itself; the symbol belongs to another native module';
         Exit;
       end;
+    end;
+    // A partial extension must not mutate a host whose state cannot also be read back.
+    if (Resolved[rbRibbonLoadV1] = nil) or (Resolved[rbRibbonPatchV1] = nil) or
+       (Resolved[rbRibbonGetV1] = nil) then
+    begin
+      Resolved[rbRibbonLoadV1] := nil;
+      Resolved[rbRibbonPatchV1] := nil;
+      Resolved[rbRibbonGetV1] := nil;
     end;
     // Publication is one locked transaction. No bridge function runs while the lock is held.
     BridgeFile := Candidate;

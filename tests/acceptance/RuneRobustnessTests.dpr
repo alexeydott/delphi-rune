@@ -15,6 +15,7 @@ uses
   RuneBridge in '..\..\delphi\RuneBridge.pas',
   FmxToRuneJson in '..\..\delphi\FmxToRuneJson.pas',
   RuneEventDispatch in '..\..\delphi\RuneEventDispatch.pas',
+  RuneRibbonFmxFixture in 'RuneRibbonFmxFixture.pas',
   RuneGridEditFixture in 'RuneGridEditFixture.pas',
   RuneReadOnlyFixture in 'RuneReadOnlyFixture.pas',
   RuneVisibilityFixture in 'RuneVisibilityFixture.pas',
@@ -519,6 +520,8 @@ begin
   Stage := 'FMX adaptive serializer and native reference resize';
   CaseNo := 0;
   TestRuneResponsiveSerializer;
+  Stage := 'FMX Ribbon projection';
+  TestRuneRibbonProjection;
   Stage := 'FMX data visibility';
   TestRuneVisibleData;
   Writeln(Format('Delphi robustness PASS seed=$%.8x: %d status, %d dispatch, %d wire, %d FMX cases, plus fixed regressions.',
