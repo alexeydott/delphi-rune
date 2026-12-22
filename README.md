@@ -11,6 +11,12 @@ For Office Ribbon XML import, bidirectional Delphi control and the native-inspir
 
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
 
+### Import an MFC Ribbon Designer resource
+
+Use `build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o ribbon.xml --report ribbon.json`, or the Linux `mfc-ribbon-to-ribbonx` binary. Python is not a runtime dependency. Application code can call the same Delphi/FPC unit with Unicode strings, exact bytes or non-seekable streams. See [MFC conversion and ownership](docs/RIBBON-UI.md#mfc-ribbon-designer-import) for platform dependencies, limits, and applying optional initial state.
+
+To build just this utility with RAD Studio 23, run `.\build-mfc-converter-win64.ps1` (add `-Test` to run the parser, stream API and compiled CLI regressions). The full Win64 package and Linux build also include it. Linux binary-only users need Expat and libcrypto, not a Pascal compiler; GitHub's main bridge asset is a separate DLL/.so distribution. The hosted Linux CI builds and tests the actual FPC program; the proprietary Win64 compiler is verified locally.
+
 ## Bridge version and Windows distribution
 
 The package version in Cargo.toml is the single source of truth.
@@ -403,7 +409,7 @@ has its own interactive Rune window and a headless PNG test.
 Prerequisites: `rustup`, a C compiler and linker, Git, `pkg-config`,
 Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
 are `build-essential binutils git ca-certificates pkg-config fp-compiler
-fp-units-fcl`. The script installs pinned Rust 1.99.1 into the project's
+fp-units-fcl python3`. The MFC converter also uses the system Expat and OpenSSL runtime libraries (Ubuntu 24.04: `libexpat1 libssl3t64`). The script installs pinned Rust 1.99.1 into the project's
 Linux cache when missing; it does not change the default toolchain or
 install system packages.
 
@@ -429,6 +435,12 @@ and destroy on the owning thread with `EnterRuneFpcFloatScope` and
 `LeaveRuneFpcFloatScope` in a `try/finally`, as `RuneFpcDemo.lpr` does.
 This gives the native renderer the nontrapping floating-point mode it
 expects and restores the Pascal caller's previous exception mask afterward.
+
+On Linux x86-64, decoding an inline SVG (including a Ribbon icon) now
+isolates just the numeric rasterizer on whichever thread runs it. It restores
+that thread's x87 status/control and MXCSR, including rounding and pre-existing
+sticky flags, on success or error. This narrow guarantee does not change the
+FP mode inside Delphi/FPC callbacks or promise protection for other renderers.
 
 `--gui` needs a running Wayland or X11 display (for a normal WSL graphical
 session, use WSLg). Headless rendering requires no display. The Windows FMX

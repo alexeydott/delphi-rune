@@ -16,6 +16,7 @@ try {
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
+    & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'
     [void][IO.Directory]::CreateDirectory($sampleOut)
     Get-ChildItem -LiteralPath (Join-Path $root 'delphi\demo') -File -Filter 'ribbon-sample-*' | Copy-Item -Destination $sampleOut

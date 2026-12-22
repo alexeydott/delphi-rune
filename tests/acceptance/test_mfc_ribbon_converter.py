@@ -15,7 +15,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "reference"))
 import mfc_ribbon_to_ribbonx as mfc
 
 DEMO = ROOT / "delphi" / "demo"

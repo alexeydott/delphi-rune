@@ -78,7 +78,10 @@ impl LayoutAdjust {
         [self.width, self.height]
             .into_iter()
             .flatten()
-            .all(|v| v.is_finite() && v > 0.0 && v <= crate::model::MAX_GEOMETRY)
+            // Positive finite IEEE-754 values sort by their unsigned bits.
+            // Comparing bits also prevents speculative floating compares of
+            // an absent Option payload from setting a foreign caller's flags.
+            .all(|v| (1..=crate::model::MAX_GEOMETRY.to_bits()).contains(&v.to_bits()))
     }
 }
 
@@ -188,6 +191,19 @@ impl UiNode {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn design_extent_accepts_only_positive_finite_values_through_max() {
+        let max = crate::model::MAX_GEOMETRY;
+        assert!(LayoutAdjust::default().is_valid());
+        for v in [f32::from_bits(1), f32::MIN_POSITIVE, 0.5, max] {
+            assert!(LayoutAdjust { width: Some(v), height: None }.is_valid());
+        }
+        for v in [0.0, -0.0, -1.0, f32::from_bits(max.to_bits() + 1),
+                  f32::INFINITY, f32::NEG_INFINITY, f32::NAN, f32::from_bits(0x7f80_0001)] {
+            assert!(!LayoutAdjust { width: None, height: Some(v) }.is_valid());
+        }
+    }
 
     fn bbox(node: &UiNode) -> (f32, f32, f32, f32) {
         (node.x, node.y, node.w, node.h)

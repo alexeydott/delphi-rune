@@ -208,7 +208,10 @@ def check_fpc(lib, work):
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo.dpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
-                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr")):
+                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
+                         ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
+                         ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
+                         ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", ROOT / source, cwd=stage)
     preview = stage / "fpc-preview.png"
@@ -217,8 +220,19 @@ def check_fpc(lib, work):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
     run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
+    # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
+    # distinguished by FPC's portable GetExceptionMask alone.
+    probe = stage / "linux-svg-fenv"
+    run("cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+        ROOT / "tests" / "acceptance" / "LinuxSvgFenv.c", "-o", probe, "-ldl", "-lm")
+    run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
+    run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
+        "--probe", stage / "mfc-parser-contract", "--check-linux-providers", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_ribbon_pascal.py",
+        "--converter", stage / "mfc-ribbon-to-ribbonx", cwd=stage, env=env)
 
 
 def package(out, lib, version, target, toolchain):

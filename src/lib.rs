@@ -6,6 +6,8 @@ mod animation;
 pub use animation::AnimationInfo;
 mod data_nav;
 mod event_graphics;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod svg_float;
 mod extended_inputs;
 mod fill_patch;
 pub use fill_patch::rune_bridge_patch_fill;
