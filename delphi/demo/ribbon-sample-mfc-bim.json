@@ -4,9 +4,10 @@
   "source_version": "1",
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
-    "button": 30,
+    "button": 29,
     "dropDown": 2,
     "group": 10,
+    "label": 1,
     "menu": 1,
     "tab": 4,
     "toggleButton": 4
@@ -112,9 +113,9 @@
     },
     {
       "id": "mfc_c1_p3_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -539,11 +540,6 @@
   ],
   "warnings": [
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
       "code": "runtime-items",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[2]",
       "detail": "No static items in the resource; Delphi must supply the choices with SetItems",
@@ -661,5 +657,5 @@
     }
   ],
   "source_sha256": "bb5ce4fff1ad12bbb4874f7e9940b279104b9c65239a58ea82db9e4fd06aa787",
-  "ribbonx_sha256": "6398258d970353a55b44c91092c6b3dfe48de2ba197a4cbcf8f4120ca5a2dda2"
+  "ribbonx_sha256": "e17d1a5f645b6fb0021cb36ff3e3a3b30ab93e0c879af5387cbcc82270307b53"
 }

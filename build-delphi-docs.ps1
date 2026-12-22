@@ -67,14 +67,14 @@ $required = [ordered] @{
     RuneRibbon = @(
         'TRuneRibbonItem', 'TRuneRibbonItems', 'TRuneRibbonIds', 'TRuneRibbonCallbacks', 'TRuneRibbonControl',
         'TRuneRibbonIconKind', 'TRuneRibbonIcon', 'TRuneRibbonSize', 'Font', 'Svg', 'ButtonSize',
-        'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
+        'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEventPhase', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
         'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
-        'SetPressed', 'SelectItem', 'SetItems', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnResolve'
+        'SetPressed', 'SelectItem', 'SetItems', 'SetValue', 'SetSliderRange', 'SetProgressRange', 'SetIndeterminate', 'SetZoomButtons', 'SetHref', 'SetTooltip', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnPreview', 'OnChange', 'OnResolve'
     )
     RuneMfcRibbonImport = @('TMfcRibbonResult','EMfcRibbonError','ConvertMfcRibbonBytes','ConvertMfcRibbonText','ConvertMfcRibbonStream')
     RuneMfcRibbonFiles = @('ConvertMfcRibbonFile')
-    RuneIdentity = @('RuneIdKey')
+    RuneIdentity = @('RuneIdKey','RuneControlKey')
     RuneErrors = @(
         'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
         'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',

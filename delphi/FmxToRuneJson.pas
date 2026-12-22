@@ -188,7 +188,7 @@ begin
   begin
     if IsRuneTabControl(Parent) then Path := ParentPath + '/tab.' + IntToStr(Index - 1)
     else Path := ParentPath + '/' + IntToStr(LogicalIndex);
-    if RuneIdKey(NodeId(C, Path)) = Id then
+    if RuneControlKey(NodeId(C, Path)) = Id then
     begin
       if Found <> nil then Exit(False);
       Found := C;
@@ -204,7 +204,7 @@ function FindRuneControl(AForm: TCommonCustomForm; const AId: string): TControl;
 begin
   Result := nil;
   if (AForm = nil) or (AId = '') then Exit;
-  if not FindUniqueChild(AForm, '', RuneIdKey(AId), 0, Result) then Result := nil;
+  if not FindUniqueChild(AForm, '', RuneControlKey(AId), 0, Result) then Result := nil;
 end;
 
 function ListItemKey(AItem: TListBoxItem; ASourceIndex: Integer): string;
@@ -361,7 +361,9 @@ var
   var Id, Key: string;
   begin
     Id := NodeId(C, Path);
-    Key := RuneIdKey(Id);
+    // Reject exact/ASCII duplicates here without collapsing valid Unicode IDs.
+    // The Rust importer remains the final authority for Unicode duplicate checks.
+    Key := RuneControlKey(Id);
     if Seen.ContainsKey(Key) then
       raise ERuneSerializationError.CreateFmt('Duplicate Rune control name "%s" at %s', [Id, Path]);
     Seen.Add(Key, 0);

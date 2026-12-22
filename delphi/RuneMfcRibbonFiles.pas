@@ -1,6 +1,7 @@
 unit RuneMfcRibbonFiles;
 
 {$IFDEF FPC}{$MODE DELPHI}{$H+}{$CODEPAGE UTF8}{$ENDIF}
+{$B-} // Bounds-guarded Unicode component scans require short-circuit evaluation.
 
 interface
 
@@ -12,7 +13,9 @@ uses
 /// last. Ordinary publication errors roll the XML back. Consumers of the pair must
 /// still verify its content hashes (two files cannot be committed atomically).</summary>
 /// <remarks>Input, output and report must be distinct regular files. An output may
-/// not be a symlink or another name of the input/report. No directories are created.</remarks>
+/// not be a symlink or another name of the input/report. Ordinary long absolute/relative Win32
+/// paths are handled natively without changing the OS policy; caller-supplied device namespaces
+/// and alternate streams are not accepted. No directories are created.</remarks>
 function ConvertMfcRibbonFile(const Source, Output, Report: string;
   ShowContexts: Boolean = False): TMfcRibbonResult;
 
@@ -107,11 +110,55 @@ begin
 {$ENDIF}
 end;
 
+{$IFDEF MSWINDOWS}
+// Internally switch to extended syntax only for ordinary, resolved long paths.
+// These helpers never grant access to caller-supplied device namespaces / streams.
+// Short files retain Win32's normal interpretation.
+function NativeFileName(const Path: string): UnicodeString;
+var I,First,Dot:Integer; Part,Stem:UnicodeString;
+begin
+  Result:=UnicodeString(Path);
+  if Length(Result)<MAX_PATH then Exit;
+  if (Length(Result)>=3) and (Result[2]=':') and (Result[3]='\') then First:=4
+  else if Copy(Result,1,2)='\\' then begin
+    if (Copy(Result,1,4)='\\?\') or (Copy(Result,1,4)='\\.\') then
+      Fail('Device paths are not supported',Path);
+    // Skip server + share; only the remaining names are local file components.
+    First:=3; while (First<=Length(Result)) and (Result[First]<>'\') do Inc(First);
+    Inc(First); while (First<=Length(Result)) and (Result[First]<>'\') do Inc(First);
+    Inc(First)
+  end else begin Fail('Expected a resolved Windows path',Path); Exit end;
+  I:=First;
+  while I<=Length(Result)+1 do begin
+    if (I>Length(Result)) or (Result[I]='\') then begin
+      Part:=Copy(Result,First,I-First); First:=I+1;
+      if Part<>'' then begin
+        // Extended syntax does not trim names or interpret reserved devices.
+        // Refuse ambiguous normal spellings rather than targeting a different file.
+        if (Part[Length(Part)]='.') or (Part[Length(Part)]=' ') then
+          Fail('Ambiguous trailing space or dot in Windows path component',Path);
+        Dot:=Pos('.',Part); if Dot<>0 then Stem:=Copy(Part,1,Dot-1) else Stem:=Part;
+        Stem:=UpperCase(TrimRight(Stem));
+        if (Stem='CON') or (Stem='NUL') or (Stem='PRN') or (Stem='AUX') or
+           (Stem='CONIN$') or (Stem='CONOUT$') or
+           ((Length(Stem)=4) and ((Copy(Stem,1,3)='COM') or (Copy(Stem,1,3)='LPT')) and
+            ((Stem[4]>='1') and (Stem[4]<='9') or (Stem[4]=#$00B9) or (Stem[4]=#$00B2) or (Stem[4]=#$00B3))) then
+          Fail('Reserved Windows device name in long file path',Path)
+      end
+    end;
+    Inc(I)
+  end;
+  if Copy(Result,1,2)='\\' then Result:='\\?\UNC\'+Copy(Result,3,MaxInt)
+  else Result:='\\?\'+Result;
+  if Length(Result)>32766 then Fail('Windows file path exceeds the UTF-16 limit',Path);
+end;
+{$ENDIF}
+
 function ParentIdentity(const Parent: string): TIdentity;
 {$IFDEF MSWINDOWS}
 var H: TNativeFile;
 begin
-  H := CreateFileW(PWideChar(Parent), FILE_READ_ATTRIBUTES,
+  H := CreateFileW(PWideChar(NativeFileName(Parent)), FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING,
     FILE_FLAG_BACKUP_SEMANTICS, 0);
   if H = BadHandle then FailOS('Cannot open output directory', Parent, OsCode);
@@ -132,7 +179,7 @@ var
   H: TNativeFile;
   I: TByHandleFileInformation;
 begin
-  H := CreateFileW(PWideChar(Path), FILE_READ_ATTRIBUTES,
+  H := CreateFileW(PWideChar(NativeFileName(Path)), FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING,
     {$IFNDEF FPC}{$WARN SYMBOL_PLATFORM OFF}{$ENDIF}
     FILE_FLAG_BACKUP_SEMANTICS or FILE_FLAG_OPEN_REPARSE_POINT, 0);
@@ -224,7 +271,7 @@ end;
 function OpenInput(const Source: string): TNativeFile;
 begin
 {$IFDEF MSWINDOWS}
-  Result := CreateFileW(PWideChar(Source), GENERIC_READ, FILE_SHARE_READ, nil,
+  Result := CreateFileW(PWideChar(NativeFileName(Source)), GENERIC_READ, FILE_SHARE_READ, nil,
     OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0);
 {$ELSE}
   // Nonblocking open avoids waiting on a named pipe before the regular-file check.
@@ -257,7 +304,7 @@ begin
   begin
     Name := UniqueName(Dir);
 {$IFDEF MSWINDOWS}
-    Result := CreateFileW(PWideChar(Name), GENERIC_WRITE, 0, nil,
+    Result := CreateFileW(PWideChar(NativeFileName(Name)), GENERIC_WRITE, 0, nil,
       CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
 {$ELSE}
     Result := fpOpen(PAnsiChar(Name), O_WRONLY or O_CREAT or O_EXCL, &600);
@@ -306,7 +353,7 @@ end;
 procedure UnlinkFile(const Path: string);
 begin
 {$IFDEF MSWINDOWS}
-  if not DeleteFileW(PWideChar(Path)) then FailOS('Cannot remove file', Path, OsCode);
+  if not DeleteFileW(PWideChar(NativeFileName(Path))) then FailOS('Cannot remove file', Path, OsCode);
 {$ELSE}
   if fpUnlink(PAnsiChar(Path)) <> 0 then FailOS('Cannot remove file', Path, OsCode);
 {$ENDIF}
@@ -332,7 +379,7 @@ begin
 {$IFDEF MSWINDOWS}
   Flags := MOVEFILE_WRITE_THROUGH;
   if Replace then Flags := Flags or MOVEFILE_REPLACE_EXISTING;
-  if not MoveFileExW(PWideChar(Temp.Path), PWideChar(Dest), Flags) then
+  if not MoveFileExW(PWideChar(NativeFileName(Temp.Path)), PWideChar(NativeFileName(Dest)), Flags) then
     FailOS('Cannot publish destination', Dest, OsCode);
 {$ELSE}
   if Replace then
@@ -363,7 +410,7 @@ begin
   begin
     Name := UniqueName(Dest.Parent);
 {$IFDEF MSWINDOWS}
-    Succeeded := CreateHardLinkW(PWideChar(Name), PWideChar(Dest.Path), nil);
+    Succeeded := CreateHardLinkW(PWideChar(NativeFileName(Name)), PWideChar(NativeFileName(Dest.Path)), nil);
 {$ELSE}
     Succeeded := fpLink(PAnsiChar(Dest.Path), PAnsiChar(Name)) = 0;
 {$ENDIF}

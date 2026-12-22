@@ -4,13 +4,17 @@
   "source_version": "1",
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
-    "button": 92,
+    "button": 83,
     "dropDown": 3,
     "group": 22,
+    "hyperlink": 3,
     "item": 42,
+    "label": 9,
     "menu": 15,
     "menuSeparator": 6,
+    "progress": 2,
     "separator": 3,
+    "slider": 2,
     "splitButton": 4,
     "tab": 7,
     "toggleButton": 3
@@ -1281,25 +1285,25 @@
     },
     {
       "id": "mfc_c6_p2_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
     {
       "id": "mfc_c6_p2_e2",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
     {
       "id": "mfc_c6_p2_e3",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -1313,9 +1317,9 @@
     },
     {
       "id": "mfc_c6_p2_e5",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[5]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -1328,6 +1332,30 @@
       "mfc_id_value": null
     },
     {
+      "id": "mfc_c6_p3_e1",
+      "kind": "hyperlink",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
+      "role": "hyperlink",
+      "mfc_id_name": null,
+      "mfc_id_value": "32920"
+    },
+    {
+      "id": "mfc_c6_p3_e2",
+      "kind": "hyperlink",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "hyperlink",
+      "mfc_id_name": null,
+      "mfc_id_value": "32921"
+    },
+    {
+      "id": "mfc_c6_p3_e3",
+      "kind": "hyperlink",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[3]",
+      "role": "hyperlink",
+      "mfc_id_name": null,
+      "mfc_id_value": "32922"
+    },
+    {
       "id": "mfc_c6_p4",
       "kind": "group",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]",
@@ -1337,11 +1365,19 @@
     },
     {
       "id": "mfc_c6_p4_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
+    },
+    {
+      "id": "mfc_c6_p4_e2",
+      "kind": "slider",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "slider",
+      "mfc_id_name": null,
+      "mfc_id_value": "32923"
     },
     {
       "id": "mfc_c6_p4_e3",
@@ -1353,11 +1389,19 @@
     },
     {
       "id": "mfc_c6_p4_e4",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[4]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
+    },
+    {
+      "id": "mfc_c6_p4_e5",
+      "kind": "slider",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[5]",
+      "role": "slider",
+      "mfc_id_name": null,
+      "mfc_id_value": "32924"
     },
     {
       "id": "mfc_c6_p5",
@@ -1369,11 +1413,19 @@
     },
     {
       "id": "mfc_c6_p5_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
+    },
+    {
+      "id": "mfc_c6_p5_e2",
+      "kind": "progress",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "progress",
+      "mfc_id_name": null,
+      "mfc_id_value": "32925"
     },
     {
       "id": "mfc_c6_p5_e3",
@@ -1393,11 +1445,19 @@
     },
     {
       "id": "mfc_c6_p5_e5",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[5]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
+    },
+    {
+      "id": "mfc_c6_p5_e6",
+      "kind": "progress",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[6]",
+      "role": "progress",
+      "mfc_id_name": null,
+      "mfc_id_value": "32927"
     },
     {
       "id": "mfc_c6_p5_e7",
@@ -1495,9 +1555,9 @@
     },
     {
       "id": "mfc_aux_f5_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[5]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -2033,101 +2093,38 @@
       "detail": "No supported visible widget was projected; this panel has no executable replacement"
     },
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[3]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "label-placeholder",
+      "code": "responsive-layout",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[5]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
+      "detail": "MFC large/multiline label uses the available Rune layout, not its fixed pixel size"
     },
     {
-      "code": "unsupported-control",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Button_LinkCtrl widget is not implemented; no substitute command is executed",
-      "mfc_id_value": "32920"
-    },
-    {
-      "code": "unsupported-control",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Button_LinkCtrl widget is not implemented; no substitute command is executed",
-      "mfc_id_value": "32921"
-    },
-    {
-      "code": "unsupported-control",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[3]",
-      "detail": "Button_LinkCtrl widget is not implemented; no substitute command is executed",
-      "mfc_id_value": "32922"
-    },
-    {
-      "code": "empty-panel",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[3]",
-      "detail": "No supported visible widget was projected; this panel has no executable replacement"
-    },
-    {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "unsupported-control",
+      "code": "responsive-layout",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Slider widget is not implemented; no substitute command is executed",
+      "detail": "MFC WIDTH/HEIGHT are native layout hints; Rune uses responsive control metrics",
       "mfc_id_value": "32923"
     },
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[4]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "unsupported-control",
+      "code": "responsive-layout",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[4]/ELEMENTS[1]/ELEMENT[5]",
-      "detail": "Slider widget is not implemented; no substitute command is executed",
+      "detail": "MFC WIDTH/HEIGHT are native layout hints; Rune uses responsive control metrics",
       "mfc_id_value": "32924"
     },
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "unsupported-control",
+      "code": "responsive-layout",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Progress widget is not implemented; no substitute command is executed",
+      "detail": "MFC WIDTH/HEIGHT are native layout hints; Rune uses responsive control metrics",
       "mfc_id_value": "32925"
     },
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[5]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
-      "code": "unsupported-control",
+      "code": "responsive-layout",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[6]/PANELS[1]/PANEL[5]/ELEMENTS[1]/ELEMENT[6]",
-      "detail": "Progress widget is not implemented; no substitute command is executed",
+      "detail": "MFC WIDTH/HEIGHT are native layout hints; Rune uses responsive control metrics",
       "mfc_id_value": "32927"
     },
     {
       "code": "file-as-group",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]",
       "detail": "Application/File menu commands projected to an ordinary group; no native backstage or recent-files service"
-    },
-    {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[5]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
     },
     {
       "code": "qat-as-group",
@@ -2283,5 +2280,5 @@
     }
   ],
   "source_sha256": "3ce5f324a1335e35ec070b24d4a072c89d4a07ef90c4ce2c7183c8f08eee0c93",
-  "ribbonx_sha256": "26ba35b4d0911a1800f5958169bd88417234ea6f8624e1a511ce2c4ec5ec4fe3"
+  "ribbonx_sha256": "369a8d21fa88b5cce7b66acb6554ec8697d13fffbac1e3bd7f9bb5865cbe4356"
 }

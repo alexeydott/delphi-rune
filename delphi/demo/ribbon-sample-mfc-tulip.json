@@ -4,8 +4,9 @@
   "source_version": "1",
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
-    "button": 144,
+    "button": 143,
     "group": 29,
+    "label": 1,
     "menu": 7,
     "separator": 4,
     "splitButton": 5,
@@ -1449,9 +1450,9 @@
     },
     {
       "id": "mfc_aux_f5_e1",
-      "kind": "button",
+      "kind": "label",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[5]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "label-placeholder",
+      "role": "label",
       "mfc_id_name": null,
       "mfc_id_value": null
     },
@@ -1965,11 +1966,6 @@
       "detail": "Application/File menu commands projected to an ordinary group; no native backstage or recent-files service"
     },
     {
-      "code": "label-placeholder",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORY_MAIN[1]/ELEMENTS[1]/ELEMENT[5]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control"
-    },
-    {
       "code": "qat-as-group",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/QAT_ELEMENTS[1]",
       "detail": "Quick Access is an ordinary group; repeated command state must be synchronized by the Delphi owner via original ID"
@@ -2096,5 +2092,5 @@
     }
   ],
   "source_sha256": "c18b30bbd5702b51c53696a8f3ba3d0fa7bdbdfe098948afdcd673845a9cf195",
-  "ribbonx_sha256": "70f5916df3bc8b4f8877eb97f7565125ca2dd38ff397b7d79b5833d01db0f6c2"
+  "ribbonx_sha256": "273011bf520746224f67e54dc2e484e784ee866d89cd51e162f5c6e63448a1e0"
 }

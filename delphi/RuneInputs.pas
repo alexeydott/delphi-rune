@@ -100,10 +100,12 @@ function IsTagged(C: TControl; const Tag: string): Boolean;
 var Opt:TInputConfig;
 begin
   if not (C is TLayout) then Exit(False);
+  if C.TagString='rune-fmx/'+Tag then Exit(True);
+  if (Tag='range') and (C is TRuneRangeLayout) then Exit(True);
+  if (Tag='radio') and (C is TRuneRadioLayout) then Exit(True);
   Opt:=Config(C,False);
-  Result := (C.TagString = 'rune-fmx/' + Tag) or
-    ((Tag='range') and ((C is TRuneRangeLayout) or ((Opt<>nil) and (Opt.Role=crRange)))) or
-    ((Tag='radio') and ((C is TRuneRadioLayout) or ((Opt<>nil) and (Opt.Role=crRadio))));
+  if Opt=nil then Exit(False);  // safe with either short-circuit or complete boolean evaluation
+  Result:=((Tag='range') and (Opt.Role=crRange)) or ((Tag='radio') and (Opt.Role=crRadio));
 end;
 
 function RuneIsInputLeaf(C: TControl): Boolean;

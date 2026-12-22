@@ -54,6 +54,7 @@ type
     FRibbon: TRuneRibbon;
     FSamples: array of TSample;
     FCurrent: Integer;
+    FLoadedGeneration:UInt64;
     FHistory: array[0..2] of string;
     FActions: Integer;
     FError, FFontError: string;
@@ -71,6 +72,9 @@ type
     procedure AddHistory(const S: string);
     procedure ShowSummary(const S: TRuneRibbonSnapshot);
     procedure Action(const E: TRuneRibbonEvent);
+    procedure TraceLine(const S:string);
+    procedure TraceEvent(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
+    procedure UpdateGadgetProgress(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
     procedure Receive(const Name, Kind, Payload: string);
     procedure ReportError(const S: string);
     procedure LoadDocument(I: Integer; Doc: TMemoryStream);
@@ -252,7 +256,7 @@ begin
   if (FontFile<>'') or (IndexOf('icons')>=0) then RegisterSignFont(Dir,FontFile);
   FHost:=rune_host_create(@Callback,Self); Require(FHost<>nil,'Unable to create Rune host');
   CheckRune('gallery tree',rune_bridge_load_tree(FHost,PAnsiChar(U)));
-  FRibbon:=TRuneRibbon.Create(FHost,'Tools'); FRibbon.OnAction:=Action; UpdatePicker;
+  FRibbon:=TRuneRibbon.Create(FHost,'Tools'); FRibbon.OnAction:=Action; FRibbon.OnPreview:=Action; FRibbon.OnChange:=Action; UpdatePicker;
 end;
 destructor TGallery.Destroy;
 begin
@@ -345,6 +349,7 @@ begin
   // Do not reload the real host or recreate its controller, input models, notes or window.
   Doc.Position:=0; FRibbon.LoadXml(Doc);
   if N>=0 then FRibbon.SetItems(Keys[N]+'_preset',State.Control(Keys[N]+'_preset').Items,Keys[N]+'_preset_0');
+  State:=FRibbon.ReadState; FLoadedGeneration:=State.Generation;
   FCurrent:=I; FError:=''; UpdatePicker;
   // State is explicit even after a manual scroll or resize hides the selected card.
   // The secondary description lives here, never beneath the selector's horizontal thumb.
@@ -374,16 +379,72 @@ begin
   finally M.Free end;
 end;
 
+function JsonTextOrNull(const S:string):string;
+begin if S='' then Result:='null' else Result:=Q(S) end;
+function JsonIntOrNull(Present:Boolean; Value:Integer):string;
+begin if Present then Result:=Number(Value) else Result:='null' end;
+procedure TGallery.TraceLine(const S:string);
+var U:UTF8String;
+begin
+  if FTrace=nil then Exit;
+  U:=UTF8Encode(S+#10); FTrace.WriteBuffer(U[1],Length(U));
+end;
+procedure TGallery.TraceEvent(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
+var C:TRuneRibbonControl; Phase:string;
+begin
+  if FTrace=nil then Exit;
+  C:=S.Control(E.Id);
+  case E.Phase of repPreview:Phase:='preview'; repCommit:Phase:='commit'; else Phase:='' end;
+  TraceLine('RibbonEvent: {"event":'+Q(E.EventKind)+',"id":'+Q(E.Id)+',"kind":'+Q(E.Kind)+
+    ',"value":'+JsonIntOrNull(E.HasValue,E.Value)+',"phase":'+JsonTextOrNull(Phase)+
+    ',"href":'+JsonTextOrNull(E.Href)+',"generation":'+string(UIntToStr(E.Generation))+
+    ',"revision":'+string(UIntToStr(E.Revision))+',"callback":'+JsonTextOrNull(E.Callback)+
+    ',"tag":'+JsonTextOrNull(E.Tag)+',"snapshot_value":'+JsonIntOrNull(C.HasValue,C.Value)+
+    ',"snapshot_revision":'+string(UIntToStr(S.Revision))+'}');
+end;
+procedure TGallery.UpdateGadgetProgress(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
+var Target:string; I:Integer; Next,Span:Int64; C:TRuneRibbonControl; After:TRuneRibbonSnapshot;
+begin
+  // Only these two known buttons update their own in-memory indicator; hyperlinks
+  // are always inert, including targets that look like executables or URLs.
+  if (E.EventKind<>'ribbon_action') or (E.Kind<>'button') or (E.Callback<>'MfcCommand') then Exit;
+  if (E.Id='mfc_c6_p5_e3') and (E.Tag='32926') then Target:='mfc_c6_p5_e2'
+  else if (E.Id='mfc_c6_p5_e7') and (E.Tag='32928') then Target:='mfc_c6_p5_e6' else Exit;
+  for I:=0 to High(S.Controls) do begin
+    C:=S.Controls[I];
+    if (C.Id<>Target) or (C.Kind<>'progress') then Continue;
+    if E.Tag='32928' then FRibbon.SetIndeterminate(Target,not C.Indeterminate)
+    else begin
+      Span:=Int64(C.Max)-Int64(C.Min); Next:=Int64(C.Value)+(Span+9) div 10;
+      if C.Value=C.Max then Next:=C.Min else if Next>C.Max then Next:=C.Max;
+      FRibbon.SetValue(Target,Integer(Next));
+    end;
+    if FTrace<>nil then begin
+      After:=FRibbon.ReadState; C:=After.Control(Target);
+      TraceLine('RibbonOwner: {"event":"progress_update","id":'+Q(Target)+',"value":'+Number(C.Value)+
+        ',"indeterminate":'+Flag(C.Indeterminate)+',"revision":'+string(UIntToStr(After.Revision))+'}');
+    end;
+    Exit;
+  end;
+end;
 procedure TGallery.Action(const E:TRuneRibbonEvent);
 var S:TRuneRibbonSnapshot; L,K:string; C:TRuneRibbonControl; N:Integer; D:TRuneRibbonDelta;
 begin
-  if FCurrent<0 then Exit;
+  if (FCurrent<0) or (E.Generation<>FLoadedGeneration) then Exit;
+  if E.Phase=repPreview then begin
+    // Do not write to the Ribbon, churn history, or reread a large document on every
+    // mouse move. Only an explicitly requested diagnostic trace takes a snapshot.
+    if FTrace<>nil then begin S:=FRibbon.ReadState; TraceEvent(E,S) end;
+    Put('Status','Preview '+Clean(E.Id,75)+': '+Number(E.Value)+' (not committed)'); Exit;
+  end;
   S:=FRibbon.ReadState;
   if E.Generation<>S.Generation then Exit; // late event from a previously loaded XML
-  Inc(FActions);
+  TraceEvent(E,S); Inc(FActions);
   L:=Clean(E.Id,75)+' | '+Clean(E.Kind,28);
   if E.Callback<>'' then L:=L+' | callback: '+Clean(E.Callback,75);
   if E.Tag<>'' then L:=L+' | '+Clean(E.Tag,64);
+  if E.HasValue then L:=L+' | value='+Number(E.Value);
+  if E.Href<>'' then L:=L+' | target (not opened): '+Clean(E.Href,70);
   if E.HasPressed then L:=L+' | pressed='+Flag(E.Pressed);
   if E.SelectedIndex>=0 then L:=L+' | item='+Clean(E.ItemId,52)+' (#'+Number(E.SelectedIndex)+')';
   N:=FSamples[FCurrent].BuiltIn;
@@ -404,7 +465,8 @@ begin
       else if E.Id='icons_large' then FRibbon.SetSize('icons_preview',rrsLarge);
       L:=L+' | preview size='+FRibbon.ReadControl('icons_preview').Size
     end;
-  end else if N>=0 then begin
+  end else if FSamples[FCurrent].Key='mfc-gadgets' then UpdateGadgetProgress(E,S)
+  else if N>=0 then begin
     K:=Keys[N];
     if (E.Id=K+'_lock') and (E.Callback='SetLocked') and E.HasPressed then
       FRibbon.SetEnabled(K+'_apply',not E.Pressed)

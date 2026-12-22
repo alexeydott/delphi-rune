@@ -29,6 +29,8 @@ type
   TRuneRibbonCallbacks = record
     OnAction, GetLabel, GetVisible, GetEnabled, GetPressed, GetItemCount, GetItemLabel,
       GetSelectedItemIndex: string;
+    /// <summary>Slider preview route and optional numeric/indeterminate getters; empty if not declared.</summary>
+    OnPreview, GetValue, GetIndeterminate: string;
   end;
   /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
   TRuneRibbonIconKind = (rikNone, rikFont, rikSvg);
@@ -46,6 +48,14 @@ type
   /// <summary>Copy of one ribbon control and its static metadata and current resolved state.</summary>
   TRuneRibbonControl = record
     Id, Parent, Kind, LabelText, Tag, Keytip, ImageMso, Size: string;
+    /// <summary>Application-owned hyperlink target and help text. No URL or command is launched by the bridge.</summary>
+    Href, Tooltip: string;
+    /// <summary>Signed 32-bit properties. Consult the corresponding Has flag before reading; zero is a valid value.</summary>
+    Min, Max, Step, Value: Integer;
+    /// <summary>Slider and progress have bounds and a value; only a slider has a step.</summary>
+    HasMin, HasMax, HasStep, HasValue: Boolean;
+    /// <summary>Progress display mode and slider zoom-button presentation respectively; false for other kinds.</summary>
+    Indeterminate, ZoomButtons: Boolean;
     /// <summary>Resolved custom source, or rikNone when a built-in symbol or no icon is assigned.</summary>
     Icon: TRuneRibbonIcon;
     Visible, Enabled, Pressed: Boolean;
@@ -68,9 +78,21 @@ type
     /// <summary>Find one exact, case-sensitive control ID, or raise ERuneRibbonError.</summary>
     function Control(const Id: string): TRuneRibbonControl;
   end;
-  /// <summary>A single genuine user action or tab selection, delivered after the local state change.</summary>
+  /// <summary>Only a slider gesture has a phase; preview is transient, commit is a single accepted change.</summary>
+  TRuneRibbonEventPhase = (repNone, repPreview, repCommit);
+  /// <summary>Copied user event. A preview contains a candidate value; the committed snapshot is unchanged.</summary>
   TRuneRibbonEvent = record
     EventKind, Id, Kind, Callback, Tag, ItemId: string;
+    /// <summary>Original XML callbacks as reported by a numeric event; Callback is the actual route for this occurrence.</summary>
+    DeclaredAction, DeclaredPreview: string;
+    /// <summary>Hyperlink target as inert application data; absent for other actions.</summary>
+    Href: string;
+    /// <summary>Preview, committed change, or no phase for ordinary actions.</summary>
+    Phase: TRuneRibbonEventPhase;
+    /// <summary>True only when this event carries a signed numeric value, including zero.</summary>
+    HasValue: Boolean;
+    /// <summary>Numeric candidate for preview or committed value for change. Undefined unless HasValue.</summary>
+    Value: Integer;
     Generation, Revision: UInt64;
     HasPressed, Pressed: Boolean;
     /// <summary>Zero-based selected index, or -1 when the action has no list selection.</summary>
@@ -78,13 +100,20 @@ type
   end;
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible,
-    rrPressed, rrItems, rrSelection, rrIcon, rrSize);
+    rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue,
+    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
   /// <summary>Delta for a control. Empty SelectedId clears selection. Supply rrIcon or rrImage, never both. Clearing either removes any active icon.</summary>
   TRuneRibbonDelta = record
     Fields: TRuneRibbonFields;
     LabelText, Tag, Keytip, ImageMso, SelectedId: string;
+    /// <summary>Only fields selected in Fields are submitted. Use rrTooltip with an empty string to clear a tooltip.</summary>
+    Href, Tooltip: string;
+    /// <summary>Signed 32-bit numeric fields. A complete range change can be applied atomically.</summary>
+    Min, Max, Step, Value: Integer;
+    /// <summary>Progress indicator and slider zoom controls; false is distinct from an omitted patch.</summary>
+    Indeterminate, ZoomButtons: Boolean;
     Icon: TRuneRibbonIcon;
     Size: TRuneRibbonSize;
     Visible, Enabled, Pressed: Boolean;
@@ -105,7 +134,7 @@ type
     FName: string;
     FNameUtf8: UTF8String;
     FRefreshing: Boolean;
-    FOnAction: TRuneRibbonAction;
+    FOnAction, FOnPreview, FOnChange: TRuneRibbonAction;
     FOnResolve: TRuneRibbonProvider;
     procedure ApplyOne(const Id: string; const Delta: TRuneRibbonDelta);
     procedure ImportBytes(const Xml: UTF8String);
@@ -145,6 +174,20 @@ type
     procedure ClearIcon(const Id: string);
     /// <summary>Set the size for an existing button, toggle, menu or split button without replacing its callbacks or state.</summary>
     procedure SetSize(const Id: string; Value: TRuneRibbonSize);
+    /// <summary>Set the committed value of a slider or progress indicator without emitting a user event.</summary>
+    procedure SetValue(const Id: string; Value: Integer);
+    /// <summary>Atomically set slider bounds, step and committed value (both endpoints are selectable).</summary>
+    procedure SetSliderRange(const Id: string; Min, Max, Step, Value: Integer);
+    /// <summary>Atomically set progress bounds and value, without manufacturing an action.</summary>
+    procedure SetProgressRange(const Id: string; Min, Max, Value: Integer);
+    /// <summary>Set a progress indicator's indefinite display mode without losing its retained value.</summary>
+    procedure SetIndeterminate(const Id: string; Value: Boolean);
+    /// <summary>Show or hide the slider's incremental zoom buttons.</summary>
+    procedure SetZoomButtons(const Id: string; Value: Boolean);
+    /// <summary>Change a hyperlink's inert target. Applications decide whether or how to act on a user click.</summary>
+    procedure SetHref(const Id, Value: string);
+    /// <summary>Set a control's tooltip; an empty string clears the override.</summary>
+    procedure SetTooltip(const Id, Value: string);
     /// <summary>Set or clear a dropdown selection by stable item ID; empty clears.</summary>
     procedure SelectItem(const Id, ItemId: string);
     /// <summary>Replace a dropdown's ordered items and selection in one transaction; empty selection clears it.</summary>
@@ -153,10 +196,15 @@ type
     procedure Update(const Id: string; const Delta: TRuneRibbonDelta);
     /// <summary>Collect symbolic XML getter results from OnResolve on the calling thread, and submit one version-checked patch. Failure leaves the patch unapplied.</summary>
     procedure Refresh;
-    /// <summary>Route ribbon_action and ribbon_select_tab for this node to OnAction; return false for another node or event family.</summary>
+    /// <summary>Route actions/tabs to OnAction, transient slider values to OnPreview, and single committed slider changes to OnChange.
+    /// Returns false for another node or event family. Providers and owner patches never emit these events.</summary>
     function HandleEvent(const NodeName, EventKind, Payload: string): Boolean;
     /// <summary>Explicit application event handler; XML never invokes Delphi methods by reflection.</summary>
     property OnAction: TRuneRibbonAction read FOnAction write FOnAction;
+    /// <summary>Optional transient slider observer. Reading the snapshot here returns the old committed value.</summary>
+    property OnPreview: TRuneRibbonAction read FOnPreview write FOnPreview;
+    /// <summary>Optional slider commit handler; the new value is already observable in ReadState.</summary>
+    property OnChange: TRuneRibbonAction read FOnChange write FOnChange;
     /// <summary>Optional synchronous resolver for XML-declared getters, used only by an explicit Refresh. Its instance must outlive the current refresh; registration changes take effect on the next call.</summary>
     property OnResolve: TRuneRibbonProvider read FOnResolve write FOnResolve;
   end;
@@ -442,6 +490,35 @@ begin
   if (S='') or (S[1]<'0') or (S[1]>'9') or not TryStrToUInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF},Result) then InvalidJson(Key);
 end;
 
+function SignedNumber(N:TNode; const Key:string; out Value:Integer):Boolean;
+var V:TNode; S:string; Wide:Int64; I:Integer;
+begin
+  V:=Field(N,Key); Value:=0;
+  if IsNull(V) then Exit(False);
+{$IFDEF FPC}
+  if V.JSONType<>jtNumber then InvalidJson(Key);
+  S:=UTF8Decode(UTF8String(V.AsString));
+{$ELSE}
+  if not (V is TJSONNumber) then InvalidJson(Key);
+  S:=V.Value;
+{$ENDIF}
+  if S='' then InvalidJson(Key);
+  I:=1; if S[1]='-' then I:=2;
+  if I>Length(S) then InvalidJson(Key);
+  while I<=Length(S) do
+    begin if (S[I]<'0') or (S[I]>'9') then InvalidJson(Key); Inc(I) end;
+  if not TryStrToInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF},Wide) then InvalidJson(Key);
+  if (Wide<Low(Integer)) or (Wide>High(Integer)) then InvalidJson(Key);
+  Value:=Integer(Wide); Result:=True;
+end;
+
+function OptionalFlag(N:TNode; const Key:string):Boolean;
+begin
+  // Older compatible snapshots do not contain the new flags.
+  if Field(N,Key)=nil then Exit(False);
+  Result:=Bool(N,Key);
+end;
+
 function OptIndex(N: TNode; const Key: string): Integer;
 var U: UInt64;
 begin
@@ -468,6 +545,22 @@ var A, Item: TNode; I: Integer; IconKind:string;
 begin
   Result.Id := Str(N,'id'); Result.Parent := Str(N,'parent',True);
   Result.Kind := Str(N,'kind'); Result.LabelText := Str(N,'label');
+  Result.HasMin:=SignedNumber(N,'min',Result.Min); Result.HasMax:=SignedNumber(N,'max',Result.Max);
+  Result.HasStep:=SignedNumber(N,'step',Result.Step); Result.HasValue:=SignedNumber(N,'value',Result.Value);
+  if Result.Kind='progress' then Result.Indeterminate:=Bool(N,'indeterminate')
+  else Result.Indeterminate:=OptionalFlag(N,'indeterminate');
+  if Result.Kind='slider' then Result.ZoomButtons:=Bool(N,'zoom_buttons')
+  else Result.ZoomButtons:=OptionalFlag(N,'zoom_buttons');
+  Result.Tooltip:=Str(N,'tooltip',True); Result.Href:=Str(N,'href',True);
+  if (Result.Kind='slider') or (Result.Kind='progress') then begin
+    if not (Result.HasMin and Result.HasMax and Result.HasValue) then InvalidJson('numeric bounds/value');
+    if (Result.Min>=Result.Max) or (Result.Value<Result.Min) or (Result.Value>Result.Max) then InvalidJson('numeric range');
+    if Result.Kind='slider' then begin
+      if not Result.HasStep or (Result.Step<=0) then InvalidJson('step');
+      if (Result.Value<>Result.Max) and (((Int64(Result.Value)-Result.Min) mod Result.Step)<>0) then InvalidJson('slider value');
+    end else if Result.HasStep then InvalidJson('progress step');
+  end;
+  if (Result.Kind='hyperlink') and (Result.Href='') then InvalidJson('href');
   Result.Tag := Str(N,'tag',True); Result.Keytip := Str(N,'keytip',True);
   Result.ImageMso := Str(N,'image_mso',True); Result.Size := Str(N,'size',True);
   Result.Icon:=Default(TRuneRibbonIcon); A:=Field(N,'icon');
@@ -488,6 +581,8 @@ begin
     Result.Items[I].Enabled := Bool(Item,'enabled');
   end;
   Result.Callbacks.OnAction := Str(N,'on_action',True);
+  Result.Callbacks.OnPreview:=Str(N,'on_preview',True);
+  Result.Callbacks.GetValue:=Str(N,'get_value',True); Result.Callbacks.GetIndeterminate:=Str(N,'get_indeterminate',True);
   Result.Callbacks.GetLabel := Str(N,'get_label',True);
   Result.Callbacks.GetVisible := Str(N,'get_visible',True);
   Result.Callbacks.GetEnabled := Str(N,'get_enabled',True);
@@ -565,6 +660,15 @@ begin
     end;
     if rrImage in D.Fields then
       if D.ImageMso='' then Add('image_mso','null') else Add('image_mso',Quoted(D.ImageMso));
+    if rrMin in D.Fields then Add('min',string(IntToStr(D.Min)));
+    if rrMax in D.Fields then Add('max',string(IntToStr(D.Max)));
+    if rrStep in D.Fields then Add('step',string(IntToStr(D.Step)));
+    if rrValue in D.Fields then Add('value',string(IntToStr(D.Value)));
+    if rrIndeterminate in D.Fields then Add('indeterminate',BoolText(D.Indeterminate));
+    if rrZoomButtons in D.Fields then Add('zoom_buttons',BoolText(D.ZoomButtons));
+    if rrHref in D.Fields then Add('href',Quoted(D.Href));
+    if rrTooltip in D.Fields then
+      if D.Tooltip='' then Add('tooltip','null') else Add('tooltip',Quoted(D.Tooltip));
     if rrVisible in D.Fields then Add('visible',BoolText(D.Visible));
     if rrEnabled in D.Fields then Add('enabled',BoolText(D.Enabled));
     if rrPressed in D.Fields then Add('pressed',BoolText(D.Pressed));
@@ -642,6 +746,37 @@ procedure TRuneRibbon.SetSize(const Id: string; Value:TRuneRibbonSize);
 var D:TRuneRibbonDelta;
 begin D.Fields:=[rrSize]; D.Size:=Value; ApplyOne(Id,D) end;
 
+procedure TRuneRibbon.SetValue(const Id:string; Value:Integer);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrValue]; D.Value:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetSliderRange(const Id:string; Min,Max,Step,Value:Integer);
+var D:TRuneRibbonDelta;
+begin
+  D.Fields:=[rrMin,rrMax,rrStep,rrValue]; D.Min:=Min; D.Max:=Max; D.Step:=Step; D.Value:=Value;
+  ApplyOne(Id,D);
+end;
+
+procedure TRuneRibbon.SetProgressRange(const Id:string; Min,Max,Value:Integer);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrMin,rrMax,rrValue]; D.Min:=Min; D.Max:=Max; D.Value:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetIndeterminate(const Id:string; Value:Boolean);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIndeterminate]; D.Indeterminate:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetZoomButtons(const Id:string; Value:Boolean);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrZoomButtons]; D.ZoomButtons:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetHref(const Id,Value:string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrHref]; D.Href:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetTooltip(const Id,Value:string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrTooltip]; D.Tooltip:=Value; ApplyOne(Id,D) end;
+
 procedure TRuneRibbon.SelectItem(const Id, ItemId: string);
 var D: TRuneRibbonDelta;
 begin D.Fields:=[rrSelection]; D.SelectedId:=ItemId; ApplyOne(Id,D) end;
@@ -669,7 +804,8 @@ begin
       for I:=0 to High(S.Controls) do begin
         C:=S.Controls[I].Callbacks;
         if (C.GetLabel='') and (C.GetVisible='') and (C.GetEnabled='') and (C.GetPressed='') and
-           (C.GetItemCount='') and (C.GetItemLabel='') and (C.GetSelectedItemIndex='') then Continue;
+           (C.GetItemCount='') and (C.GetItemLabel='') and (C.GetSelectedItemIndex='') and
+           (C.GetValue='') and (C.GetIndeterminate='') then Continue;
         D:=Default(TRuneRibbonDelta); Provider(S.Controls[I],D);
         if D.Fields=[] then Continue;
         if N<>0 then B.Append(','); Inc(N); B.Append(DeltaJson(S.Controls[I].Id,D));
@@ -680,19 +816,37 @@ begin
 end;
 
 function TRuneRibbon.HandleEvent(const NodeName, EventKind, Payload: string): Boolean;
-var N: TNode; E: TRuneRibbonEvent;
+var N:TNode; E:TRuneRibbonEvent; Route:TRuneRibbonAction; RawPhase:string;
 begin
-  Result:=(NodeName=FName) and ((EventKind='ribbon_action') or (EventKind='ribbon_select_tab'));
-  if not Result or not Assigned(FOnAction) then Exit;
+  Result:=False;
+  if NodeName<>FName then Exit;
+  if (EventKind='ribbon_action') or (EventKind='ribbon_select_tab') then Route:=FOnAction
+  else if EventKind='ribbon_preview' then Route:=FOnPreview
+  else if EventKind='ribbon_change' then Route:=FOnChange
+  else Exit;
+  Result:=True;
+  if not Assigned(Route) then Exit;
+  E:=Default(TRuneRibbonEvent);
   N:=Parse(Payload);
   try
     E.EventKind:=EventKind; E.Id:=Str(N,'id'); E.Kind:=Str(N,'kind');
     E.Callback:=Str(N,'callback',True); E.Tag:=Str(N,'tag',True); E.ItemId:=Str(N,'item_id',True);
     E.Generation:=Number(N,'generation'); E.Revision:=Number(N,'revision');
+    E.DeclaredAction:=Str(N,'on_action',True); E.DeclaredPreview:=Str(N,'on_preview',True);
+    E.Href:=Str(N,'href',True); E.HasValue:=SignedNumber(N,'value',E.Value);
+    RawPhase:=Str(N,'phase',True);
+    if EventKind='ribbon_preview' then begin
+      if (E.Kind<>'slider') or not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview');
+      E.Phase:=repPreview;
+    end else if EventKind='ribbon_change' then begin
+      if (E.Kind<>'slider') or not E.HasValue or (RawPhase<>'commit') then InvalidJson('slider commit');
+      E.Phase:=repCommit;
+    end else if RawPhase<>'' then InvalidJson('phase');
+    if (E.Kind='hyperlink') and (E.Href='') then InvalidJson('href');
     E.HasPressed:=not IsNull(Field(N,'pressed')); E.Pressed:=E.HasPressed and Bool(N,'pressed');
     E.SelectedIndex:=OptIndex(N,'selected_index');
   finally N.Free end;
-  FOnAction(E);
+  Route(E);
 end;
 
 end.

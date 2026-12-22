@@ -40,7 +40,7 @@ type
     /// <summary>Release the handler registry. Destroy the host before this object.</summary>
     destructor Destroy; override;
     /// <summary>Register or replace the handler for one control and event pair.</summary>
-    /// <remarks>Names match independently of locale and ignore case. An unassigned handler removes
+    /// <remarks>ASCII letters match independently of case; non-ASCII ID characters must match exactly. An unassigned handler removes
     /// the pair. Registration takes precedence over RTTI and FMX click fallback.</remarks>
     procedure RegisterHandler(const AControlName, AEventKind: string;
       const AHandler: TRuneEventProc);
@@ -128,7 +128,7 @@ end;
 class function TRuneDispatcher.MakeKey(const AName, AKind: string): string;
 begin
   // C strings cannot contain NUL; unlike ':' this delimiter cannot collide.
-  Result := RuneIdKey(AName) + #0 + RuneIdKey(AKind);
+  Result := RuneControlKey(AName) + #0 + RuneControlKey(AKind);
 end;
 
 procedure TRuneDispatcher.RegisterHandler(const AControlName, AEventKind: string;
@@ -170,7 +170,7 @@ var
 begin
   Result := False;
   if (FForm = nil) or not IsValidIdent(AName) or not IsValidIdent(AKind) then Exit;
-  MethodName := RuneIdKey(AName + '_' + AKind);
+  MethodName := RuneControlKey(AName + '_' + AKind);
   T := FRttiCtx.GetType(FForm.ClassType);
   while T <> nil do
   begin
@@ -178,7 +178,7 @@ begin
     Candidate := nil;
     CandidateArity := 0;
     for Method in T.GetDeclaredMethods do
-      if RuneIdKey(Method.Name) = MethodName then
+      if RuneControlKey(Method.Name) = MethodName then
       begin
         NameFound := True;
         if not CanInvokeRuneMethod(Method, Arity) then Continue;
@@ -220,7 +220,7 @@ function TRuneDispatcher.TryInvokeControlOnClick(const AName, AKind: string): Bo
 var C: TControl;
 begin
   Result := False;
-  if (FForm = nil) or (RuneIdKey(AKind) <> 'press') then Exit;
+  if (FForm = nil) or (RuneControlKey(AKind) <> 'press') then Exit;
   C := FindRuneControl(FForm, AName);
   if (C <> nil) and IsLiveClickTarget(C) and Assigned(C.OnClick) then
   begin

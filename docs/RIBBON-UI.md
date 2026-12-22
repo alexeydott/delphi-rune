@@ -78,9 +78,36 @@ Example owner transaction:
 
 Use the returned generation/revision for compare-and-swap mutations when a
 provider computes values from a snapshot. A user action targets the containing
-ribbon node, with `ribbon_action` or `ribbon_select_tab` and a JSON payload
+ribbon node, with `ribbon_action`, `ribbon_select_tab`, `ribbon_preview` or `ribbon_change` and a JSON payload
 containing the actual XML control ID, callback metadata and relevant committed
 state. Programmatic updates are not user commands.
+
+## Value controls and event ownership
+
+These controls extend the supported subset; they do not depend on Office, FMX presentation or platform launch services.
+
+| Markup | Typed state and owner operations | User interaction |
+|---|---|---|
+| `label` or `labelControl` | Read `Kind='label'`; set text or tooltip | Passive: no command or keytip |
+| `slider` | Signed `Min/Max/Step/Value`, `ZoomButtons`; use `SetSliderRange`, `SetValue` and `SetZoomButtons` | `OnPreview` is transient when XML declares `onPreview`; `OnChange` receives one changed committed value |
+| `progress` | `Min/Max/Value` and `Indeterminate`; use `SetProgressRange`, `SetValue`, `SetIndeterminate` | Passive, including indeterminate mode |
+| `hyperlink` | Nonempty `Href` (`SetHref`) and optional tooltip | Delivers `OnAction` with the inert target string; never opens files or URLs |
+
+```xml
+<group id="levels" label="Levels">
+  <labelControl id="caption" label="Output" tooltip="Local output level"/>
+  <slider id="gain" min="-10" max="13" step="4" value="-2" zoomButtons="true"
+          onPreview="PreviewGain" onAction="CommitGain" getValue="ReadGain"/>
+  <progress id="done" min="0" max="100" value="0" getIndeterminate="Busy"/>
+  <hyperlink id="details" label="Details" href="app:details" onAction="Inspect"/>
+</group>
+```
+
+`TRuneRibbon.OnPreview` is independent of `OnChange` and `OnAction`. A moved slider does not repeatedly trigger an existing command handler. The routed symbolic name is in `Event.Callback`; `Event.Phase` is `repPreview` or `repCommit` and `Event.HasValue` distinguishes a real zero. A preview has not mutated the owner snapshot or revision; the changed commit is visible before its event. A canceled or unchanged gesture does not manufacture a committed command. Raw calls and `Set*` methods change owner state without event echo. Virtual names, links and tags are data; the application must explicitly decide what to do with them.
+
+`HasMin/HasMax/HasStep/HasValue` distinguish null properties from zero. Bounds use signed 32-bit integers. Owners must pass min < max, a positive slider step, and an in-range value on the min-based lattice or the exact maximum. There is no implicit rounding of an invalid programmatic value. Change all dependent fields in one call or one `TRuneRibbonDelta`; rejected operations preserve the revision and the previous values. Set `rrTooltip` with an empty string (or call `SetTooltip(Id,'')`) to clear. Set `OnResolve` and explicitly call `Refresh` to resolve XML `getValue`/`getIndeterminate` via `rrValue`/`rrIndeterminate` in one revision-checked batch. An older library can still return old button/drop-down snapshots, but it does not gain support for these new XML kinds.
+
+In the locally shipped Gadgets gallery, the two **Show Progress** commands exercise the Delphi owner; the hyperlink target is displayed, never launched. Optional `--trace <new absolute path>` preserves the usual history and adds `RibbonEvent:` JSON records with event and snapshot revisions/values; `RibbonOwner:` records identify the resulting progress update. No event stream is saved unless requested. The interactive test checks gestures; `RuneRibbonWaveTests` checks the typed API on both Delphi and Free Pascal.
 
 ## Proposal audit
 
@@ -183,6 +210,8 @@ Ribbon.LoadXml(UTF8ToString(Converted.RibbonXml));
 ```
 
 The text API canonicalizes a declared encoding to UTF-8; only bytes/streams preserve the original file digest. Input is limited to 4 MiB, 80,000 elements and 96 levels. RibbonX is limited to 1 MiB, 32 control levels, 4096 controls and 4096 dropdown items. A 64 MiB ceiling on the diagnostic report and a maximum of 160,000 source occurrence visits bound repeated QAT references. The CLI stages outputs beside their destinations and replaces each file atomically, publishing XML first. No filesystem can atomically replace both paths in this operation: validate `ribbonx_sha256` before using the sidecar. Omit `--report` to print all mapping notices to stderr. Wrong input, unsupported budgets or an I/O failure exit with code 2.
+
+On Windows, pass ordinary drive or UNC paths, absolute or relative. The converter handles long paths internally, including staging or backup names that exceed 259 characters even when the requested output does not. No registry change or long-path manifest is required. Caller-supplied device namespaces, extended path prefixes and alternate data streams are rejected. A failed report replacement restores the previous XML when possible. The Win64 converter `-Test` verifies this with ordinary long paths and a locked report.
 
 Migration: replace the old `python tools/mfc_ribbon_to_ribbonx.py` command with the compiled executable; its positional input, `-o/--output`, `--report` and `--show-contexts` flags are unchanged. The frozen pre-port Python source lives under `tests/acceptance/reference/` only for independent regression comparisons.
 

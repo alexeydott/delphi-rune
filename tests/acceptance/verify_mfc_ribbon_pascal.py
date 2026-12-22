@@ -25,6 +25,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+from ribbon_wave1_reference import verify_delta, verify_licensed_summary
+
 ROOT = Path(__file__).resolve().parents[2]
 NS = "http://schemas.microsoft.com/office/2009/07/customui"
 NAMESPACE = "{" + NS + "}"
@@ -159,7 +161,7 @@ def inspect_contract(source, wire, report, show_contexts):
             if not show_contexts:
                 require(xml_node.get("visible") == "false", f"{row['id']}: active by default")
         if xml_node.get("onAction") is not None:
-            require(xml_node.get("onAction") == "MfcCommand" and kind in ("button", "toggleButton", "dropDown")
+            require(xml_node.get("onAction") == "MfcCommand" and kind in ("button", "toggleButton", "dropDown", "slider", "hyperlink")
                     and xml_node.get("tag") == (name or number) and (name or number),
                     f"{row['id']}: false or unidentified executable action")
         if kind == "splitButton":
@@ -337,14 +339,13 @@ def first_result(cmd, reference, source, case, *, show=False, golden=None, twice
     actual = load_report(sidecar)
     root = inspect_contract(frozen_source, wire, actual, show)
     oracle_xml, oracle_report = reference.convert(frozen_source, show_contexts=show)
-    require(tree_view(root) == tree_view(ET.fromstring(oracle_xml)), f"{case.name}: XML semantics differ")
-    # Hashes describe each implementation's actual bytes. If serialization of
-    # a synthetic case differs, do not erase or falsify either checksum.
-    normalized = oracle_report | {"ribbonx_sha256": sha(wire)}
-    compare_report(actual, normalized, case.name)
+    # The frozen Python implementation intentionally omits the four new
+    # types. Verify the only source occurrences that are allowed to differ,
+    # including their original state and all unaffected XML/report records.
+    verify_delta(frozen_source, wire, actual, oracle_xml, oracle_report, context=case.name)
     if golden is not None:
         golden_xml, golden_json = golden
-        require(wire == golden_xml.read_bytes() == oracle_xml,
+        require(wire == golden_xml.read_bytes(),
                 f"{case.name}: required byte parity with checked-in XML failed (actual {sha(wire)}, golden {sha(golden_xml.read_bytes())})")
         require(sidecar == golden_json.read_bytes(), case.name + ": byte parity with checked-in JSON failed")
         compare_report(actual, load_report(golden_json.read_bytes()), case.name + " checked-in JSON")
@@ -383,7 +384,11 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
                                          show=show, golden=golden, twice=True)
             require((r["source_categories"], r["source_panels"]) == counts, f"{name}: panel/category count changed")
             require(r["bitmap_resources"], f"{name}: bitmap references lost")
-            receipts.append(dict(fixture=name, show_contexts=show, source_sha256=r["source_sha256"], ribbonx_sha256=sha(wire)))
+            added = {k:v for k,v in r["counts"].items() if k in ("label","slider","progress","hyperlink")}
+            verify_licensed_summary(name, {"types":added})
+            nested = sum(1 for n in r["nodes"] if n["kind"]=="label" and "/CATEGORY_MAIN[" in n["source"])
+            receipts.append(dict(fixture=name, show_contexts=show, source_sha256=r["source_sha256"],
+                                 ribbonx_sha256=sha(wire), wave1_types=added, nested_file_labels=nested))
             pair[show] = (wire, r, root)
             if bridge is not None:
                 bridge.verify(f"{name}/{mode}", wire, r)

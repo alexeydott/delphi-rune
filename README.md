@@ -575,6 +575,10 @@ python -B tests/acceptance/gallery_native.py build/win64/RuneGuiDemo.exe
 
 The two Autopilot scenarios cover the interactive atlas and the Controls tab: keyboard tab navigation, all three scrolling areas, Unicode input, image and progress changes, and preserving the atlas draft behind the gallery. The independent probes check image fit/alpha and exercise the uninstrumented production executable on an isolated desktop, including its Windows dialogs. None moves the real desktop pointer.
 
+## Event identity
+
+Register the control ID actually emitted by the bridge. Delphi keeps legacy ASCII case aliases (for example `Save`/`SAVE` and `press`/`PRESS`); non-ASCII code units are exact. A callback registered for one Unicode spelling cannot capture a distinct control, even if it is the only registered handler. No accent normalization or OS-locale case mapping is used for control dispatch, RTTI fallback or lookups in the source form. The native importer remains the final authority on Unicode uniqueness; low-level C operations take the original, exact ID.
+
 ## Typed errors in Delphi
 
 Use `RuneErrors` to catch the shared `ERuneError` base, or a more specific
@@ -653,8 +657,9 @@ the rendered Cyrillic words to independent Unicode references.
   keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls-ещё)
   adds typed inputs, data and navigation, overlays, events and graphics.
   Unmapped FMX controls may become generic layout nodes, not working widgets. Internal presentation controls are not exported.
-- Named controls use exact, unique IDs; names that differ only by case are
-  rejected. An unnamed root uses `@`; unnamed children use logical paths such
+- Named controls use exact, unique IDs; the native importer rejects duplicate
+  Unicode lowercase keys. Delphi event routing preserves non-ASCII spelling rather
+  than trying to emulate that normalization with the Windows locale. An unnamed root uses `@`; unnamed children use logical paths such
   as `@/0/1`. Re-export the tree after structural edits. Give controls and list
   rows explicit names/keys when an ID must survive reordering.
 - Commands complete in queue order. `rune_bridge_edit_input` applies local

@@ -14,6 +14,9 @@ use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE, STALE, UNKNOWN_CONTROL};
 mod icon;
 pub(crate) use icon::RibbonIcon;
 use icon::{IconAssets, IconInput};
+#[path = "ribbon_values.rs"]
+mod values;
+pub(crate) use values::Values;
 
 pub(crate) const MAX_XML_BYTES: usize = 1024 * 1024;
 const MAX_CONTROLS: usize = 4096;
@@ -38,6 +41,10 @@ pub(crate) enum RibbonKind {
     SplitButton,
     Separator,
     MenuSeparator,
+    Label,
+    Slider,
+    Progress,
+    Hyperlink,
 }
 
 impl RibbonKind {
@@ -53,6 +60,10 @@ impl RibbonKind {
             "splitButton" => SplitButton,
             "separator" => Separator,
             "menuSeparator" => MenuSeparator,
+            "label" | "labelControl" => Label,
+            "slider" => Slider,
+            "progress" => Progress,
+            "hyperlink" => Hyperlink,
             _ => return None,
         })
     }
@@ -63,19 +74,21 @@ impl RibbonKind {
             Tab => other == Group,
             Group => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | Separator
+                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink
             ),
             Menu => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | MenuSeparator | Separator
+                Button | ToggleButton | DropDown | Menu | SplitButton | MenuSeparator | Separator | Label | Hyperlink
             ),
             SplitButton => matches!(other, Button | ToggleButton | Menu),
             _ => false,
         }
     }
 
+    pub(crate) fn passive(self) -> bool { matches!(self, Self::Label | Self::Progress) }
+
     fn is_action(self) -> bool {
-        matches!(self, Self::Button | Self::ToggleButton | Self::DropDown)
+        matches!(self, Self::Button | Self::ToggleButton | Self::DropDown | Self::Slider | Self::Hyperlink)
     }
 }
 
@@ -121,6 +134,8 @@ pub(crate) struct RibbonControl {
     pub(crate) get_item_count: Option<String>,
     pub(crate) get_item_label: Option<String>,
     pub(crate) get_selected_item_index: Option<String>,
+    #[serde(flatten)]
+    pub(crate) values: Values,
 }
 
 type ControlMap = BTreeMap<String, Arc<RibbonControl>>;
@@ -256,10 +271,15 @@ fn only_child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Result<Node<'a, 'i>, Co
 fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
     use RibbonKind::*;
     match a {
-        "id" | "label" | "tag" | "keytip" | "visible" | "enabled" | "getLabel" | "getVisible"
+        "id" | "label" | "tag" | "tooltip" | "visible" | "enabled" | "getLabel" | "getVisible"
         | "getEnabled" => true,
         "idMso" => kind == Tab,
-        "imageMso" => !matches!(kind, Separator | MenuSeparator),
+        "keytip" => !kind.passive(),
+        "imageMso" => !matches!(kind, Separator | MenuSeparator | Label | Slider | Progress | Hyperlink),
+        "min" | "max" | "value" | "getValue" => matches!(kind, Slider | Progress),
+        "step" | "zoomButtons" | "onPreview" => kind == Slider,
+        "indeterminate" | "getIndeterminate" => kind == Progress,
+        "href" => kind == Hyperlink,
         "imageFont" | "imageGlyph" | "imageSvg" => {
             matches!(kind, Button | ToggleButton | Menu | SplitButton | DropDown)
         }
@@ -349,6 +369,7 @@ impl Builder<'_> {
                 checked(!key.is_empty() && keytip_ok(&key), INVALID_SCHEMA)?;
                 key
             }
+            None if kind.passive() => String::new(),
             None => infer_keytip(label),
         };
         checked(
@@ -371,7 +392,7 @@ impl Builder<'_> {
             label: label.to_owned(),
             tag: tag.to_owned(),
             keytip,
-            inferred_keytip: node.attribute("keytip").is_none(),
+            inferred_keytip: !kind.passive() && node.attribute("keytip").is_none(),
             image_mso: image.map(str::to_owned),
             icon: custom
                 .map(|icon| self.assets.prepare(icon, None))
@@ -390,6 +411,7 @@ impl Builder<'_> {
             get_item_count: callback("getItemCount")?,
             get_item_label: callback("getItemLabel")?,
             get_selected_item_index: callback("getSelectedItemIndex")?,
+            values: Values::from_xml(kind, node)?,
         };
         for child in node.children().filter(Node::is_element) {
             if kind == RibbonKind::DropDown && child.tag_name().name() == "item" {
@@ -447,6 +469,22 @@ struct Patch {
 struct ControlPatch {
     id: String,
     #[serde(default, deserialize_with = "present")]
+    min: Option<i32>,
+    #[serde(default, deserialize_with = "present")]
+    max: Option<i32>,
+    #[serde(default, deserialize_with = "present")]
+    step: Option<i32>,
+    #[serde(default, deserialize_with = "present")]
+    value: Option<i32>,
+    #[serde(default, deserialize_with = "present")]
+    indeterminate: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    zoom_buttons: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    href: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    tooltip: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
     visible: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     enabled: Option<bool>,
@@ -485,6 +523,7 @@ impl ControlPatch {
             self.selected_index.is_none() || self.selected_id.is_none(),
             INVALID_SCHEMA,
         )?;
+        c.values.apply(c.kind, &self)?;
         if let Some(v) = self.visible {
             c.visible = v;
         }
@@ -504,14 +543,14 @@ impl ControlPatch {
         }
         if let Some(v) = self.keytip {
             let k = v.to_uppercase();
-            checked(keytip_ok(&k), INVALID_SCHEMA)?;
+            checked(!c.kind.passive() && keytip_ok(&k), INVALID_SCHEMA)?;
             c.keytip = k;
             c.inferred_keytip = false;
         }
         if let Some(v) = self.image_mso {
             checked(
                 v.as_deref().is_none_or(key_ok)
-                    && !matches!(c.kind, RibbonKind::Separator | RibbonKind::MenuSeparator),
+                    && allowed_attr(c.kind, "imageMso"),
                 INVALID_SCHEMA,
             )?;
             c.image_mso = v;
@@ -660,7 +699,7 @@ impl RibbonModel {
         let Some(c) = self.controls.get(id) else {
             return false;
         };
-        self.ancestors_allow(id, |a| {
+        !c.kind.passive() && self.ancestors_allow(id, |a| {
             a.enabled
                 && a.visible
                 && (a.kind != RibbonKind::Tab
@@ -760,7 +799,7 @@ impl RibbonModel {
             RibbonAction::Activate { id } => {
                 let c = self.controls.get(id).ok_or(UNKNOWN_CONTROL)?;
                 checked(
-                    matches!(c.kind, RibbonKind::Button | RibbonKind::ToggleButton),
+                    matches!(c.kind, RibbonKind::Button | RibbonKind::ToggleButton | RibbonKind::Hyperlink),
                     INVALID_SCHEMA,
                 )?;
                 (id, None)
@@ -801,6 +840,10 @@ impl RibbonModel {
                 changed
             }
             RibbonKind::Button if item_index.is_none() => false,
+            RibbonKind::Hyperlink if item_index.is_none() => {
+                payload["href"] = json!(c.href);
+                false
+            },
             RibbonKind::ToggleButton if item_index.is_none() => {
                 let mut n = (**c).clone();
                 n.pressed = !n.pressed;

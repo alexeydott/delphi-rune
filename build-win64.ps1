@@ -206,6 +206,18 @@ try {
         if ($RobustnessSeed) { & $testExe $RobustnessSeed } else { & $testExe }
         Assert-ExitCode 'Delphi robustness tests' $LASTEXITCODE
 
+        # Compile from source with complete boolean evaluation and receive real non-ASCII native IDs.
+        $booleans=Join-Path $testOut 'sdk-bplus-dcu'
+        [void][IO.Directory]::CreateDirectory($booleans)
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneSdkIdentityInputs.dproj') $testOut $booleans
+        & (Join-Path $testOut 'RuneSdkIdentityInputs.exe')
+        Assert-ExitCode 'Delphi B+ and Unicode SDK regressions' $LASTEXITCODE
+        $waveUnits=Join-Path $testOut 'ribbon-wave-dcu'
+        [void][IO.Directory]::CreateDirectory($waveUnits)
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneRibbonWaveTests.dproj') $testOut $waveUnits
+        & (Join-Path $testOut 'RuneRibbonWaveTests.exe')
+        Assert-ExitCode 'Delphi typed Ribbon values and events' $LASTEXITCODE
+
         # Use the actual installed FMX RTL as the geometry oracle. The Rust test
         # consumes fresh reference, resized, and hide-dock cases from Delphi.
         $layoutOracle = Join-Path $testOut 'fmx-layout-oracle-win64.json'

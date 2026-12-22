@@ -14,7 +14,7 @@
           <button id="mfc_c1_p2_e2" label="Zoom Fit" keytip="F" tag="ID_OPERATORS_ZOOM_FIT" onAction="MfcCommand" />
         </group>
         <group id="mfc_c1_p3" label="Selection">
-          <button id="mfc_c1_p3_e1" label="Selection Level" enabled="false" />
+          <label id="mfc_c1_p3_e1" label="Selection Level" />
           <dropDown id="mfc_c1_p3_e2" label="ID_COMBO_SEL_LEVEL" tag="ID_COMBO_SEL_LEVEL" onAction="MfcCommand" />
           <button id="mfc_c1_p3_e3" label="Point" keytip="P" tag="ID_OPERATORS_SELECT_POINT" onAction="MfcCommand" />
           <button id="mfc_c1_p3_e4" label="Area" keytip="A" tag="ID_OPERATORS_SELECT_AREA" onAction="MfcCommand" />

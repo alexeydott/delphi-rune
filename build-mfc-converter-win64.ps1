@@ -27,7 +27,11 @@ if($Test){
     if($LASTEXITCODE -ne 0){throw 'Pascal converter API regression failed.'}
     & python -B (Join-Path $tests 'verify_mfc_parser_contract.py') --probe (Join-Path $scratch 'RuneMfcParserContract\RuneMfcParserContract.exe')
     if($LASTEXITCODE -ne 0){throw 'Pascal XML parser contract failed.'}
-    $opts=@('--converter',$exe)
+    $shortParent = Join-Path $root '.tmp'
+    [void][IO.Directory]::CreateDirectory($shortParent)
+    & python -B (Join-Path $tests 'verify_mfc_long_paths.py') --converter $exe --tmp-dir $shortParent
+    if($LASTEXITCODE -ne 0){throw 'Win32 MFC converter long-path/rollback regression failed.'}
+    $opts=@('--converter',$exe,'--tmp-dir',$shortParent)
     if($Bridge){$opts+=@('--bridge',(Resolve-Path -LiteralPath $Bridge).Path)}
     & python -B (Join-Path $tests 'verify_mfc_ribbon_pascal.py') @opts
     if($LASTEXITCODE -ne 0){throw 'Compiled MFC Ribbon converter acceptance failed.'}

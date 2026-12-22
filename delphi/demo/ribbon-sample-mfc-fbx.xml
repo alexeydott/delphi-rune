@@ -67,7 +67,7 @@
           <splitButton id="mfc_aux_f5" label="印刷" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
             <button id="mfc_aux_f5_action" label="印刷" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
             <menu id="mfc_aux_f5_menu" label="印刷">
-              <button id="mfc_aux_f5_e1" label="ドキュメントのプレビューと印刷" enabled="false" />
+              <label id="mfc_aux_f5_e1" label="ドキュメントのプレビューと印刷" />
               <button id="mfc_aux_f5_e2" label="クイック印刷" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
               <button id="mfc_aux_f5_e3" label="印刷プレビュー" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
               <button id="mfc_aux_f5_e4" label="印刷設定" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />

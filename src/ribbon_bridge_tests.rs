@@ -131,3 +131,48 @@ fn ribbon_public_png_render_reflects_owner_patch_without_touching_sibling() {
     assert!(changed.len() > 100, "owner update must change rendered ribbon pixels");
     assert!(changed.iter().all(|&y| y < 180), "ribbon update must preserve the neighboring editor and modal button");
 }
+
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn slider_fifo_phases_and_inert_links_preserve_owner_authority() {
+    type Record = (String, serde_json::Value, Option<i32>);
+    struct Sink { host: *mut RuneHost, events: Vec<Record> }
+    extern "C" fn record(data: *mut c_void, _: *const c_char, kind: *const c_char, payload: *const c_char) {
+        // Read state synchronously inside the real foreign callback, never panic across C.
+        let sink = unsafe { &mut *data.cast::<Sink>() };
+        let evt = serde_json::from_slice(unsafe { CStr::from_ptr(payload) }.to_bytes()).unwrap_or_default();
+        let k = unsafe { CStr::from_ptr(kind) }.to_string_lossy().into_owned();
+        let host = unsafe { &*sink.host };
+        let value = host.run(|s| Ok(s.ribbon_model("MainRibbon", false)?.controls.get("s").and_then(|c| c.value))).ok().flatten();
+        sink.events.push((k, evt, value));
+    }
+    const VALUES: &CStr = c"<customUI><ribbon><tabs><tab id='T'><group id='G'><label id='l'/><slider id='s' min='0' max='11' step='4' onPreview='Preview' onAction='Commit'/><progress id='p' indeterminate='true'/><hyperlink id='h' href='notepad' onAction='Link'/></group></tab></tabs></ribbon></customUI>";
+    let _win = crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut sink = Sink { host: std::ptr::null_mut(), events: vec![] };
+    let mut host = RuneHost::start(Some(record), (&mut sink as *mut Sink).cast()).unwrap();
+    let p=&mut host as *mut RuneHost;
+    sink.host=p;
+    assert_eq!(unsafe { rune_bridge_load_tree(p,TREE.as_ptr()) },OK);
+    assert_eq!(unsafe { rune_bridge_ribbon_load_v1(p,c"MainRibbon".as_ptr(),VALUES.as_ptr()) },OK);
+    let scope=host.open_gui().unwrap(); let client=scope.client();
+    let stamp=client.snapshot(None).unwrap().unwrap().stamp;
+    let initial=read(p);
+    let g=initial["generation"].as_u64().unwrap(); let r=initial["revision"].as_u64().unwrap();
+    assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r,"s",7,false),Ok(()));
+    assert_eq!(sink.events.len(),1); assert_eq!(sink.events[0].0,"ribbon_preview");
+    assert_eq!(sink.events[0].1["value"],8); assert_eq!(sink.events[0].2,Some(0));
+    assert_eq!(read(p),initial);
+    assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r,"s",7,true),Ok(()));
+    assert_eq!(sink.events.len(),2); assert_eq!(sink.events[1].0,"ribbon_change");
+    assert_eq!(sink.events[1].1["revision"],r+1); assert_eq!(sink.events[1].2,Some(8));
+    assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r,"s",0,false),Err(STALE));
+    assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r+1,"s",7,true),Ok(()));
+    assert_eq!(sink.events.len(),2);
+    assert_eq!(client.ribbon_activate(stamp,"MainRibbon",g,r+1,"h",None),Ok(()));
+    assert_eq!((sink.events[2].0.as_str(),sink.events[2].1["href"].as_str()),("ribbon_action",Some("notepad")));
+    for passive in ["p","l"] { assert!(client.ribbon_activate(stamp,"MainRibbon",g,r+1,passive,None).is_err()); }
+    assert_eq!(unsafe { rune_bridge_ribbon_patch_v1(p,c"MainRibbon".as_ptr(),c"{\"controls\":[{\"id\":\"s\",\"value\":11,\"visible\":false}]}".as_ptr()) },OK);
+    assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r+2,"s",0,true),Err(STALE));
+    assert_eq!(sink.events.len(),3);
+}

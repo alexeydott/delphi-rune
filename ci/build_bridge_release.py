@@ -209,6 +209,7 @@ def check_fpc(lib, work):
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
                          ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
+                         ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
@@ -226,6 +227,7 @@ def check_fpc(lib, work):
     run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
+    run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
     run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
         "--probe", stage / "mfc-parser-contract", "--check-linux-providers", cwd=stage, env=env)

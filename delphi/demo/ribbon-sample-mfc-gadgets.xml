@@ -186,23 +186,31 @@
       <tab id="mfc_c6" label="Other" keytip="O">
         <group id="mfc_c6_p1" label="Undo" />
         <group id="mfc_c6_p2" label="Label">
-          <button id="mfc_c6_p2_e1" label="Label 1" enabled="false" />
-          <button id="mfc_c6_p2_e2" label="Label 2" enabled="false" />
-          <button id="mfc_c6_p2_e3" label="Label 3" enabled="false" />
+          <label id="mfc_c6_p2_e1" label="Label 1" />
+          <label id="mfc_c6_p2_e2" label="Label 2" />
+          <label id="mfc_c6_p2_e3" label="Label 3" />
           <separator id="mfc_c6_p2_e4" />
-          <button id="mfc_c6_p2_e5" label="This is a multi-line label" enabled="false" />
+          <label id="mfc_c6_p2_e5" label="This is a multi-line label" />
         </group>
-        <group id="mfc_c6_p3" label="Hyperlink" />
+        <group id="mfc_c6_p3" label="Hyperlink">
+          <hyperlink id="mfc_c6_p3_e1" label="Send e-mail" tag="32920" onAction="MfcCommand" href="mailto:info@microsoft.com" />
+          <hyperlink id="mfc_c6_p3_e2" label="Visit site" tag="32921" onAction="MfcCommand" href="http://www.microsoft.com" />
+          <hyperlink id="mfc_c6_p3_e3" label="Launch Notepad" tag="32922" onAction="MfcCommand" href="notepad" />
+        </group>
         <group id="mfc_c6_p4" label="Sliders">
-          <button id="mfc_c6_p4_e1" label="Simple Slider:" enabled="false" />
+          <label id="mfc_c6_p4_e1" label="Simple Slider:" />
+          <slider id="mfc_c6_p4_e2" label="Slider" tag="32923" onAction="MfcCommand" min="0" max="100" value="0" step="1" zoomButtons="false" onPreview="MfcPreview" />
           <separator id="mfc_c6_p4_e3" />
-          <button id="mfc_c6_p4_e4" label="Slider with Buttons:" enabled="false" />
+          <label id="mfc_c6_p4_e4" label="Slider with Buttons:" />
+          <slider id="mfc_c6_p4_e5" label="Slider" tag="32924" onAction="MfcCommand" min="0" max="100" value="50" step="1" zoomButtons="true" onPreview="MfcPreview" />
         </group>
         <group id="mfc_c6_p5" label="Progress Bars">
-          <button id="mfc_c6_p5_e1" label="Simple Progress:" enabled="false" />
+          <label id="mfc_c6_p5_e1" label="Simple Progress:" />
+          <progress id="mfc_c6_p5_e2" label="Progress" tag="32925" min="0" max="100" value="0" indeterminate="false" />
           <button id="mfc_c6_p5_e3" label="Show Progress 1" tag="32926" onAction="MfcCommand" />
           <separator id="mfc_c6_p5_e4" />
-          <button id="mfc_c6_p5_e5" label="Infinite Progress:" enabled="false" />
+          <label id="mfc_c6_p5_e5" label="Infinite Progress:" />
+          <progress id="mfc_c6_p5_e6" label="Progress" tag="32927" min="0" max="100" value="0" indeterminate="true" />
           <button id="mfc_c6_p5_e7" label="Show Progress 2" tag="32928" onAction="MfcCommand" />
         </group>
       </tab>
@@ -215,7 +223,7 @@
           <splitButton id="mfc_aux_f5" label="Print" keytip="P" tag="57607">
             <button id="mfc_aux_f5_action" label="Print" tag="57607" onAction="MfcCommand" />
             <menu id="mfc_aux_f5_menu" label="Print">
-              <button id="mfc_aux_f5_e1" label="Preview and print the document" enabled="false" />
+              <label id="mfc_aux_f5_e1" label="Preview and print the document" />
               <button id="mfc_aux_f5_e2" label="Print" tag="57607" onAction="MfcCommand" />
               <button id="mfc_aux_f5_e3" label="Quick Print" tag="57608" onAction="MfcCommand" />
               <button id="mfc_aux_f5_e4" label="Print Preview" tag="57609" onAction="MfcCommand" />

@@ -40,7 +40,7 @@ uses
 
 const
   NS = 'http://schemas.microsoft.com/office/2009/07/customui';
-  ControlKinds: array[0..9] of UnicodeString = ('button','dropDown','group','item','menu','menuSeparator','separator','splitButton','tab','toggleButton');
+  ControlKinds: array[0..13] of UnicodeString = ('button','dropDown','group','hyperlink','item','label','menu','menuSeparator','progress','separator','slider','splitButton','tab','toggleButton');
   StandardNames: array[0..12] of UnicodeString =
    ('ID_EDIT_PASTE','ID_EDIT_COPY','ID_EDIT_CUT','ID_EDIT_SELECT_ALL','ID_EDIT_UNDO','ID_EDIT_REDO',
     'ID_FILE_NEW','ID_FILE_OPEN','ID_FILE_SAVE','ID_FILE_SAVE_AS','ID_FILE_PRINT','ID_FILE_PRINT_DIRECT','ID_FILE_PRINT_PREVIEW');
@@ -55,7 +55,7 @@ type
     FSrc,FBar: TMfcNode; // borrowed
     FRoot,FTabs: TMfcOut;
     FShow, FImageIndex: Boolean;
-    FCount: array[0..9] of Integer;
+    FCount: array[Low(ControlKinds)..High(ControlKinds)] of Integer;
     FControls,FItems,FWarnings,FCategories,FPanels,FReportBytes,FExpansionSteps: Integer;
     FById: TDictionary<UnicodeString,TMfcNode>;
     FUsed, FWarned: TDictionary<UnicodeString,Byte>;
@@ -66,7 +66,8 @@ type
     function Add(P: TMfcOut; const Kind,Id: UnicodeString; S: TMfcNode;
       const L: UnicodeString; const A: TMfcAttrs; const Role: UnicodeString = '';
       Origin: TMfcNode = nil; Context: TMfcNode = nil): TMfcOut;
-    function State(S: TMfcNode; Size: Boolean=False): TMfcAttrs;
+    function State(S: TMfcNode; Size: Boolean=False; Interactive: Boolean=True): TMfcAttrs;
+    procedure EmitValue(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
     procedure Command(S: TMfcNode; var A: TMfcAttrs; Route: Boolean; Radio: Boolean=False);
     procedure Emit(P: TMfcOut; S: TMfcNode; const Id: UnicodeString; Origin: TMfcNode=nil);
     procedure Combo(P: TMfcOut; S: TMfcNode; const Id, L, Typ: UnicodeString; Origin: TMfcNode);
@@ -160,7 +161,7 @@ begin
   InBar:=InBar or (S=FBar);
   if Index then begin
     if S.Name='ELEMENT' then begin Typ:=S.Value('ELEMENT_NAME');
-      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','ComboBox','ComboBox_Font','FontComboBox']) then begin
+      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','ComboBox','ComboBox_Font','FontComboBox','Slider','Button_LinkCtrl']) then begin
         Cmd:=S.Value('ID/NAME'); Value:=S.Value('ID/VALUE');
         if (Cmd<>'') and not FById.ContainsKey('n:'+Cmd) then FById.Add('n:'+Cmd,S);
         if (Value<>'') and not FById.ContainsKey('v:'+Value) then FById.Add('v:'+Value,S)
@@ -227,7 +228,7 @@ begin
   end;
   Result[J]:=Q; SetLength(Result,J)
 end;
-function TProjector.State(S:TMfcNode; Size:Boolean):TMfcAttrs;
+function TProjector.State(S:TMfcNode; Size,Interactive:Boolean):TMfcAttrs;
 var K,Raw:UnicodeString;
   procedure Opt(const Fields,Attr:UnicodeString);
   var V,U:UnicodeString;
@@ -238,7 +239,9 @@ var K,Raw:UnicodeString;
   end;
 begin
   Result:=EmptyAttrs; Opt('ENABLED','enabled'); Opt('VISIBLE','visible');
-  Raw:=S.Value('KEYS'); if Raw<>'' then begin K:=Keytip(Raw);
+  Raw:=S.Value('KEYS'); if (Raw<>'') and not Interactive then
+    Warn('passive-keytip',S,'Passive label/progress has no keyboard action; MFC KEYS not bound')
+  else if Raw<>'' then begin K:=Keytip(Raw);
     if K<>'' then Result.Put('keytip',K) else Warn('unrepresentable-keytip',S,'MFC KEYS is not a 1..3 character Rune keytip')
   end;
   if Size and IsTrue(S.Value('ALWAYS_LARGE')) then Result.Put('size','large')
@@ -279,6 +282,89 @@ begin
     end else if Matches<>1 then Warn('unresolved-selection',S,'MFC VALUE is not one unique enabled static item; owner must resolve it')
   end
 end;
+// MFC positions are signed 32-bit decimal. Reject malformed, out-of-range and
+// off-lattice source data rather than importing a different command value.
+function MfcRangeInt(S:TMfcNode; const Field:UnicodeString; Default:Integer):Integer;
+var V:UnicodeString; I,D:Integer; N,Bound:Int64; Negative:Boolean;
+  procedure Invalid;
+  begin raise EMfcRibbonError.Create('Invalid signed 32-bit '+Field+' at '+S.Location) end;
+begin
+  if S.Find(Field)=nil then Exit(Default);
+  V:=S.Value(Field); if V='' then Invalid;
+  I:=1; Negative:=V[I]='-'; if Negative or (V[I]='+') then Inc(I);
+  if I>Length(V) then Invalid;
+  Bound:=High(Integer); if Negative then Inc(Bound);
+  N:=0;
+  while I<=Length(V) do begin
+    if (V[I]<'0') or (V[I]>'9') then Invalid;
+    D:=Ord(V[I])-Ord('0');
+    // N never exceeds Int32 magnitude: even on arbitrarily long text, the
+    // intermediate remains representable before the next digit is examined.
+    N:=N*10+D; if N>Bound then Invalid;
+    Inc(I)
+  end;
+  if Negative then N:=-N;
+  Result:=Integer(N)
+end;
+
+function MfcRangeBool(S:TMfcNode; const Field:UnicodeString):Boolean;
+var V:UnicodeString;
+begin
+  if S.Find(Field)=nil then Exit(False);
+  V:=UpperAscii(S.Value(Field)); if Any(V,['TRUE','1']) then Exit(True);
+  if Any(V,['FALSE','0']) then Exit(False);
+  raise EMfcRibbonError.Create('Invalid Boolean '+Field+' at '+S.Location);
+end;
+
+procedure TProjector.EmitValue(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
+var A:TMfcAttrs; K,Tip,Detail,Target,LabelText:UnicodeString; LowV,HighV,PosV,Step:Integer;
+begin
+  if (Typ='Slider') or (Typ='Progress') then begin
+    if P.Kind<>'group' then begin
+      Warn('unsupported-placement',S,Typ+' is supported in a Ribbon group, not '+P.Kind+'; no substitute command is executed');
+      Exit
+    end
+  end;
+  A:=State(S,False,(Typ='Slider') or (Typ='Button_LinkCtrl'));
+  Command(S,A,(Typ='Slider') or (Typ='Button_LinkCtrl'));
+  Tip:=FoldSpace(S.Value('TOOLTIP')); Detail:=FoldSpace(S.Value('DESCRIPTION'));
+  if (Detail<>'') and (Detail<>Tip) then begin if Tip<>'' then Tip:=Tip+' - '; Tip:=Tip+Detail end;
+  if Tip<>'' then A.Put('tooltip',SafeLabel(Tip,S.Location+' tooltip'));
+  LabelText:=L;
+  if Typ='Label' then begin
+    K:='label';
+    if IsTrue(S.Value('ALWAYS_LARGE')) then Warn('responsive-layout',S,'MFC large/multiline label uses the available Rune layout, not its fixed pixel size')
+  end else if Typ='Button_LinkCtrl' then begin
+    K:='hyperlink'; Target:=S.Value('LINK');
+    if Target='' then raise EMfcRibbonError.Create('Missing hyperlink LINK at '+S.Location);
+    A.Put('href',SafeLabel(Target,S.Location+' hyperlink target'));
+  end else begin
+    LowV:=MfcRangeInt(S,'MIN',0); HighV:=MfcRangeInt(S,'MAX',100); PosV:=MfcRangeInt(S,'POS',LowV);
+    if (LowV>=HighV) or (PosV<LowV) or (PosV>HighV) then
+      raise EMfcRibbonError.Create('Inconsistent '+Typ+' MIN/MAX/POS at '+S.Location);
+    A.Put('min',Num(LowV)); A.Put('max',Num(HighV)); A.Put('value',Num(PosV));
+    if Typ='Slider' then begin
+      K:='slider'; Step:=MfcRangeInt(S,'STEP',1);
+      if Step<=0 then raise EMfcRibbonError.Create('Nonpositive Slider STEP at '+S.Location);
+      if (PosV<>HighV) and (((Int64(PosV)-Int64(LowV)) mod Step)<>0) then
+        raise EMfcRibbonError.Create('Slider POS is not on its STEP lattice at '+S.Location);
+      A.Put('step',Num(Step));
+      if MfcRangeBool(S,'ZOOM_BUTTONS') then A.Put('zoomButtons','true') else A.Put('zoomButtons','false');
+      if A.Get('onAction')<>'' then A.Put('onPreview','MfcPreview');
+      if not Any(S.Value('STYLE'),['','0']) then Warn('unsupported-style',S,'MFC native slider STYLE is not reproduced');
+    end else begin
+      K:='progress';
+      if MfcRangeBool(S,'INFINITE') then A.Put('indeterminate','true') else A.Put('indeterminate','false')
+    end;
+    // Unlabelled MFC ranges already have a separate neighbouring label. Give the
+    // accessible fallback a control kind rather than showing a raw numeric command.
+    if (S.Value('TEXT')='') and (S.Value('NAME')='') then LabelText:=Typ;
+    if (S.Find('WIDTH')<>nil) or (S.Find('HEIGHT')<>nil) then
+      Warn('responsive-layout',S,'MFC WIDTH/HEIGHT are native layout hints; Rune uses responsive control metrics');
+  end;
+  Add(P,K,Id,S,LabelText,A,'',Origin);
+end;
+
 procedure TProjector.Emit(P:TMfcOut; S:TMfcNode; const Id:UnicodeString; Origin:TMfcNode);
 var T,L,Name,Number,Kind,V,Arrow:UnicodeString; Kids:TNodeArray; A,Primary,MA:TMfcAttrs; M,Split,N:TMfcOut; I,Start:Integer;
   procedure Pressed(var X:TMfcAttrs);
@@ -306,9 +392,12 @@ begin
     Add(P,Kind,Id,S,'',State(S),'',Origin); Exit
   end;
   if Any(T,['ComboBox','ComboBox_Font','FontComboBox']) then begin Combo(P,S,Id,L,T,Origin); Exit end;
-  if T='Label' then begin
-    A:=State(S); A.Put('enabled','false'); Add(P,'button',Id,S,L,A,'label-placeholder',Origin);
-    Warn('label-placeholder',S,'Read-only MFC label shown as a disabled caption; RibbonX v1 has no label control'); Exit
+  if Any(T,['Label','Slider','Progress','Button_LinkCtrl']) then begin
+    EmitValue(P,S,Id,L,T,Origin);
+    if Length(Kids)>0 then begin
+      Warn('preserved-children',S,'Children of a passive/value/link widget are projected alongside the leaf; it cannot contain a subtree');
+      AddKids(P)
+    end; Exit
   end;
   if not Any(T,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio']) then begin
     Warn('unsupported-control',S,First(T,'(missing ELEMENT_NAME)')+' widget is not implemented; no substitute command is executed');

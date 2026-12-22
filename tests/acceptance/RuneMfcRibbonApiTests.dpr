@@ -45,6 +45,38 @@ begin Result:=-1; raise EStreamError.Create('Converter must not seek or request 
 function TChunkStream.Write(const Buffer; Count:Longint):Longint;
 begin Result:=0; raise EStreamError.Create('Input stream is read only') end;
 
+procedure TestRibbonValues;
+var R:TMfcRibbonResult; Text:UnicodeString; Failed:Boolean;
+  function Elem(const Typ,Body:UnicodeString):UnicodeString;
+  begin Result:='<ELEMENT><ELEMENT_NAME>'+Typ+'</ELEMENT_NAME>'+Body+'</ELEMENT>' end;
+  procedure Reject(const Typ,Body:UnicodeString);
+  begin
+    Failed:=False;
+    try ConvertMfcRibbonText(Prefix+Elem(Typ,Body)+Suffix) except on EMfcRibbonError do Failed:=True end;
+    Check(Failed,'reject malformed '+Typ+' '+Body);
+  end;
+begin
+  R:=ConvertMfcRibbonText(Prefix+
+      Elem('Label','<TEXT>Options</TEXT><KEYS>L</KEYS><VISIBLE>FALSE</VISIBLE>')+
+      Elem('Slider','<ID><VALUE>23</VALUE></ID><MIN>-2147483648</MIN><MAX>2147483647</MAX><STEP>2147483647</STEP><POS>-1</POS><ZOOM_BUTTONS>TRUE</ZOOM_BUTTONS><TOOLTIP>Zoom</TOOLTIP><DESCRIPTION>Level</DESCRIPTION>')+
+      Elem('Progress','<ID><VALUE>27</VALUE></ID><MIN>-20</MIN><MAX>4</MAX><POS>-7</POS><INFINITE>TRUE</INFINITE>')+
+      Elem('Button_LinkCtrl','<ID><VALUE>22</VALUE></ID><TEXT>Launch Notepad</TEXT><LINK>notepad</LINK><ENABLED>FALSE</ENABLED>')+Suffix);
+  Text:=UTF8ToString(R.RibbonXml);
+  Check(Pos('<label ',Text)>0,'real noninteractive label'); Check(Pos('keytip="L"',Text)=0,'label has no accelerator');
+  Check(Pos('visible="false"',Text)>0,'label retains source visibility'); Check(Pos('passive-keytip',UTF8ToString(R.ReportJson))>0,'unbound passive source accelerator diagnosed');
+  Check(Pos('min="-2147483648"',Text)>0,'int32 minimum preserved'); Check(Pos('value="-1"',Text)>0,'signed lattice point');
+  Check(Pos('step="2147483647"',Text)>0,'int32 step preserved'); Check(Pos('zoomButtons="true"',Text)>0,'MFC +/- buttons');
+  Check(Pos('onPreview="MfcPreview"',Text)>0,'preview is not a commit');
+  Check(Pos('tooltip="Zoom - Level"',Text)>0,'tooltip/description preserved');
+  Check(Pos('indeterminate="true"',Text)>0,'infinite progress'); Check(Pos('value="-7"',Text)>0,'progress position');
+  Check(Pos('<hyperlink ',Text)>0,'genuine hyperlink'); Check(Pos('href="notepad"',Text)>0,'inert target verbatim');
+  Check(Pos('tag="22"',Text)>0,'original command ID'); Check(Pos('enabled="false"',Text)>0,'source disabled');
+  Reject('Slider','<STEP>0</STEP>'); Reject('Slider','<MIN>2</MIN><MAX>2</MAX>');
+  Reject('Slider','<STEP>4</STEP><POS>3</POS>'); Reject('Slider','<MIN>-2147483649</MIN>');
+  Reject('Slider','<MIN>$a</MIN>'); Reject('Slider','<MAX></MAX>'); Reject('Progress','<INFINITE>perhaps</INFINITE>');
+  Reject('Button_LinkCtrl','<LINK> </LINK>');
+end;
+
 procedure Run;
 const DecU8='<?xml version="1.0" encoding="UTF-8"?>';
 var Markup,Text:UnicodeString; Raw:TBytes; Src:TChunkStream; A,C:TMfcRibbonResult;
@@ -83,6 +115,6 @@ begin
   C:=ConvertMfcRibbonText(Markup); Check(C.Nodes=8,'next call succeeds after independent failures')
 end;
 begin
-  try Run; WriteLn(Checks,' Pascal MFC converter API checks passed.')
+  try Run; TestRibbonValues; WriteLn(Checks,' Pascal MFC converter API checks passed.')
   except on E:Exception do begin WriteLn(ErrOutput,E.ClassName,': ',E.Message); Halt(1) end end
 end.

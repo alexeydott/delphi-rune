@@ -198,7 +198,7 @@
           <splitButton id="mfc_aux_f5" label="Print" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
             <button id="mfc_aux_f5_action" label="Print" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
             <menu id="mfc_aux_f5_menu" label="Print">
-              <button id="mfc_aux_f5_e1" label="Preview and print the diagram" enabled="false" />
+              <label id="mfc_aux_f5_e1" label="Preview and print the diagram" />
               <button id="mfc_aux_f5_e2" label="Quick Print" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
               <button id="mfc_aux_f5_e3" label="Print Preview" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
               <button id="mfc_aux_f5_e4" label="Print Setup" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />

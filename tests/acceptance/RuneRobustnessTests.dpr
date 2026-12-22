@@ -171,6 +171,8 @@ begin
         procedure(const S: string) begin Inc(HitB); end);
       D.Dispatch('E'#$0301, 'PRESS', '');
       D.Dispatch(#$00C9, 'PRESS', '');
+      Require(HitB=1,'non-ASCII case variants must not alias an unrelated registered control');
+      D.Dispatch(#$00E9, 'PRESS', '');
       Require((HitA = 2) and (HitB = 2), 'distinct Unicode spellings were collated together');
 
       D.RegisterHandler('BridgeFailure', 'press',
