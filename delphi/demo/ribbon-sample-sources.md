@@ -25,10 +25,10 @@ The linked MFC-roilib example has no verified redistribution license and is
 not included in the repository or distributable samples. It was tested locally
 using the same converter; a user can obtain their own copy and convert it.
 
-Reproduce an adaptation locally with Python 3 (no external packages):
+Reproduce an adaptation with the standalone Pascal converter from the Win64 package (no Python or Rune DLL required):
 
 ```powershell
-python tools/mfc_ribbon_to_ribbonx.py delphi/demo/ribbon-sample-mfc-fbx.mfcribbon-ms -o Fbx.converted.xml --report Fbx.report.json --show-contexts
+build/win64/MfcRibbonToRibbonX.exe delphi/demo/ribbon-sample-mfc-fbx.mfcribbon-ms -o Fbx.converted.xml --report Fbx.report.json --show-contexts
 build/win64/RuneRibbonGallery.exe --xml Fbx.converted.xml
 ```
 

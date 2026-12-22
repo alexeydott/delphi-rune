@@ -23,7 +23,7 @@ fi
 if ! command -v rustup >/dev/null 2>&1 && [[ -x ${HOME:-}/.cargo/bin/rustup ]]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
-for tool in rustup fpc cc pkg-config; do
+for tool in rustup fpc cc pkg-config python3; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         printf 'Missing %s; see Linux / Free Pascal prerequisites in README.md.\n' "$tool" >&2
         exit 1
@@ -81,6 +81,18 @@ env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/r
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$root/delphi/demo" --selftest
+# The shipping MFC converter is Pascal, not the Python regression oracle.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -omfc-ribbon-to-ribbonx "$root/delphi/demo/MfcRibbonToRibbonX.dpr"
+python3 -B "$root/tests/acceptance/verify_mfc_ribbon_pascal.py" --converter "$stage/mfc-ribbon-to-ribbonx" --bridge "$stage/librune_bridge.so"
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -omfc-ribbon-api-tests "$root/tests/acceptance/RuneMfcRibbonApiTests.dpr"
+"$stage/mfc-ribbon-api-tests"
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -omfc-parser-contract "$root/tests/acceptance/RuneMfcParserContract.dpr"
+python3 -B "$root/tests/acceptance/verify_mfc_parser_contract.py" --probe "$stage/mfc-parser-contract" --check-linux-providers
+install -m 755 -- "$stage/mfc-ribbon-to-ribbonx" "$out/mfc-ribbon-to-ribbonx.pending"
+mv -f -- "$out/mfc-ribbon-to-ribbonx.pending" "$out/mfc-ribbon-to-ribbonx"
 mkdir -p -- "$out/ribbon-samples" "$out/ru-signs-font"
 install -m 644 -- "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" "$out/ru-signs-font/RuSignsFont-Regular.ttf"
 for sample in "$root"/delphi/demo/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done

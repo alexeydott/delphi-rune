@@ -159,14 +159,32 @@ principles](https://learn.microsoft.com/en-us/windows/win32/uxguide/cmd-ribbons)
 for the native UI pattern; this is a Rune rendering of the concept, not a
 Win32/MFC control.
 
+## MFC Ribbon Designer import
+
 MFC Ribbon Designer `*.mfcribbon-ms` uses an `AFX_RIBBON` document, not the
-Office `customUI` RibbonX namespace. Convert it explicitly using the Python
-standard-library utility in this repository:
+Office `customUI` RibbonX namespace. Convert it explicitly with the standalone Delphi/FPC executable. The converter needs neither Python, the Rune bridge nor an Office/MFC installation:
 
 ```powershell
-python tools/mfc_ribbon_to_ribbonx.py input.mfcribbon-ms -o converted.xml --report converted.json
+build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o converted.xml --report converted.json
 build/win64/RuneRibbonGallery.exe --xml converted.xml
 ```
+
+To build only the command-line tool on Windows, run `.\build-mfc-converter-win64.ps1` (optional `-Test`). On Linux from a source checkout, `mkdir -p target/mfc/units && fpc -B -O2 -Fudelphi -FUtarget/mfc/units -FEtarget/mfc -omfc-ribbon-to-ribbonx delphi/demo/MfcRibbonToRibbonX.dpr` builds the standalone executable without compiling Rust, without needing Python, and without launching a display.
+
+On Linux the same CLI is `build/linux-x64/mfc-ribbon-to-ribbonx` (or the output directory selected for `build-linux.sh`). Windows uses the system XmlLite parser and Delphi SHA-256; Linux loads the local Expat (`libexpat.so.1`) and OpenSSL (`libcrypto.so.3` or `libcrypto.so.1.1`) runtime libraries on first use and reports missing libraries without making network requests. On Ubuntu install `libexpat1` and the system package providing `libcrypto.so.3` (e.g. `libssl3t64` on 24.04).
+
+In Delphi/FPC, call `ConvertMfcRibbonBytes` on the original bytes, `ConvertMfcRibbonStream` on a borrowed stream, or `ConvertMfcRibbonText` on already-decoded Unicode text. They return a `TMfcRibbonResult` with UTF-8 `RibbonXml`, UTF-8 `ReportJson`, notices and counts. All three are local synchronous conversions; no Rune host is needed to convert, and no UI is modified implicitly:
+
+```pascal
+uses RuneMfcRibbonImport, RuneRibbon;
+// Source: TStream (current position is consumed); Ribbon: TRuneRibbon.
+Converted := ConvertMfcRibbonStream(Source);
+Ribbon.LoadXml(UTF8ToString(Converted.RibbonXml));
+```
+
+The text API canonicalizes a declared encoding to UTF-8; only bytes/streams preserve the original file digest. Input is limited to 4 MiB, 80,000 elements and 96 levels. RibbonX is limited to 1 MiB, 32 control levels, 4096 controls and 4096 dropdown items. A 64 MiB ceiling on the diagnostic report and a maximum of 160,000 source occurrence visits bound repeated QAT references. The CLI stages outputs beside their destinations and replaces each file atomically, publishing XML first. No filesystem can atomically replace both paths in this operation: validate `ribbonx_sha256` before using the sidecar. Omit `--report` to print all mapping notices to stderr. Wrong input, unsupported budgets or an I/O failure exit with code 2.
+
+Migration: replace the old `python tools/mfc_ribbon_to_ribbonx.py` command with the compiled executable; its positional input, `-o/--output`, `--report` and `--show-contexts` flags are unchanged. The frozen pre-port Python source lives under `tests/acceptance/reference/` only for independent regression comparisons.
 
 The converter works on local files. It does not resolve external entities,
 load MFC DLLs or graphics resources, run external software, or fabricate an

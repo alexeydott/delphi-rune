@@ -32,7 +32,7 @@ $output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'))) {
+    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'),(Join-Path $demo 'MfcRibbonToRibbonX.dpr'))) {
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
 } finally {
@@ -72,6 +72,8 @@ $required = [ordered] @{
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
         'SetPressed', 'SelectItem', 'SetItems', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnResolve'
     )
+    RuneMfcRibbonImport = @('TMfcRibbonResult','EMfcRibbonError','ConvertMfcRibbonBytes','ConvertMfcRibbonText','ConvertMfcRibbonStream')
+    RuneMfcRibbonFiles = @('ConvertMfcRibbonFile')
     RuneIdentity = @('RuneIdKey')
     RuneErrors = @(
         'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',

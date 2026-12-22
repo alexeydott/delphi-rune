@@ -207,7 +207,10 @@ def check_fpc(lib, work):
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
-                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr")):
+                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
+                         ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
+                         ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
+                         ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", ROOT / source, cwd=stage)
     preview = stage / "fpc-preview.png"
@@ -223,6 +226,11 @@ def check_fpc(lib, work):
     run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
+    run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
+        "--probe", stage / "mfc-parser-contract", "--check-linux-providers", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_ribbon_pascal.py",
+        "--converter", stage / "mfc-ribbon-to-ribbonx", cwd=stage, env=env)
 
 
 def package(out, lib, version, target, toolchain):
