@@ -232,6 +232,8 @@ def check_fpc(lib, work):
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonFloatGui.py",
         stage / "rune-ribbon-gallery", stage / "rune-ribbon-demo", lib,
         ROOT / "delphi" / "demo", cwd=stage, env=env)
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonWaveGui.py",
+        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
     probe = stage / "linux-svg-fenv"
