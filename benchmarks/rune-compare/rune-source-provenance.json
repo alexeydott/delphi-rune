@@ -1,0 +1,14 @@
+{
+  "pin": "d2cf2fd99fc7b7307d5809ee8af0edaabce84461",
+  "retained_patch_sha256": "e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555",
+  "patch_touched_files": 23,
+  "independent_apply_compare_mismatch": 0,
+  "line_endings_normalized": "CRLF to LF for touched source",
+  "reverse_apply_check": "pass",
+  "both_rune_binaries_used_same_warmed_rune_rlib": "11cc4273da9e4b07",
+  "further_note": "Verified all touched source paths against independently applying retained patch to exact cached upstream; full untouched-tree hash not claimed. Normal unpatched Cargo build is a separate source variant.",
+  "patched_recipe_metadata_windows": "bridge and native: offline resolution and second --locked metadata PASS",
+  "registry_versions_and_checksums": "exact unchanged sets versus both original locks",
+  "explicit_win32_hide_patch_sha256": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
+  "explicit_win32_hide_patch_manifest": "rune-win32-explicit-hide-provenance.json"
+}

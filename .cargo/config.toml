@@ -1,0 +1,5 @@
+# Ship the MSVC C/C++ runtime inside the Rust bridge on Win64.
+# UCRT is a Windows component on supported Windows 10/11 installations.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+

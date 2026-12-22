@@ -1,0 +1,818 @@
+# Rune FMX Bridge
+
+A Rust bridge that renders a JSON control tree in Rune. On Win64 it can also map Delphi FireMonkey forms to that tree.
+The project includes two demos: offscreen PNG snapshots and a native,
+interactive [Rune](https://github.com/anomalyco/rune) window. Both use the same
+Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
+
+For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
+
+## Bridge version and Windows distribution
+
+The package version in Cargo.toml is the single source of truth.
+Cargo.lock records the same version. Cargo's build.rs generates
+Win32 VERSIONINFO with FileVersion, ProductVersion, FileDescription,
+ProductName, InternalName and OriginalFilename. For example, Explorer shows 0.4.8 and the numeric resource 0.4.8.0. Normal builds **never** bump it.
+
+Run `./set-bridge-version.ps1 -Increment` only when a patch version increase
+is requested, or `./set-bridge-version.ps1 -Version 0.5.0` for an explicit
+higher version. Rebuild afterwards. RUNE_RC can override the Windows SDK
+resource compiler path; the standard build locates the SDK automatically.
+
+For a complete clean demo rebuild and verified installation, run
+    .\build-all-win64.ps1
+This builds all nine demo executables into a fresh staging directory, checks
+the DLL metadata and file hashes, archives previous EXEs under build/win64/.old,
+replaces the payload, and removes known obsolete DLL variants, ZIPs, DCUs and
+separate checksum lists. It does not increment the version.
+
+The Win64 distribution has just one bridge DLL: `build/win64/rune_bridge.dll`.
+GUI, headless, RuSignsFont, Delphi stress and the comparison bridge use this
+same ABI and binary. The standard build retains the pinned upstream revision
+plus the verified renderer-policy patch, and enables the stress export and
+opt-in benchmark observer in that one DLL. Ordinary GUI startup remains
+CPU-only; stress or comparison modes explicitly select a renderer. The
+native comparison and native stress EXEs do not load a second DLL.
+The patch and prepared locked source are validated by build-win64-common.ps1.
+Historical timing reports retain their original binary hashes and must not
+be treated as measurements of the new version.
+
+## Build and run on Win64
+
+Prerequisites: Windows x64, [rustup](https://rustup.rs/), the MSVC C++ build
+tools and Windows SDK, and Delphi 12 / RAD Studio 23.0 with the Win64 FMX RTL.
+The first run installs pinned Rust 1.99.1 under `target\rustup-home` and
+fetches Cargo dependencies under `target\cargo-home`. It does not change the
+system Rust version or install a separate Rune binary. `Cargo.lock` and the
+Rune revision pinned in `Cargo.toml` define the build. The headless CPU renderer
+does not require a GPU. Clearing `target` also clears these local caches.
+
+From PowerShell in this directory:
+
+```powershell
+.\build-win64.ps1 -DelphiRoot 'D:\Embarcadero RAD Studio\23.0'
+```
+
+The script runs the Rust tests, builds the Win64 release DLL and the Delphi
+console demo, then runs the demo twice with fresh output files. Look in
+`build\win64` for `RuneHeadlessDemo.exe`, `rune_bridge.dll`,
+`headless_preview.png` (direct JSON) and `fmx_preview.png` (runtime FMX form).
+The DLL and EXE must stay together when running the demo. Keep the included
+`licenses` notices with any copy you redistribute.
+
+The Win64 Rust DLL links the Visual C++ runtime statically. The package does
+not need a separate Visual C++ Redistributable on Windows 10/11; Windows
+system and Universal CRT components are still required. The build rejects both
+ordinary and delay imports of external Visual C++ runtime DLLs from the staged
+bridge and demo executables. If overriding Cargo Rust flags, retain
+`-C target-feature=+crt-static` for `x86_64-pc-windows-msvc`.
+
+To build Delphi via **delphi-compiler-mcp**, select Delphi 23.0 and run
+`build` on `delphi\demo\RuneHeadlessDemo.dproj` with `platform: Win64` and
+`config: Release`. The project writes the EXE under `target`, not beside the
+sources. Pass it to the same staging script:
+
+```powershell
+.\build-win64.ps1 -DemoExe '.\target\demo-mcp\RuneHeadlessDemo\Win64\Release\RuneHeadlessDemo.exe'
+```
+
+To run the completed demo without rebuilding, open PowerShell in
+`build\win64` and use either `.\RuneHeadlessDemo.exe` or
+`.\RuneHeadlessDemo.exe --fmx`. PNGs are written to the current directory.
+With an explicit Cargo target, the unpackaged DLL is at
+`target\x86_64-pc-windows-msvc\release\rune_bridge.dll`, not at
+`target\release\rune_bridge.dll`.
+
+## Interactive Windows demo
+
+```powershell
+.\build-win64.ps1 -Gui
+.\build\win64\RuneGuiDemo.exe
+```
+
+The build still runs both offscreen smoke cases. It does not open a window
+automatically; the second command opens the interactive demo. Building with
+`-Gui` also runs the Delphi atlas-model tests. Keep `rune_bridge.dll` next to
+the executable. The GUI has no command-line modes; unexpected arguments
+return code 2 without opening a window.
+
+The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo.dproj`
+in RAD Studio, then open `RuneAtlasView.pas` for the Atlas form or
+`RuneControlsView.pas` for the Controls Designer frame. Delphi loads the FMX
+control tree as a layout blueprint, exports it through the bridge, and handles
+application state and callbacks. Rune builds the real visible window from that
+description, lays out the controls on resize, and forwards pointer and text
+events. The FMX form is not displayed.
+
+### Adaptive layout: Макет
+
+Open **Макет** in the top navigation and resize the window in both directions.
+The edge bands demonstrate docking; the client panel takes the space left
+over. The alignment badge stays centered. The color strip stretches between
+its left and right anchors, while **Цвет полосы** keeps its size and its
+distance from the bottom-right corner. Click the button after resizing to
+try the relocated hit target.
+
+The demo layout is authored in `delphi/demo/RuneAtlasView.fmx`. In the FMX
+Object Inspector set a docked control's `Align` and spacing, or set
+`Align = None` and choose its `Anchors` relative to the parent. Call
+`SerializeFormToRuneJson(Form, True)` to export the responsive layout
+from a loaded and laid-out form. Rune uses the client size in logical
+points; it does not open or resize the source form, replace the control
+snapshot, or reset editor state when the window changes size.
+
+The headless PNG path still uses the design geometry. Legacy JSON without the
+FMX layout opt-in keeps its earlier behavior. A scroll viewport and its content
+are separate: an ordinary scroll surface keeps its authored dimensions; use
+the existing `rune-fmx/scroll-width` opt-in for content that should fit the
+width of a vertical viewport. FMX flow/grid layout, style effects, and
+arbitrary Delphi resize handlers are not translated into Rune.
+
+Run the independent Win64 resize check against the built EXE and adjacent DLL:
+
+```powershell
+py -3-64 -B tests\acceptance\gallery_adaptive_native.py build\win64\RuneGuiDemo.exe
+```
+
+It uses a private desktop and compares the rendered dock and anchor bounds,
+text visibility and the relocated button hit target at several client sizes. To also drive the Layout tab through the Delphi
+Autopilot MCP and capture its frames, run the gallery scenario with
+`--build` as shown in [Autopilot acceptance](tests/acceptance/autopilot/README.md).
+
+### Field Atlas
+
+Double-click `build/win64/RuneGuiDemo.exe` with `rune_bridge.dll` and
+`atlas-samples/` beside it. The bundled atlas opens as a working copy.
+
+1. Select **Copper dunes** in the index. The print proof and editor follow the
+   selected card. **End of index** is intentionally disabled.
+2. Edit the title or caption, mark **Ready for print**, and click **Apply**.
+   The ready count and progress bar update. **Revert** abandons the current draft.
+3. **Import PNG** from disk or pick one of six landscape studies in the ribbon.
+   See the same image on the proof board and lower in the inspector. Scroll
+   horizontally in the ribbon, vertically in the inspector, and in both
+   directions on the oversize proof board.
+4. **Save as...** writes a self-contained `*.atlas.json`, including the current
+   draft, Unicode text, stable card IDs, ready state and original PNG bytes.
+   Use **New atlas** then **Open...** to revisit the file. **Add card** adds
+   to the current document. Imported PNGs need not remain on disk.
+5. **Export view** writes an offscreen PNG from the current model at the Delphi
+   design size, not a screenshot of native focus, live scroll or the resized window.
+
+When the path field is empty, the file command opens a Windows chooser. A typed
+local path uses the same operation directly. A successful command clears the field.
+An invalid/cancelled open or import doesn't replace the document or draft.
+Apply or revert before navigating away from a pending card. New, open and close
+ask before discarding a changed document. Save uses a temporary sibling and
+atomic replacement. Source images and bundled samples are never overwritten by default.
+
+The UTF-8 document has `format: "rune-field-atlas"`, `version: 1` and `cards`.
+Each card has a unique `key`, `title`, `caption`, Boolean `ready` and `png`
+(base64 of a static PNG, or empty). Limits: 12 MiB and 1–128 cards per file,
+2 MiB / 2,097,152 pixels and maximum side 4096 per PNG. No APNG or network images.
+The original PNGs, sample document and deterministic `make_samples.py`
+generator all live beside the demos in `delphi/demo/`. The build copies only
+the runtime assets into `build/win64/atlas-samples/`. To reproduce the source
+assets, run `python -B delphi/demo/make_samples.py` from the project root.
+
+| On the designer form | What the live example demonstrates |
+| --- | --- |
+| Form, layout, rectangles, labels | Docking, anchors, style, sections, status, resize |
+| Buttons and edits | Commands, single-line Unicode editing, focus |
+| List box and items | Stable keys, details, selection, disabled row |
+| Horizontal, vertical and two-axis scroll boxes | Study ribbon, inspector and oversized proof board |
+| Images | Real bitmaps in native Rune and CPU snapshots |
+| Check box and horizontal progress bar | Per-card state and collection completion |
+
+This is the set mapped by **this bridge**, not every widget in upstream Rune or FMX.
+Edit the layout in `delphi/demo/RuneAtlasView.fmx`. File dialogs, document rules,
+saving and event handling are Delphi code; Rust doesn't interpret atlas documents.
+
+### Controls gallery («Контролы»)
+
+Select **Контролы** in the top navigation (or focus it with Tab and press Enter).
+The underline marks the active page. **Атлас** returns to the same open document
+and card, including a pending draft and any typed file path.
+
+The gallery collects the original control families on one page. For the
+additional input, data, overlay and graphics controls, open **«Ещё»**.
+Type a caption and click **Обновить подпись**, toggle **Эскиз готов** to fill
+the progress bar, or pick a landscape in the list to replace the real sample
+PNG. The disabled button and row show the noninteractive state. The adjacent
+ribbon, column and canvas scroll independently along X, Y, and X/Y; use the
+wheel over each viewport, and a horizontal wheel or Shift+wheel for the
+canvas's horizontal axis. These controls do not write files or modify the atlas.
+
+At the bottom of the gallery, drag the card to A or B. The live readout
+shows mouse coordinates in client DIP and mouse/drag events. Escape cancels,
+and the keyboard buttons can place or reset the card without dragging. See
+[Drag and mouse input](tests/GALLERY-DRAG.md) for the bridge contract and tests.
+
+The gallery's layout is a separate Delphi Designer frame,
+`delphi/demo/RuneControlsView.fmx`; its actions are in the adjacent
+`RuneControlsGallery.pas`.
+The tab switches without replacing the control snapshot, keeping each page's
+scroll positions and separating navigation from any document load or save.
+
+### Extended controls («Ещё»)
+
+The four category tabs are a native Rune Kit TabStrip, populated by the FMX
+Designer’s `TTabControl` and named `TTabItem`s. Each item owns its page in the
+FMX hierarchy. Rune switches its contents by key; Delphi receives the selection
+and handles the controls. The page frames are in `delphi/demo`.
+The original Atlas, Controls and Layout pages are still available.
+
+| Page | Try it in the Win64 GUI |
+| --- | --- |
+| Ввод | Enter several lines in the memo, adjust one value or a range, choose a radio option, toggle the switch and filter the combo. The number, date and RGB editors report typed values; Reset updates the controls from Delphi. |
+| Данные | Expand a branch, select an item or row, sort by a column heading, resize a column, drag or keyboard-adjust the pane divider, collapse and reopen the details, and edit text cells with F2. |
+| Диалоги | Open the context menu with a secondary click or Shift+F10, check the tooltip on hover/focus, open the popover and modal, and trigger a toast. The demo reports named actions in Delphi. |
+| События | Drop files from Explorer onto the drop zone. Use F7 or Ctrl+Shift+J with focus outside an editor, or the matching button; Delphi changes the vector scene and the Rune motion destination. The compass uses SVG. |
+
+#### Using the extended bridge from Delphi
+
+- `RuneInputs.pas`: `TMemo` shares the edit revision and Unicode scalar
+  caret protocol with `TEdit`. Use the typed input setters for number, range,
+  check, choice, date and color; programmatic writes do not echo user events.
+  `change` carries a typed value or a stable option key in JSON. Dates use
+  YYYY-MM-DD and colors opaque RGB. A tagged layout groups native FMX
+  radio buttons or the two ends of a range.
+- `RuneDataNavigation.pas`: tree nodes, grid rows and tabs use stable keys,
+  not visible captions. `select`, `expand`, `sort`, `columns`, `split` and
+  `disclosure` report interactions. Typed setters allow silent updates.
+  Opt in using `ConfigureRuneTabStrip(Tabs)` before serializing.
+  Place controls directly inside the FMX tab items; no sibling panel is needed.
+  Only the selected, enabled page can receive input. Owner patches can update an
+  inactive page without losing its state. `SetRuneActiveTab(Host, Tabs.Name,
+  TabItem.Name)` switches silently; selecting a header in Rune emits `select`.
+  Top, bottom and hidden headers support page contents. FMX dot indicators and
+  slide transitions are not translated. Legacy header-only strips still work.
+- For a stock `TStringGrid`, call `ConfigureRuneEditableGrid(Grid)` before serializing
+  to opt in to the native Rune in-cell editor. Double-click a writable cell or use
+  **F2 / Enter**. **Enter / Tab** accepts the text and moves. **Esc** or leaving the editor without confirming abandons the draft.
+  `Grid.ReadOnly`, a hidden/disabled/read-only column, and non-`TStringColumn`
+  column types cannot be edited. The demo makes **Name** and **Section** editable;
+  **Sheets** is deliberately read-only. Legacy snapshots stay read-only.
+  Register `edit_cells` on the grid and call
+  `ApplyRuneGridEdits(Host, Grid, 'DataGrid', Payload)` **only to accept**.
+  The event carries source row and column keys, previous values and proposed values;
+  it does not mutate the application or Rune snapshot by itself. A no-op handler
+  declines. The helper validates the whole group, updates FMX, then acknowledges
+  by compare-and-set; on a stale bridge value it restores the prior source values.
+  GUI, silent patches and key/size limits: [grid contract](tests/GRID-EDITING.md).
+- `RuneOverlayControls.pas`: add an overlay to a stock FMX button or enable
+  the ordinary button Hint for a tooltip. `overlay_open`,
+  `overlay_action {"id":"…"}` and `overlay_close {"reason":"…"}`
+  describe user interactions. `rune_bridge_set_overlay_open` is silent
+  and can be called from Delphi. Atlas Open/Save still uses Win32.
+- `RuneEventGraphics.pas`: opt in to file-drop and window-local shortcut
+  events, with names and UTF-8 JSON sent to the dispatcher. Shortcuts are
+  not system hotkeys; editing and modal input take priority. A drop provides
+  paths only; the bridge does not open or execute the files. Delphi may
+  patch vector paths and set a motion destination. The SVG pipeline handles
+  static content; animation is the Rune element’s movement, not an SVG
+  animation engine.
+
+### Управление анимацией из Delphi / Delphi playback
+
+На странице «События» кнопка «Переместить» и F7 по-прежнему проверяют пружину. Отдельный ряд «Пуск / Пауза / Продолжить / К 50% / Стоп / Положение» управляет тем же маркером из Delphi. Прогресс и конечное состояние относятся к логической шкале времени, а не к физической презентации кадра.
+
+Use `TRuneAnimation` (unit `RuneBridge`) with any named control whose `event_graphics` declares a translation in logical units (`motion:[dx,dy]`), opacity multiplier endpoints (`opacity_motion:[from,to]`, each in 0..1), or both. The layout, focus, control identity, and other model properties stay intact. A managed translation updates Rune's visual and hit coordinates together.
+
+```pascal
+if TRuneAnimation.Supported then
+begin
+  // Configure the FMX control before serializing/loading its tree.
+  ConfigureRuneEventGraphics(Marker, '{"motion":[160,0],"opacity_motion":[1,0.5]}');
+  // After that tree has loaded, in the Delphi presenter:
+  Motion := TRuneAnimation.Bind(Host, Marker.Name);
+  Motion.PlayTo(1, 1500);     // linear; zero duration lands immediately
+  // Later UI actions: Motion.Pause; Motion.Seek(0.5); Motion.Resume;
+  // Motion.ReadState reports logical position, target, phase and remaining ms.
+  // Motion.Stop cancels and returns to zero.
+end;
+```
+
+A new `PlayTo` retargets from the current logical pose. Seeking within an unfinished run preserves its rate, target and playing/paused state; when there is no unfinished run it simply holds the requested pose until the next `PlayTo`. Only explicitly playing tracks in presented control subtrees drive frame wakes. Time still advances logically while a tab or ancestor is hidden, so remounting picks up the current pose. `AtTarget` is not a promise that a frame appeared on a hidden display, and no completion callback is emitted. A new tree resets playback; a deleted ID returns `ERuneAnimationError`, not a stale completion. A static PNG freezes all managed tracks at one instant. The renderer samples Rune live properties, without per-frame Delphi timers, FFI writes, or layout invalidation. This is not a general importer for FMX animation objects, keyframes, SVG/SMIL or media playback.
+
+Dynamic mode checks the optional `rune_bridge_animation_v1` export without making it mandatory for the original ABI. With an older DLL, retain `rune_bridge_set_value` for the legacy spring and omit `opacity_motion` from authored JSON; an attempted managed call raises `ERuneAnimationError` with `RUNE_ANIMATION_UNAVAILABLE`. With `RUNE_BRIDGE_STATIC`, applications using this extension must deploy a native library that exports it. Explicit `set_value` cancels managed control and restores the legacy property behavior.
+
+Verification: unit/runtime tests plus the portable [`AnimationProbe`](tests/acceptance/animation/README.md) and the dedicated Autopilot `animation` profile.
+
+Unknown or inapplicable actions must be handled through the bridge status or
+typed Delphi exception. Do not retain borrowed C callback pointers. Load the
+new Rune DLL beside the new EXE; the old ABI entry points remain available.
+
+The showcase tests real examples of the listed mappings, not every upstream
+Rune Kit or FMX widget. For example, the table can sort, resize and edit text cells,
+not evaluate formulas. The canvas supports the declared vector operations and static SVG, not SVG scripting
+or animation. File drop delivers paths to Delphi, not file contents.
+Keep GUI, fixed-size PNG, and Linux FPC support separate when evaluating a feature.
+See the [capability matrix and verification gates](tests/RUNE-CAPABILITY-MATRIX.md).
+
+### Building and testing the GUI
+
+The Designer's control names are the event IDs; if you rename a control, adapt
+its Delphi handler binding. Rebuild to use design changes.
+
+For the compiler MCP route, use `build` with
+`delphi\demo\RuneGuiDemo.dproj`, `Win64`, and `Release`, then stage its output:
+
+```powershell
+.\build-win64.ps1 -GuiExe '.\target\demo-mcp\RuneGuiDemo\Win64\Release\RuneGuiDemo.exe'
+```
+
+`-DemoExe` optionally accepts the separately compiled headless demo. To build
+or stage a candidate without replacing `build\win64`, pass `-OutputDir` (for
+example, `-OutputDir 'target\win64-check'`). Build projects use `target/`
+for compiler caches; `delphi/demo/` contains only source files and source assets.
+
+To run the native-window acceptance from an interactive Windows session with
+x64 Python 3:
+
+```powershell
+py -3-64 tests\acceptance\native_gui_probe.py build\win64\RuneGuiDemo.exe --headless-exe build\win64\RuneHeadlessDemo.exe
+```
+
+The test checks that retired command-line modes do not open a window, drives
+only the Field Atlas HWND it launched, and leaves screenshots and checks under
+`target\review-results\gui`. For the independent designer fixture,
+build `tests/acceptance/RuneGuiBlueprintProbe.dpr` with Delphi MCP for
+Win64 Release and pass its compiled EXE with `--blueprint-exe`, beside
+a byte-identical DLL.
+
+## Render stress demos
+
+The Windows Delphi demo sources are in [delphi/demo](delphi/demo), with
+RuneRenderStress.dproj as the RAD Studio 23 Win64 project. In build/win64,
+RuneRenderStress.exe is the Delphi application. Double-click to choose a mode,
+or invoke it with --fmx or --rune.
+
+- FMX uses native FireMonkey controls and paint instrumentation. It does not
+  load any Rune DLL.
+- Rune opens its own native window. Delphi provides the initial scene and
+  configuration; the common rune_bridge.dll renders it, updates the
+  grid and reports Rune Drawn FPS. Keep the same rune_bridge.dll next to the EXE.
+
+Both modes support an exact positive row/column count, for example
+--rows 4800 --cols 960, or the numeric fields in the window. Defaults stay
+240 × 48. There is no application-set upper limit: both dimensions use
+unsigned 32-bit integers (1 through 4,294,967,295) and the configured cell
+total is calculated in unsigned 64-bit arithmetic. Large grids are virtual:
+only visible rows and at most one column sample per horizontal pixel are
+drawn. The logical count is not the number of submitted rectangles.
+
+Use --load to start sustained animation. Both modes accept --cpu, --gpu and
+--auto; the default is Auto (GPU preferred with CPU fallback). Compare only the same viewport, DPI and workload. FMX counts Paint
+callbacks; Rune counts Drawn frames. These are frame-completion observations,
+not GPU execution time or monitor scanout, and native timer scheduling may
+differ. A bigger off-screen model alone does not impose more drawing per frame.
+
+Both modes accept --trace NEW_FILE.csv. To independently check the displayed
+trailing-second FPS count and return to idle, run:
+
+    python -B benchmarks/render-stress/check_fps_trace.py path/to/trace.csv --require-idle
+
+The Rust compare.py workflow is for RuneRenderStressRust.exe, not the
+Delphi/FMX CSV. Record without captures or synthetic extra paints inside the
+measurement window.
+
+Rebuild the Delphi stress EXE with build-render-stress-win64.ps1. By default
+the script uses the current rune_bridge.dll already in build/win64; use
+-BridgeDll to pass the same current binary from another location or -FmxOnly
+to build without Rune. It never creates or overwrites a different bridge variant.
+
+The native Rust comparison stand is retained separately as
+build/win64/RuneRenderStressRust.exe. Its current sources are in benchmarks/render-stress and the pinned Rune
+patch is in benchmarks/rune-compare. Historical evidence is retained in
+build/render-switch. The current native stress build is documented
+[here](benchmarks/render-stress/README.md).
+
+## Linux / Free Pascal
+
+On x86_64 Linux (including Ubuntu under WSL2), the same Rust bridge builds
+as `librune_bridge.so`. `RuneBridge.pas` and `RuneErrors.pas` are shared
+by Delphi and Free Pascal. FPC supplies a JSON control tree directly; it does
+not compile FireMonkey forms or the Windows Atlas application. The FPC demo
+has its own interactive Rune window and a headless PNG test.
+
+Prerequisites: `rustup`, a C compiler and linker, Git, `pkg-config`,
+Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
+are `build-essential binutils git ca-certificates pkg-config fp-compiler
+fp-units-fcl`. The script installs pinned Rust 1.99.1 into the project's
+Linux cache when missing; it does not change the default toolchain or
+install system packages.
+
+From Linux (on this WSL workstation the project is under
+`/mnt/d/projects/externals/rune-fmx`):
+
+```bash
+bash build-linux.sh
+./build/linux-x64/rune-fpc-demo --gui
+```
+
+The build runs the locked Rust tests, builds the shared library and the FPC
+demo, and runs the notebook PNG plus a separate typed-input ABI smoke.
+`build/linux-x64/` contains the ELF, `.so`,
+`fpc-preview.png` and licenses. Keep the executable and library together.
+The executable can load the library beside itself without `LD_LIBRARY_PATH`;
+see [Loading the native bridge](#loading-the-native-bridge) for precedence. Run
+`./build/linux-x64/rune-fpc-demo --png /path/to/preview.png`
+to render to another location without a display.
+
+FPC applications using the raw bridge should bracket create, window calls
+and destroy on the owning thread with `EnterRuneFpcFloatScope` and
+`LeaveRuneFpcFloatScope` in a `try/finally`, as `RuneFpcDemo.lpr` does.
+This gives the native renderer the nontrapping floating-point mode it
+expects and restores the Pascal caller's previous exception mask afterward.
+
+`--gui` needs a running Wayland or X11 display (for a normal WSL graphical
+session, use WSLg). Headless rendering requires no display. The Windows FMX
+designer, Delphi-specific RTTI dispatch, and Win32 Autopilot are not part of
+the FPC demo. The packaged Linux binaries were built on Ubuntu 26.04 WSL2;
+the `.so` requires glibc 2.43. Rebuild on the intended older Linux distribution
+if distributing to one. The native Linux acceptance uses a private X11/Xvfb
+display; this does not verify a particular Wayland or WSLg compositor.
+
+To repeat acceptance with Python 3, Xvfb, xauth, X11 utilities, libX11 and
+libXtst installed:
+
+```bash
+python3 -B tests/acceptance/fpc_linux.py build/linux-x64/rune-fpc-demo --native
+```
+
+If choosing a display backend manually, use `RUNE_UNIX_BACKEND=x11` or
+`RUNE_UNIX_BACKEND=wayland`; leave it unset for automatic selection.
+
+`--output-dir DIR` overrides `build/linux-x64`. Set `RUNE_LINUX_CACHE` to
+override `target/linux` (for example to use a Linux-native filesystem
+instead of `/mnt/d`). Linux and Win64 build outputs are separate.
+
+## Delphi API documentation
+
+The public framework units have Delphi XML documentation comments. Generate
+the compiler's XML output from PowerShell:
+
+```powershell
+.\build-delphi-docs.ps1
+```
+
+This uses RAD Studio 23.0's Win64 compiler. Generated XML goes under
+`build\win64\docs` by default; `-OutputDir` can select a staged docs folder.
+The XML is not required to run the demo.
+
+`RuneBridge.pas` is the single Delphi entry point for the DLL bindings,
+including native window startup, close callbacks and `CheckRuneWindow`. If
+existing code uses `RuneWindowBridge`, replace it with `RuneBridge` in the
+`uses` list (or remove the old name if `RuneBridge` is already there). The DLL
+exports, signatures and status codes did not change.
+
+## Loading the native bridge
+
+By default, the Pascal unit does not import the Rune library at process startup.
+The first native call loads it. Consuming constants, querying the path, and
+calling `rune_host_destroy(nil)` do not load it. To select a trusted library
+before the first native call:
+
+```pascal
+uses RuneBridge;
+
+begin
+  LoadBridgeLib('D:\Program Files\Rune\rune_bridge.dll'); // returns 0 or raises
+  // Existing rune_host_create, rune_bridge_* and rune_host_destroy calls are unchanged.
+end;
+```
+
+On Linux/Free Pascal use an absolute path to `librune_bridge.so` instead.
+The search order on both platforms is:
+
+1. The absolute filename or directory passed to `LoadBridgeLib`.
+2. The absolute filename or directory in `RUNE_BRIDGE_LIB_PATH`.
+3. Absolute directories in the process `PATH`, in order.
+4. The actual executable's directory (portable demos).
+5. The Windows system directory or standard Linux shared-library directories
+   (`/usr/local/lib`, `/lib`, `/usr/lib`, `/lib64`, `/usr/lib64`, and the x86-64
+   multiarch directories on that architecture).
+
+Standard Windows extended drive/UNC paths are accepted; device namespaces
+are not. A missing or nonabsolute configured entry is skipped. An existing
+candidate that cannot be loaded or lacks even one required export is an
+error, not a reason to use another installation. The bridge search ignores the current
+directory and empty or relative PATH entries. On Windows dependencies are
+resolved with restricted OS search flags. Linux opens the selected absolute
+path with immediate resolution and leaves dependency lookup to the system
+loader (the Linux build targets glibc). Configure only trusted directories
+and native binaries.
+
+`RuneBridgeLoadedPath` reports the selected absolute filename. A subsequent
+explicit load of the same file is idempotent; selecting a different file
+fails without replacing it. The bridge remains loaded for the life of the
+process. Finish all application calls and workers before finalizing their
+Pascal owner. Initialization is synchronized; application calls and
+callbacks do not hold the loader lock. All 23 required exports must belong to the selected
+module. Matching export names does not authenticate a third-party binary or
+prove that it obeys the documented ABI.
+
+`EBridgeLoadError` exposes `Message` and `ErrorCode`. The
+`TryLoadRuneBridge(Path, ErrorText, ErrorCode)` overload reports the same
+failure without an exception. Common codes: 2 not found, 127 missing export,
+183 a different bridge is already initialized, 50 an unsupported operation.
+Windows reports the original loader code when available (for example 193
+for an invalid binary or architecture). Linux native-open failures use
+126 plus the loader's diagnostic.
+
+To preserve the former **static OS import** behavior, set the project-wide
+conditional define `RUNE_BRIDGE_STATIC` in Delphi (requires the DLL at process
+startup), or pass `-dRUNE_BRIDGE_STATIC` to FPC (and link with
+`-Fl<library-directory>` and a runtime lookup path if required).
+Rebuild the units when changing that define. In static mode `LoadBridgeLib()`
+is a no-op, a nonempty path is unsupported, and `RuneBridgeLoadedPath`
+is empty.
+
+See [native loader acceptance](tests/acceptance/dynamic_bridge/README.md) for
+compiled Windows and Linux regression tests for both binding modes.
+
+## Windows UI Automation
+
+The Win64 bridge exposes Rune controls to native Windows accessibility clients; it does not
+expose the hidden FMX designer window. To check the actual provider (not a headless snapshot),
+run `python -B tests/acceptance/uia_native.py build/win64/RuneGuiDemo.exe` on 64-bit Windows
+with .NET Framework 4.x/WPF. On a private desktop this uses the Microsoft UI Automation client
+to find and invoke the **Ещё** button and observe the resulting feature tabs. It is not a
+full Narrator or keyboard accessibility certification. Linux AT-SPI is not enabled by this change.
+
+## Autopilot acceptance
+
+With Delphi compiler MCP 23.0, Delphi Autopilot, and Windows x64 Python 3.11+
+with the Python `mcp` SDK, run the following from the project root after
+building the regular GUI. The first command builds the separate instrumented
+fixture in `target\autopilot`; the ordinary GUI has no Autopilot integration.
+Reports are under `target\autopilot\runs`.
+
+```powershell
+python -B tests/acceptance/autopilot/atlas.py --build
+python -B tests/acceptance/autopilot/gallery.py
+python -B tests/acceptance/atlas_image_modes.py build/win64/rune_bridge.dll
+python -B tests/acceptance/atlas_native_edges.py build/win64/RuneGuiDemo.exe
+python -B tests/acceptance/atlas_index_resize.py build/win64/RuneGuiDemo.exe
+python -B tests/acceptance/atlas_draft_transitions.py build/win64/RuneGuiDemo.exe
+python -B tests/acceptance/gallery_native.py build/win64/RuneGuiDemo.exe
+```
+
+The two Autopilot scenarios cover the interactive atlas and the Controls tab: keyboard tab navigation, all three scrolling areas, Unicode input, image and progress changes, and preserving the atlas draft behind the gallery. The independent probes check image fit/alpha and exercise the uninstrumented production executable on an isolated desktop, including its Windows dialogs. None moves the real desktop pointer.
+
+## Typed errors in Delphi
+
+Use `RuneErrors` to catch the shared `ERuneError` base, or a more specific
+class. The native C ABI still returns the same integer codes.
+
+| Delphi class | Scope |
+| --- | --- |
+| `ERuneBridgeError` | Native status; carries `Operation` and `Status`. |
+| `ERuneBridgeInputError`, `ERuneBridgeIOError`, `ERuneBridgeBufferError` | Input, I/O, and output-buffer status respectively. |
+| `ERuneWindowError` | Failure reported by the native window run. |
+| `ERuneProtocolError`, `ERuneSerializationError` | Inconsistent bridge response and failed FMX serialization respectively. |
+| `ERuneDispatchError` | Callback or routing failure with control, event, and cause. An underlying bridge operation and status are kept when present. |
+
+Do not propagate Delphi exceptions across the DLL's C callback boundary. The
+trampoline captures a failure; the Delphi owner calls `CheckCallbackError`
+after returning from the bridge to surface it in Delphi.
+
+## Robustness tests
+
+Run the Rust tests, both Win64 demo builds, and the Delphi bridge robustness
+runner in one pass:
+
+```powershell
+.\build-win64.ps1 -Gui -Robustness
+```
+
+The seeded tests are bounded and reproducible. To use a nondefault Delphi
+seed, pass `-RobustnessSeed` with an unsigned decimal number or a single-quoted
+Delphi hexadecimal literal (for example `-RobustnessSeed '$6C1D2026'`).
+The Delphi runner prints its seed and case count. Rust's seeded tests run
+as part of the ordinary locked Cargo test suite in `src/bridge_properties.rs`;
+see [the Rust audit](tests/RUST-AUDIT.md) for seeds and boundaries. These tests are regression
+coverage, not a proof of safety for arbitrary memory addresses passed to a C ABI.
+
+On Win64, the robustness run also exports geometry from a real hidden RAD
+Studio FMX form and compares it against Rune at multiple viewport sizes and
+with a dock hidden. This checks the layout arithmetic against FMX; the
+independent native probe above tests the rendered results and real hit targets.
+
+## Independent acceptance checks
+
+With Windows x64 Python 3, run the standard-library-only probe against the
+built DLL:
+
+```powershell
+py -3-64 tests\acceptance\visual_probe.py build\win64\rune_bridge.dll --demo-exe build\win64\RuneHeadlessDemo.exe --out target\review-results\candidate
+```
+
+The probe decodes the rendered PNG pixels. It checks that actual glyphs
+change for a text edit, Cyrillic reaches the renderer, stale revisions do
+not overwrite text, queued mutations are visible, and nested scroll children
+are clipped. With `--demo-exe`, it also runs both console modes and compares
+the rendered Cyrillic words to independent Unicode references.
+
+## Source layout
+
+- `src/`: Rust C ABI, command worker, control tree, edit/list state, and
+  offscreen Rune renderer.
+- `delphi/`: `RuneBridge.pas` (DLL bindings and native window),
+  `FmxToRuneJson.pas` (FMX snapshots), `RuneEventDispatch.pas` (routing),
+  `RuneIdentity.pas` (control IDs), `RuneErrors.pas` (typed exceptions),
+  and the four control-specific units listed under [Extended controls](#extended-controls-ещё).
+- `delphi/demo/`: flat directory of both demo projects, Delphi units, FMX
+  Designer forms, and original sample assets. `RuneHeadlessDemo.dpr` renders
+  both offscreen examples; `RuneGuiDemo.dpr` opens Field Atlas, Controls,
+  Layout and the four extended pages. No reusable bridge modules live here.
+- `tests/acceptance/`: Delphi Atlas/bridge tests and the independent GUI/Autopilot fixtures.
+- `build-win64.ps1`: build, staging and smoke tests.
+- `licenses/`: Rune and Rune SVG notices, and the bundled Inter font notice.
+- `.backup/rune_fmx_bridge_win64.zip`: unmodified starting prototype.
+
+## What the bridge does
+
+- A snapshot includes form geometry; labels, buttons, edits, rectangles, images, checkboxes and horizontal progress;
+  horizontal, vertical and two-axis scroll containers; and list rows with
+  keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls-ещё)
+  adds typed inputs, data and navigation, overlays, events and graphics.
+  Unmapped FMX controls may become generic layout nodes, not working widgets. Internal presentation controls are not exported.
+- Named controls use exact, unique IDs; names that differ only by case are
+  rejected. An unnamed root uses `@`; unnamed children use logical paths such
+  as `@/0/1`. Re-export the tree after structural edits. Give controls and list
+  rows explicit names/keys when an ID must survive reordering.
+- Commands complete in queue order. `rune_bridge_edit_input` applies local
+  text and emits `change`; `rune_bridge_patch_edit` applies a Delphi-side
+  revision and ignores stale echoes, unless explicitly forced.
+  `rune_bridge_get_edit` reads the current JSON state: first query for the
+  required UTF-8 byte count including the terminating NUL, then pass a caller
+  buffer of that size. A too-small buffer is not modified. A tree reload
+  resets edit state. Caret indices count Unicode scalar values, not UTF-16
+  code units; the first character is index zero.
+- `rune_bridge_patch_list_items` replaces the rows of one list; the first
+  selected flag defines the primary selection. `rune_bridge_select_item`
+  selects one row and emits `select {index, key, text}`. Both this index and
+  wire `selected_index` count zero-based positions in the **current `items`
+  array**, not positions in the authored FMX list. Use `-1` for no primary
+  selection; if omitted in raw JSON, the first flagged row is primary. FMX
+  omits explicitly hidden rows. For example, with source rows
+  `[shown A, hidden B, shown C]`, choosing C emits index `1`, while its
+  FMX `ItemIndex` is `2`. Resolve the **key** with
+  `FindRuneListItemIndex(List, Key)` and ignore an unknown/hidden key;
+  never assign the callback index directly to `ItemIndex`. Domains that
+  supply their own rows via a patch should map their own stable keys.
+  `rune_bridge_press` emits `press` on an available control.
+- The Delphi dispatcher tries a registered handler first, then a public or
+  published instance procedure named `<control>_<event>` with extended RTTI
+  and either no arguments or a `string` payload (value or `const`, not `var`
+  or `out`), then the control's `OnClick` for `press`.
+  Callbacks are synchronous on the calling thread, after the mutation and
+  outside the worker lock. Invoke FMX-facing commands from the owning
+  thread and check `CheckCallbackError` on return. Callback strings are valid
+  only during the call. Keep the dispatcher alive until after host teardown,
+  and never destroy the host while a call or callback is in flight.
+
+A tree can hold at most 8,388,608 decoded image pixels across all image controls. A static FMX `TImage` can carry a bounded PNG as `image_png_hex` in a snapshot. Later `rune_bridge_set_image_png` accepts borrowed binary PNG data and only publishes successfully decoded pixels. `rune_bridge_validate_png` uses that decoder without publishing. `rune_bridge_set_value` updates a checkbox (0/1) or progress (0..1). Native checkbox input emits `change` with `checked`. `rune_bridge_run_window_checked` lets Delphi veto window closure.
+
+`rune_bridge_patch_visibility` accepts an array such as `[{"name":"AtlasPage","visible":false},{"name":"ControlsPage","visible":true}]`. It checks every name before applying up to 256 unique flags as one transaction, without callbacks or resetting the tree. Fixed snapshots keep their rendered coordinates. In an opted-in FMX window, hiding a space-reserving dock releases its space and showing it restores the live layout. A visibility patch does not change headless geometry; hidden descendants cannot receive user input but retain their data and edit revisions.
+
+See `RuneBridge.pas` for the ABI and status constants. In particular,
+`0` means applied, `1` means no callback was registered, and `2` means a
+stale edit was ignored; negative values are failures.
+
+## Scope
+
+This bridge implements a subset of FireMonkey, not a replacement for the
+FireMonkey renderer. The snapshot uses the already resolved FMX coordinates;
+changing PNG size does not run FMX alignment again. Labels and `TEdit` are
+single-line; `TMemo` is multiline. Text uses bundled Inter, with no promise
+of glyph coverage for every script. Offscreen PNGs are static: they do not
+simulate focus, an open transient popup, an edit caret, or a playing timeline.
+The GUI uses native Rune input. The bridge does not reproduce FMX gradients,
+styles or animations. Native
+Rune supports one window event-loop lifetime per process in this integration;
+restart the demo to open another window after closing it.
+
+## Independent renderer comparison (Win64)
+
+Open any of the three RuneCompare EXEs directly for an interactive stress
+test. All stress applications default to Auto (hardware GPU preferred;
+CPU fallback), including when no renderer flag is given. Click Start load (or launch with --load) to cycle 1, 4, 40 and 400
+changed controls continuously using the same Step operation. The title shows
+the actual backend, load/idle, completed FPS (FMX painted, Rune drawn), and
+p95 interval between completed frames over the trailing second. Neither
+quantity is monitor scanout or GPU execution time. Stop load returns to
+idle without deliberately repainting. The explicit --trace ABS_NEW.csv
+mode retains the original externally paced measurement scene without the
+interactive meter or timer. --profile tiles selects the equal-area variant.
+
+All nine Windows demo EXEs except the CPU-only headless preview accept
+--cpu / --gpu / --auto for their window renderer. Rune CPU uses CpuPainter;
+GPU starts on the GPU path directly (no CpuPainter fallback; an available
+software GPU may still be selected), Auto opens on CPU and hands over to
+a hardware adapter when available. FMX CPU selects GDI+; GPU enables
+hardware Direct2D with the framework's own fallback, Auto uses FMX's
+platform policy. Actual backend determines whether a result is hardware
+GPU. The two stress modes can be combined explicitly, for example
+RuneRenderStress.exe --fmx --gpu or RuneRenderStress.exe --rune --auto.
+PNG export and private-font headless verification are unaffected.
+
+The old virtualized RuneRenderStress remains a functional renderer-switch
+and virtualization stand. The separate comparison is built with
+`build-rune-compare-win64.ps1`. Its three independent executables
+(`RuneCompareFmx.exe`, `RuneCompareBridge.exe`, `RuneCompareNative.exe`)
+live next to the existing demos. The bridge program uses the single
+rune_bridge.dll with opt-in tracing; pure Rune still links Rune directly.
+The private Inter file is shared by the comparison programs. The labels and solid-tiles profiles have equal visible work,
+real application events and causal markers; the driver reports paint/encoded
+stages separately from physical presentation. See
+`benchmarks/rune-compare/README.md`, `HARNESS.md` and the local
+`build/rune-compare/RESULTS-RU.md`. The latter contains diagnostic measured
+latencies, not a physical FPS ranking under a clear desktop.
+
+## Scrollbar chrome
+The bridge projects list and scroll controls using actual Rune scroll viewports
+and visible Rune Kit tracks, arrow buttons and draggable thumbs. The authored
+viewport geometry and key remain unchanged; only overflowing axes receive bars.
+The two-axis controls reserve the corner between tracks. A disabled viewport or a
+viewport under a disabled parent is drawn but cannot be scrolled with user
+input. Its position is retained for re-enabling. Overlay chrome remains
+visible even with the platform's auto-hide preference; wheel, thumb drag, page
+clicks, keyboard navigation and retained offsets use the same underlying
+viewport. Headless PNG export is a static content preview.
+
+## Independent animation stress (Win64)
+
+The three standalone demos use the same 960 x 600 DIP scene with 400 visible
+rectangles and the same linear 20-DIP displacement and 1.0 to 0.35 opacity
+range, alternating forward/reverse legs of one second nominal duration.
+Use `--grid N` (20 through 160, default 20), which renders N² visible
+rectangles; `--count M` selects 1 through N² active objects (defaults to all).
+For the baseline grid this reproduces 4, 40 or 400 animated controls. The
+remaining controls are stationary. All three applications also offer matching
+Grid−/Grid+ presets (20, 40, 80, 160) and 1% / 10% / 100% buttons while
+stopped; fixed `--trace` runs lock configuration. The geometry scales within
+the same physical client viewport, rather than adding offscreen controls. `--cpu`, `--gpu`, and `--auto` choose
+renderer policy; Auto prefers hardware GPU. Use Start/Stop or `--load`.
+The title reports actual backend and measured completed frame cadence.
+
+* RuneAnimationFmx: real FMX rectangles and TFloatAnimation; no Rune library.
+* RuneAnimationBridge: Delphi owns the state and submits real TRuneAnimation
+  commands to the ordinary rune_bridge.dll, not per-frame JSON patches.
+* RuneAnimationNative: native Rune retained live properties, no bridge or Delphi.
+
+Build with `build-rune-animation-win64.ps1`. Reproducible timing and
+independent image checks: `benchmarks/rune-animation/run_animation.py`.
+CPU and GPU runs remain separate; submit latency, stable active-leg frame
+intervals, resource use and visual motion/opacity are recorded separately.
+Rune encoded and FMX painted are named completion stages; neither is physical
+display presentation or input-to-photon latency.
+
+Managed bridge animations do not publish invisible samples or re-arm frame wakes
+while their native window is hidden or covered/minimized. Monotonic time is
+retained; on reveal the first sample catches up to the correct phase. Ordinary
+application messages and explicitly authored state changes remain serviceable.
+Visible disabled elements still render and may explicitly animate under owner control,
+but do not accept user input. Drop finalization rechecks both source and target.
+Managed owner animation lookup uses a validated structural index, invalidated on
+tree changes, without changing user input lookup semantics.
+
+## Private RuSignsFont specimens (Win64)
+
+Build the current ordinary bridge first, then run
+`build-ru-signs-win64.ps1`. Launch `RuneSignsFmx.exe` (pure FireMonkey)
+`RuneSignsBridge.exe` (Delphi state and genuine Rune text), or
+`RuneSignsNative.exe` (direct Rune; no DLL or Delphi).
+All resolve `ru-signs-font/RuSignsFont-Regular.ttf` and the compact
+`signs-catalog.json` relative to the executable. No system font installation
+or embedded glyph images are required. The actual font family is
+`RuSignsFont Hybrid`; all paths verify the exact bytes against the catalog. UI text uses the same pinned Inter family (the matching Inter-Regular.ttf is bundled for FMX and native).
+
+The applications share the same light layout, input and filter, plus/minus size controls, paired GSUB and PUA previews and paired gallery cards. The title reports completed-frame FPS and a cumulative count (zero cadence at idle).
+The applications show the 332 mapped sign codes and direct PUA codepoints,
+with number validation, literal code-to-GSUB ligatures, filtering and
+size/layout controls. The verified source fixture and tests are under
+`tests/ru-signs-font`. Positive and negative ligature tests and color
+witnesses are backend-specific; they do not imply that every renderer
+supports every font color table or that color pixels are identical between
+different rasterizers. Use `--font` / `--catalog` for explicitly selected
+matching assets when supported by the respective CLI.
+The pinned TTF contains COLR v0/CPAL, SVG and 332 `liga` mappings.
+FMX can select an explicit process-private DirectWrite collection if the same
+family exists in the system collection; the Rune registration API instead
+rejects a conflicting installed family or changed bytes, rather than silently
+replacing the normal UI font. Register new faces before the first native or
+headless renderer; identical repeat bytes are idempotent. Static linkage
+requires the matching current full bridge DLL. `rune_bridge_patch_fill` applies
+validated batches of up to 256 named rectangle colors atomically, distinct
+from geometry/layout work.
+`rune_bridge_patch_layout_v1` is an optional C ABI extension for atomic in-place layout updates. It accepts a UTF-8 JSON array of named existing nodes with optional `x`, `y`, `w`, `h`, `font_size` and display-label `text`. The whole batch is validated before publication (up to 32,768 entries, 16 MiB), unchanged values are a no-op, duplicate names are rejected and no edit/history epoch is reset. It does not create, remove, reorder or rename nodes. Use `RuneBridgeSupportsLayout` to test dynamic availability. The Signs Bridge demo uses one such batch for glyph/preview geometry and its size label, so zoom no longer remounts the entire form or triggers Rune's default presence fade. Scroll offsets, input buffers and identities of still-present nodes are retained; offsets may be clamped if the new content is shorter. If a node or an ancestor is projected to zero width/height, Rune can unmount that visual subtree; scroll offsets are restored on its next actual mount rather than resetting the entire tree. Older DLLs retain the existing ABI, but the updated Signs demo requires the matching extension.
+
+The optional scroll `layout_children: flow` places direct content children in rows responsive to the viewport width; this is a one-level opt-in, not nested/general FMX FlowLayout support. Fixed layouts keep their original behavior.
+Authored `kind: "button"` nodes accept optional `button_feedback: false` to omit the hover and pressed brightness effects. The default is `true` (the established visual feedback); the flag does not change hit testing, cursor, focus ring, accessibility role, Enter/Space activation or pointer event subscriptions. It is not a disabled-state flag. The RuSigns Bridge catalog uses it on sign cards only, matching the native gallery; the +/− toolbar buttons retain normal hover feedback. The physical-pointer regression can be run with `python tests/acceptance/gui_ru_signs_hover_visible.py --bin build/win64 --out <new-directory> --operator-approved --cross-repeats 5` when the operator allows temporary cursor movement. It checks actual Drawn counters with ordinary-button hover as a positive control, rather than assuming a private posted mouse event reaches native hover.
+
+### Windows Delphi application manifests
+
+All Delphi application projects (including probes and stress demos) use RAD Studio's auto-generated `default_app.manifest`, Common Controls v6 runtime themes and `PerMonitorV2` DPI awareness on Windows. Project builds link `RT_MANIFEST` resource 1; the Win64 packaging scripts build the `.dproj` with MSBuild and verify the actual executable resource. Direct compiler-only FPC/Delphi probes without the project define remain supported but are not the packaged manifest-enabled executables. Benchmark comparisons must use the same physical client dimensions, window DPI context and backend.

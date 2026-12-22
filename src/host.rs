@@ -1,0 +1,810 @@
+#[path = "animation_index.rs"]
+mod animation_index;
+
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::ffi::{c_void, CString};
+use std::sync::{mpsc::sync_channel, Arc, Condvar, Mutex};
+use std::thread::{Builder, JoinHandle};
+#[cfg(any(windows, target_os = "linux"))]
+use std::{
+    rc::{Rc, Weak},
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use crate::{Code, EventCallback, UiNode, BAD_ARGUMENT, HOST_ERROR, NO_CALLBACK, UNKNOWN_CONTROL};
+#[cfg(any(windows, target_os = "linux"))]
+use crate::{OUT_OF_RANGE, STALE};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ViewStamp {
+    generation: u64,
+    pub(crate) epoch: u64,
+    pub(crate) geometry_revision: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub(crate) tree: Option<UiNode>,
+    animation_index: Option<animation_index::AnimationIndex>,
+    image_area: u64,
+    pub(crate) overlays: crate::overlay_model::Sessions,
+    stamp: ViewStamp,
+}
+
+impl State {
+    pub(crate) fn node(&mut self, name: &str, interactive: bool) -> Result<&mut UiNode, Code> {
+        self.tree
+            .as_mut()
+            .and_then(|root| root.find(name, interactive))
+            .ok_or(UNKNOWN_CONTROL)
+    }
+
+    pub(crate) fn replace_tree(&mut self, tree: UiNode) {
+        self.image_area = tree.image_area();
+        self.overlays = Default::default();
+        self.tree = Some(tree);
+        self.animation_index = None;
+        self.stamp.epoch = self.stamp.epoch.wrapping_add(1);
+    }
+
+    pub(crate) fn set_image(
+        &mut self,
+        name: &str,
+        raster: Option<crate::image::Raster>,
+    ) -> Result<(), Code> {
+        let prior_area = self.image_area;
+        let node = self.node(name, false)?;
+        if node.kind != "image" {
+            return Err(UNKNOWN_CONTROL);
+        }
+        let area = prior_area - node.raster.as_ref().map_or(0, crate::image::Raster::area)
+            + raster.as_ref().map_or(0, crate::image::Raster::area);
+        if area > crate::image::MAX_TREE_PIXELS {
+            return Err(crate::OUT_OF_RANGE);
+        }
+        node.raster = raster;
+        self.image_area = area;
+        Ok(())
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn check_epoch(&self, stamp: ViewStamp) -> Result<(), Code> {
+        if stamp.epoch != self.stamp.epoch {
+            return Err(STALE);
+        }
+        Ok(())
+    }
+
+    /// Mark a validated layout mutation; this deliberately keeps node identity and edit/scroll history.
+    pub(crate) fn invalidate_geometry(&mut self) {
+        self.stamp.geometry_revision = self.stamp.geometry_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn apply_nav(
+        &mut self,
+        name: &str,
+        interactive: bool,
+        action: &crate::data_nav::Action,
+    ) -> Result<(), Code> {
+        let n = self.node(name, interactive)?;
+        let changes_geometry = action.changes_geometry(n);
+        action.apply(n)?;
+        if changes_geometry {
+            self.invalidate_geometry();
+        }
+        Ok(())
+    }
+
+    fn mutate<T>(
+        &mut self,
+        geometry_may_change: bool,
+        f: impl FnOnce(&mut Self) -> Result<T, Code>,
+    ) -> Result<T, Code> {
+        self.mutate_if(geometry_may_change, |s| f(s).map(|value| (value, true)))
+    }
+
+    fn mutate_if<T>(
+        &mut self,
+        geometry_may_change: bool,
+        f: impl FnOnce(&mut Self) -> Result<(T, bool), Code>,
+    ) -> Result<T, Code> {
+        let (value, changed) = f(self)?;
+        if changed {
+            if geometry_may_change {
+                self.invalidate_geometry();
+            }
+            self.overlays.prune(self.tree.as_ref());
+            self.stamp.generation = self.stamp.generation.wrapping_add(1);
+        }
+        Ok(value)
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut State) + Send>;
+
+#[derive(Default)]
+struct Pending {
+    jobs: VecDeque<Job>,
+    closed: bool,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+type WindowWaker = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Default)]
+struct Queue {
+    pending: Mutex<Pending>,
+    ready: Condvar,
+    #[cfg(any(windows, target_os = "linux"))]
+    wake_window: Mutex<Option<WindowWaker>>,
+    #[cfg(any(windows, target_os = "linux"))]
+    window_active: AtomicBool,
+}
+
+impl Queue {
+    fn push(&self, job: Job) -> Result<(), Code> {
+        let mut pending = self.pending.lock().map_err(|_| HOST_ERROR)?;
+        if pending.closed {
+            return Err(HOST_ERROR);
+        }
+        pending.jobs.push_back(job);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    fn next(&self) -> Option<Job> {
+        let pending = self.pending.lock().ok()?;
+        let mut pending = self
+            .ready
+            .wait_while(pending, |p| !p.closed && p.jobs.is_empty())
+            .ok()?;
+        pending.jobs.pop_front()
+    }
+
+    fn close(&self, cancel: bool) {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        pending.closed = true;
+        if cancel {
+            pending.jobs.clear();
+        }
+        self.ready.notify_all();
+    }
+
+    fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut State) -> Result<T, Code> + Send + 'static,
+    ) -> Result<T, Code> {
+        let (tx, rx) = sync_channel(1);
+        self.push(Box::new(move |s| {
+            let _ = tx.send(f(s));
+        }))?;
+        rx.recv().map_err(|_| HOST_ERROR)?
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn wake_ui(&self) {
+        let waker = self.wake_window.lock().ok().and_then(|slot| slot.clone());
+        if let Some(wake) = waker {
+            // No state or request lock on the GUI wake path. A stale/panicking platform
+            // waker must not kill the state worker.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wake()));
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn swap_waker(&self, waker: Option<WindowWaker>) -> Result<(), Code> {
+        // Drop the replaced platform handle outside the lock.
+        let old = std::mem::replace(
+            &mut *self.wake_window.lock().map_err(|_| HOST_ERROR)?,
+            waker,
+        );
+        drop(old);
+        Ok(())
+    }
+}
+
+thread_local! {
+    static CALLBACK_ACTIVE: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn in_callback() -> bool {
+    CALLBACK_ACTIVE.with(Cell::get)
+}
+
+struct CallbackGuard(bool);
+
+impl CallbackGuard {
+    fn enter() -> Self {
+        Self(CALLBACK_ACTIVE.with(|flag| flag.replace(true)))
+    }
+}
+
+impl Drop for CallbackGuard {
+    fn drop(&mut self) {
+        CALLBACK_ACTIVE.with(|flag| flag.set(self.0));
+    }
+}
+
+/// Mark every synchronous foreign callback consistently, including close queries.
+/// Callers still must not unwind across the C ABI.
+pub(crate) fn with_callback<T>(f: impl FnOnce() -> T) -> T {
+    let _callback = CallbackGuard::enter();
+    f()
+}
+
+#[derive(Clone, Copy)]
+struct EventTarget {
+    callback: Option<EventCallback>,
+    user_addr: usize,
+}
+
+impl EventTarget {
+    fn emit(self, name: &str, kind: &str, payload: &str) -> Result<(), Code> {
+        let cb = self.callback.ok_or(NO_CALLBACK)?;
+        let name = CString::new(name).map_err(|_| BAD_ARGUMENT)?;
+        let kind = CString::new(kind).map_err(|_| BAD_ARGUMENT)?;
+        let payload = CString::new(payload).map_err(|_| BAD_ARGUMENT)?;
+        // No worker lock is held here. User callbacks may synchronously apply a reply.
+        with_callback(|| {
+            cb(
+                self.user_addr as *mut c_void,
+                name.as_ptr(),
+                kind.as_ptr(),
+                payload.as_ptr(),
+            );
+        });
+        Ok(())
+    }
+}
+
+/// Opaque to the C ABI. Destroy only when no call, callback or window is in flight.
+pub struct RuneHost {
+    queue: Arc<Queue>,
+    worker: Option<JoinHandle<()>>,
+    events: EventTarget,
+}
+
+impl RuneHost {
+    pub(crate) fn start(
+        callback: Option<EventCallback>,
+        user_data: *mut c_void,
+    ) -> std::io::Result<Self> {
+        let queue = Arc::new(Queue::default());
+        let worker_queue = queue.clone();
+        let worker = Builder::new()
+            .name("rune-fmx-state".into())
+            .spawn(move || {
+                // If a renderer ever panics, drop pending senders so no FFI caller can hang.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut state = State::default();
+                    while let Some(job) = worker_queue.next() {
+                        #[cfg(any(windows, target_os = "linux"))]
+                        let before = state.stamp;
+                        job(&mut state);
+                        #[cfg(any(windows, target_os = "linux"))]
+                        if state.stamp != before {
+                            worker_queue.wake_ui();
+                        }
+                    }
+                }));
+                worker_queue.close(true);
+                // After a terminal worker error, an idle GUI must observe the
+                // closed queue too. Wake only after pending senders are dropped
+                // and all queue locks have been released.
+                #[cfg(any(windows, target_os = "linux"))]
+                worker_queue.wake_ui();
+            })?;
+        Ok(Self {
+            queue,
+            worker: Some(worker),
+            events: EventTarget {
+                callback,
+                user_addr: user_data as usize,
+            },
+        })
+    }
+
+    pub(crate) fn emit(&self, name: &str, kind: &str, payload: &str) -> Result<(), Code> {
+        self.events.emit(name, kind, payload)
+    }
+
+    pub(crate) fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut State) -> Result<T, Code> + Send + 'static,
+    ) -> Result<T, Code> {
+        self.queue.run(f)
+    }
+
+    pub(crate) fn change<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut State) -> Result<T, Code> + Send + 'static,
+    ) -> Result<T, Code> {
+        // Unclassified internal changes are conservative: they can edit any UiNode field.
+        self.queue.run(move |s| s.mutate(true, f))
+    }
+
+    /// The caller changes only content/interaction, not topology, visibility, or FMX layout.
+    /// Typed data navigation may invalidate geometry itself after applying a valid action.
+    pub(crate) fn change_content<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut State) -> Result<T, Code> + Send + 'static,
+    ) -> Result<T, Code> {
+        self.queue.run(move |s| s.mutate(false, f))
+    }
+
+    /// The caller validates and reports whether an assignment actually changed
+    /// the model. Idempotent operations do not invalidate or wake the window.
+    pub(crate) fn change_if(
+        &self,
+        geometry_may_change: bool,
+        f: impl FnOnce(&mut State) -> Result<bool, Code> + Send + 'static,
+    ) -> Result<(), Code> {
+        self.queue.run(move |s| {
+            s.mutate_if(geometry_may_change, |s| f(s).map(|changed| ((), changed)))
+        })
+    }
+
+    pub(crate) fn window_active(&self) -> bool {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.queue.window_active.load(Ordering::Acquire)
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            false
+        }
+    }
+}
+
+impl Drop for RuneHost {
+    fn drop(&mut self) {
+        self.queue.close(false);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(all(test, any(windows, target_os = "linux")))]
+pub(crate) static WINDOW_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(any(windows, target_os = "linux"))]
+struct GuiEndpoint {
+    queue: Arc<Queue>,
+    events: EventTarget,
+}
+
+/// An owned handle to the running GUI's state endpoint. It is intentionally not Send.
+/// Rune may store it in its static view state; access expires when the host call returns.
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Clone)]
+pub(crate) struct GuiClient(Weak<GuiEndpoint>);
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) struct WindowScope(Rc<GuiEndpoint>);
+
+#[cfg(any(windows, target_os = "linux"))]
+impl RuneHost {
+    pub(crate) fn open_gui(&self) -> Result<WindowScope, Code> {
+        if in_callback() {
+            return Err(HOST_ERROR);
+        }
+        // Check before claiming the global guard: no shell or Rune runtime is created
+        // for an incomplete host or invalid setup.
+        self.run(|s| s.tree.as_ref().map(|_| ()).ok_or(UNKNOWN_CONTROL))?;
+        WINDOW_ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| HOST_ERROR)?;
+        self.queue.window_active.store(true, Ordering::Release);
+        Ok(WindowScope(Rc::new(GuiEndpoint {
+            queue: self.queue.clone(),
+            events: self.events,
+        })))
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl WindowScope {
+    pub(crate) fn client(&self) -> GuiClient {
+        GuiClient(Rc::downgrade(&self.0))
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl Drop for WindowScope {
+    fn drop(&mut self) {
+        let _ = self.0.queue.swap_waker(None);
+        self.0.queue.window_active.store(false, Ordering::Release);
+        WINDOW_ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) struct ViewSnapshot {
+    pub(crate) stamp: ViewStamp,
+    pub(crate) tree: UiNode,
+    pub(crate) overlays: crate::overlay_model::Sessions,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Clone, Copy)]
+pub(crate) enum PointerEventKind {
+    Move,
+    Enter,
+    Leave,
+    Down,
+    End,
+    FilesDrop,
+    Shortcut,
+    DragStart,
+    DragEnd,
+    DragEnter,
+    DragLeave,
+    Drop,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl PointerEventKind {
+    fn wire_name(self) -> &'static str {
+        match self {
+            Self::FilesDrop => "file_drop",
+            Self::Shortcut => "shortcut",
+            Self::Move => "pointer_move",
+            Self::Enter => "pointer_enter",
+            Self::Leave => "pointer_leave",
+            Self::Down => "pointer_down",
+            Self::End => "pointer_end",
+            Self::DragStart => "drag_start",
+            Self::DragEnd => "drag_end",
+            Self::DragEnter => "drag_enter",
+            Self::DragLeave => "drag_leave",
+            Self::Drop => "drop",
+        }
+    }
+
+    fn accepts(self, target: &UiNode) -> bool {
+        match self {
+            Self::FilesDrop => target.event_graphics.as_ref().is_some_and(|o| o.file_drop),
+            Self::Shortcut => target
+                .event_graphics
+                .as_ref()
+                .is_some_and(|o| !o.chords.is_empty()),
+            Self::Move | Self::Enter | Self::Leave => target.track_pointer,
+            Self::Down | Self::End => target.track_pointer || target.drag_group.is_some(),
+            Self::DragStart | Self::DragEnd => target.drag_group.is_some(),
+            Self::DragEnter | Self::DragLeave | Self::Drop => target.drop_group.is_some(),
+        }
+    }
+
+    fn cleanup(self) -> bool {
+        // A terminal message can follow a hide or disable in the same epoch.
+        matches!(
+            self,
+            Self::Leave | Self::End | Self::DragEnd | Self::DragLeave
+        )
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl GuiClient {
+    pub(crate) fn input_change(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        token: u64,
+        data: serde_json::Value,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let changed = endpoint.queue.run(move |s| {
+            s.check_epoch(stamp)?;
+            let n = s.node(&name, true)?;
+            if token != n.input_token {
+                return Err(STALE);
+            }
+            let prior = n.input.as_ref().ok_or(UNKNOWN_CONTROL)?.value();
+            let next = n.patch_input(&data, true)?;
+            // Rune emits a final slider/HSV sample on release. This is not a second
+            // model change. Keep the generation, undo stack and Delphi callback quiet.
+            if prior == next {
+                Ok(None)
+            } else {
+                s.mutate(false, |_| Ok(Some((name, next.to_string()))))
+            }
+        })?;
+        match changed {
+            Some((name, payload)) => endpoint.events.emit(&name, "change", &payload),
+            None => Ok(()),
+        }
+    }
+    /// Render-only endpoint: no queue, event callback, operating-system window or timer.
+    pub(crate) fn render_only() -> Self {
+        Self(Weak::new())
+    }
+
+    pub(crate) fn data_nav(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        action: crate::data_nav::Action,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let target = name.clone();
+        let event = action.event();
+        let payload = serde_json::to_string(&action).map_err(|_| HOST_ERROR)?;
+        endpoint.queue.run(move |s| {
+            s.check_epoch(stamp)?;
+            if matches!(action, crate::data_nav::Action::EditCells { .. }) {
+                // A void C callback cannot report acceptance. Never publish optimistic data:
+                // the application must explicitly acknowledge via rune_bridge_data_nav.
+                action.check_proposal(s.node(&target, true)?)
+            } else {
+                s.mutate(false, |s| s.apply_nav(&target, true, &action))
+            }
+        })?;
+        endpoint.events.emit(&name, event, &payload)
+    }
+    pub(crate) fn show_user_overlay(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        point: Option<[f32; 2]>,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let id = name.clone();
+        let changed = endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                s.show_overlay(&id, true, point)
+            })
+        })?;
+        if changed {
+            endpoint.events.emit(&name, "overlay_open", "{}")?;
+        }
+        Ok(())
+    }
+    pub(crate) fn finish_overlay(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        serial: u64,
+        action: Option<&str>,
+        reason: &'static str,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let id = name.clone();
+        let action = action.map(str::to_owned);
+        let payload = endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                let spec = s.node(&id, true)?.overlay.as_ref().ok_or(UNKNOWN_CONTROL)?;
+                let kind = spec.kind;
+                if action
+                    .as_ref()
+                    .is_some_and(|a| !spec.actions.iter().any(|item| &item.id == a))
+                {
+                    return Err(UNKNOWN_CONTROL);
+                }
+                s.overlays.close(&id, kind, Some(serial))?;
+                Ok(action.map_or_else(
+                    || ("overlay_close", serde_json::json!({"reason":reason})),
+                    |a| ("overlay_action", serde_json::json!({"id":a})),
+                ))
+            })
+        })?;
+        endpoint
+            .events
+            .emit(&name, payload.0, &payload.1.to_string())
+    }
+
+    pub(crate) fn pointer_event(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        kind: PointerEventKind,
+        payload: &str,
+    ) -> Result<(), Code> {
+        self.checked_pointer(stamp, name, kind, payload, None)
+    }
+
+    /// Check both ends of a live internal transfer on the authoritative host queue.
+    /// The rendered snapshot can predate an owner disabling, hiding, or switching the source page.
+    pub(crate) fn transfer_event(
+        &self, stamp: ViewStamp, target: &str, kind: PointerEventKind, payload: &str,
+        source: Arc<str>, group: Arc<str>,
+    ) -> Result<(), Code> {
+        self.checked_pointer(stamp, target, kind, payload, Some((source, group)))
+    }
+
+    fn checked_pointer(
+        &self, stamp: ViewStamp, name: &str, kind: PointerEventKind, payload: &str,
+        transfer: Option<(Arc<str>, Arc<str>)>,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let name = endpoint.queue.run(move |s| {
+            s.check_epoch(stamp)?;
+            if matches!(kind, PointerEventKind::DragEnter | PointerEventKind::Drop) {
+                let (source, group) = transfer.as_ref().ok_or(UNKNOWN_CONTROL)?;
+                if s.node(source, true)?.drag_group.as_deref() != Some(group.as_ref())
+                    || s.node(&name, true)?.drop_group.as_deref() != Some(group.as_ref()) {
+                    return Err(UNKNOWN_CONTROL);
+                }
+            }
+            let target = s.node(&name, !kind.cleanup())?;
+            if !kind.accepts(target) {
+                return Err(UNKNOWN_CONTROL);
+            }
+            Ok(name)
+        })?;
+        endpoint.events.emit(&name, kind.wire_name(), payload)
+    }
+
+    pub(crate) fn snapshot(&self, since: Option<ViewStamp>) -> Result<Option<ViewSnapshot>, Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        endpoint.queue.run(move |s| {
+            if Some(s.stamp) == since {
+                return Ok(None);
+            }
+            Ok(Some(ViewSnapshot {
+                stamp: s.stamp,
+                overlays: s.overlays.clone(),
+                tree: s.tree.as_ref().ok_or(UNKNOWN_CONTROL)?.clone(),
+            }))
+        })
+    }
+
+    #[cfg(feature = "render-stress")]
+    pub(crate) fn set_stress_grid(
+        &self,
+        stamp: ViewStamp,
+        grid: crate::StressGrid,
+    ) -> Result<(), Code> {
+        use crate::stress_fixture::{COLS_VALUE, FORM, GRID_INFO, ROWS_VALUE, SCROLL};
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                let root = s
+                    .tree
+                    .as_mut()
+                    .filter(|n| n.name == FORM)
+                    .ok_or(UNKNOWN_CONTROL)?;
+                if !root
+                    .children
+                    .iter()
+                    .any(|n| n.name == SCROLL && n.kind == "scroll" && n.children.is_empty())
+                {
+                    return Err(UNKNOWN_CONTROL);
+                }
+                let mut children = root.children.clone();
+                for (id, text) in [
+                    (ROWS_VALUE, grid.rows().to_string()),
+                    (COLS_VALUE, grid.cols().to_string()),
+                    (GRID_INFO, grid.label()),
+                ] {
+                    let control = children
+                        .iter_mut()
+                        .find(|n| n.name == id)
+                        .ok_or(UNKNOWN_CONTROL)?;
+                    if control.edit_state().map(|edit| edit.text.as_str()) != Some(text.as_str()) {
+                        control.set_text(text)?;
+                    }
+                }
+                root.children = children;
+                s.animation_index = None;
+                Ok(())
+            })
+        })
+    }
+
+    pub(crate) fn set_waker(&self, waker: WindowWaker) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        endpoint.queue.swap_waker(Some(waker))?;
+        // A producer can mutate between the initial snapshot and installation.
+        endpoint.queue.wake_ui();
+        Ok(())
+    }
+
+    pub(crate) fn press(&self, stamp: ViewStamp, name: &str) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let name = endpoint.queue.run(move |s| {
+            s.check_epoch(stamp)?;
+            let target = s.node(&name, true)?;
+            if target.kind != "button" {
+                return Err(UNKNOWN_CONTROL);
+            }
+            Ok(name)
+        })?;
+        endpoint.events.emit(&name, "press", "{}")
+    }
+
+    pub(crate) fn toggle(&self, stamp: ViewStamp, name: &str) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let (name, checked) = endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                let n = s.node(&name, true)?;
+                if n.kind != "checkbox" {
+                    return Err(UNKNOWN_CONTROL);
+                }
+                let checked = n.value == 0.0;
+                n.value = if checked { 1.0 } else { 0.0 };
+                Ok((name, checked))
+            })
+        })?;
+        endpoint.events.emit(
+            &name,
+            "change",
+            if checked {
+                r#"{"checked":true}"#
+            } else {
+                r#"{"checked":false}"#
+            },
+        )
+    }
+    pub(crate) fn select(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        index: usize,
+        key: &str,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        let name = name.to_owned();
+        let key = key.to_owned();
+        let (name, payload) = endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                let node = s.node(&name, true)?;
+                if node.kind != "list" {
+                    return Err(UNKNOWN_CONTROL);
+                }
+                if node.items.get(index).is_none_or(|item| item.key != key) {
+                    return Err(STALE);
+                }
+                let payload = node.select(index)?;
+                Ok((name, payload))
+            })
+        })?;
+        endpoint.events.emit(&name, "select", &payload)
+    }
+
+    pub(crate) fn edit_input(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        expected_edit_token: u64,
+        text: String,
+        caret: usize,
+    ) -> Result<(), Code> {
+        let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
+        if text.len() > crate::MAX_INPUT_BYTES {
+            return Err(OUT_OF_RANGE);
+        }
+        if text.contains('\0') {
+            return Err(BAD_ARGUMENT);
+        }
+        let name = name.to_owned();
+        let (name, payload) = endpoint.queue.run(move |s| {
+            s.mutate(false, |s| {
+                s.check_epoch(stamp)?;
+                let node = s.node(&name, true)?;
+                if node.edit_token() != expected_edit_token {
+                    return Err(STALE);
+                }
+                let payload = node.local_edit(text, caret)?;
+                Ok((name, payload))
+            })
+        })?;
+        endpoint.events.emit(&name, "change", &payload)
+    }
+}

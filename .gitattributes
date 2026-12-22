@@ -1,0 +1,10 @@
+# Keep source text portable; byte-pinned patch and font fixture inputs must
+# not be changed by Git's newline conversion.
+* text=auto
+*.sh text eol=lf
+*.patch -text -whitespace
+tests/ru-signs-font/*.json -text -whitespace
+tests/ru-signs-font/*.html -text -whitespace
+*.png binary
+*.ttf binary
+*.woff2 binary

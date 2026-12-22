@@ -1,0 +1,23 @@
+[CmdletBinding()]
+param([string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0')
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$root=$PSScriptRoot
+. (Join-Path $root 'build-win64-common.ps1')
+$stage=Join-Path $root ('target\win64-build-stage-package-'+[Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($stage)
+$completed=$false
+try {
+    & (Join-Path $root 'build-win64.ps1') -DelphiRoot $DelphiRoot -Gui -Robustness -OutputDir $stage
+    & (Join-Path $root 'build-render-stress-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
+    & (Join-Path $root 'build-rune-compare-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
+    & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
+    & (Join-Path $root 'build-ru-signs-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
+    & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot -OutputDir (Join-Path $stage 'docs')
+    Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md') -Force
+    & (Join-Path $root 'install-win64-package.ps1') -Stage $stage
+    $completed=$true
+}finally{
+    if($completed){Remove-RuneBuildStage $root $stage}
+    else{Write-Output "Retained failed build package for diagnosis: $stage"}
+}

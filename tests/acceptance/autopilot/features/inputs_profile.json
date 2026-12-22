@@ -1,0 +1,216 @@
+{
+  "id": "inputs",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Memo can accept a Unicode first line in Delphi",
+      "actions": [
+        {
+          "site": "inputMemo"
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "Тест Ω"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpMemo",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "text": "Тест Ω"
+          }
+        }
+      ],
+      "change": [
+        25,
+        232,
+        532,
+        83
+      ],
+      "screenshot": "memo-unicode"
+    },
+    {
+      "name": "Return inserts a new line in the same memo",
+      "actions": [
+        {
+          "key": "end"
+        },
+        {
+          "key": "enter"
+        },
+        {
+          "chars": "行二"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpMemo",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "text": "Тест Ω\n行二"
+          }
+        }
+      ],
+      "screenshot": "memo-newline"
+    },
+    {
+      "name": "A real slider gesture updates the Delphi association",
+      "actions": [
+        {
+          "site": "inputSliderMid"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpSlider",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "slider",
+      "exactly_once": [
+        {
+          "control": "inpSlider",
+          "kind": "change",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Two-thumb range gesture is not routed as one slider",
+      "actions": [
+        {
+          "site": "inputRangeLow",
+          "phase": "down"
+        },
+        {
+          "ms": 100
+        },
+        {
+          "site": "inputRangeHigh",
+          "phase": "move"
+        },
+        {
+          "ms": 100
+        },
+        {
+          "site": "inputRangeHigh",
+          "phase": "up"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpRange",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "range",
+      "unique_changes": [
+        {
+          "control": "inpRange",
+          "kind": "change",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Radio choice is routed as an option key",
+      "actions": [
+        {
+          "site": "inputRadioTwo"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpRadio",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "selected": "inpFull"
+          }
+        }
+      ],
+      "screenshot": "radio"
+    },
+    {
+      "name": "Reset patches Delphi state through the native bridge",
+      "actions": [
+        {
+          "site": "inputReset"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnInputReset",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "reset"
+    },
+    {
+      "name": "Hidden focused input cannot receive further characters",
+      "actions": [
+        {
+          "site": "inputMemo"
+        },
+        {
+          "site": "eventsTabWide"
+        },
+        {
+          "ms": 120
+        },
+        {
+          "chars": "X"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabEvents"
+          }
+        }
+      ],
+      "forbid": [
+        {
+          "control": "inpMemo",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 300
+    }
+  ]
+}

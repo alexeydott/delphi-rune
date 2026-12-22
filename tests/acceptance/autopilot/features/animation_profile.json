@@ -1,0 +1,306 @@
+{
+  "id": "animation",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Real Rune TabStrip selects Events",
+      "actions": [
+        {
+          "site": "eventsTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabEvents"
+          }
+        }
+      ],
+      "screenshot": "events",
+      "settle_ms": 630,
+      "save": [
+        {
+          "id": "origin_inside",
+          "rect": [
+            26,
+            291,
+            18,
+            6
+          ]
+        },
+        {
+          "id": "end_inside",
+          "rect": [
+            378,
+            291,
+            18,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Start: marker moves away from zero",
+      "actions": [
+        {
+          "site": "animationPlay"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egPlay",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egPlay",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 190,
+      "change": [
+        15,
+        280,
+        405,
+        27
+      ]
+    },
+    {
+      "name": "Pause through Delphi",
+      "actions": [
+        {
+          "site": "animationPause"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egPause",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egPause",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 35
+    },
+    {
+      "name": "Read state while paused; marker stays exactly still",
+      "actions": [
+        {
+          "site": "animationPose"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 350,
+      "same": [
+        15,
+        280,
+        405,
+        27
+      ]
+    },
+    {
+      "name": "Seek while paused moves immediately to half",
+      "actions": [
+        {
+          "site": "animationSeek"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egSeek",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egSeek",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 120,
+      "change": [
+        15,
+        280,
+        405,
+        27
+      ],
+      "screenshot": "animationSeek"
+    },
+    {
+      "name": "Read again; half pose is stable",
+      "actions": [
+        {
+          "site": "animationPose"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 200,
+      "same": [
+        15,
+        280,
+        405,
+        27
+      ]
+    },
+    {
+      "name": "Resume advances the real marker",
+      "actions": [
+        {
+          "site": "animationResume"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egResume",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egResume",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 220,
+      "change": [
+        15,
+        280,
+        405,
+        27
+      ]
+    },
+    {
+      "name": "Stop resets the marker to its origin",
+      "actions": [
+        {
+          "site": "animationStop"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egStop",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egStop",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 170,
+      "change": [
+        15,
+        280,
+        405,
+        27
+      ],
+      "screenshot": "animationStop"
+    },
+    {
+      "name": "Stopped marker is stable",
+      "actions": [
+        {
+          "site": "animationPose"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egPose",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 180,
+      "same": [
+        15,
+        280,
+        405,
+        27
+      ],
+      "compare": [
+        {
+          "id": "origin_inside",
+          "max": 0
+        },
+        {
+          "id": "end_inside",
+          "max": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+[package]
+name = "rusigns-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "RuneSignsNative"
+path = "src/main.rs"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["cpu-boot", "embedded-sans", "text-edit", "accessibility", "uber-shaders"] }
+rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography","Win32_UI_WindowsAndMessaging"] }

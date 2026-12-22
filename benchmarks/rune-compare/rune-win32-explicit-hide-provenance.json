@@ -1,0 +1,35 @@
+{
+  "base": "d2cf2fd99fc7b7307d5809ee8af0edaabce84461",
+  "loaded_local_patch_sha256": "e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555",
+  "patch_sha256": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
+  "files": {
+    "crates/rune-host/src/window/host/draw/missed.rs": {
+      "before_lf_sha256": "45ad709dc935343055230f74f11fc31eb79c41c6e925c739f9657265d5704f24",
+      "after_lf_sha256": "dd95dd40dc91b2aa07293b5f8e3e59553832f11b68fbc6e12999d52b7d7f10e7"
+    },
+    "crates/rune-host/src/window/host/lifecycle.rs": {
+      "before_lf_sha256": "b75621c8fe0ebd9ed98f361fc020e6c6904208dda56d3b1a5d20f9830afedbd0",
+      "after_lf_sha256": "b2aa866d045e9a090aa6127d857d31e012bd5a0db7af16b66f8cfff7c1e45222"
+    },
+    "crates/rune-host/src/window/win32/covered_draw.rs": {
+      "before_lf_sha256": "59ce684e519bdcf5d3f9b943768cab8456ee87c01e91e5c6b5a1efb4cb0a3d36",
+      "after_lf_sha256": "aafc5666c33720c01f06963ccbdaf70801cdb062d23f78116e52a4348bfc38df"
+    },
+    "crates/rune-window/src/win32/standalone.rs": {
+      "before_lf_sha256": "41b3d1739d86b65b1396da646e761e498137e045d1755136b84edfa709b9afe6",
+      "after_lf_sha256": "ede60f8dde12556f398e60eb329d8872ff9d651ffed019eccebca59ab0a7aef1"
+    },
+    "crates/rune-window/src/win32/state.rs": {
+      "before_lf_sha256": "f0443d7f11c442fd3e3b6fef419e1a2bcbaf5319efc90a2d9af4e2ea5b893907",
+      "after_lf_sha256": "478e8425b64940fac4a85c975213e9b2dc21bca6f66a9c8d380515acfa018bbb"
+    },
+    "crates/rune-window/src/win32/wndproc.rs": {
+      "before_lf_sha256": "07539daba6acee11d2017bf284e33c236d0b67d2cfe090a85c523f799de26af9",
+      "after_lf_sha256": "c4a409b8840b6595f0e977bea46120983ad41b500421ef31468dc85c09e108a3"
+    },
+    "crates/rune-window/src/win32/wndproc_tests.rs": {
+      "before_lf_sha256": "261df3ed578ff3ee4355054772d2042f0098a642e20d1612ab421a6712579ff8",
+      "after_lf_sha256": "aa439f8ff468eda08a70885ab0568ad23e8b3d792ded32476a4fbbe1b62e2a85"
+    }
+  }
+}

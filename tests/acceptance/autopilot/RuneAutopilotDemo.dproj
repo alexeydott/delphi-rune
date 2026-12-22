@@ -1,0 +1,29 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{F8174A2E-7160-485D-A697-EBA227D896ED}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>FMX</FrameworkType>
+    <MainSource>RuneAutopilotDemo.dpr</MainSource>
+    <ProjectName>RuneAutopilotDemo</ProjectName>
+    <AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <AUTOPILOT_BRIDGE Condition="'$(AUTOPILOT_BRIDGE)'==''">D:\tools\delphi-autopilot\Source\Bridge</AUTOPILOT_BRIDGE>
+    <DCC_Define>AUTOPILOT;$(DCC_Define)</DCC_Define>
+    <DCC_UnitSearchPath>..\..\..\delphi;..\..\..\delphi\demo;$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\..\target\autopilot</DCC_ExeOutput>
+    <BRCC_OutputDir>..\..\..\target\autopilot\dcu\</BRCC_OutputDir>
+    <DCC_DcuOutput>..\..\..\target\autopilot\dcu</DCC_DcuOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

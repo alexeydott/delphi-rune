@@ -1,0 +1,154 @@
+{
+  "id": "pointer",
+  "steps": [
+    {
+      "name": "Open the controls gallery",
+      "actions": [
+        {
+          "site": "galleryTab"
+        }
+      ],
+      "settle_ms": 630,
+      "expect": [
+        {
+          "kind": "press",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Plain surface acquires the press; no synthetic command or drag",
+      "actions": [
+        {
+          "site": "galleryPlain",
+          "phase": "down"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_down",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_down",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_end"
+        },
+        {
+          "control": "DragCard",
+          "kind": "press"
+        },
+        {
+          "control": "DragCard",
+          "kind": "drag_start"
+        }
+      ]
+    },
+    {
+      "name": "Releasing outside the card ends the same ownership exactly once",
+      "actions": [
+        {
+          "site": "oldAway",
+          "phase": "move"
+        },
+        {
+          "site": "oldAway",
+          "phase": "up"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_end",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_end",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DragCard",
+          "kind": "press"
+        },
+        {
+          "control": "DragCard",
+          "kind": "drag_start"
+        },
+        {
+          "control": "DragCard",
+          "kind": "drag_end"
+        }
+      ]
+    },
+    {
+      "name": "A draggable child owns its own click without notifying its parent",
+      "actions": [
+        {
+          "site": "galleryDrag"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnDragSample",
+          "kind": "pointer_down",
+          "route": "registered"
+        },
+        {
+          "control": "btnDragSample",
+          "kind": "pointer_end",
+          "route": "registered"
+        },
+        {
+          "control": "btnDragSample",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "btnDragSample",
+          "kind": "pointer_down",
+          "route": "registered"
+        },
+        {
+          "control": "btnDragSample",
+          "kind": "pointer_end",
+          "route": "registered"
+        },
+        {
+          "control": "btnDragSample",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DragCard",
+          "kind": "pointer_down"
+        },
+        {
+          "control": "DragCard",
+          "kind": "pointer_end"
+        },
+        {
+          "control": "btnDragSample",
+          "kind": "drag_start"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2059 @@
+diff --git a/changelog/unreleased/2026-12-22-manual-renderer-policy.md b/changelog/unreleased/2026-12-22-manual-renderer-policy.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c5b2f26da9da6705af48d161e4e802aaca41786
+--- /dev/null
++++ b/changelog/unreleased/2026-12-22-manual-renderer-policy.md
+@@ -0,0 +1 @@
++- Add per-window renderer policy requests on Win32 and Linux, preserving the existing interaction runtime and rejecting unsafe surface transitions.
+diff --git a/crates/rune-host/src/app/handle.rs b/crates/rune-host/src/app/handle.rs
+index 94e463cfa7cf456e19ddf3437b45663720e9c4a3..ff74396af46004d08c0c72524f19564987a9ebd3 100644
+--- a/crates/rune-host/src/app/handle.rs
++++ b/crates/rune-host/src/app/handle.rs
+@@ -200,6 +200,32 @@ impl<S: 'static> AppHandle<S> {
+     #[inline]
+     pub fn is_minimized(&self) -> Option<bool> { self.shared.core.is_minimized() }
+ 
++    /// Queue a live renderer policy change on this window's UI thread. Only `Only` (CPU)
++    /// and `Auto` are accepted, on live Windows and Linux native windows with `cpu-boot`.
++    /// A successful policy overrides the startup configuration for this host alone.
++    /// The app model, native window and input runtime are not recreated.
++    ///
++    /// The outer error means the request was not queued. Poll the returned receiver with
++    /// `try_recv`: the inner result is the UI thread's decision, not a first-frame fence.
++    /// An undrained older request is superseded with an error; if the host ends, an error
++    /// or disconnected receiver means cancellation. Never block the UI thread on this receiver.
++    /// An accepted `Auto` may still be warming a GPU or remain on CPU; inspect
++    /// [`Self::gpu_adapter_info`] separately to identify an attached adapter.
++    pub fn request_live_renderer_policy(
++        &self,
++        policy: crate::CpuFirst,
++    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
++        #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++        {
++            self.shared.core.request_live_renderer_policy(policy)
++        }
++        #[cfg(not(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux"))))]
++        {
++            let _ = policy;
++            Err("live renderer changes require Windows or Linux with cpu-boot".into())
++        }
++    }
++
+     /// Identity of the live GPU adapter currently backing this app's window, or `None` when
+     /// drawing on `CpuPainter`, in headless runs, before a GPU attaches, or while the GPU is
+     /// released or lost. Safe to call from any thread.
+diff --git a/crates/rune-host/src/app/requests.rs b/crates/rune-host/src/app/requests.rs
+index c3e5f44c7466090f49c39f6eaa777a788f17bcce..09e51a7c9014a667d129de3fabe7ad3fe68fb3c2 100644
+--- a/crates/rune-host/src/app/requests.rs
++++ b/crates/rune-host/src/app/requests.rs
+@@ -3,6 +3,8 @@ use std::num::NonZeroU64;
+ use std::sync::{Mutex, Weak};
+ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ 
++#[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++pub(crate) mod live_renderer;
+ #[doc(hidden)] pub mod shared;
+ #[doc(hidden)] pub use shared::Shared;
+ 
+@@ -196,6 +198,8 @@ impl Drop for SharedCoreId {
+ #[derive(Default)]
+ #[doc(hidden)] pub struct SharedCore {
+     id: SharedCoreId,
++    #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++    pub(crate) live_renderer: live_renderer::Inbox,
+     #[doc(hidden)] pub requests: Mutex<WindowRequests>,
+     #[doc(hidden)] pub wake: Mutex<Option<crate::runtime::Waker>>,
+     /// Published by the window host for `AppHandle::is_visible` / `window_error`.
+@@ -277,6 +281,8 @@ impl SharedCore {
+     /// requests without clearing `window_error`.
+     #[doc(hidden)] pub fn close_host(&self) {
+         self.closed.store(true, Ordering::Release);
++        #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++        self.live_renderer.close();
+         self.visible.store(false, Ordering::Release);
+         self.release_surface_buffers.store(false, Ordering::Release);
+         let dropped_native = crate::sync::lock_unpoisoned(&self.native_window).take();
+@@ -340,6 +346,32 @@ impl SharedCore {
+         self.wake();
+     }
+ 
++    #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++    pub(crate) fn request_live_renderer_policy(
++        &self,
++        policy: crate::CpuFirst,
++    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
++        if !matches!(policy, crate::CpuFirst::Only | crate::CpuFirst::Auto) {
++            return Err("only CPU and Auto are supported for live renderer changes".into());
++        }
++        if self.is_closed() || !self.is_visible() || self.quitting.load(Ordering::Acquire) {
++            return Err("live renderer changes require a shown, running native window".into());
++        }
++        // Capture the object identity, not an HWND/XID that can be reused after a close.
++        // Do not retain native resources on the caller's thread.
++        let native = crate::sync::lock_unpoisoned(&self.native_window)
++            .as_ref()
++            .and_then(std::sync::Weak::upgrade)
++            .ok_or("no native window is attached")?;
++        let target = crate::sync::lock_unpoisoned(&native.window).clone();
++        if target.strong_count() == 0 {
++            return Err("no live native window is attached".into());
++        }
++        let receive = self.live_renderer.enqueue(policy, target)?;
++        self.wake_app();
++        Ok(receive)
++    }
++
+     #[doc(hidden)] pub fn wake_app(&self) {
+         self.request(|q| q.woken = true);
+     }
+diff --git a/crates/rune-host/src/app/requests/live_renderer.rs b/crates/rune-host/src/app/requests/live_renderer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae8180c4a365c0849c32b57dd036893506c0f79c
+--- /dev/null
++++ b/crates/rune-host/src/app/requests/live_renderer.rs
+@@ -0,0 +1,109 @@
++//! Single-slot, per-window inbox for a renderer change on the original native surface.
++//! No callbacks run under its lock; the acknowledgement never blocks the event-loop thread.
++use std::sync::{Arc, Mutex, Weak, mpsc};
++
++use crate::CpuFirst;
++
++type Reply = Result<(), String>;
++
++#[derive(Default)]
++pub(crate) struct Inbox {
++    slot: Mutex<Slot>,
++}
++
++#[derive(Default)]
++struct Slot {
++    closed: bool,
++    next: Option<Request>,
++}
++
++pub(crate) struct Request {
++    pub(crate) policy: CpuFirst,
++    target: Weak<winit::window::Window>,
++    reply: mpsc::Sender<Reply>,
++}
++
++impl Request {
++    pub(crate) fn targets(&self, window: &Arc<winit::window::Window>) -> bool {
++        self.target.ptr_eq(&Arc::downgrade(window))
++    }
++
++    pub(crate) fn finish(self, result: Reply) {
++        let _ = self.reply.send(result);
++    }
++}
++
++impl Inbox {
++    pub(super) fn enqueue(
++        &self,
++        policy: CpuFirst,
++        target: Weak<winit::window::Window>,
++    ) -> Result<mpsc::Receiver<Reply>, String> {
++        let (reply, receive) = mpsc::channel();
++        let superseded = {
++            let mut slot = crate::sync::lock_unpoisoned(&self.slot);
++            if slot.closed {
++                return Err("the owning window has closed".into());
++            }
++            slot.next.replace(Request { policy, target, reply })
++        };
++        if let Some(old) = superseded {
++            old.finish(Err("superseded by a newer renderer request".into()));
++        }
++        Ok(receive)
++    }
++
++    pub(crate) fn take(&self) -> Option<Request> {
++        crate::sync::lock_unpoisoned(&self.slot).next.take()
++    }
++
++    pub(super) fn close(&self) {
++        let pending = {
++            let mut slot = crate::sync::lock_unpoisoned(&self.slot);
++            slot.closed = true;
++            slot.next.take()
++        };
++        if let Some(pending) = pending {
++            pending.finish(Err("the owning window closed before the renderer request ran".into()));
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::mpsc::TryRecvError;
++
++    #[test]
++    fn unprocessed_requests_collapse_but_each_caller_gets_the_right_reply() {
++        let a = Inbox::default();
++        let b = Inbox::default();
++        let other = b.enqueue(CpuFirst::Auto, Weak::new()).unwrap();
++        let superseded = a.enqueue(CpuFirst::Auto, Weak::new()).unwrap();
++        let accepted = a.enqueue(CpuFirst::Only, Weak::new()).unwrap();
++        assert!(superseded.try_recv().unwrap().unwrap_err().contains("superseded"));
++        let running = a.take().unwrap();
++        assert_eq!(running.policy, CpuFirst::Only);
++        let later = a.enqueue(CpuFirst::Auto, Weak::new()).unwrap();
++        running.finish(Ok(()));
++        assert_eq!(accepted.try_recv(), Ok(Ok(())));
++        assert_eq!(later.try_recv(), Err(TryRecvError::Empty));
++        assert_eq!(other.try_recv(), Err(TryRecvError::Empty));
++        a.close();
++        assert!(later.try_recv().unwrap().is_err());
++        assert!(a.enqueue(CpuFirst::Only, Weak::new()).is_err());
++        b.take().unwrap().finish(Err("adapter rejected".into()));
++        assert_eq!(other.try_recv(), Ok(Err("adapter rejected".into())));
++    }
++
++    #[test]
++    fn the_public_handle_rejects_unsupported_and_non_live_requests() {
++        let handle = crate::AppHandle::<()> {
++            shared: Arc::default(),
++        };
++        assert!(handle.request_live_renderer_policy(CpuFirst::Off).is_err());
++        assert!(handle.request_live_renderer_policy(CpuFirst::Gpu).is_err());
++        assert!(handle.request_live_renderer_policy(CpuFirst::Only).is_err());
++        assert!(handle.shared.core.live_renderer.take().is_none());
++    }
++}
+diff --git a/crates/rune-host/src/platform/cpu_frames.rs b/crates/rune-host/src/platform/cpu_frames.rs
+index 110d27b54892b4452fc5a0f7403f749c3451c545..16e71adfabd0c2bfdff2e4255da4f3aff6de6025 100644
+--- a/crates/rune-host/src/platform/cpu_frames.rs
++++ b/crates/rune-host/src/platform/cpu_frames.rs
+@@ -363,7 +363,7 @@ impl Frames {
+     /// Whether the display ends a client that sends it a CPU frame while a GPU driver's
+     /// synchronization object for the window exists (`Retired::revive`).
+     #[cfg(target_os = "linux")]
+-    fn explicit_sync(&self) -> bool {
++    pub(crate) fn explicit_sync(&self) -> bool {
+         match self {
+             Frames::Wayland(frames) => frames.explicit_sync(),
+             #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")), feature = "x11"))]
+diff --git a/crates/rune-host/src/render/facade.rs b/crates/rune-host/src/render/facade.rs
+index 0ba81c3952967b31fd19dc158e669dd688fe8272..a5129ae0705d0179f84ca4b999332308f686fad0 100644
+--- a/crates/rune-host/src/render/facade.rs
++++ b/crates/rune-host/src/render/facade.rs
+@@ -65,6 +65,21 @@ impl Renderer {
+         self.gpu_host = Some(gpu.host());
+     }
+ 
++    /// Enables retained damage after an explicit live Auto request, but only on hardware
++    /// adapters where the default disabled it for cost, not correctness.
++    #[cfg(all(feature = "cpu-boot", any(target_os = "linux", target_os = "windows")))]
++    pub(crate) fn enable_live_partial_damage(&mut self, gpu: &Gpu) {
++        #[cfg(feature = "partial-damage")]
++        if !gpu.forces_whole_frames()
++            && crate::render::render_tier_for_adapter(&gpu.adapter.get_info()).is_hardware()
++            && self.core.retained_damage_policy().is_disabled()
++        {
++            self.core.set_retained_damage_policy(rune_render_core::damaged::RetainedDamagePolicy::Standard);
++        }
++        #[cfg(not(feature = "partial-damage"))]
++        let _ = gpu;
++    }
++
+     #[doc(hidden)] pub fn gpu_instance(&self) -> Option<&rune_gpu::Instance> {
+         self.gpu_host.as_ref().map(|host| &host.instance)
+     }
+diff --git a/crates/rune-host/src/window/cpu_first.rs b/crates/rune-host/src/window/cpu_first.rs
+index 7ac509f1ea1d30d49dbe3711e730581d45f000b6..fc252cad8cc95976acbfb73c8c8daf099d33afd9 100644
+--- a/crates/rune-host/src/window/cpu_first.rs
++++ b/crates/rune-host/src/window/cpu_first.rs
+@@ -27,6 +27,8 @@
+ /// - `"auto"` selects [`CpuFirst::Auto`].
+ /// - `"gpu"` or `"prefer-gpu"` selects [`CpuFirst::Gpu`].
+ /// - Unset, empty, or unrecognized values leave the builder value in effect.
++/// - A successful [`AppHandle::request_live_renderer_policy`](crate::AppHandle::request_live_renderer_policy)
++///   overrides this startup setting for that Windows/Linux window without changing the environment.
+ ///
+ /// # Platform notes
+ ///
+diff --git a/crates/rune-host/src/window/cpu_first/frame_host.rs b/crates/rune-host/src/window/cpu_first/frame_host.rs
+index 2e68bd9f576847f26a8100e896a4e825a4360b64..bc86cf45ee31a750276823542249612a762b98e5 100644
+--- a/crates/rune-host/src/window/cpu_first/frame_host.rs
++++ b/crates/rune-host/src/window/cpu_first/frame_host.rs
+@@ -550,6 +550,22 @@ fn build_cpu_scene(rt: &RuntimeCore, size: (u32, u32), has_gpu_only_comp: bool)
+     scene
+ }
+ 
++/// True structural blockers for switching an already visible GPU scene to CPU. Use the
++/// same scene construction and hard-blocker scan as the live CPU painter, including a hard
++/// element hidden behind an earlier cosmetic modifier. A custom GPU-only compositor cannot
++/// be replaced from its UI instance stream alone. A switch may decline rather than silently
++/// paint a different image; startup's optional degraded-rendering policy stays unchanged.
++#[cfg(all(feature = "cpu-boot", any(target_os = "linux", target_os = "windows")))]
++pub(crate) fn live_cpu_scene_blocker(
++    app: &dyn crate::window::host::WindowApp,
++    size: (u32, u32),
++) -> Option<(NeedsGpu, Option<usize>)> {
++    if app.has_compositor() && !app.compositor_supports_cpu() {
++        return Some((NeedsGpu::Effect, None));
++    }
++    build_cpu_scene(app.rt(), size, false).hard_needs_gpu_cause()
++}
++
+ fn resolve_cpu_needs_gpu(why: NeedsGpu, scene: &Scene<'_>) -> (NeedsGpu, Option<usize>) {
+     if why.is_cosmetic_modifier() && let Some(hard) = scene.hard_needs_gpu_cause() {
+         hard
+@@ -922,6 +938,69 @@ mod tests {
+         );
+     }
+ 
++    #[cfg(all(feature = "cpu-boot", any(target_os = "linux", target_os = "windows")))]
++    #[test]
++    fn live_cpu_preflight_rejects_mask_and_shader_even_after_cosmetic_blur() {
++        let mut app = TypedWindowApp::from_app(
++            App::new(AppSpec::new("Live preflight", (64.0, 64.0), || (), |_, _| crate::el::el())),
++            Arc::new(|| {}),
++        );
++        app.rt_mut().set_srgb_blend(true);
++        for (param, expected) in [(LAYER_SHADER_PARAM, NeedsGpu::ElementShader), (LAYER_MASK_PARAM, NeedsGpu::LayerMask)] {
++            app.rt_mut().instances = blur_then(&layer(param));
++            assert_eq!(super::live_cpu_scene_blocker(&app, (64, 64)), Some((expected, Some(3))));
++        }
++        app.rt_mut().instances = vec![inst([0.0, KIND_RECT, 0.0, 0.0])];
++        assert_eq!(super::live_cpu_scene_blocker(&app, (64, 64)), None);
++    }
++
++    #[cfg(any(target_os = "linux", target_os = "windows"))]
++    #[test]
++    fn live_cpu_preflight_agrees_with_paint_on_cosmetic_and_nonrenderable_scenes() {
++        let mut app = TypedWindowApp::from_app(
++            App::new(AppSpec::new("Live preflight", (64.0, 64.0), || (), |_, _| crate::el::el())),
++            Arc::new(|| {}),
++        );
++        app.rt_mut().set_srgb_blend(true);
++        // An earlier cosmetic blur must not hide a missing bitmap glyph page or a new kind.
++        for (tail, expected) in [
++            (inst([0.0, rune_paint::KIND_GLYPH, 9999.0, 0.0]), NeedsGpu::OutlineGlyph),
++            (inst([0.0, 255.0, 0.0, 0.0]), NeedsGpu::UnknownKind),
++        ] {
++            let frame = blur_then(&[tail]);
++            app.rt_mut().instances.clone_from(&frame);
++            assert_eq!(super::live_cpu_scene_blocker(&app, (64, 64)), Some((expected, Some(3))));
++            let (_, actual) = paint_with_cpu_comp(frame, NeedsGpu::is_degradable);
++            assert!(matches!(actual, CpuPaintOutcome::NeedsGpu { why, cause_idx: Some(3) } if why == expected));
++        }
++        let cosmetic = blur_then(&[]);
++        app.rt_mut().instances.clone_from(&cosmetic);
++        assert_eq!(super::live_cpu_scene_blocker(&app, (64, 64)), None);
++        let (_, actual) = paint_with_cpu_comp(cosmetic, NeedsGpu::is_degradable);
++        assert!(matches!(actual, CpuPaintOutcome::Degraded { why: NeedsGpu::LayerBlur, .. } | CpuPaintOutcome::Exact(_)));
++    }
++
++    #[cfg(any(target_os = "linux", target_os = "windows"))]
++    #[test]
++    fn live_cpu_preflight_never_calls_an_external_compositor_to_probe_its_support() {
++        struct NoDraw(bool);
++        impl Compositor<()> for NoDraw {
++            fn supports_cpu(&self) -> bool { self.0 }
++            fn render(&mut self, _: &mut Frame<'_, ()>) { panic!("preflight must not draw"); }
++            fn render_cpu(&mut self, _: &mut CpuFrame<'_, ()>) { panic!("preflight must not draw"); }
++        }
++        for supports_cpu in [false, true] {
++            let mut app = TypedWindowApp::from_app(
++                App::new(AppSpec::new("Live preflight", (64.0, 64.0), || (), |_, _| crate::el::el()))
++                    .compositor(NoDraw(supports_cpu)),
++                Arc::new(|| {}),
++            );
++            app.rt_mut().set_srgb_blend(true);
++            app.rt_mut().instances = vec![inst([0.0, KIND_EFFECT, 0.0, 1.0])];
++            assert_eq!(super::live_cpu_scene_blocker(&app, (64, 64)), (!supports_cpu).then_some((NeedsGpu::Effect, None)));
++        }
++    }
++
+     #[test]
+     fn paint_cpu_buffer_cpu_comp_does_not_mask_hard_blockers_behind_layer_blur() {
+         let shader = blur_then(&layer(LAYER_SHADER_PARAM));
+diff --git a/crates/rune-host/src/window/host.rs b/crates/rune-host/src/window/host.rs
+index 0caaa4c2851d7ceb3fe80c3c09c51b0d697f40b3..10587693e51d726263bb3c9f690b533b5b36a097 100644
+--- a/crates/rune-host/src/window/host.rs
++++ b/crates/rune-host/src/window/host.rs
+@@ -172,6 +172,9 @@ use init::{HostInit, HostWaker};
+     #[doc(hidden)] pub minimized_gpu_seq: crate::machine::Seq,
+     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+     #[doc(hidden)] pub cpu_first: crate::CpuFirst,
++    /// A policy accepted on this host; never changes the application default or process env.
++    #[cfg(any(target_os = "windows", target_os = "linux"))]
++    pub(crate) live_renderer_policy: Option<crate::CpuFirst>,
+     #[doc(hidden)] pub keyboard_dispatch: crate::KeyboardDispatch,
+     #[doc(hidden)] pub pointer_dispatch: crate::PointerDispatch,
+     #[cfg(any(target_os = "windows", target_os = "macos"))]
+@@ -407,13 +410,42 @@ impl Host {
+         );
+     }
+ 
+-    /// Effective CPU-first policy for this window, with `RUNE_CPU_FIRST` taking precedence over
+-    /// `App::cpu_first` / `WindowSpec::cpu_first`.
++    /// Per-window live policy if set, otherwise the environment override or builder default.
+     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+     #[doc(hidden)] pub fn effective_cpu_first(&self) -> crate::CpuFirst {
++        #[cfg(any(target_os = "windows", target_os = "linux"))]
++        if let Some(policy) = self.live_renderer_policy {
++            return policy;
++        }
+         self.cpu_first.effective()
+     }
+ 
++    /// Called only from this host's App wake, after clearing the wake gate. A reentrant
++    /// request cannot be consumed by this transaction: it gets its own wake and receipt.
++    #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++    fn drain_live_renderer_policy(&mut self, exiting: bool) {
++        let Some(request) = self.shared.live_renderer.take() else { return };
++        let closing = {
++            let q = crate::sync::lock_unpoisoned(&self.shared.requests);
++            q.quit.is_some() || matches!(q.window, Some(crate::app::WindowRequest::Close | crate::app::WindowRequest::Hide))
++        };
++        if exiting || closing || !self.life.shown()
++            || !self.win.as_ref().is_some_and(|win| request.targets(&win.window))
++        {
++            request.finish(Err("the original native window is no longer available for a live renderer change".into()));
++            return;
++        }
++        let policy = request.policy;
++        // The platform's promotion/eligibility logic must already see the proposed policy.
++        // A synchronous rejection leaves the previous override, including None, intact.
++        let previous = self.live_renderer_policy.replace(policy);
++        let result = self.apply_live_renderer_policy(policy);
++        if result.is_err() {
++            self.live_renderer_policy = previous;
++        }
++        request.finish(result);
++    }
++
+     /// Effective Windows drag-resize sync policy for this window, with `RUNE_RESIZE_SYNC` taking
+     /// precedence over `App::resize_sync` / `WindowSpec::resize_sync`.
+     #[cfg(target_os = "windows")]
+diff --git a/crates/rune-host/src/window/host/create/recovery.rs b/crates/rune-host/src/window/host/create/recovery.rs
+index e39d66f0c5121a8c99c0d87bc2df6df4d8d4bf03..0822eda2ba072985f5280a40b44611fac26a30b7 100644
+--- a/crates/rune-host/src/window/host/create/recovery.rs
++++ b/crates/rune-host/src/window/host/create/recovery.rs
+@@ -545,6 +545,14 @@ impl Host {
+     pub(super) fn give_up_surface_impl(&mut self, reason: String) -> bool {
+         self.assert_no_live_frame_texture();
+         #[cfg(target_os = "windows")]
++        let recovery_policy = if self.live_renderer_policy == Some(crate::CpuFirst::Auto) {
++            // The explicit live hardware-or-CPU choice overrides a startup adapter pin;
++            // it never overrides terminal/transparent/flip-target safety restrictions.
++            crate::gpu::fallback::Policy::Automatic
++        } else {
++            crate::render::Gpu::env_fallback_policy()
++        };
++        #[cfg(target_os = "windows")]
+         if can_demote_surface_to_cpu(DemoteCpuInput {
+             cpu_boot_enabled: cfg!(feature = "cpu-boot"),
+             finished: self.life.finished(),
+@@ -554,7 +562,7 @@ impl Host {
+             terminal_policy: self.is_terminal_gpu_policy(),
+             transparent: self.options.transparent,
+             hwnd_flip_presented: self.win.as_ref().is_some_and(|w| w.native.hwnd_flip_presented),
+-            policy: crate::render::Gpu::env_fallback_policy(),
++            policy: recovery_policy,
+             cpu_first: self.effective_cpu_first(),
+         }) {
+             match self.demote_to_cpu() {
+diff --git a/crates/rune-host/src/window/host/create/surface.rs b/crates/rune-host/src/window/host/create/surface.rs
+index 06e6438b88013887b19b175971c96375527b79f6..67e9be457f5be139ea24870219027a4b563a3d36 100644
+--- a/crates/rune-host/src/window/host/create/surface.rs
++++ b/crates/rune-host/src/window/host/create/surface.rs
+@@ -16,6 +16,18 @@ impl Host {
+     /// strikes, evicts `gpu_pool` when unshared or lost, invalidates text and image GPU residency
+     /// for lazy re-upload on restore, and triggers `maybe_trim_heap()`.
+     #[doc(hidden)] pub fn release_live_gpu(&mut self) {
++        self.release_live_gpu_inner(false);
++    }
++
++    /// Releases the old presentation resources for an intentional, in-place renderer switch.
++    /// No loss notification/strike is delivered for replacing a healthy device.
++    #[cfg(all(feature = "cpu-boot", any(target_os = "linux", target_os = "windows")))]
++    pub(crate) fn release_live_gpu_for_renderer_switch(&mut self) {
++        self.shutdown_retained_present();
++        self.release_live_gpu_inner(true);
++    }
++
++    fn release_live_gpu_inner(&mut self, renderer_switch: bool) {
+         #[cfg(target_os = "macos")]
+         self.revoke_metal_pose_lease();
+         self.assert_no_live_frame_texture();
+@@ -36,7 +48,11 @@ impl Host {
+                 #[cfg(feature = "windows-system-material")]
+                 {
+                     let native = &mut w.native;
+-                    native.materials.on_device_loss(native.mode.handover_mut());
++                    if renderer_switch {
++                        native.materials.teardown(native.mode.handover_mut());
++                    } else {
++                        native.materials.on_device_loss(native.mode.handover_mut());
++                    }
+                 }
+                 {
+                     let native = &mut w.native;
+@@ -52,7 +68,11 @@ impl Host {
+             }
+         }
+         #[cfg(target_os = "windows")]
+-        self.on_resize_sync_event(crate::window::win32::resize_sync::Event::DeviceLost);
++        self.on_resize_sync_event(if renderer_switch {
++            crate::window::win32::resize_sync::Event::Handover
++        } else {
++            crate::window::win32::resize_sync::Event::DeviceLost
++        });
+         #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
+         self.app.rt_mut().paint.set_windows_acrylic_materials(false);
+         if let Some(w) = self.win.as_mut() {
+@@ -60,6 +80,15 @@ impl Host {
+             {
+                 w.wait_present_worker();
+                 w.native.dxgi_present.reset();
++                // DWM keeps compositing the old frame until the replacement DIB has actually
++                // reached this HWND. Keep it through failed blits; never start another DComp
++                // preparation while this window still owns the previous target.
++                #[cfg(feature = "cpu-boot")]
++                if renderer_switch && matches!(w.native.mode, crate::window::win32::handover::SurfaceMode::Handed { .. })
++                    && let Some(handover) = w.native.mode.take_handover()
++                {
++                    w.native.switch_visual = Some((w.surface.take(), handover));
++                }
+             }
+             #[cfg(target_os = "macos")]
+             w.native.slot_wake.detach_surface(w.surface.as_ref());
+@@ -81,7 +110,9 @@ impl Host {
+         if !discarded_after_presented.is_empty() {
+             self.deliver_window_after_presented(discarded_after_presented);
+         }
+-        if let Some(p) = self.app.rt_mut().paint.present.as_deref_mut() { p.notify_device_lost(); }
++        if !renderer_switch && let Some(p) = self.app.rt_mut().paint.present.as_deref_mut() {
++            p.notify_device_lost();
++        }
+         if let Some(t) = self.gpu_telemetry.as_deref_mut() { t.invalidate_gpu_meta(); }
+         self.recover_wake.disconnect();
+         // Release compositor and staging holds before inspecting `Arc::strong_count(&gpu)`.
+@@ -146,6 +177,8 @@ impl Host {
+         if self.is_terminal_gpu_policy() {
+             return Err(ReattachError::other("terminal GPU loss policy refuses device replacement"));
+         }
++        #[cfg(any(target_os = "linux", target_os = "windows"))]
++        let live_hardware_only = self.live_renderer_policy == Some(crate::CpuFirst::Auto);
+         let (minimized, raw_size) = match self.win.as_ref() {
+             Some(w) => {
+                 let s = w.window.inner_size();
+@@ -163,6 +196,12 @@ impl Host {
+             }
+             RecoveryGate::Proceed => {}
+         }
++        // Respect an explicitly chosen per-window policy during real device loss and
++        // minimize/restore, not just during a user-triggered CPU-first probe.
++        #[cfg(target_os = "windows")]
++        if !live_recovery_gpu_allowed(live_hardware_only, mode, None) {
++            return Err(ReattachError::prefer_cpu("live Auto declines software GPU recovery"));
++        }
+         let Some(w) = self.win.as_ref() else { return Err(ReattachError::cancelled()) };
+         let window = w.window.clone();
+         let prev = Some((w.config.width, w.config.height));
+@@ -214,6 +253,9 @@ impl Host {
+                 lost_handover_topmost: w.native.lost_handover_topmost,
+                 desired_handover,
+             });
++            if !live_recovery_gpu_allowed(live_hardware_only, mode, Some(plan)) {
++                return Err(ReattachError::prefer_cpu("live Auto could not recreate a reversible DirectComposition target"));
++            }
+             match plan {
+                 ReattachTargetPlan::ReuseHandover => {
+                     let visual = w.native.mode.visual();
+@@ -274,6 +316,10 @@ impl Host {
+         };
+         let params = SurfaceParams { srgb_blend, frame_callback_paced, wide_color, wide_color_blend, wide_color_depth, vsync, present_mode, retain_large_damage, frame_latency, prewarm_effects, prewarm_shaders: &prewarm_shaders };
+         let setup_surface = |gpu: &Gpu, surface: &rune_gpu::Surface<'_>, prewarmed: Option<Renderer>| {
++            #[cfg(any(target_os = "linux", target_os = "windows"))]
++            if live_hardware_only && !crate::render::render_tier_for_adapter(&gpu.adapter.get_info()).is_hardware() {
++                return Err(SurfaceSetupError::unsupported("live Auto refused a software adapter for this window"));
++            }
+             let size = drawable_size(prev, raw_size, max_surface_dim(Some(gpu)));
+             let (config, ()) = configure_surface(
+                 gpu, surface, size, &params, "the GPU adapter can't present to this window",
+@@ -303,7 +349,7 @@ impl Host {
+             } {
+                 Ok((gpu, surface, (config, renderer))) => {
+                     #[cfg(target_os = "windows")]
+-                    if should_fallback_reattach_to_warp_hwnd(
++                    if !live_hardware_only && should_fallback_reattach_to_warp_hwnd(
+                         transparent,
+                         Gpu::env_fallback_policy(),
+                         rune_gpu::Dx12SwapchainKind::from_env(),
+@@ -391,6 +437,10 @@ impl Host {
+         }
+         let target_format = crate::window::blend_target(config.format, effective_srgb_blend);
+         rebuild_renderer_core(&gpu.device, &mut renderer, target_format, self.app.rt_mut());
++        #[cfg(all(feature = "cpu-boot", target_os = "windows"))]
++        if live_hardware_only {
++            renderer.enable_live_partial_damage(&gpu);
++        }
+         let alpha = alpha_pass(&gpu, transparent, &config, target_format);
+         #[cfg(target_os = "macos")]
+         crate::platform::macos::pin_contents(&surface, self.macos_window.color_space, crate::window::wide_color_space_of(&config), self.resize_anchor);
+@@ -593,6 +643,8 @@ impl Host {
+         }
+         let policy = Gpu::env_fallback_policy();
+         let software_available = crate::gpu::fallback::software_fallback_available();
++        #[cfg(target_os = "windows")]
++        let software_available = software_available && self.live_renderer_policy != Some(crate::CpuFirst::Auto);
+         let Some(step) = self.win.as_mut().map(|w| w.surface_retries.attempt(now, policy, software_available)) else { return false };
+         let mode = match step {
+             SurfaceStep::Replace { mode, switched_to_software } => {
+@@ -630,6 +682,8 @@ impl Host {
+                 true
+             }
+             Err(err) => match err.kind {
++                #[cfg(target_os = "windows")]
++                ReattachErrorKind::PreferCpu => self.give_up_surface(err.message),
+                 ReattachErrorKind::Cancelled => {
+                     apply_reattach_failure_render_tier(self.app.rt_mut(), false);
+                     self.sync_gpu_adapter_info(None);
+@@ -688,7 +742,7 @@ impl Host {
+ /// included: that is the mode it had before the frame existed, and Metal offers only
+ /// `PostMultiplied`, which `alpha_pass` converts. A window that only needs its corner pixels
+ /// transparent takes `PreMultiplied` alone, the one mode the in-place fade can scale, and is
+-/// `Opaque` — square corners — when the surface has nothing else.
++/// `Opaque` вЂ” square corners вЂ” when the surface has nothing else.
+ #[doc(hidden)] pub fn alpha_mode(
+     transparent: bool,
+     client_frame: bool,
+@@ -708,6 +762,8 @@ impl Host {
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ #[doc(hidden)] pub enum ReattachErrorKind {
++    #[cfg(target_os = "windows")]
++    PreferCpu,
+     Failed,
+     NoSoftware,
+     Suspended,
+@@ -719,7 +775,44 @@ impl Host {
+     kind: ReattachErrorKind,
+ }
+ 
++// Do not consume a permanently flip-model HWND or an unwanted WARP adapter following
++// minimize/device recovery of a previously reversible live window. Ordinary boot keeps
++// all its existing fallbacks. None checks adapter intent before touching any resources.
++#[cfg(target_os = "windows")]
++fn live_recovery_gpu_allowed(live_auto: bool, mode: crate::gpu::fallback::GpuMode, target: Option<ReattachTargetPlan>) -> bool {
++    !live_auto || (matches!(mode, crate::gpu::fallback::GpuMode::Hardware)
++        && !matches!(target, Some(ReattachTargetPlan::WarpHwndFallback { .. } | ReattachTargetPlan::PlainHwnd { .. })))
++}
++
++#[cfg(all(test, target_os = "windows"))]
++mod live_recovery_tests {
++    use super::*;
++    use crate::gpu::fallback::GpuMode::{Hardware, Software};
++    #[test]
++    fn live_recovery_refuses_software_and_irreversible_targets_without_changing_boot() {
++        let direct = Some(ReattachTargetPlan::PlainHwnd { drop_existing: false });
++        let warp = Some(ReattachTargetPlan::WarpHwndFallback { drop_existing: true });
++        let reuse = Some(ReattachTargetPlan::ReuseHandover);
++        let fresh = Some(ReattachTargetPlan::ReconstructHandover { drop_existing: true, topmost: false });
++        for target in [None, reuse, fresh] {
++            assert!(live_recovery_gpu_allowed(true, Hardware, target));
++        }
++        for target in [None, direct, warp, reuse, fresh] {
++            assert!(!live_recovery_gpu_allowed(true, Software, target));
++            assert!(live_recovery_gpu_allowed(false, Hardware, target));
++            assert!(live_recovery_gpu_allowed(false, Software, target));
++        }
++        assert!(!live_recovery_gpu_allowed(true, Hardware, direct));
++        assert!(!live_recovery_gpu_allowed(true, Hardware, warp));
++    }
++}
++
+ impl ReattachError {
++    #[cfg(target_os = "windows")]
++    fn prefer_cpu(message: impl Into<String>) -> Self {
++        Self { message: message.into(), kind: ReattachErrorKind::PreferCpu }
++    }
++
+     fn other(message: impl Into<String>) -> Self {
+         Self { message: message.into(), kind: ReattachErrorKind::Failed }
+     }
+diff --git a/crates/rune-host/src/window/host/events/user.rs b/crates/rune-host/src/window/host/events/user.rs
+index feda5b7520bb62b1ac9a8155d3adfdc5c32645f8..f70e1c488b20ac521f95ae9fb50e3ee676ed68c9 100644
+--- a/crates/rune-host/src/window/host/events/user.rs
++++ b/crates/rune-host/src/window/host/events/user.rs
+@@ -73,6 +73,10 @@ impl Host {
+             match crate::window::host::gpu_loss::classify_latched_wake_event(&event) {
+                 crate::window::host::gpu_loss::LatchedWakeAction::DrainApp => {
+                     self.app_woken.clear();
++                    #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++                    if let Some(r) = self.shared.live_renderer.take() {
++                        r.finish(Err("terminal GPU loss: the window renderer is no longer available".into()));
++                    }
+                     self.drain(event_loop, true);
+                 }
+                 crate::window::host::gpu_loss::LatchedWakeAction::CloseOrHide => {
+@@ -152,6 +156,8 @@ impl Host {
+         match event {
+             WakeEvent::App(_) => {
+                 self.app_woken.clear();
++                #[cfg(all(feature = "cpu-boot", any(target_os = "windows", target_os = "linux")))]
++                self.drain_live_renderer_policy(event_loop.exiting());
+                 super::super::render::poll_subtree_captures(self);
+                 #[cfg(any(
+                     target_os = "macos",
+diff --git a/crates/rune-host/src/window/host/init.rs b/crates/rune-host/src/window/host/init.rs
+index b659d75ed873ea7817c212e6860f693973127e97..02a26c52b73828647ac68b2b5b28483939339e28 100644
+--- a/crates/rune-host/src/window/host/init.rs
++++ b/crates/rune-host/src/window/host/init.rs
+@@ -645,6 +645,8 @@ impl Host {
+             minimized_gpu_seq: crate::machine::Seq::new(),
+             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+             cpu_first,
++            #[cfg(any(target_os = "windows", target_os = "linux"))]
++            live_renderer_policy: None,
+             keyboard_dispatch,
+             pointer_dispatch,
+             #[cfg(any(target_os = "windows", target_os = "macos"))]
+diff --git a/crates/rune-host/src/window/linux.rs b/crates/rune-host/src/window/linux.rs
+index 844e7912382cd7e3b9e1a084996c6306755252bd..e115021d76f8a58224d2c4ebdd46f9fb4ee21e17 100644
+--- a/crates/rune-host/src/window/linux.rs
++++ b/crates/rune-host/src/window/linux.rs
+@@ -3,3 +3,5 @@
+ 
+ #[doc(hidden)] pub mod cpu_frame;
+ #[doc(hidden)] pub mod handover;
++#[cfg(feature = "cpu-boot")]
++mod live_renderer;
+diff --git a/crates/rune-host/src/window/linux/cpu_frame.rs b/crates/rune-host/src/window/linux/cpu_frame.rs
+index dab676bc586fed0c6e3a943d4d24c25adb958d70..85308dfad23212fe2ab290652634067c7dbc3dd1 100644
+--- a/crates/rune-host/src/window/linux/cpu_frame.rs
++++ b/crates/rune-host/src/window/linux/cpu_frame.rs
+@@ -30,11 +30,44 @@ use crate::window::state::Life;
+ use crate::window::surface::{BackoffEvent, Native, TIMER_FRAME, Win, drawable_size, max_surface_dim, native};
+ use crate::window::warm_frame::warm_instances;
+ 
++/// Bound provisional CPU failures on the visible display. A busy compositor is not a
++/// failed upload. Give it a longer, refresh-paced grace before abandoning the trial.
++#[derive(Default)]
++pub(super) struct LiveSubmission {
++    no_buffer: u8,
++    refused: u8,
++    pub(super) stopped: bool,
++}
++
++impl LiveSubmission {
++    const BUFFER_LIMIT: u8 = 60;
++    const SUBMIT_LIMIT: u8 = 3;
++
++    fn exhausted(&mut self, buffer_unavailable: bool, visible: bool) -> bool {
++        if !visible || self.stopped { return false; }
++        let (counter, limit) = if buffer_unavailable {
++            (&mut self.no_buffer, Self::BUFFER_LIMIT)
++        } else {
++            self.no_buffer = 0;
++            (&mut self.refused, Self::SUBMIT_LIMIT)
++        };
++        *counter = counter.saturating_add(1);
++        *counter >= limit
++    }
++}
++
+ /// The CPU renderer's side of a window: where its frames go and the painter that knows what
+ /// the buffer last held.
+ #[doc(hidden)] pub struct Cpu {
+     #[doc(hidden)] pub frames: Frames,
+     #[doc(hidden)] pub painter: CpuPainter,
++    /// During a manual GPU-to-CPU trial, holds the old GPU type until a full CPU
++    /// buffer is actually submitted. True means the previous renderer was software Vulkan.
++    pub(super) previous_software_gpu: Option<bool>,
++    /// Remains true on unsuccessful rollback as well: no CPU frame may be
++    /// advertised or treated as retained before a real native submission.
++    pub(super) first_live_frame_owed: bool,
++    pub(super) live_submission: LiveSubmission,
+     /// The radius the frames' bottom corners were last cleared at (`clear_corners`).
+     radius: f32,
+     /// Per-window once-gates for `cpu_first.needs_gpu` and permanent `GpuUnavailable` diagnostics.
+@@ -46,15 +79,48 @@ use crate::window::warm_frame::warm_instances;
+ /// until the GPU's first frame is on screen.
+ #[doc(hidden)] pub struct RetiredCpu {
+     #[doc(hidden)] pub frames: Retired,
++    // Preserve a not-yet-submitted CPU trial across a failed Vulkan attach.
++    previous_software_gpu: Option<bool>,
++    first_live_frame_owed: bool,
++    live_submission: LiveSubmission,
+     painter: CpuPainter,
+     radius: f32,
+     needs_gpu_log: NeedsGpuLogGate,
+ }
+ 
+ impl Cpu {
++    /// Stage a new painter/buffer without submitting a frame to the native window.
++    /// Preflight precedes any destructive GPU release or compositor state change.
++    #[cfg(feature = "cpu-boot")]
++    pub(super) fn stage_after_gpu(
++        window: &Window, size: (u32, u32), want_alpha: bool, require_alpha: bool, previous_software_gpu: bool,
++    ) -> Result<Self, String> {
++        let mut frames = Frames::new(window, size, want_alpha)
++            .ok_or("display cannot allocate CPU presentation buffers")?;
++        if frames.explicit_sync() {
++            return Err("Wayland compositor uses explicit sync; switching this GPU surface to wl_shm in place is unsafe".into());
++        }
++        if require_alpha && !frames.has_alpha() {
++            return Err("CPU buffers cannot preserve this window's transparency".into());
++        }
++        // On X11 the backing allocation is lazy. Reserve it while the old renderer
++        // is still usable. No attach/commit/PutImage occurs until the normal draw.
++        if frames.begin(size).is_none() {
++            return Err("could not reserve the first CPU frame; GPU presentation retained".into());
++        }
++        Ok(Self {
++            frames, painter: CpuPainter::new(crate::window::cpu_first::painter_threads()),
++            radius: 0., needs_gpu_log: NeedsGpuLogGate::default(), previous_software_gpu: Some(previous_software_gpu), first_live_frame_owed: true, live_submission: LiveSubmission::default(),
++        })
++    }
++
+     /// The window goes to the GPU (`handover::SurfaceMode::switch`).
+     #[doc(hidden)] pub fn retire(self) -> RetiredCpu {
+-        RetiredCpu { frames: self.frames.retire(), painter: self.painter, radius: self.radius, needs_gpu_log: self.needs_gpu_log }
++        RetiredCpu {
++            frames: self.frames.retire(), painter: self.painter, radius: self.radius, needs_gpu_log: self.needs_gpu_log,
++            previous_software_gpu: self.previous_software_gpu, first_live_frame_owed: self.first_live_frame_owed,
++            live_submission: self.live_submission,
++        }
+     }
+ }
+ 
+@@ -63,7 +129,7 @@ impl Cpu {
+     /// A CPU side with no display behind it, and the count of frames a display would have had.
+     #[doc(hidden)] pub fn fake(explicit_sync: bool) -> (Cpu, Arc<std::sync::atomic::AtomicUsize>) {
+         let (frames, sent) = crate::platform::cpu_frames::fake::Frames::new(explicit_sync);
+-        (Cpu { frames, painter: CpuPainter::new(1), radius: 0., needs_gpu_log: NeedsGpuLogGate::default() }, sent)
++        (Cpu { frames, painter: CpuPainter::new(1), radius: 0., needs_gpu_log: NeedsGpuLogGate::default(), previous_software_gpu: None, first_live_frame_owed: false, live_submission: LiveSubmission::default() }, sent)
+     }
+ }
+ 
+@@ -73,14 +139,14 @@ impl RetiredCpu {
+     // Returns `Err(self)` by value to preserve ownership without heap-allocating.
+     #[allow(clippy::result_large_err)]
+     #[doc(hidden)] pub fn revive(self) -> Result<Cpu, RetiredCpu> {
+-        let RetiredCpu { frames, mut painter, radius, needs_gpu_log } = self;
++        let RetiredCpu { frames, mut painter, radius, needs_gpu_log, previous_software_gpu, first_live_frame_owed, live_submission } = self;
+         match frames.revive() {
+             Ok(mut frames) => {
+                 frames.forget();
+                 painter.forget();
+-                Ok(Cpu { frames, painter, radius, needs_gpu_log })
++                Ok(Cpu { frames, painter, radius, needs_gpu_log, previous_software_gpu, first_live_frame_owed, live_submission })
+             }
+-            Err(frames) => Err(RetiredCpu { frames, painter, radius, needs_gpu_log }),
++            Err(frames) => Err(RetiredCpu { frames, painter, radius, needs_gpu_log, previous_software_gpu, first_live_frame_owed, live_submission }),
+         }
+     }
+ }
+@@ -156,7 +222,7 @@ impl Host {
+         let Some(frames) = Frames::new(&window, size, want_alpha) else { return Err((window, a11y, wayland_transient)) };
+         let has_alpha = frames.has_alpha();
+         crate::render::cpu_boot::attach_text(&mut self.app.rt_mut().text.atlas);
+-        let cpu = Cpu { frames, painter: CpuPainter::new(crate::window::cpu_first::painter_threads()), radius: 0., needs_gpu_log: NeedsGpuLogGate::default() };
++        let cpu = Cpu { frames, painter: CpuPainter::new(crate::window::cpu_first::painter_threads()), radius: 0., needs_gpu_log: NeedsGpuLogGate::default(), previous_software_gpu: None, first_live_frame_owed: false, live_submission: LiveSubmission::default() };
+         crate::marks::mark("cpu.side");
+         let actual_transparent = self.options.transparent && has_alpha;
+         if self.options.transparent && !actual_transparent {
+@@ -291,11 +357,18 @@ impl CpuFrameBackend for LinuxCpuFrame {
+             cpu.radius = radius;
+             cpu.frames.forget();
+         }
++        if cpu.first_live_frame_owed && cpu.live_submission.stopped {
++            // Keep the last actually shown frame. A GPU probe runs independently;
++            // no more CPU presentation attempts until an explicit retry.
++            return RenderPrep::Abort;
++        }
++        let trial_pending = cpu.first_live_frame_owed;
+         let Cpu { frames, painter, needs_gpu_log, .. } = &mut *cpu;
+         let opts = CpuPaintOpts { size, dt: state.dt, update_ms: state.update_ms, sync_resident_caches: true, report_degraded_blocker: true };
+         match paint_cpu_frames(
+             frames, painter, &mut *host.app, &host.frame_capture, opts,
+-            |why| mode.needs_gpu_policy(policy, gpu_state, first_frame_ready, why).paint == NeedsGpuPaint::PaintDegraded,
++            |why| (!trial_pending || why.is_cosmetic_modifier()) &&
++                mode.needs_gpu_policy(policy, gpu_state, first_frame_ready, why).paint == NeedsGpuPaint::PaintDegraded,
+             |bytes, stride, rects| clear_corners(bytes, stride, size, radius, rects),
+         ) {
+             Ok((mut plan, kept, degraded)) => {
+@@ -326,11 +399,25 @@ impl CpuFrameBackend for LinuxCpuFrame {
+                 RenderPrep::Ready(Some(plan))
+             }
+             Err(None) => {
+-                // The compositor holds every buffer, or there's no memory for one: tried again soon.
++                // begin() can wait for compositor ownership; don't label a transient miss
++                // a native upload failure. This gate already excludes minimized/hidden windows.
++                #[cfg(feature = "cpu-boot")]
++                if trial_pending && cpu.live_submission.exhausted(true, host.life.shown()) {
++                    host.reject_live_cpu_frame("no CPU frame buffer became available during the visible retry budget");
++                    return RenderPrep::Abort;
++                }
++                // Retry a transient miss at the next refresh, never in a tight loop.
+                 l.backoff_step(BackoffEvent::At(crate::time::now() + TIMER_FRAME));
+                 RenderPrep::Abort
+             }
+             Err(Some((why, cause_idx))) => {
++                #[cfg(feature = "cpu-boot")]
++                if trial_pending {
++                    // The view may depend on RendererKind; never claim an empty
++                    // or incompatible replacement frame. No CPU buffer was sent.
++                    host.reject_live_cpu_frame(&format!("the view now requires {why:?}"));
++                    return RenderPrep::Abort;
++                }
+                 let escalation = mode.needs_gpu_policy(policy, gpu_state, first_frame_ready, why).escalation;
+                 let gpu_unavailable = gpu_failed || matches!(escalation, NeedsGpuEscalation::GpuUnavailable);
+                 let waits_for_gpu = matches!(
+@@ -380,7 +467,7 @@ impl CpuFrameBackend for LinuxCpuFrame {
+         // non-blockingly when rects are present so an `Expose` drained during X11 SHM completion
+         // wait still repaints the whole window (only when visible, so hidden/minimized windows
+         // never repaint off-screen from a stale expose).
+-        let owed = state.owed || (visible && cpu.frames.exposed(plan.is_empty()));
++        let owed = cpu.first_live_frame_owed || state.owed || (visible && cpu.frames.exposed(plan.is_empty()));
+         let upload = plan.upload_plan(size, cpu.frames.stride());
+         let put = Put::from_plan(upload, owed);
+         let _present = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Present);
+@@ -389,8 +476,29 @@ impl CpuFrameBackend for LinuxCpuFrame {
+         let armed = owed || !plan.is_empty();
+         if armed { l.window.pre_present_notify(); }
+         let sent = cpu.frames.present(put);
+-        if armed && !sent { l.window.cancel_present_notify(); l.window.request_redraw(); }
++        if armed && !sent {
++            l.window.cancel_present_notify();
++            #[cfg(feature = "cpu-boot")]
++            if cpu.first_live_frame_owed {
++                if cpu.live_submission.exhausted(false, visible) {
++                    host.reject_live_cpu_frame("the display repeatedly refused the first full CPU frame");
++                    return false;
++                }
++                if visible { l.backoff_step(BackoffEvent::At(crate::time::now() + TIMER_FRAME)); }
++                return false;
++            }
++            l.window.request_redraw();
++        }
+         state.presented = sent && visible;
++        if state.presented && cpu.first_live_frame_owed {
++            cpu.previous_software_gpu = None;
++            cpu.first_live_frame_owed = false;
++            // The first complete buffer reached the native surface; the next
++            // draw uses ordinary damage. Settled telemetry follows actual pixels.
++            host.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu));
++            crate::marks::mark("gpu.window.live_cpu_presented");
++            l.request_redraw();
++        }
+         #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")), feature = "x11"))]
+         if !host.wayland && sent {
+             crate::platform::x11::resize_sync::ack_after_present(&l.window);
+@@ -493,3 +601,22 @@ impl CpuFrameBackend for LinuxCpuFrame {
+         NextCpuFrame::Backoff
+     }
+ }
++
++#[cfg(test)]
++mod live_submission_tests {
++    use super::*;
++    #[test]
++    fn only_a_bounded_visible_series_rejects_the_first_native_buffer() {
++        let mut trial = LiveSubmission::default();
++        for _ in 0..250 { assert!(!trial.exhausted(false, false)); }
++        for _ in 1..LiveSubmission::BUFFER_LIMIT { assert!(!trial.exhausted(true, true)); }
++        // One actual attempted send resets the independent acquisition budget.
++        assert!(!trial.exhausted(false, true));
++        for _ in 1..LiveSubmission::BUFFER_LIMIT { assert!(!trial.exhausted(true, true)); }
++        assert!(trial.exhausted(true, true));
++        assert!(!trial.exhausted(false, true));
++        assert!(trial.exhausted(false, true));
++        trial.stopped = true;
++        assert!(!trial.exhausted(false, true));
++    }
++}
+diff --git a/crates/rune-host/src/window/linux/handover.rs b/crates/rune-host/src/window/linux/handover.rs
+index d4ff1b049f3fea2aa92cf5d86df9e8cae565776b..430809525c9d6f056959e4f1d11a9fc6c2806309 100644
+--- a/crates/rune-host/src/window/linux/handover.rs
++++ b/crates/rune-host/src/window/linux/handover.rs
+@@ -184,6 +184,11 @@ use crate::window::warm_frame::{WarmInstances, warm_frame_prepared, warm_instanc
+ /// Synchronized [`PickState`] shared between the GPU worker thread and the UI thread.
+ #[doc(hidden)] pub struct Pick {
+     #[doc(hidden)] pub state: Mutex<PickState>,
++    /// A WakeEvent has no generation of its own. Only consume results from the
++    /// job *currently* owned by this window, even after rapid Auto/CPU/Auto.
++    completed: std::sync::OnceLock<crate::render::WarmOutcome>,
++    /// Was this *existing* attempt already started with hardware-only adapter selection?
++    pub(super) hardware_only: bool,
+ }
+ 
+ impl Default for Pick {
+@@ -192,7 +197,14 @@ impl Default for Pick {
+ 
+ impl Pick {
+     #[doc(hidden)] pub fn new(defer_software: bool) -> Self {
+-        Pick { state: Mutex::new(PickState::Pending { defer_software }) }
++        Pick { state: Mutex::new(PickState::Pending { defer_software }), completed: Default::default(), hardware_only: defer_software }
++    }
++
++    fn finish(&self, outcome: crate::render::WarmOutcome) {
++        if outcome == crate::render::WarmOutcome::NoHardwareAdapter {
++            for _ in self.step(PickEvent::NoHardwareAdapter) {}
++        }
++        let _ = self.completed.set(outcome);
+     }
+ 
+     #[doc(hidden)] pub fn step(&self, event: PickEvent) -> Effects<PickEffect> {
+@@ -378,7 +390,8 @@ impl Host {
+ 
+     /// Whether a hand-over started on idle (or retried) leaves a software GPU alone.
+     fn idle_defers_software(&self) -> bool {
+-        defers_software(self.effective_cpu_first(), crate::gpu::pick::env_policy())
++        self.live_renderer_policy == Some(CpuFirst::Auto)
++            || defers_software(self.effective_cpu_first(), crate::gpu::pick::env_policy())
+     }
+ 
+     /// A cosmetic-only `NeedsGpu` frame arrived while no GPU decision is settled yet: start a
+@@ -404,6 +417,13 @@ impl Host {
+     /// A window left on the CPU by a software GPU starts again; a thread at work keeps the GPU it
+     /// finds.
+     #[doc(hidden)] pub fn start_gpu_for_needs_gpu(&mut self) {
++        // Manual Auto is hardware-or-CPU, even if an old environment pin names
++        // lavapipe or a frame contains a GPU-only operation.
++        if self.live_renderer_policy == Some(CpuFirst::Auto) {
++            self.start_gpu(true);
++            return;
++        }
++        if self.live_renderer_policy == Some(CpuFirst::Only) { return; }
+         if self.poll_gpu_loss() { return; }
+         let Some(w) = self.win.as_mut() else { return };
+         let SurfaceMode::Cpu { job, .. } = &mut w.native.mode else { return };
+@@ -422,6 +442,10 @@ impl Host {
+     #[doc(hidden)] pub fn gpu_owed(&self) -> bool {
+         let Some(w) = self.win.as_ref() else { return false };
+         let SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. } = &w.native.mode else { return false };
++        if self.live_renderer_policy == Some(CpuFirst::Auto) &&
++            (w.minimized() || !self.life.shown() || w.window.inner_size().width == 0 || w.window.inner_size().height == 0) {
++            return false;
++        }
+         let due = w.first_frame.ready() && retry_at.is_none_or(|at| at <= crate::time::now());
+         self.effective_cpu_first().gpu_owed(due)
+     }
+@@ -429,9 +453,15 @@ impl Host {
+     /// Starts making the GPU for this window on a thread. `defer`: a software GPU leaves the
+     /// window on the CPU (`defers_software`).
+     #[doc(hidden)] pub fn start_gpu(&mut self, defer: bool) {
++        if self.live_renderer_policy == Some(CpuFirst::Only) { return; }
++        let defer = defer || self.live_renderer_policy == Some(CpuFirst::Auto);
+         if self.poll_gpu_loss() { return; }
+         let Some(w) = self.win.as_ref() else { return };
+         let SurfaceMode::Cpu { job: GpuJob::Waiting { tries, retry_at }, .. } = &w.native.mode else { return };
++        if self.live_renderer_policy != Some(CpuFirst::Auto)
++            && matches!(&w.native.mode, SurfaceMode::Cpu { cpu, .. } if cpu.previous_software_gpu.is_some() && !cpu.live_submission.stopped) {
++            return;
++        }
+         let (tries, retried) = (*tries, retry_at.is_some());
+         if retried { crate::marks::mark("gpu.window.retry"); }
+         let handle = self.native_handle.clone();
+@@ -472,9 +502,7 @@ impl Host {
+             defer,
+             frame,
+             move |outcome| {
+-                if outcome == crate::render::WarmOutcome::NoHardwareAdapter {
+-                    for _ in finished.step(PickEvent::NoHardwareAdapter) {}
+-                }
++                finished.finish(outcome);
+                 handle.send(WakeEvent::GpuReady);
+             },
+         );
+@@ -495,9 +523,57 @@ impl Host {
+     #[doc(hidden)] pub fn gpu_ready(&mut self) {
+         if self.poll_gpu_loss() { return; }
+         let Some(w) = self.win.as_mut() else { return };
+-        let SurfaceMode::Cpu { job, .. } = &mut w.native.mode else { return };
++        let drawable = !w.minimized() && self.life.shown() &&
++            w.window.inner_size().width > 0 && w.window.inner_size().height > 0;
++        let SurfaceMode::Cpu { cpu, job } = &mut w.native.mode else { return };
+         let GpuJob::Building { tries, pick, .. } = job else { return };
+         let (tries, pick) = (*tries, pick.clone());
++        // A cancelled or superseded worker can still post its event. Do not
++        // consume an active job's empty slot or attach another window's device.
++        let Some(&outcome) = pick.completed.get() else { return };
++        let manual_auto = self.live_renderer_policy == Some(CpuFirst::Auto);
++        // A CPU request does not drop an in-flight job: the host drains its
++        // completion here. Consequently alternating keys cannot collect worker
++        // threads or retained warm frames while driver initialization is slow.
++        if self.live_renderer_policy == Some(CpuFirst::Only) {
++            *job = GpuJob::Failed;
++            return;
++        }
++        if manual_auto && !pick.hardware_only {
++            // A startup job that permits software cannot be promoted by a manual
++            // Auto request. Only after its worker finishes do we start the strict probe.
++            *job = GpuJob::Waiting { tries: 0, retry_at: None };
++            if drawable { self.start_gpu(true); }
++            return;
++        }
++        if manual_auto && cpu.frames.explicit_sync() {
++            // Even a wake from startup may not retire a CPU surface under a live
++            // policy if a later switch back could violate the display protocol.
++            *job = GpuJob::Failed;
++            if self.app.rt_mut().set_render_tier((!cpu.first_live_frame_owed).then_some(crate::RenderTier::SoftwareCpu)) {
++                w.request_redraw();
++            }
++            return;
++        }
++        if manual_auto && outcome != crate::render::WarmOutcome::Ready {
++            crate::marks::mark(if outcome == crate::render::WarmOutcome::NoHardwareAdapter {
++                "gpu.window.software_deferred"
++            } else {
++                "gpu.window.failed"
++            });
++            *job = GpuJob::Failed;
++            if self.app.rt_mut().set_render_tier((!cpu.first_live_frame_owed).then_some(crate::RenderTier::SoftwareCpu)) {
++                w.request_redraw();
++            }
++            return;
++        }
++        if manual_auto && !drawable {
++            // Do not retire a still-valid CPU surface for a temporarily
++            // undrawable Vulkan swapchain. A later visible idle turn retries.
++            *job = GpuJob::Waiting { tries: 0, retry_at: None };
++            return;
++        }
++        let owed_cpu_frame = cpu.first_live_frame_owed;
+         crate::marks::mark("gpu.window.ready");
+         for effect in pick.step(PickEvent::Ready) {
+             match effect {
+@@ -505,9 +581,9 @@ impl Host {
+                     // Only software adapters qualified: the CPU renderer goes on drawing the
+                     // window without creating a software device or compiling shaders on idle.
+                     if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
+-                        *job = GpuJob::SoftwareDeferred;
++                        *job = if manual_auto { GpuJob::Failed } else { GpuJob::SoftwareDeferred };
+                     }
+-                    if self.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu)) {
++                    if self.app.rt_mut().set_render_tier((!owed_cpu_frame).then_some(crate::RenderTier::SoftwareCpu)) {
+                         w.request_redraw();
+                     }
+                     crate::marks::mark("gpu.window.software_deferred");
+@@ -556,6 +632,8 @@ impl Host {
+         }
+         let gpu_info = self.gpu.as_ref().map(|(gpu, _)| std::sync::Arc::new(gpu.adapter.get_info()));
+         let gpu_tier = gpu_info.as_deref().map(crate::render::render_tier_for_adapter);
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(CpuFirst::Auto) { self.enable_live_linux_damage(); }
+         if gpu_tier == Some(crate::RenderTier::SoftwareGpu) && let Some(w) = self.win.as_mut() { w.surface_retries.note_software(); }
+         {
+             let rt = self.app.rt_mut();
+@@ -581,6 +659,7 @@ impl Host {
+             return;
+         }
+         let Some(w) = self.win.as_mut() else { return };
++        let tries = if self.live_renderer_policy == Some(CpuFirst::Auto) { TRIES } else { tries };
+         if w.native.mode.switch_back(GpuJob::Waiting { tries, retry_at: None }) { return self.fail_gpu(why, tries); }
+         let msg = format!("the window's GPU surface couldn't be made; it is tried again (the compositor takes no CPU frame once a GPU surface was tried): {why}");
+         eprintln!("rune: {msg}");
+@@ -664,6 +743,9 @@ impl Host {
+             rt.set_renderer_kind(crate::RendererKind::Cpu);
+             rt.reset_shader_statuses();
+             crate::window::host::create::apply_reattach_failure_render_tier(rt, permanently_failed);
++            if matches!(&w.native.mode, SurfaceMode::Cpu { cpu, .. } if cpu.first_live_frame_owed) {
++                rt.set_render_tier(None);
++            }
+         }
+         w.request_redraw();
+     }
+@@ -754,3 +836,20 @@ fn count_drift(gpu: Arc<Gpu>, readback: Readback) {
+     });
+     if let Err(error) = spawned { eprintln!("rune: could not count the hand-over's drift: {error}"); }
+ }
++
++#[cfg(test)]
++mod live_worker_tests {
++    use super::*;
++    use crate::render::WarmOutcome;
++
++    #[test]
++    fn cancelled_probe_wake_cannot_consume_the_replacement() {
++        let retired = Pick::new(true);
++        let current = Pick::new(true);
++        retired.finish(WarmOutcome::Ready);
++        assert!(current.completed.get().is_none());
++        current.finish(WarmOutcome::NoHardwareAdapter);
++        assert_eq!(current.completed.get(), Some(&WarmOutcome::NoHardwareAdapter));
++        assert!(current.step(PickEvent::Ready).into_iter().any(|e| e == PickEffect::DeferSoftware));
++    }
++}
+diff --git a/crates/rune-host/src/window/linux/live_renderer.rs b/crates/rune-host/src/window/linux/live_renderer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cab381993bd73237ba7f6656fab5adfdb21ff2e8
+--- /dev/null
++++ b/crates/rune-host/src/window/linux/live_renderer.rs
+@@ -0,0 +1,270 @@
++//! Explicit per-window CPU / hardware-auto changes on Linux.
++//!
++//! The native window, winit surface, Runtime and its interaction tree survive.
++//! A destination which cannot be prepared safely never takes ownership.
++
++use super::cpu_frame::Cpu;
++use super::handover::{GpuJob, SurfaceMode};
++use crate::window::host::Host;
++use crate::window::surface::{BackoffEvent, FRAME_LATENCY, drawable_size, max_surface_dim};
++use crate::{CpuFirst, RenderTier, RendererKind};
++
++/// Only recovery of an *explicitly* requested CPU trial may restore the
++/// pre-existing software Vulkan renderer. A later manual Auto always requires HW.
++fn restore_policy(requested: Option<CpuFirst>, previous_software_gpu: bool) -> Option<CpuFirst> {
++    if requested == Some(CpuFirst::Only) && previous_software_gpu {
++        None
++    } else {
++        Some(CpuFirst::Auto)
++    }
++}
++
++/// Do not let a repeated CPU request invalidate the in-flight rollback worker.
++fn rejects_repeat_during_recovery(policy: CpuFirst, stopped: bool, restoring: bool) -> bool {
++    policy == CpuFirst::Only && stopped && restoring
++}
++
++impl Host {
++    /// The package's manual profile opts into retained GPU damage only on
++    /// an actual hardware Vulkan renderer, never for software or forced-full devices.
++    pub(super) fn enable_live_linux_damage(&mut self) {
++        if let Some((gpu, renderer)) = self.gpu.as_mut() {
++            let info = gpu.adapter.get_info();
++            if info.backend == rune_gpu::Backend::Vulkan
++                && crate::render::render_tier_for_adapter(&info).is_hardware()
++            {
++                renderer.enable_live_partial_damage(gpu);
++            }
++        }
++    }
++
++    pub(super) fn reject_live_cpu_frame(&mut self, failure: &str) {
++        use rune_core::diagnostic::{DiagnosticCode, DiagnosticSeverity, DiagnosticSubsystem};
++        let Some(w) = self.win.as_mut() else { return };
++        let SurfaceMode::Cpu { cpu, job } = &mut w.native.mode else {
++            return;
++        };
++        if cpu.live_submission.stopped { return; }
++        cpu.live_submission.stopped = true;
++        // Retain the identity until a CPU frame is submitted. If the recovery
++        // itself fails, a later visible CPU retry must still know its last GPU.
++        let previous = cpu.previous_software_gpu;
++        let reason = format!("manual CPU switch rejected: {failure}; keeping the last visible frame");
++        eprintln!("rune: {reason}");
++        rune_core::diagnostic::emit(
++            DiagnosticSubsystem::Surface,
++            DiagnosticSeverity::Degraded,
++            DiagnosticCode::SurfaceFeatureFallback,
++            Some(self.native_handle.key()),
++            &reason,
++        );
++        crate::marks::mark("gpu.window.live_cpu_rejected");
++        self.app.rt_mut().set_render_tier(None);
++        if let Some(prior_software) = previous {
++            let restored = restore_policy(self.live_renderer_policy, prior_software);
++            self.live_renderer_policy = restored;
++            // A newer manual Auto might already be probing hardware. Do not lose
++            // that worker or its completion when the provisional CPU frame fails.
++            if !matches!(job, GpuJob::Building { .. }) {
++                *job = GpuJob::Waiting { tries: 0, retry_at: None };
++                self.start_gpu(restored == Some(CpuFirst::Auto));
++            }
++        }
++    }
++
++    pub(crate) fn apply_live_renderer_policy(&mut self, policy: CpuFirst) -> Result<(), String> {
++        if !matches!(policy, CpuFirst::Only | CpuFirst::Auto) {
++            return Err("live Linux rendering supports CPU or hardware Auto".into());
++        }
++        let w = self.win.as_ref().ok_or("no live window")?;
++        if self.life.finished() {
++            return Err("window is closing".into());
++        }
++        let cpu_active = w.native.mode.cpu_draws();
++        let software_gpu = self.gpu.as_ref().is_some_and(|(gpu, _)| {
++            crate::render::render_tier_for_adapter(&gpu.adapter.get_info())
++                == RenderTier::SoftwareGpu
++        });
++        if policy == CpuFirst::Auto && !cpu_active && !software_gpu {
++            self.enable_live_linux_damage();
++            return Ok(());
++        }
++        if (policy == CpuFirst::Auto || !cpu_active) && self.is_terminal_gpu_policy() {
++            return Err("this window's terminal GPU ownership policy forbids a new device".into());
++        }
++
++        if let SurfaceMode::Cpu { cpu, job } = &w.native.mode {
++            if rejects_repeat_during_recovery(policy, cpu.live_submission.stopped,
++                matches!(job, GpuJob::Waiting { .. } | GpuJob::Building { .. })) {
++                // The caller restores the previous policy on immediate rejection;
++                // gpu_ready() must be allowed to finish the rollback.
++                return Err("CPU frame was rejected; the previous GPU renderer is still being restored".into());
++            }
++            if policy == CpuFirst::Auto && cpu.frames.explicit_sync() {
++                return Err("this Wayland surface uses explicit synchronization; a reversible live Auto switch is unavailable".into());
++            }
++            if matches!(job, GpuJob::Building { .. }) {
++                // Latest policy wins. Never launch additional warm workers in
++                // response to key auto-repeat or repeated CPU/Auto round trips.
++                let tier = (policy == CpuFirst::Only && !cpu.first_live_frame_owed)
++                    .then_some(RenderTier::SoftwareCpu);
++                if self.app.rt_mut().set_render_tier(tier) {
++                    w.request_redraw();
++                }
++                return Ok(());
++            }
++        }
++
++        if !cpu_active {
++            // Reserve CPU resources while the current swapchain is still alive.
++            // Neither Frames::new nor begin attaches or presents a buffer.
++            self.switch_live_surface_to_cpu(software_gpu)?;
++        }
++        let w = self
++            .win
++            .as_mut()
++            .ok_or("the renderer switch was superseded by window closure")?;
++        let SurfaceMode::Cpu { job, cpu } = &mut w.native.mode else {
++            return Err("the native presenter changed during the renderer request".into());
++        };
++        if policy == CpuFirst::Only && cpu.live_submission.stopped {
++            // A fresh user request can retry after the previous bounded attempt.
++            // Repeated F6 during an in-flight trial does not replenish its budget.
++            cpu.live_submission = Default::default();
++            w.window.request_redraw();
++        }
++        // Replacing the Pick drops ownership of a superseded asynchronous probe.
++        // Old wakes check their successor's completion, never switch it early.
++        *job = if policy == CpuFirst::Only {
++            GpuJob::Failed
++        } else {
++            GpuJob::Waiting {
++                tries: 0,
++                retry_at: None,
++            }
++        };
++        let tier = (policy == CpuFirst::Only && !cpu.first_live_frame_owed)
++            .then_some(RenderTier::SoftwareCpu);
++        if self.app.rt_mut().set_render_tier(tier) {
++            w.request_redraw();
++        }
++        if policy == CpuFirst::Auto
++            && w.first_frame.ready()
++            && !w.minimized()
++            && w.window.inner_size().width > 0
++            && w.window.inner_size().height > 0
++        {
++            self.start_gpu(true);
++        }
++        Ok(())
++    }
++
++    fn switch_live_surface_to_cpu(&mut self, previous_software_gpu: bool) -> Result<(), String> {
++        let w = self.win.as_ref().ok_or("no live window")?;
++        let phys = w.window.inner_size();
++        if w.minimized() || phys.width == 0 || phys.height == 0 {
++            return Err("restore the drawable window before switching its renderer".into());
++        }
++        if self.app.has_compositor() && !self.app.compositor_supports_cpu() {
++            return Err("the active compositor has no CPU rendering path".into());
++        }
++        let rt = self.app.rt();
++        let size = drawable_size(
++            Some((w.config.width, w.config.height)),
++            (phys.width, phys.height),
++            max_surface_dim(None),
++        );
++        if size != (phys.width, phys.height) {
++            return Err("the window exceeds CPU drawable size limits".into());
++        }
++        if let Some((reason, _)) =
++            crate::window::cpu_first::frame_host::live_cpu_scene_blocker(self.app.as_ref(), size)
++        {
++            return Err(format!(
++                "the current frame requires GPU-only content ({reason:?})"
++            ));
++        }
++        let scale = w.window.scale_factor() as f32;
++        let alpha = rt.transparent;
++        let want_alpha = alpha || self.client_frame(&w.window);
++        let cpu = Cpu::stage_after_gpu(&w.window, size, want_alpha, alpha, previous_software_gpu)?;
++        let has_alpha = cpu.frames.has_alpha();
++        // Commit: all fallible operations are above. Do not simulate device loss
++        // or reset the program, its focus/caret, edits, scroll offsets or window.
++        self.release_live_gpu_for_renderer_switch();
++        let w = self
++            .win
++            .as_mut()
++            .ok_or("window closed while releasing the old renderer")?;
++        w.surface_ok = true;
++        w.swap_generation = 0;
++        w.presented = None;
++        w.damage.reset();
++        w.backoff_step(BackoffEvent::Lapsed);
++        w.config = rune_gpu::SurfaceConfiguration {
++            usage: rune_gpu::TextureUsages::RENDER_ATTACHMENT,
++            format: rune_gpu::TextureFormat::Bgra8Unorm,
++            width: size.0,
++            height: size.1,
++            present_mode: rune_gpu::PresentMode::AutoVsync,
++            desired_maximum_frame_latency: FRAME_LATENCY,
++            alpha_mode: if has_alpha {
++                rune_gpu::CompositeAlphaMode::PreMultiplied
++            } else {
++                rune_gpu::CompositeAlphaMode::Opaque
++            },
++            view_formats: vec![],
++            color_space: Default::default(),
++        };
++        w.native.mode = SurfaceMode::Cpu {
++            cpu,
++            job: GpuJob::Failed,
++        };
++        w.timer_frame.no_longer_quiet();
++        w.loop_frame.touched();
++        let rt = self.app.rt_mut();
++        crate::window::cpu_takes_atlases_back(rt);
++        crate::window::cpu_first::frame_host::clear_stale_resident_caches(rt);
++        rt.set_renderer_kind(RendererKind::Cpu);
++        rt.set_render_tier(None);
++        rt.reset_shader_statuses();
++        rt.set_viewport((size.0 as f32 / scale, size.1 as f32 / scale), scale);
++        rt.invalidate();
++        self.sync_gpu_adapter_info(None);
++        self.sync_window_backdrop(false);
++        self.idle = false;
++        self.life.cover(crate::window::state::Cover::Surface, false);
++        if let Some(w) = self.win.as_ref() {
++            w.request_redraw();
++        }
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn rejected_cpu_request_must_not_cancel_its_own_gpu_recovery() {
++        assert!(rejects_repeat_during_recovery(CpuFirst::Only, true, true));
++        assert!(!rejects_repeat_during_recovery(CpuFirst::Only, true, false));
++        assert!(!rejects_repeat_during_recovery(CpuFirst::Only, false, true));
++        assert!(!rejects_repeat_during_recovery(CpuFirst::Auto, true, true));
++    }
++    #[test]
++    fn failed_first_frame_can_restore_previous_software_but_auto_always_requires_hardware() {
++        assert_eq!(restore_policy(Some(CpuFirst::Only), true), None);
++        assert_eq!(
++            restore_policy(Some(CpuFirst::Only), false),
++            Some(CpuFirst::Auto)
++        );
++        assert_eq!(
++            restore_policy(Some(CpuFirst::Auto), true),
++            Some(CpuFirst::Auto)
++        );
++        assert_eq!(
++            restore_policy(Some(CpuFirst::Auto), false),
++            Some(CpuFirst::Auto)
++        );
++    }
++}
+diff --git a/crates/rune-host/src/window/surface/native.rs b/crates/rune-host/src/window/surface/native.rs
+index 380f36085c39285d7e5e64c063885bd936892f68..4cf06abfc8437586409ef1f9263155e959acddd4 100644
+--- a/crates/rune-host/src/window/surface/native.rs
++++ b/crates/rune-host/src/window/surface/native.rs
+@@ -242,6 +242,19 @@ impl Prime {
+     #[doc(hidden)] pub look: crate::window::win32::look::Look,
+     /// Opt-in Win11 `DCompositionWaitForCompositorClock` pacer and `FlipSequentialGuard`.
+     #[doc(hidden)] pub compositor_pace: crate::window::win32::compositor_pace::CompositorPace,
++    /// Last committed DXGI surface and visual. Released in that order after the first real CPU
++    /// BitBlt or window teardown, never while a previously queued frame is on the GPU worker.
++    #[cfg(feature = "cpu-boot")]
++    pub(crate) switch_visual: Option<(Option<rune_gpu::Surface<'static>>, crate::platform::win32::dcomp_handover::Handover)>,
++    /// A manual demotion has installed a fresh DIB but has not presented its first frame yet.
++    #[cfg(feature = "cpu-boot")]
++    pub(crate) switch_needs_full_cpu: bool,
++    /// The replacement scene changed to hard GPU-only content before its first CPU blit.
++    #[cfg(feature = "cpu-boot")]
++    pub(crate) switch_cpu_blocked: bool,
++    /// A manual GPU probe or DComp fence must be revisited on a nonzero, restored HWND.
++    #[cfg(feature = "cpu-boot")]
++    pub(crate) switch_ready_after_restore: bool,
+     /// Whether its swap chain can take the next frame (`slot`).
+     #[doc(hidden)] pub slot: crate::window::win32::slot::Slot,
+     /// Per-window off-thread DX12 present worker, lazily spawned on steady-state frames.
+diff --git a/crates/rune-host/src/window/win32/cpu_frame/backend.rs b/crates/rune-host/src/window/win32/cpu_frame/backend.rs
+index 85ed64149cf4765b5f36d2526d66fa831473e975..0308070664938624eadd40e96e50c76f8efb62b7 100644
+--- a/crates/rune-host/src/window/win32/cpu_frame/backend.rs
++++ b/crates/rune-host/src/window/win32/cpu_frame/backend.rs
+@@ -217,6 +217,8 @@ impl CpuFrameBackend for Win32CpuFrame {
+             }
+         };
+         let gpu_failed = gpu_state == CpuGpuState::Failed;
++        #[cfg(feature = "cpu-boot")]
++        let switch_dib_may_fail = l.native.switch_needs_full_cpu && !l.minimized();
+         let (SurfaceMode::Cpu { cpu, .. } | SurfaceMode::HandingOver { cpu, .. }) =
+             &mut l.native.mode
+         else {
+@@ -236,6 +238,12 @@ impl CpuFrameBackend for Win32CpuFrame {
+             presenter.reset_front_free_later();
+         }
+         let Some(dib) = dib else {
++            #[cfg(feature = "cpu-boot")]
++            if switch_dib_may_fail {
++                l.backoff_step(BackoffEvent::At(crate::time::now() + TIMER_FRAME));
++                host.note_live_cpu_failure("the replacement CPU frame could not allocate its DIB");
++                return RenderPrep::Abort;
++            }
+             if exceeds_dib_limit((width, height)) {
+                 cpu.last_frame = CpuLastFrame::Held;
+                 if handing_over {
+@@ -379,6 +387,12 @@ impl CpuFrameBackend for Win32CpuFrame {
+             }
+             CpuPaintOutcome::NeedsGpu { why, cause_idx } => {
+                 cpu.last_frame = CpuLastFrame::Held;
++                #[cfg(feature = "cpu-boot")]
++                if l.native.switch_needs_full_cpu {
++                    host.note_live_cpu_failure(&format!(
++                        "the scene changed before the replacement CPU frame: {}", why.name()));
++                    return RenderPrep::Abort;
++                }
+                 if !handing_over {
+                     let escalation = super::super::handover::resolve_win32_needs_gpu_escalation(
+                         decision, mode, policy, gpu_state, first_frame_ready, why,
+@@ -562,6 +576,18 @@ impl CpuFrameBackend for Win32CpuFrame {
+                 }
+             }
+         }
++        #[cfg(feature = "cpu-boot")]
++        if l.native.switch_needs_full_cpu && sent && !present_failed
++            && matches!(cpu.shown, Shown::Copied(size) if size == (width, height))
++        {
++            // copy_first uses a synchronous full BitBlt. Only now is the screen safe to
++            // detach from the previous DComp visual or to hand to another GPU preparation.
++            l.native.switch_needs_full_cpu = false;
++            l.native.switch_cpu_blocked = false;
++            drop(l.native.switch_visual.take());
++            host.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu));
++            crate::marks::mark("renderer.switch.cpu.presented");
++        }
+         if present_failed {
+             self.outcome = CpuRender::Failed;
+         }
+@@ -573,6 +599,10 @@ impl CpuFrameBackend for Win32CpuFrame {
+                 host.native_handle.is_concealed(),
+                 l.native.cloak.held(),
+             );
++        #[cfg(feature = "cpu-boot")]
++        if present_failed && !minimized && l.native.switch_needs_full_cpu {
++            host.note_live_cpu_failure("the replacement CPU frame could not be presented to this HWND");
++        }
+         false
+     }
+ 
+diff --git a/crates/rune-host/src/window/win32/cpu_frame/demote.rs b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
+index 4f77136e75c993102dacf8d5935e5b647ab84207..58a8036879c80d3b4794d3da7b0a7c542f5a7915 100644
+--- a/crates/rune-host/src/window/win32/cpu_frame/demote.rs
++++ b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
+@@ -1,4 +1,4 @@
+-//! In-place Windows demotion from a permanently lost GPU surface onto `CpuPainter`.
++//! In-place Windows GPU-to-CPU demotion for recovery or an explicit renderer change.
+ 
+ use super::*;
+ 
+@@ -15,30 +15,34 @@ impl Host {
+     /// Demotes a live opaque GPU window in place onto `CpuPainter` (`GpuJob::Failed`) after
+     /// GPU surface recovery is exhausted, keeping the window on screen instead of tearing it down.
+     #[doc(hidden)] pub fn demote_to_cpu(&mut self) -> Result<(), String> {
++        self.install_replacement_cpu(false)
++    }
++
++    /// Replaces only renderer state. All fallible allocation happens before the old
++    /// surface is surrendered, so a rejected manual request leaves a working GPU intact.
++    fn install_replacement_cpu(&mut self, manual: bool) -> Result<(), String> {
+         self.assert_no_live_frame_texture();
+-        self.release_live_gpu();
+-        self.shutdown_retained_present();
+         let (size, display, scale) = {
+-            let Some(w) = self.win.as_mut() else {
++            let Some(w) = self.win.as_ref() else {
+                 return Err("window already closed".into());
+             };
+-            #[cfg(feature = "windows-system-material")]
+-            {
+-                let native = &mut w.native;
+-                native.materials.teardown(native.mode.handover_mut());
+-            }
+-            w.native.compositor_pace.disable();
+-            w.native.slot.reset();
+-            w.native.dxgi_present.reset();
+-            w.native.font_redraw_pending = false;
+-            w.native.lost_handover_topmost = None;
+-            drop(w.native.mode.take_handover());
+             let phys = w.window.inner_size();
+             let size = drawable_size(
+                 Some((w.config.width, w.config.height)),
+                 (phys.width, phys.height),
+                 max_surface_dim(None),
+             );
++            // Real recovery may reuse a previous valid size during a transient WM_SIZE.
++            // A manual switch promises a full frame for the actual client, never that stale size.
++            #[cfg(feature = "cpu-boot")]
++            if manual {
++                if size != (phys.width, phys.height) {
++                    return Err("the physical client size is not valid for a full CPU frame".into());
++                }
++                if let Some((why, at)) = crate::window::cpu_first::frame_host::live_cpu_scene_blocker(&*self.app, size) {
++                    return Err(format!("the current scene requires a GPU: {} (instance {at:?})", why.name()));
++                }
++            }
+             let display = w
+                 .window
+                 .current_monitor()
+@@ -67,10 +71,34 @@ impl Host {
+             last_frame: CpuLastFrame::None,
+             needs_gpu_log: NeedsGpuLogGate::default(),
+         };
++        #[cfg(feature = "cpu-boot")]
++        if manual {
++            self.release_live_gpu_for_renderer_switch();
++        }
++        if !manual {
++            self.release_live_gpu();
++            self.shutdown_retained_present();
++        }
+         let Some(w) = self.win.as_mut() else {
+             let _ = cpu.into_dib();
+             return Err("window already closed".into());
+         };
++        #[cfg(feature = "windows-system-material")]
++        if !manual {
++            let native = &mut w.native;
++            native.materials.teardown(native.mode.handover_mut());
++        }
++        w.native.compositor_pace.disable();
++        w.native.slot.reset();
++        w.native.dxgi_present.reset();
++        w.native.font_redraw_pending = false;
++        w.native.lost_handover_topmost = None;
++        drop(w.native.mode.take_handover());
++        #[cfg(feature = "cpu-boot")]
++        {
++            w.native.switch_needs_full_cpu = manual;
++            w.native.switch_cpu_blocked = false;
++        }
+         w.surface = None;
+         w.alpha = None;
+         w.corners = None;
+@@ -103,7 +131,9 @@ impl Host {
+             rt.reset_shader_statuses();
+             rt.invalidate();
+         }
+-        crate::window::host::create::apply_reattach_failure_render_tier(self.app.rt_mut(), true);
++        if !manual {
++            crate::window::host::create::apply_reattach_failure_render_tier(self.app.rt_mut(), true);
++        }
+         self.sync_gpu_adapter_info(None);
+         self.clear_backdrop_runtime_state();
+         self.idle = false;
+@@ -117,6 +147,116 @@ impl Host {
+     }
+ }
+ 
++#[cfg(feature = "cpu-boot")]
++impl Host {
++    /// If new GPU-only content appeared between preflight and first CPU paint, Auto must
++    /// be able to leave that state. It is not safe to start a second DComp target while the
++    /// last picture from the old visual still owns this HWND.
++    pub(super) fn retry_blocked_switch_on_gpu(&mut self) {
++        if self.live_renderer_policy != Some(crate::CpuFirst::Auto) { return; }
++        let Some(w) = self.win.as_mut() else { return };
++        if !w.native.switch_needs_full_cpu || !w.native.switch_cpu_blocked { return; }
++        w.native.switch_needs_full_cpu = false;
++        w.native.switch_cpu_blocked = false;
++        drop(w.native.switch_visual.take());
++        if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
++            *job = GpuJob::Waiting { tries: 0, retry_at: None };
++        }
++        self.idle = false;
++        w.request_redraw();
++    }
++
++    /// Mark a genuine failure of the first replacement frame (not external occlusion).
++    /// The held visual stays until a real blit or the author's explicit retry on GPU.
++    pub(super) fn note_live_cpu_failure(&mut self, reason: &str) {
++        let Some(w) = self.win.as_mut() else { return };
++        if !w.native.switch_needs_full_cpu || !w.live_switch_drawable() { return; }
++        if !w.native.switch_cpu_blocked {
++            crate::marks::mark("renderer.switch.cpu.blocked");
++            emit_surface_unavailable(self.native_handle.key(), reason);
++        }
++        w.native.switch_cpu_blocked = true;
++        self.retry_blocked_switch_on_gpu();
++    }
++
++    /// Apply a per-window override at a host boundary (no GPU frame texture outstanding).
++    /// The caller sets the effective policy before dispatch, and rolls it back on immediate
++    /// rejection. In-flight preparation is drained on its original slot, not detached: two
++    /// workers must never race to own the same HWND's DirectComposition target.
++    pub(crate) fn apply_live_renderer_policy(&mut self, policy: crate::CpuFirst) -> Result<(), String> {
++        use crate::CpuFirst;
++        if !matches!(policy, CpuFirst::Only | CpuFirst::Auto) {
++            return Err("live rendering supports only CPU or Auto".into());
++        }
++        let Some(w) = self.win.as_ref() else { return Err("window is closed".into()); };
++        if self.terminal_loss.is_failed() || self.is_terminal_gpu_policy() {
++            return Err("live renderer changes are unavailable with terminal GPU-loss policy".into());
++        }
++        if self.options.transparent
++            || self.minimized_gpu.is_released()
++            || matches!(&w.native.mode, SurfaceMode::Rebinding { .. })
++        {
++            return Err("live renderer changes need an opaque window without a suspended or recovering surface".into());
++        }
++        if policy == CpuFirst::Auto {
++            if w.native.hwnd_flip_presented {
++                return Err("this HWND has already presented a direct DXGI flip swapchain; a reversible live Auto policy cannot be installed".into());
++            }
++            // A GPU selected at startup may already be the requested adapter. Updating only
++            // the opt-in damage policy needs no new surface, native window or input state.
++            if let Some((gpu, renderer)) = self.gpu.as_mut()
++                && crate::render::render_tier_for_adapter(&gpu.adapter.get_info()).is_hardware() {
++                renderer.enable_live_partial_damage(gpu);
++            }
++            // Startup with an explicit adapter may already use WARP. Auto is hardware-or-CPU:
++            // first leave a reversible software visual, or reject before touching a flip HWND.
++            if !matches!(w.native.mode, SurfaceMode::Cpu { .. }) && self.gpu.as_ref().is_some_and(
++                |(gpu, _)| !crate::render::render_tier_for_adapter(&gpu.adapter.get_info()).is_hardware())
++            {
++                self.begin_live_cpu()?;
++            }
++            self.retry_blocked_switch_on_gpu();
++            if let Some(w) = self.win.as_mut()
++                && let SurfaceMode::Cpu { job, .. } = &mut w.native.mode
++            {
++                // A fresh user request can retry after an unavailable adapter. Reuse an
++                // existing preparation; never drop/join an unfinished worker on the UI thread.
++                if !matches!(job, GpuJob::Building { .. }) {
++                    *job = GpuJob::Waiting { tries: 0, retry_at: None };
++                }
++                self.idle = false;
++                w.request_redraw();
++            }
++            self.cpu_idle();
++            return Ok(());
++        }
++        if let SurfaceMode::Cpu { .. } = &w.native.mode {
++            let w = self.win.as_mut().expect("checked above");
++            if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode
++                && !matches!(job, GpuJob::Building { .. })
++            {
++                *job = GpuJob::Failed; // parked, not loss; Auto opens a new waiting generation
++            }
++            if !w.native.switch_needs_full_cpu && self.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu)) {
++                w.request_redraw();
++            }
++            return Ok(());
++        }
++        self.begin_live_cpu()
++    }
++
++    fn begin_live_cpu(&mut self) -> Result<(), String> {
++        let Some(w) = self.win.as_ref() else { return Err("window is closed".into()); };
++        if w.native.hwnd_flip_presented {
++            return Err("this HWND has already presented a direct DXGI flip swapchain; GDI cannot render to it".into());
++        }
++        if !w.live_switch_drawable() {
++            return Err("restore the window before switching a live GPU to CPU".into());
++        }
++        self.install_replacement_cpu(true)
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::has_previous_cpu_frame;
+diff --git a/crates/rune-host/src/window/win32/handover.rs b/crates/rune-host/src/window/win32/handover.rs
+index 75b99ecc34a9555b7cc25206462932e2968dadde..09407a2cbda943c3221ef2a585c86028c50de268 100644
+--- a/crates/rune-host/src/window/win32/handover.rs
++++ b/crates/rune-host/src/window/win32/handover.rs
+@@ -138,6 +138,33 @@ use waiting::{WaitingTurn, waiting_turn};
+     IdleHandover::Start { defer_software: false, direct_warp_hwnd: false }
+ }
+ 
++/// A live Auto probe must remain reversible on the *same* HWND. Once a plain flip
++/// swapchain presents to the HWND, Win32 forbids subsequent GDI presentation to it.
++#[cfg(any(test, all(target_os = "windows", feature = "cpu-boot")))]
++pub(crate) const fn can_commit_live_gpu(dcomp_visual: bool, hardware: bool) -> bool {
++    dcomp_visual && hardware
++}
++
++#[cfg(test)]
++mod live_switch_tests {
++    use super::*;
++    #[test]
++    fn auto_never_commits_an_irreversible_hwnd_or_a_software_adapter() {
++        assert!(can_commit_live_gpu(true, true));
++        assert!(!can_commit_live_gpu(false, true));
++        assert!(!can_commit_live_gpu(true, false));
++        assert!(!can_commit_live_gpu(false, false));
++        // An adapter need not report DeviceType::Cpu to be software: some WARP builds
++        // report Other with Microsoft's Basic Render Driver PCI IDs.
++        let warp = rune_gpu::AdapterInfo {
++            vendor: 0x1414,
++            device: 0x008c,
++            ..rune_gpu::AdapterInfo::new(rune_gpu::DeviceType::Other, rune_gpu::Backend::Dx12)
++        };
++        assert!(!can_commit_live_gpu(true, crate::render::render_tier_for_adapter(&warp).is_hardware()));
++    }
++}
++
+ /// Whether `prepare` should reject software (WARP) adapters before `request_device`.
+ #[doc(hidden)] pub const fn should_pick_hardware_only(defer_software: bool, policy: Policy) -> bool {
+     defer_software && matches!(policy, Policy::Automatic)
+diff --git a/crates/rune-host/src/window/win32/handover/host.rs b/crates/rune-host/src/window/win32/handover/host.rs
+index 9a81a4172161353935d24ba79352105637ddf84b..497e6c75233f945861e922027607ba7bb3b85a5d 100644
+--- a/crates/rune-host/src/window/win32/handover/host.rs
++++ b/crates/rune-host/src/window/win32/handover/host.rs
+@@ -8,11 +8,31 @@ use super::thread::{FIRST_GPU, count_drift, lower_priority, prepare, raise_prior
+ 
+ #[cfg(target_os = "windows")]
+ impl Host {
++    /// Do not commit DirectComposition or spend its finish/retry budget while minimized.
++    /// The same worker/visual is retained; the first restored turn resumes it.
++    #[cfg(feature = "cpu-boot")]
++    fn park_hidden_live_handover(&mut self) -> bool {
++        if self.live_renderer_policy != Some(crate::CpuFirst::Auto) { return false; }
++        let Some(w) = self.win.as_mut() else { return false; };
++        if !matches!(w.native.mode,
++            SurfaceMode::Cpu { job: GpuJob::Building { .. }, .. } | SurfaceMode::HandingOver { .. })
++            || w.live_switch_drawable()
++        { return false; }
++        w.native.switch_ready_after_restore = true;
++        true
++    }
++
+     /// The first idle turn after the window's first CPU frame: starts background GPU handover
+     /// unless suppressed (`CpuFirst::Only`) or deferred on a software-only machine under
+     /// `CpuFirst::Auto` + `Policy::Automatic`.
+     #[doc(hidden)] pub fn cpu_idle(&mut self) {
+         if self.poll_gpu_loss() { return; }
++        #[cfg(feature = "cpu-boot")]
++        if self.win.as_ref().is_some_and(|w| w.native.switch_needs_full_cpu
++            || self.live_renderer_policy == Some(crate::CpuFirst::Auto)
++                && matches!(w.native.mode, SurfaceMode::Cpu { job: GpuJob::Waiting { .. }, .. })
++                && !w.live_switch_drawable())
++        { return; }
+         let now = crate::time::now();
+         let due = self.win.as_ref().is_some_and(|w| matches!(w.native.mode, SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. } if retry_at.is_none_or(|at| at <= now)) && w.first_frame.ready());
+         match idle_handover_action(
+@@ -43,6 +63,12 @@ impl Host {
+ 
+     /// Whether the GPU is due to start now (`cpu_idle`).
+     #[doc(hidden)] pub fn gpu_owed(&self) -> bool {
++        #[cfg(feature = "cpu-boot")]
++        if self.win.as_ref().is_some_and(|w| w.native.switch_needs_full_cpu
++            || self.live_renderer_policy == Some(crate::CpuFirst::Auto)
++                && matches!(w.native.mode, SurfaceMode::Cpu { job: GpuJob::Waiting { .. }, .. })
++                && !w.live_switch_drawable())
++        { return false; }
+         let now = crate::time::now();
+         let due = self.win.as_ref().is_some_and(|w| matches!(w.native.mode, SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. } if retry_at.is_none_or(|at| at <= now)) && w.first_frame.ready());
+         self.effective_cpu_first().gpu_owed(due)
+@@ -53,6 +79,9 @@ impl Host {
+     /// on an already-building job. Hardware GPUs still promote cleanly; software-only hosts defer
+     /// into `GpuJob::SoftwareDeferred` without escalating to WARP.
+     #[doc(hidden)] pub fn start_gpu_probe_hardware_only(&mut self, first_frame_ready: bool) {
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(crate::CpuFirst::Only)
++            || self.win.as_ref().is_some_and(|w| w.native.switch_needs_full_cpu) { return; }
+         if self.poll_gpu_loss() { return; }
+         let now = crate::time::now();
+         let mut wake_ready = false;
+@@ -91,8 +120,18 @@ impl Host {
+     /// Starts or escalates GPU handover when a frame hits hard `NeedsGpu` content: allows software
+     /// adapters, runs at normal priority, and bypasses `QUIET_WAIT` deferral.
+     #[doc(hidden)] pub fn start_gpu_for_needs_gpu(&mut self) {
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(crate::CpuFirst::Only)
++            || self.win.as_ref().is_some_and(|w| w.native.switch_needs_full_cpu) { return; }
+         if self.poll_gpu_loss() { return; }
+         let mut wake_ready = false;
++        // A live Auto only ever *probes hardware*. On a machine without it, a hard
++        // blocker cannot turn that settled decision into an endless WARP retry loop.
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(crate::CpuFirst::Auto)
++            && self.win.as_ref().is_some_and(|w| matches!(w.native.mode,
++                SurfaceMode::Cpu { job: GpuJob::SoftwareDeferred | GpuJob::Failed, .. }))
++        { return; }
+         let mut from_software_deferred = false;
+         let should_start = {
+             let Some(w) = self.win.as_mut() else { return };
+@@ -144,6 +183,10 @@ impl Host {
+             }
+             return;
+         };
++        #[cfg(feature = "cpu-boot")]
++        let (defer_software, direct_warp_hwnd) = if self.live_renderer_policy == Some(crate::CpuFirst::Auto) {
++            (true, false)
++        } else { (defer_software, direct_warp_hwnd) };
+         let slot = Arc::new(Mutex::new(None));
+         let frame_latency = crate::window::window_frame_latency(self.frame_latency, &w.window);
+         let (out, handle, srgb, wide_color, wide_color_blend, vsync, present_mode, size) = (slot.clone(), self.native_handle.clone(), self.app.rt().srgb_blend(), self.wide_color, self.wide_color_blend, self.vsync, self.present_mode, (w.config.width, w.config.height));
+@@ -171,11 +214,25 @@ impl Host {
+     /// finished a frame.
+     #[doc(hidden)] pub fn gpu_ready(&mut self) {
+         if self.poll_gpu_loss() { return; }
++        #[cfg(feature = "cpu-boot")]
++        if self.park_hidden_live_handover() { return; }
+         if self.win.as_ref().is_some_and(|w| matches!(w.native.mode, SurfaceMode::HandingOver { .. })) { return self.hand_over_if_done(); }
+         let Some(w) = self.win.as_mut() else { return };
+         let SurfaceMode::Cpu { job: GpuJob::Building { slot, tries, animating, ready, urgent, allow_software, .. }, .. } = &mut w.native.mode else { return };
+         let (tries, urgent, allow_software) = (*tries, *urgent, *allow_software);
+         let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(crate::CpuFirst::Only) {
++            // A stale wake can arrive before this worker is done. Leave its slot alone so a
++            // subsequent Auto can reuse it; once ready, release all off-screen objects now.
++            let Some(discarded) = slot.take() else { return };
++            drop(slot);
++            drop(discarded);
++            if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode { *job = GpuJob::Failed; }
++            self.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu));
++            w.request_redraw();
++            return;
++        }
+         // Ready while the CPU frames move something (a view fading in): an idle hand-over waits
+         // for a frame at rest, so the frame both renderers draw costs what a frame at rest does.
+         // A hand-over triggered or escalated by `NeedsGpu` (`urgent`) skips `QUIET_WAIT` (0 ms).
+@@ -190,6 +247,21 @@ impl Host {
+         }
+         let Some(made) = slot.take() else { return };
+         drop(slot);
++        #[cfg(feature = "cpu-boot")]
++        let made = if self.live_renderer_policy == Some(crate::CpuFirst::Auto) {
++            match made {
++                PrepareOutcome::Ready(p) if !can_commit_live_gpu(p.handover.is_some(),
++                    crate::render::render_tier_for_adapter(&p.gpu.adapter.get_info()).is_hardware()) => {
++                    if crate::render::render_tier_for_adapter(&p.gpu.adapter.get_info()).is_hardware() {
++                        crate::marks::mark("renderer.switch.hwnd_refused");
++                        PrepareOutcome::Failed("the adapter uses a direct DXGI flip HWND; live Auto keeps the reversible CPU renderer".into())
++                    } else { PrepareOutcome::SoftwareDeferred }
++                },
++                other => other,
++            }
++        } else { made };
++        #[cfg(feature = "cpu-boot")]
++        let allow_software = allow_software && self.live_renderer_policy != Some(crate::CpuFirst::Auto);
+         let prepared = match made {
+             PrepareOutcome::Ready(prepared) => *prepared,
+             PrepareOutcome::SoftwareDeferred => {
+@@ -247,6 +319,12 @@ impl Host {
+             let target_format = crate::window::blend_target(config.format, self.app.rt().srgb_blend());
+             rebuild_renderer_core(&gpu.device, &mut renderer, target_format, self.app.rt_mut());
+         }
++        // A live hardware opt-in may retain damage on otherwise capable discrete adapters.
++        // Never change device/driver whole-frame safeguards or the default startup policy.
++        #[cfg(feature = "cpu-boot")]
++        if self.live_renderer_policy == Some(crate::CpuFirst::Auto) {
++            renderer.enable_live_partial_damage(&gpu);
++        }
+         *self.gpu_pool.borrow_mut() = Arc::downgrade(&gpu);
+         crate::render::surface_gpu(&gpu);
+         {
+@@ -337,7 +415,13 @@ impl Host {
+             l.wait_present_worker();
+             let Some(surface) = l.surface.as_ref() else { return };
+             let ok = reblend_core(surface, gpu, &mut l.config, renderer, &mut l.alpha, self.app.rt_mut(), &mut self.wide_color_depth, Some(&mut self.meter));
+-            if ok { l.bump_swap_generation(); }
++            if ok {
++                #[cfg(feature = "cpu-boot")]
++                if self.live_renderer_policy == Some(crate::CpuFirst::Auto) {
++                    renderer.enable_live_partial_damage(gpu);
++                }
++                l.bump_swap_generation();
++            }
+             if ok && is_wide_color_config(&l.config) {
+                 self.wide_color_blend = if self.app.rt().srgb_blend() { crate::WideColorBlend::Srgb } else { crate::WideColorBlend::Linear };
+             }
+@@ -494,6 +578,8 @@ impl Host {
+     /// buffer goes on a worker after counting the frame's drift.
+     #[doc(hidden)] pub fn hand_over_if_done(&mut self) {
+         if self.poll_gpu_loss() { return; }
++        #[cfg(feature = "cpu-boot")]
++        if self.park_hidden_live_handover() { return; }
+         let (Some(w), Some((gpu, renderer))) = (self.win.as_mut(), self.gpu.as_mut()) else { return };
+         match &mut w.native.mode {
+             SurfaceMode::HandingOver { done: Some((done, _)), tries, .. } => {
+@@ -575,7 +661,15 @@ impl Host {
+             self.latch_loss_latch(crate::render::loss_latch::GpuFailureKind::InitFailed, why);
+             return;
+         }
+-        let msg = format!("the window stays on the CPU renderer for now (try {tries} of {TRIES}): {why}");
++        #[cfg(feature = "cpu-boot")]
++        let manual_probe = self.live_renderer_policy == Some(crate::CpuFirst::Auto);
++        #[cfg(not(feature = "cpu-boot"))]
++        let manual_probe = false;
++        let msg = if manual_probe {
++            format!("live Auto remains on the CPU renderer: {why}")
++        } else {
++            format!("the window stays on the CPU renderer for now (try {tries} of {TRIES}): {why}")
++        };
+         eprintln!("rune: {msg}");
+         rune_core::diagnostic::emit(
+             rune_core::diagnostic::DiagnosticSubsystem::Surface,
+@@ -587,7 +681,9 @@ impl Host {
+         crate::marks::mark("gpu.window.failed");
+         if !crate::marks::noted("gpu.window.why") { crate::marks::note("gpu.window.why", Box::leak(why.into_boxed_str())); }
+         let Some(w) = self.win.as_mut() else { return };
+-        let permanently_failed = tries >= TRIES;
++        // A manual Auto request is one hardware probe, not a thirty-second retry loop.
++        // Leave the actual tier CPU; an explicit subsequent request may retry.
++        let permanently_failed = manual_probe || tries >= TRIES;
+         let job = if !permanently_failed { GpuJob::Waiting { tries, retry_at: Some(crate::time::now() + RETRY_AFTER) } } else { GpuJob::Failed };
+         let handing_over = matches!(w.native.mode, SurfaceMode::HandingOver { .. });
+         // From a hand-over: unregister waits and drop the swap chain before replacing `mode`,
+@@ -634,6 +730,20 @@ impl Host {
+     /// doesn't finish that frame fails; a failed try is made again.
+     #[doc(hidden)] pub fn watch_handover(&mut self, now: Instant) {
+         if self.poll_gpu_loss() { return; }
++        #[cfg(feature = "cpu-boot")]
++        {
++            if self.park_hidden_live_handover() { return; }
++            if let Some(w) = self.win.as_mut() && w.native.switch_ready_after_restore {
++                w.native.switch_ready_after_restore = false;
++                if let SurfaceMode::HandingOver { since, done, nudged, .. } = &mut w.native.mode {
++                    *since = now;
++                    *nudged = None;
++                    if let Some((_, at)) = done { *at = now; }
++                }
++                self.gpu_ready();
++                return;
++            }
++        }
+         let input_pending = waiting::handover_work_pending(
+             self.app.rt().has_pending_input(),
+             self.app.rt().text.async_fallbacks_ready(),
+diff --git a/crates/rune-host/src/window/win32/handover/surface.rs b/crates/rune-host/src/window/win32/handover/surface.rs
+index 3cf95e4958453cf366d7899b5a38b7155f0c178b..2bca9a0ab9a2ca1815671a2691d5369df5af9332 100644
+--- a/crates/rune-host/src/window/win32/handover/surface.rs
++++ b/crates/rune-host/src/window/win32/handover/surface.rs
+@@ -211,8 +211,18 @@ impl SurfaceMode {
+ 
+ #[cfg(target_os = "windows")]
+ impl Win {
++    #[cfg(feature = "cpu-boot")]
++    pub(crate) fn live_switch_drawable(&self) -> bool {
++        let size = self.window.inner_size();
++        !self.minimized() && size.width != 0 && size.height != 0
++    }
++
+     /// When the hand-over next has something to do (`Host::watch_handover`).
+     #[doc(hidden)] pub fn handover_deadline(&self, now: Instant) -> Option<Instant> {
++        #[cfg(feature = "cpu-boot")]
++        if self.native.switch_ready_after_restore {
++            return self.live_switch_drawable().then_some(now);
++        }
+         match &self.native.mode {
+             SurfaceMode::Cpu { job: GpuJob::Building { ready: Some(at), urgent: false, .. }, .. } => Some(*at + QUIET_WAIT),
+             SurfaceMode::Cpu { job: GpuJob::Building { since, raised: false, .. }, .. } => Some(*since + RAISE_AFTER),

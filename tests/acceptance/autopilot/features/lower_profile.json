@@ -1,0 +1,288 @@
+{
+  "id": "lower-inputs",
+  "steps": [
+    {
+      "name": "Open features and wait for application-owned state",
+      "actions": [
+        {
+          "site": "features",
+          "phase": "click"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 630
+    },
+    {
+      "name": "Switch publishes one Boolean Delphi change on a single click",
+      "actions": [
+        {
+          "resize": "large"
+        },
+        {
+          "site": "inputSwitchAtLarge"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpSwitch",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "inpSwitch",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "switch"
+    },
+    {
+      "name": "Scroll on the real Rune worksheet to the final four fields",
+      "actions": [
+        {
+          "resize": "reference"
+        },
+        {
+          "wheel_until": {
+            "sites": [
+              "inputWheelA",
+              "inputWheelB",
+              "inputAtHalf"
+            ],
+            "pixel": [
+              45,
+              560
+            ],
+            "rgb": [
+              255,
+              130,
+              0
+            ]
+          }
+        }
+      ],
+      "screenshot": "inputs-bottom"
+    },
+    {
+      "name": "Open the searchable list, filter and accept",
+      "actions": [
+        {
+          "site": "inputComboBottom",
+          "phase": "click"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "chars": "Бай"
+        },
+        {
+          "ms": 200
+        },
+        {
+          "key": "down",
+          "mods": ""
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpSearch",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "selected": "inpBaikal"
+          }
+        }
+      ],
+      "screenshot": "selected-search"
+    },
+    {
+      "name": "Keyboard commits 17 inside editable numeric range",
+      "actions": [
+        {
+          "site": "inputNumberBottom",
+          "phase": "click"
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "17"
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpNumber",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "value": 17
+          }
+        }
+      ],
+      "screenshot": "number"
+    },
+    {
+      "name": "An in-range fractional integer draft is not committed or rounded",
+      "actions": [
+        {
+          "site": "inputNumberBottom",
+          "phase": "click"
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "2.5"
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "forbid": [
+        {
+          "control": "inpNumber",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "integer-fraction-invalid"
+    },
+    {
+      "name": "Escape abandons the fractional draft, then a valid integer commits",
+      "actions": [
+        {
+          "key": "escape"
+        },
+        {
+          "site": "inputNumberBottom",
+          "phase": "click"
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "12"
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpNumber",
+          "kind": "change",
+          "route": "registered",
+          "data": {
+            "value": 12
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "inpNumber",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "integer-corrected"
+    },
+    {
+      "name": "Entering an invalid numeric value never publishes it",
+      "actions": [
+        {
+          "site": "inputNumberBottom",
+          "phase": "click"
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "oops"
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "forbid": [
+        {
+          "control": "inpNumber",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 300
+    },
+    {
+      "name": "Open the calendar through the real bound control",
+      "actions": [
+        {
+          "site": "inputDateCalendar",
+          "phase": "click"
+        }
+      ],
+      "screenshot": "calendar"
+    },
+    {
+      "name": "Notify external date selection/action via keyboard",
+      "actions": [
+        {
+          "key": "right",
+          "mods": ""
+        },
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "screenshot": "date",
+      "expect": [
+        {
+          "control": "inpDate",
+          "kind": "change",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Color picker changes the actual Delphi selected color",
+      "actions": [
+        {
+          "site": "inputColorBottom",
+          "phase": "click"
+        }
+      ],
+      "expect": [
+        {
+          "control": "inpColor",
+          "kind": "change",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "color"
+    }
+  ]
+}

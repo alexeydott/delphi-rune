@@ -1,0 +1,272 @@
+diff --git a/crates/rune-host/src/window/host/draw/missed.rs b/crates/rune-host/src/window/host/draw/missed.rs
+--- a/crates/rune-host/src/window/host/draw/missed.rs
++++ b/crates/rune-host/src/window/host/draw/missed.rs
+@@ -247,6 +247,10 @@
+             l.covered_draw = l
+                 .covered_draw
+                 .step(CoveredDrawEvent::Asked(crate::time::now()));
++            // The initially hidden CPU-first bootstrap is not a committed HWND hide.
++            if self.life.covered_by(Cover::System) {
++                l.covered_draw = l.covered_draw.for_native_visibility(l.window.is_visible());
++            }
+         }
+         self.land_frame();
+         self.land_opacity_if_occluded();
+diff --git a/crates/rune-host/src/window/host/lifecycle.rs b/crates/rune-host/src/window/host/lifecycle.rs
+--- a/crates/rune-host/src/window/host/lifecycle.rs
++++ b/crates/rune-host/src/window/host/lifecycle.rs
+@@ -577,6 +577,11 @@
+         #[cfg(target_os = "macos")]
+         let was_sys = self.life.covered_by(Cover::System);
+         let was = self.life.cover(cover, on);
++        #[cfg(target_os = "windows")]
++        if cover == Cover::System && on {
++            // Clear even an already-admitted owed frame on an explicit HWND hide.
++            l.covered_draw = l.covered_draw.for_native_visibility(l.window.is_visible());
++        }
+         #[cfg(target_os = "macos")]
+         let backoff_ev = super::events::window::geometry::macos_cover_backoff_event(cover, on, was_sys, self.life.covered_by(Cover::System));
+         #[cfg(not(target_os = "macos"))]
+diff --git a/crates/rune-host/src/window/win32/covered_draw.rs b/crates/rune-host/src/window/win32/covered_draw.rs
+--- a/crates/rune-host/src/window/win32/covered_draw.rs
++++ b/crates/rune-host/src/window/win32/covered_draw.rs
+@@ -47,6 +47,13 @@
+         }
+     }
+ 
++    /// DWM can expose a covered *visible* HWND before its cover detector catches up. It
++    /// cannot expose an explicitly hidden HWND; throwing away its cached final-frame debt
++    /// avoids a phantom Drawn while hidden. Unknown preserves the normal cover policy.
++    #[doc(hidden)] pub fn for_native_visibility(self, visible: Option<bool>) -> Self {
++        if visible == Some(false) { Self::Current } else { self }
++    }
++
+     /// When the owed frame draws.
+     #[doc(hidden)] pub fn deadline(self) -> Option<Instant> {
+         match self {
+@@ -63,3 +70,24 @@
+         self == CoveredDraw::Drawing
+     }
+ }
++
++#[cfg(test)]
++mod explicit_visibility_regression {
++    use super::*;
++    #[test]
++    fn native_hide_cancels_pending_and_admitted_debt_but_not_ordinary_occlusion() {
++        let now = crate::time::now();
++        let pending = CoveredDraw::Current.step(CoveredDrawEvent::Asked(now));
++        let admitted = pending.step(CoveredDrawEvent::Due);
++        for state in [pending, admitted] {
++            assert_ne!(state, CoveredDraw::Current);
++            assert_eq!(state.for_native_visibility(Some(true)), state);
++            assert_eq!(state.for_native_visibility(None), state);
++            let hidden = state.for_native_visibility(Some(false));
++            assert_eq!(hidden.deadline(), None);
++            assert!(!hidden.drawing());
++            assert_eq!(hidden.step(CoveredDrawEvent::Asked(now)).for_native_visibility(Some(false)),
++                       CoveredDraw::Current);
++        }
++    }
++}
+diff --git a/crates/rune-window/src/win32/standalone.rs b/crates/rune-window/src/win32/standalone.rs
+--- a/crates/rune-window/src/win32/standalone.rs
++++ b/crates/rune-window/src/win32/standalone.rs
+@@ -41,6 +41,8 @@
+     let scale_factor = dpi_to_scale_factor(unsafe { hwnd_dpi(window) });
+     let mut ws = WindowState::new(&WindowAttributes::default(), scale_factor, Theme::Light, None);
+     ws.set_window_flags_in_place(|f| *f = flags);
++    // Standalone handles can already have WS_VISIBLE when userdata is attached.
++    let _ = ws.committed_visibility(flags.contains(WindowFlags::VISIBLE));
+     let userdata = WindowData {
+         window_state: Arc::new(Mutex::new(ws)),
+         destroyed: Arc::new(AtomicBool::new(false)),
+diff --git a/crates/rune-window/src/win32/state.rs b/crates/rune-window/src/win32/state.rs
+--- a/crates/rune-window/src/win32/state.rs
++++ b/crates/rune-window/src/win32/state.rs
+@@ -251,6 +251,14 @@
+     }
+ }
+ 
++/// Initial hidden construction is not an occlusion: the first CPU frame may precede reveal.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum NativeVisibility {
++    BeforeFirstShow,
++    Shown,
++    Hidden,
++}
++
+ /// Shared mutable state for a live Win32 window.
+ pub(crate) struct WindowState {
+     pub(crate) atomics: Arc<WindowAtomics>,
+@@ -268,6 +276,8 @@
+     pub(crate) current_theme: Theme,
+     pub(crate) preferred_theme: Option<Theme>,
+     pub(crate) window_flags: WindowFlags,
++    // Observed, committed WS_VISIBLE transitions, independent of set_visible's requested flags.
++    native_visibility: NativeVisibility,
+     pub(crate) ime_state: ImeState,
+     pub(crate) ime_allowed: bool,
+     pub(crate) is_active: bool,
+@@ -369,6 +379,7 @@
+             current_theme,
+             preferred_theme,
+             window_flags: WindowFlags::empty(),
++            native_visibility: NativeVisibility::BeforeFirstShow,
+             ime_state: ImeState::Disabled,
+             ime_allowed: false,
+             is_active: false,
+@@ -436,6 +447,18 @@
+         let old_flags = self.window_flags;
+         f(&mut self.window_flags);
+         self.finish_window_flags_update(old_flags);
++    }
++
++    /// Return the system-cover edge for a *committed* HWND visibility change.
++    /// No initial uncover notification, and no duplicate callback for a repeated request.
++    pub(crate) fn committed_visibility(&mut self, shown: bool) -> Option<bool> {
++        use NativeVisibility::{BeforeFirstShow, Hidden, Shown};
++        match (self.native_visibility, shown) {
++            (BeforeFirstShow, true) => { self.native_visibility = Shown; None }
++            (Shown, false) => { self.native_visibility = Hidden; Some(true) }
++            (Hidden, true) => { self.native_visibility = Shown; Some(false) }
++            _ => None,
++        }
+     }
+ 
+     /// Updates cached `WindowFlags::VISIBLE` and `atomics.visible` from a Win32 visibility message,
+diff --git a/crates/rune-window/src/win32/wndproc.rs b/crates/rune-window/src/win32/wndproc.rs
+--- a/crates/rune-window/src/win32/wndproc.rs
++++ b/crates/rune-window/src/win32/wndproc.rs
+@@ -406,10 +406,19 @@
+                 let wp_ptr = std::ptr::with_exposed_provenance::<WINDOWPOS>(lparam as usize);
+                 // SAFETY: `lparam` addresses a live `WINDOWPOS` during `WM_WINDOWPOSCHANGED`.
+                 let wp = unsafe { wp_ptr.read() };
+-                if (wp.flags & SWP_SHOWWINDOW) != 0 {
+-                    WindowState::sync_external_visibility(&userdata.window_state, window, true);
+-                } else if (wp.flags & SWP_HIDEWINDOW) != 0 {
+-                    WindowState::sync_external_visibility(&userdata.window_state, window, false);
++                if (wp.flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)) != 0 {
++                    let shown = (wp.flags & SWP_SHOWWINDOW) != 0;
++                    // WM_SHOWWINDOW is preparatory and is absent on some paths. Publish once
++                    // from this committed WINDOWPOS, after cache/cursor sync, with no mutex
++                    // guard alive across an event which may dispatch synchronously.
++                    let edge = {
++                        let mut state = userdata.window_state_lock();
++                        state.committed_visibility(shown)
++                    };
++                    WindowState::sync_external_visibility(&userdata.window_state, window, shown);
++                    if let Some(occluded) = edge {
++                        userdata.send_window_event(window_id, WindowEvent::Occluded(occluded));
++                    }
+                 } else if (wp.flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE) {
+                     MouseProperties::sync_os_cursor_for_window(&userdata.window_state, window, false);
+                 }
+diff --git a/crates/rune-window/src/win32/wndproc_tests.rs b/crates/rune-window/src/win32/wndproc_tests.rs
+--- a/crates/rune-window/src/win32/wndproc_tests.rs
++++ b/crates/rune-window/src/win32/wndproc_tests.rs
+@@ -21,7 +21,7 @@
+     DestroyWindow, DispatchMessageW, HTCAPTION, HTRIGHT, IsWindowVisible, MSG, PM_NOREMOVE,
+     PM_REMOVE, PeekMessageW, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXHIDE, SIZE_MAXIMIZED,
+     SIZE_MAXSHOW, SIZE_MINIMIZED, SIZE_RESTORED, SW_HIDE, SW_MINIMIZE, SW_SHOWNOACTIVATE,
+-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
++    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+     SetWindowPos, ShowWindow, TranslateMessage, WM_CANCELMODE, WM_KILLFOCUS, WM_LBUTTONDOWN,
+     WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCACTIVATE, WM_NCLBUTTONDOWN, WM_PAINT,
+     WM_POINTERCAPTURECHANGED, WM_POINTERUPDATE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND,
+@@ -631,6 +631,19 @@
+     let hwnd = win.hwnd();
+     cloak_window(hwnd);
+ 
++    let edges: RefCell<Vec<bool>> = RefCell::new(Vec::new());
++    let mine = super::hwnd_to_window_id(hwnd);
++    let _guard = HandlerGuard(&lp.active.runner_shared);
++    // SAFETY: the guard clears the callback before its borrowed locals are dropped.
++    unsafe {
++        lp.active.runner_shared.set_event_handler(|event| {
++            if let InternalEvent::WindowEvent { window_id, event: WindowEvent::Occluded(now) } = event
++                && window_id == mine
++            {
++                edges.borrow_mut().push(now);
++            }
++        });
++    }
+     let assert_vis = |expected: bool, label: &str| {
+         assert_eq!(win.is_visible(), Some(expected), "{label}: is_visible");
+         // SAFETY: lock-free Win32 visibility query on a live test HWND.
+@@ -644,17 +657,24 @@
+     win.set_visible(true);
+     lp.pump_messages();
+     assert_vis(true, "initial show");
++    assert!(edges.take().is_empty(), "first reveal is not an uncover of a hidden surface");
+ 
+     // 2. Direct `ShowWindow(SW_HIDE)` clears cached visibility and atomics.
+     // SAFETY: hides the cloaked live test HWND directly.
+     super::ignore(unsafe { ShowWindow(hwnd, SW_HIDE) });
+     lp.pump_messages();
+     assert_vis(false, "external ShowWindow(SW_HIDE)");
++    assert_eq!(edges.take(), [true]);
++    // SAFETY: repeated hide of the same cloaked test HWND.
++    super::ignore(unsafe { ShowWindow(hwnd, SW_HIDE) });
++    lp.pump_messages();
++    assert!(edges.take().is_empty(), "duplicate native hide");
+ 
+     // 3. `set_visible(true)` restores visibility instead of treating cached state as a no-op.
+     win.set_visible(true);
+     lp.pump_messages();
+     assert_vis(true, "restore after ShowWindow(SW_HIDE)");
++    assert_eq!(edges.take(), [false]);
+ 
+     // 4. Direct `SetWindowPos(..., SWP_HIDEWINDOW)` hides and `set_visible(true)` restores.
+     // SAFETY: hides the cloaked live test HWND without moving, sizing, or activating.
+@@ -671,15 +691,38 @@
+     });
+     lp.pump_messages();
+     assert_vis(false, "external SWP_HIDEWINDOW");
++    assert_eq!(edges.take(), [true]);
++    // SAFETY: restore only this cloaked test HWND, without activation or z-order changes.
++    assert_ne!(unsafe {
++        SetWindowPos(hwnd, ptr::null_mut(), 0, 0, 0, 0,
++            SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
++    }, 0);
++    lp.pump_messages();
++    assert_vis(true, "external SWP_SHOWWINDOW");
++    assert_eq!(edges.take(), [false]);
++    // Repeat the external hide so the original cached-restore regression is exercised too.
++    // SAFETY: hides only the same test HWND.
++    assert_ne!(unsafe {
++        SetWindowPos(hwnd, ptr::null_mut(), 0, 0, 0, 0,
++            SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
++    }, 0);
++    lp.pump_messages();
++    assert_vis(false, "second external SWP_HIDEWINDOW");
++    assert_eq!(edges.take(), [true]);
+     win.set_visible(true);
+     lp.pump_messages();
+     assert_vis(true, "restore after SWP_HIDEWINDOW");
++    assert_eq!(edges.take(), [false]);
++    win.set_visible(true);
++    lp.pump_messages();
++    assert!(edges.take().is_empty(), "no duplicate after requested-visible reconciliation");
+ 
+     // 5. Non-zero `WM_SHOWWINDOW` reason (`SW_OTHERZOOM`) does not clobber cached visibility.
+     // SAFETY: dispatches synthetic `WM_SHOWWINDOW` notification to the live test HWND.
+     super::ignore(unsafe { SendMessageW(hwnd, WM_SHOWWINDOW, 0, SW_OTHERZOOM) });
+     lp.pump_messages();
+     assert_vis(true, "SW_OTHERZOOM ignored");
++    assert!(edges.take().is_empty(), "other-window zoom is not our visibility change");
+ 
+     // 6. Minimized then externally hidden stays minimized/hidden and `set_visible(true)` restores visibility.
+     // SAFETY: minimizes then hides the cloaked live test HWND.
+@@ -690,9 +733,11 @@
+     lp.pump_messages();
+     assert_eq!(win.is_minimized(), Some(true), "minimized before external hide");
+     assert_vis(false, "minimized then SW_HIDE");
++    assert_eq!(edges.take(), [true], "minimize is not an explicit native hide");
+     win.set_visible(true);
+     lp.pump_messages();
+     assert_vis(true, "restore visibility after minimize + SW_HIDE");
++    assert_eq!(edges.take(), [false]);
+ 
+     // SAFETY: hides the cloaked test window before teardown.
+     super::ignore(unsafe { ShowWindow(hwnd, SW_HIDE) });

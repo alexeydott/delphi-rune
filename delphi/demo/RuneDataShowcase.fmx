@@ -1,0 +1,142 @@
+object DataShowcasePage: TDataShowcaseFrame
+  Align = Contents
+  Size.Width = 900
+  Size.Height = 520
+  Size.PlatformDefault = False
+  object DataHeader: TLabel
+    Align = Top
+    Size.Width = 900
+    Size.Height = 30
+    Size.PlatformDefault = False
+    StyledSettings = [Family, Style, Other]
+    TextSettings.Font.Size = 17
+    TextSettings.FontColor = xFFE6EFEC
+    Text = #1050#1072#1090#1072#1083#1086#1075#32#1080#1083#1083#1102#1089#1090#1088#1072#1094#1080#1081
+  end
+  object DataFeedback: TLabel
+    Align = Bottom
+    Position.Y = 494
+    Size.Width = 900
+    Size.Height = 26
+    Size.PlatformDefault = False
+    StyledSettings = [Family, Style, Other]
+    TextSettings.Font.Size = 13
+    TextSettings.FontColor = xFFB6DAFF
+    Text = #1042#1099#1073#1077#1088#1080#1090#1077#32#1091#1079#1077#1083#32#1076#1077#1088#1077#1074#1072#32#1080#1083#1080#32#1079#1072#1075#1086#1083#1086#1074#1086#1082#32#1090#1072#1073#1083#1080#1094#1099#46
+  end
+  object DataDetails: TLayout
+    Align = Bottom
+    Position.Y = 416
+    Size.Width = 900
+    Size.Height = 78
+    Size.PlatformDefault = False
+    object DataDetailsText: TLabel
+      Position.X = 12
+      Position.Y = 4
+      Size.Width = 730
+      Size.Height = 28
+      Size.PlatformDefault = False
+      Text = #1064#1080#1088#1080#1085#1072#32#1082#1086#1083#1086#1085#1086#1082#32#1080#32#1088#1072#1079#1076#1077#1083#1080#1090#1077#1083#1103#32#1084#1077#1085#1103#1077#1090#1089#1103#32#1087#1077#1088#1077#1090#1072#1089#1082#1080#1074#1072#1085#1080#1077#1084#46
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 12
+      TextSettings.FontColor = xFFDEEAF4
+    end
+  end
+  object DataTabStrip: TTabControl
+    Align = Client
+    Position.Y = 30
+    Size.Width = 900
+    Size.Height = 386
+    TabHeight = 38
+    Size.PlatformDefault = False
+    TabIndex = 0
+    object DataTabCatalogue: TTabItem
+      Text = #1050#1072#1090#1072#1083#1086#1075
+      object DataSplit: TLayout
+        Align = Client
+        Size.Width = 900
+        Size.Height = 348
+        Size.PlatformDefault = False
+        object DataTree: TTreeView
+          Size.Width = 310
+          Size.Height = 348
+          Size.PlatformDefault = False
+          object DataCity: TTreeViewItem
+            Text = #1043#1086#1088#1086#1076
+            IsExpanded = True
+            object DataCityA: TTreeViewItem
+              Text = #1040#1088#1093#1080#1090#1077#1082#1090#1091#1088#1072
+            end
+            object DataCityB: TTreeViewItem
+              Text = #1058#1088#1072#1085#1089#1087#1086#1088#1090
+            end
+          end
+          object DataNature: TTreeViewItem
+            Text = #1055#1088#1080#1088#1086#1076#1072
+            object DataNatureA: TTreeViewItem
+              Text = #1055#1077#1081#1079#1072#1078#1080
+            end
+          end
+        end
+        object DataGrid: TStringGrid
+          Position.X = 320
+          Size.Width = 580
+          Size.Height = 348
+          Size.PlatformDefault = False
+          RowCount = 5
+          object DataNameCol: TStringColumn
+            Header = #1053#1072#1079#1074#1072#1085#1080#1077
+            Width = 158
+          end
+          object DataTypeCol: TStringColumn
+            Header = #1056#1072#1079#1076#1077#1083
+            Width = 116
+          end
+          object DataCountCol: TStringColumn
+            Header = #1051#1080#1089#1090#1086#1074
+            Width = 96
+          end
+        end
+      end
+    end
+    object DataTabNotes: TTabItem
+      Text = #1053#1072#1089#1090#1088#1086#1081#1082#1072#32#1074#1080#1076#1072
+      object DataNotes: TLayout
+        Align = Client
+        Size.Width = 900
+        Size.Height = 348
+        Size.PlatformDefault = False
+        object DataNoteTitle: TLabel
+          Position.X = 12
+          Position.Y = 12
+          Size.Width = 520
+          Size.Height = 28
+          Size.PlatformDefault = False
+          Text = #1053#1072#1089#1090#1088#1086#1081#1082#1072#32#1074#1080#1076#1072#32#1082#1072#1090#1072#1083#1086#1075#1072
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 17
+          TextSettings.FontColor = xFFE6EFEC
+        end
+        object DataNotesText: TLabel
+          Position.X = 12
+          Position.Y = 50
+          Size.Width = 580
+          Size.Height = 28
+          Size.PlatformDefault = False
+          Text = #1057#1073#1088#1086#1089#32#1074#1077#1088#1085#1105#1090#32#1089#1086#1088#1090#1080#1088#1086#1074#1082#1091#32#1087#1086#32#1085#1072#1079#1074#1072#1085#1080#1102#32#1080#32#1096#1080#1088#1080#1085#1091#32#1087#1077#1088#1074#1086#1081#32#1082#1086#1083#1086#1085#1082#1080#46
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 12
+          TextSettings.FontColor = xFFDFEBF1
+        end
+        object DataReset: TButton
+          Position.X = 12
+          Position.Y = 92
+          Size.Width = 200
+          Size.Height = 36
+          Size.PlatformDefault = False
+          Text = #1057#1073#1088#1086#1089#1080#1090#1100#32#1074#1080#1076
+        end
+      end
+    end
+  end
+end

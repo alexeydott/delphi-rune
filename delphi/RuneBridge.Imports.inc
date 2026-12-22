@@ -1,0 +1,72 @@
+// The private typed import table must cover every public native ABI entry point.
+type
+  TBridgeSymbol = (
+    rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree,
+    rbPatchVisibility, rbPushText, rbPatchListItems, rbPatchEdit,
+    rbPatchInput, rbDataNav, rbRenderHeadlessPng, rbEmitTestEvent,
+    rbEditInput, rbGetEdit, rbPress, rbSelectItem,
+    rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue,
+    rbRunWindowChecked, rbRunWindow, rbSetEnabled, rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1
+  );
+  TBridgeProcs = array[TBridgeSymbol] of Pointer;
+  TBridgeModule = NativeUInt;
+  THostCreate = function(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
+  TSetOverlayOpen = function(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl;
+  THostDestroy = procedure(AHost: PRuneHost); cdecl;
+  TLoadTree = function(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl;
+  TPatchVisibility = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+  TPushText = function(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl;
+  TPatchListItems = function(AHost: PRuneHost; AListName, AItemsJsonUtf8: PAnsiChar): Integer; cdecl;
+  TPatchEdit = function(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+  TPatchInput = function(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+  TDataNav = function(AHost: PRuneHost; AName, AAction: PAnsiChar): Integer; cdecl;
+  TRenderHeadlessPng = function(AHost: PRuneHost; AWidth, AHeight: Cardinal; AOutPathUtf8: PAnsiChar): Integer; cdecl;
+  TEmitTestEvent = function(AHost: PRuneHost; AControlName, AEventKind, APayloadUtf8: PAnsiChar): Integer; cdecl;
+  TEditInput = function(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar;
+  ACaret: Cardinal): Integer; cdecl;
+  TGetEdit = function(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  TPress = function(AHost: PRuneHost; AControlName: PAnsiChar): Integer; cdecl;
+  TSelectItem = function(AHost: PRuneHost; AListName: PAnsiChar;
+  AIndex: Cardinal): Integer; cdecl;
+  TSetImagePng = function(AHost: PRuneHost; AName: PAnsiChar; AData: PByte; ALength: NativeUInt): Integer; cdecl;
+  TValidatePng = function(AData: PByte; ALength: NativeUInt): Integer; cdecl;
+  TPatchCanvas = function(AHost:PRuneHost; AName,ASceneJsonUtf8:PAnsiChar):Integer; cdecl;
+  TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Single): Integer; cdecl;
+  TRunWindowChecked = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
+  AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
+  TRunWindow = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
+  AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
+  TSetEnabled = function(AHost: PRuneHost; AControlName: PAnsiChar;
+  AEnabled: Cardinal): Integer; cdecl;
+
+const
+  BridgeExport: array[TBridgeSymbol] of PAnsiChar = (
+    'rune_host_create',
+    'rune_bridge_set_overlay_open',
+    'rune_host_destroy',
+    'rune_bridge_load_tree',
+    'rune_bridge_patch_visibility',
+    'rune_bridge_push_text',
+    'rune_bridge_patch_list_items',
+    'rune_bridge_patch_edit',
+    'rune_bridge_patch_input',
+    'rune_bridge_data_nav',
+    'rune_bridge_render_headless_png',
+    'rune_bridge_emit_test_event',
+    'rune_bridge_edit_input',
+    'rune_bridge_get_edit',
+    'rune_bridge_press',
+    'rune_bridge_select_item',
+    'rune_bridge_set_image_png',
+    'rune_bridge_validate_png',
+    'rune_bridge_patch_canvas',
+    'rune_bridge_set_value',
+    'rune_bridge_run_window_checked',
+    'rune_bridge_run_window',
+    'rune_bridge_set_enabled',
+    'rune_bridge_animation_v1',
+    'rune_bridge_patch_fill',
+    'rune_bridge_register_font_v1',
+    'rune_bridge_patch_layout_v1'
+  );

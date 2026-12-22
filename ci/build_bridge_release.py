@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Build the pinned bridge alone, without RAD Studio or FPC. Python 3.11+."""
+from __future__ import annotations
+
+import argparse
+import ctypes as C
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
+PATCHES = {
+    "rune-live-render.patch": "e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555",
+    "rune-win32-explicit-hide.patch": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
+}
+FEATURES = "live-render-switch,bench-telemetry"
+UPSTREAM = "https://github.com/anomalyco/rune"
+
+
+def run(*args, cwd=ROOT, capture=False, env=None):
+    command = [str(x) for x in args]
+    print("+", subprocess.list2cmdline(command), flush=True)
+    return subprocess.run(command, cwd=cwd, check=True, env=env,
+                          stdout=subprocess.PIPE if capture else None,
+                          text=capture).stdout
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def registry_entries(path):
+    with path.open("rb") as f:
+        packages = tomllib.load(f)["package"]
+    result = []
+    for p in packages:
+        if p.get("source", "").startswith("registry+"):
+            result.append((p["name"], p["version"], p["source"], p["checksum"]))
+    return sorted(result)
+
+
+def prepare(work, source):
+    upstream = work / "upstream"
+    upstream.mkdir()
+    run("git", "init", "--quiet", cwd=upstream)
+    run("git", "-c", "core.autocrlf=false", "fetch", "--depth=1", source, PIN, cwd=upstream)
+    run("git", "-c", "core.autocrlf=false", "checkout", "--detach", PIN, cwd=upstream)
+    if run("git", "rev-parse", "HEAD", cwd=upstream, capture=True).strip() != PIN:
+        raise RuntimeError("Wrong Rune source revision")
+    for name, expected in PATCHES.items():
+        patch = ROOT / "benchmarks" / "rune-compare" / name
+        if digest(patch) != expected:
+            raise RuntimeError(f"Patch hash mismatch: {patch}")
+        run("git", "apply", "--check", patch, cwd=upstream)
+        run("git", "apply", patch, cwd=upstream)
+    for name in PATCHES:
+        run("git", "apply", "--reverse", "--check", ROOT / "benchmarks" / "rune-compare" / name, cwd=upstream)
+    stage = work / "bridge"
+    stage.mkdir()
+    for name in ("Cargo.toml", "Cargo.lock", "build.rs"):
+        shutil.copy2(ROOT / name, stage / name)
+    shutil.copytree(ROOT / "src", stage / "src")
+    (stage / ".cargo").mkdir()
+    shutil.copy2(ROOT / ".cargo" / "config.toml", stage / ".cargo" / "config.toml")
+    # Cargo recognises the binary targets even for --lib; one Rust test embeds alpine.png.
+    for rel in ("delphi/demo/alpine.png", "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs"):
+        dest = stage / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, dest)
+    patch_cfg = stage / "rune-patch.toml"
+    lines = ['[patch."https://github.com/anomalyco/rune"]']
+    for name in ("rune", "rune-kit-core", "rune-svg"):
+        path = (upstream / "crates" / name).as_posix()
+        lines.append(f'{name} = {{ path = {json.dumps(path)} }}')
+    patch_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return stage, patch_cfg
+
+
+def check_payload(lib, work, is_windows):
+    # Check the actual DLL/SO, in addition to the Rust unit tests. Every Pascal
+    # imported symbol must exist; the benchmark/stress exports are also required.
+    imp = (ROOT / "delphi" / "RuneBridge.Imports.inc").read_text(encoding="utf-8-sig")
+    syms = set(re.findall(r"'(rune_(?:host|bridge)_\w+)'", imp))
+    if len(syms) < 27:
+        raise RuntimeError("Pascal ABI list missing or malformed")
+    syms |= {"rune_bridge_stress_protocol_version", "rune_bridge_run_stress", "rune_bridge_run_stress_with_trace"}
+    if is_windows:
+        # The existing project checker parses PE32+/AMD64 imports and exports;
+        # also verifies Cargo version-resource fields, not just file naming.
+        ps = str(ROOT / "ci" / "verify_bridge_win64.ps1")
+        run("pwsh", "-NoProfile", "-File", ps, "-Dll", lib)
+    else:
+        header = run("readelf", "-h", lib, capture=True)
+        if not (re.search(r"Class:\s+ELF64", header) and re.search(r"Type:\s+DYN", header)
+                and re.search(r"Machine:\s+Advanced Micro Devices X86-64", header)):
+            raise RuntimeError("Expected Linux x86_64 ELF shared object")
+        deps = run("ldd", lib, capture=True)
+        print(deps, flush=True)
+        if "not found" in deps:
+            raise RuntimeError("Linux shared-library dependency missing")
+    dll = C.CDLL(str(lib))
+    for name in sorted(syms):
+        getattr(dll, name)
+    dll.rune_host_create.argtypes = [C.c_void_p, C.c_void_p]
+    dll.rune_host_create.restype = C.c_void_p
+    dll.rune_host_destroy.argtypes = [C.c_void_p]
+    dll.rune_host_destroy.restype = None
+    dll.rune_bridge_load_tree.argtypes = [C.c_void_p, C.c_char_p]
+    dll.rune_bridge_load_tree.restype = C.c_int
+    dll.rune_bridge_render_headless_png.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_char_p]
+    dll.rune_bridge_render_headless_png.restype = C.c_int
+    h = dll.rune_host_create(None, None)
+    if not h:
+        raise RuntimeError("ABI host creation failed")
+    preview = work / "smoke.png"
+    try:
+        tree = b'{"name":"root","kind":"form","w":100,"h":60,"children":[{"name":"marker","kind":"rect","w":20,"h":20,"fill":"#ff0000"}]}'
+        if dll.rune_bridge_load_tree(h, tree) != 0:
+            raise RuntimeError("ABI tree load failed")
+        if dll.rune_bridge_render_headless_png(h, 100, 60, str(preview).encode("utf-8")) != 0:
+            raise RuntimeError("ABI headless render failed")
+        if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("ABI smoke returned no PNG")
+    finally:
+        dll.rune_host_destroy(h)
+    print(f"ABI smoke passed; all {len(syms)} exports are present", flush=True)
+
+
+def check_fpc(lib, work):
+    """Compile and execute the real Free Pascal consumer and extended ABI tests."""
+    stage = work / "fpc"
+    units = stage / "units"
+    units.mkdir(parents=True)
+    env = os.environ.copy()
+    env.pop("LD_LIBRARY_PATH", None)
+    env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
+    for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
+                         ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr")):
+        run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
+            f"-o{name}", ROOT / source, cwd=stage)
+    preview = stage / "fpc-preview.png"
+    run(stage / "rune-fpc-demo", "--png", preview, cwd=stage, env=env)
+    if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Free Pascal smoke produced no PNG")
+    run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+
+
+def package(out, lib, version, target, toolchain):
+    # Direct binaries for download, plus a self-contained licensed archive.
+    out.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(lib, out / lib.name)
+    metadata = {"version": version, "target": target, "rust": toolchain,
+                "rune_revision": PIN, "patches": PATCHES, "features": FEATURES,
+                "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
+                "binary_sha256": digest(out / lib.name)}
+    contents = [(out / lib.name, lib.name)]
+    for p in sorted((ROOT / "licenses").glob("*.txt")):
+        contents.append((p, "licenses/" + p.name))
+    label = "win64" if target.endswith("msvc") else "linux-x64"
+    metadata_path = out / f"rune-bridge-{label}.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    contents.append((metadata_path, "build-metadata.json"))
+    if label == "win64":
+        with zipfile.ZipFile(out / f"rune-bridge-v{version}-{label}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            for path, name in contents:
+                z.write(path, name)
+    else:
+        with tarfile.open(out / f"rune-bridge-v{version}-{label}.tar.gz", "w:gz") as z:
+            for path, name in contents:
+                z.add(path, arcname=name)
+    (out / f"SHA256SUMS-{label}.txt").write_text(
+        "".join(f"{digest(path)}  {path.name}\n" for path in sorted(out.iterdir())), encoding="ascii", newline="\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT / "target" / "ci-release" / "out")
+    parser.add_argument("--rune-repo", default=UPSTREAM,
+                        help="Optional local Git mirror (still checks out exact pinned commit)")
+    parser.add_argument("--prepare-only", action="store_true", help="Validate patch and staged registry lock only")
+    args = parser.parse_args()
+    with (ROOT / "Cargo.toml").open("rb") as f:
+        manifest = tomllib.load(f)
+    version = manifest["package"]["version"]
+    toolchain = manifest["package"]["rust-version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise RuntimeError("Expected numeric Cargo package version")
+    ref = os.environ.get("GITHUB_REF", "")
+    if ref.startswith("refs/tags/") and ref != f"refs/tags/v{version}":
+        raise RuntimeError(f"Release tag must be v{version}, got {ref}")
+    is_windows = platform.system() == "Windows"
+    if platform.system() not in ("Windows", "Linux") or platform.machine().lower() not in ("amd64", "x86_64"):
+        raise RuntimeError("Only native x86_64 Windows and Linux builds are supported")
+    target = "x86_64-pc-windows-msvc" if is_windows else "x86_64-unknown-linux-gnu"
+    target_root = ROOT / "target" / "ci-release"
+    target_root.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("CARGO_TARGET_DIR", str(target_root / "compile"))
+    os.environ["CARGO_TARGET_DIR"] = str(Path(os.environ["CARGO_TARGET_DIR"]).resolve())
+    os.environ.setdefault("CARGO_INCREMENTAL", "0")
+    if is_windows and not args.prepare_only and not os.environ.get("RUNE_RC"):
+        os.environ["RUNE_RC"] = run("pwsh", "-NoProfile", "-Command",
+            ". ./build-win64-common.ps1; Find-RuneResourceCompiler", capture=True).strip()
+    rust = ("rustup", "run", toolchain, "cargo")
+    original_lock = digest(ROOT / "Cargo.lock")
+    with tempfile.TemporaryDirectory(prefix="source-", dir=target_root) as tmp:
+        work = Path(tmp)
+        stage, cfg = prepare(work, args.rune_repo)
+        # One unlocked metadata operation is intentional to substitute Rune's
+        # local path crates. Registry packages (with checksums) must match exactly.
+        base = (*rust, "--config", cfg)
+        run(*base, "metadata", "--format-version", "1", "--filter-platform", target, cwd=stage, capture=True)
+        if registry_entries(stage / "Cargo.lock") != registry_entries(ROOT / "Cargo.lock"):
+            raise RuntimeError("Patched build changed registry package versions/checksums")
+        run(*base, "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=stage, capture=True)
+        if not args.prepare_only:
+            run(*base, "test", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
+            run(*base, "build", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
+            lib = Path(os.environ["CARGO_TARGET_DIR"]) / target / "release" / ("rune_bridge.dll" if is_windows else "librune_bridge.so")
+            check_payload(lib, work, is_windows)
+            if not is_windows:
+                check_fpc(lib, work)
+            package(args.out.resolve(), lib, version, target, toolchain)
+    if digest(ROOT / "Cargo.lock") != original_lock:
+        raise RuntimeError("Original Cargo.lock unexpectedly changed")
+    print(f"Verified patched Rune {PIN}, original registry lock unchanged", flush=True)
+
+
+if __name__ == "__main__":
+    main()

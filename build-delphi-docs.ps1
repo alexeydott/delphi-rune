@@ -1,0 +1,158 @@
+[CmdletBinding()]
+param(
+    [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
+    [string] $OutputDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$root = $PSScriptRoot
+. (Join-Path $root 'build-win64-common.ps1')
+$delphi = Join-Path $root 'delphi'
+$demo = Join-Path $delphi 'demo'
+$project = Join-Path $demo 'RuneGuiDemo.dpr'
+$compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
+$rtl = Join-Path $DelphiRoot 'lib\win64\release'
+if (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $rtl 'FMX.Forms.dcu') -PathType Leaf)) {
+    throw "Delphi Win64 compiler or FMX RTL not found under $DelphiRoot."
+}
+
+# Keep the documentation build's DCUs and EXE isolated. This compiles the
+# GUI DPR without executing it or modifying the existing packaged EXEs.
+$scratch = Join-Path $root 'target\delphi-docs'
+$raw = Join-Path $scratch 'xml'
+$dcu = Join-Path $scratch 'dcu'
+$output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
+          elseif ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) }
+          else { [IO.Path]::GetFullPath((Join-Path $root $OutputDir)) }
+[void] [IO.Directory]::CreateDirectory($raw)
+[void] [IO.Directory]::CreateDirectory($dcu)
+$started = [DateTime]::UtcNow
+Push-Location -LiteralPath $demo
+try {
+    Invoke-RuneDelphiWin64Build $DelphiRoot $project $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+} finally {
+    Pop-Location
+}
+
+# These are the reusable Delphi bridge units. The compiler also emits XML
+# for the Field Atlas application; don't publish sample code as framework API.
+$required = [ordered] @{
+    RuneBridge = @(
+        'TRuneEventCallback', 'TRuneCloseQuery', 'TRuneAnimationPhase', 'TRuneAnimationState', 'TRuneAnimation',
+        'Supported', 'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
+        'RUNE_ANIMATION_UNAVAILABLE', 'RUNE_FILL_UNAVAILABLE', 'RuneBridgeSupportsFill', 'RUNE_LAYOUT_UNAVAILABLE', 'RuneBridgeSupportsLayout',
+        'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
+        'RUNE_BRIDGE_DLL', 'RUNE_BRIDGE_FILE_NAME', 'RUNE_LOAD_UNSUPPORTED', 'RUNE_LOAD_NOT_FOUND',
+        'RUNE_LOAD_OPEN_FAILED', 'RUNE_LOAD_MISSING_EXPORT', 'RUNE_LOAD_REENTRANT',
+        'RUNE_LOAD_ALREADY_INITIALIZED', 'LoadBridgeLib', 'TryLoadRuneBridge', 'RuneBridgeLoadedPath',
+        'RUNE_OK', 'RUNE_NO_CALLBACK', 'RUNE_STALE',
+        'RUNE_BAD_ARGUMENT', 'RUNE_BAD_UTF8', 'RUNE_BAD_DATA', 'RUNE_IO_ERROR',
+        'RUNE_BAD_TARGET', 'RUNE_BAD_RANGE', 'RUNE_RUNTIME_ERROR', 'RUNE_BUFFER_TOO_SMALL',
+        'rune_host_create', 'rune_host_destroy', 'rune_bridge_load_tree', 'rune_bridge_patch_visibility',
+        'rune_bridge_set_overlay_open', 'rune_bridge_patch_input', 'rune_bridge_patch_canvas',
+        'rune_bridge_set_image_png', 'rune_bridge_validate_png', 'rune_bridge_set_value', 'rune_bridge_push_text', 'rune_bridge_patch_list_items', 'rune_bridge_patch_edit',
+        'rune_bridge_render_headless_png', 'rune_bridge_emit_test_event',
+        'rune_bridge_edit_input', 'rune_bridge_get_edit', 'rune_bridge_press',
+        'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
+        'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
+    )
+    RuneIdentity = @('RuneIdKey')
+    RuneErrors = @(
+        'ERuneError', 'ERuneBridgeError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
+        'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
+        'ERuneSerializationError', 'ERuneDispatchError', 'CreateStatus', 'Operation',
+        'Status', 'CreateEvent', 'CreateCause', 'ControlName', 'EventKind', 'CauseClass',
+        'CauseMessage', 'HasBridgeStatus', 'BridgeStatus', 'BridgeOperation'
+    )
+    RuneInputs = @(
+        'TRuneRangeLayout', 'TRuneRadioLayout', 'TRuneSearchComboBox',
+        'ConfigureRuneRadio', 'ConfigureRuneRange', 'ConfigureRuneSearch',
+        'RuneIsInputLeaf', 'AddRuneInput', 'SetRuneInputNumber', 'SetRuneInputRange',
+        'SetRuneInputChecked', 'SetRuneInputChoice', 'SetRuneInputDate', 'SetRuneInputColor'
+    )
+    RuneDataNavigation = @(
+        'TRuneSplitDirection', 'TRuneSplitPane', 'TRuneDisclosure', 'RuneDataOwnsItems',
+        'TryWriteRuneDataControl', 'ConfigureRuneTabStrip', 'ConfigureRuneSplitPane',
+        'ConfigureRuneDisclosure', 'SetRuneActiveTab', 'SelectRuneDataItem',
+        'SetRuneTreeExpanded', 'SortRuneGrid', 'SetRuneColumnWidth', 'SetRuneSplitRatio',
+        'SetRuneDisclosureOpen'
+    )
+    RuneOverlayControls = @(
+        'TRuneOverlayKind', 'TRuneOverlayAction', 'Make', 'ConfigureRuneOverlay',
+        'AddRuneOverlayDescriptor'
+    )
+    RuneEventGraphics = @('ConfigureRuneEventGraphics', 'ExportRuneEventGraphics')
+    FmxToRuneJson = @('SerializeFormToRuneJson', 'FindRuneControl', 'FindRuneListItemIndex')
+    RuneEventDispatch = @(
+        'TRuneEventProc', 'TRuneDispatcher', 'Create', 'Destroy', 'RegisterHandler',
+        'Dispatch', 'CheckCallbackError', 'RuneEventTrampoline'
+    )
+}
+function Read-Dcc64Xml([IO.FileInfo] $File) {
+    $settings = [System.Xml.XmlReaderSettings]::new()
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $xml = [System.Xml.XmlDocument]::new()
+    $xml.XmlResolver = $null
+    $reader = [System.Xml.XmlReader]::Create($File.FullName, $settings)
+    try { $xml.Load($reader) } finally { $reader.Dispose() }
+    return ,$xml
+}
+
+$files = @()
+$coverage = 0
+foreach ($unit in $required.Keys) {
+    $file = Get-Item -LiteralPath (Join-Path $raw "$unit.xml")
+    if ($file.LastWriteTimeUtc -lt $started.AddSeconds(-1)) {
+        throw "$unit.xml was not regenerated."
+    }
+    $xml = Read-Dcc64Xml $file
+    if ($xml.DocumentElement.LocalName -ne 'namespace' -or
+        $xml.DocumentElement.GetAttribute('name') -ne $unit -or
+        $xml.DocumentElement.GetAttribute('platform') -ne 'Win64') {
+        throw "Unexpected DCC64 XML header in $unit.xml."
+    }
+
+    # DCC64 emits pointer aliases as signature-only nodes, even if the
+    # Pascal alias carries comments. Its lifetime rules are in create/destroy.
+    if ($unit -eq 'RuneBridge' -and
+        $null -eq $xml.SelectSingleNode("/namespace/pointer[@name='PRuneHost']")) {
+        throw 'DCC64 XML is missing the opaque PRuneHost type.'
+    }
+    foreach ($symbol in $required[$unit]) {
+        $summary = $xml.SelectSingleNode("//*[@name='$symbol']/devnotes/summary")
+        if ($null -eq $summary -or [string]::IsNullOrWhiteSpace($summary.InnerText)) {
+            throw "Missing XML summary for $unit.$symbol."
+        }
+        $coverage += 1
+    }
+    $files += $file
+}
+
+[void] [IO.Directory]::CreateDirectory($output)
+
+# an incremental update may still have the generated XML for the former unit.
+# Remove that one known output only, not a similarly named user file or link.
+$retiredPath = Join-Path $output 'RuneWindowBridge.xml'
+if (Test-Path -LiteralPath $retiredPath) {
+    $retired = Get-Item -LiteralPath $retiredPath
+    if ($retired.PSIsContainer -or ($retired.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Will not remove a non-file or link at $retiredPath."
+    }
+    $legacy = Read-Dcc64Xml $retired
+    if ($null -eq $legacy.DocumentElement -or
+        $legacy.DocumentElement.LocalName -ne 'namespace' -or
+        $legacy.DocumentElement.GetAttribute('name') -ne 'RuneWindowBridge' -or
+        $legacy.DocumentElement.GetAttribute('platform') -ne 'Win64') {
+        throw "Will not remove an unrecognized file at $retiredPath."
+    }
+    Remove-Item -LiteralPath $retired.FullName
+}
+foreach ($file in $files) {
+    Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $output $file.Name) -Force
+}
+Write-Output "Validated $coverage Win64 Delphi API summaries in $($files.Count) XML files."
+Write-Output "Delphi XML documentation: $output"

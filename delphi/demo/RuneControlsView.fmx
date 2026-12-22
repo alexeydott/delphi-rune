@@ -1,0 +1,1288 @@
+object ControlsView: TControlsView
+  Align = Contents
+  Size.Width = 978.000000000000000000
+  Size.Height = 606.000000000000000000
+  Size.PlatformDefault = False
+  object GalleryPageScroll: TVertScrollBox
+    Anchors = [akLeft, akTop, akRight, akBottom]
+    Size.Width = 978.000000000000000000
+    Size.Height = 606.000000000000000000
+    Size.PlatformDefault = False
+    Viewport.Width = 978.000000000000000000
+    Viewport.Height = 606.000000000000000000
+    object GallerySurface: TRectangle
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      Fill.Color = xFF162335
+      Size.Width = 940.000000000000000000
+      Size.Height = 606.000000000000000000
+      Size.PlatformDefault = False
+      Stroke.Kind = None
+      object GalleryHeading: TLabel
+        Anchors = [akLeft, akTop, akRight]
+        StyledSettings = [Family, Style, Other]
+        Position.X = 18.000000000000000000
+        Position.Y = 11.000000000000000000
+        Size.Width = 904.000000000000000000
+        Size.Height = 30.000000000000000000
+        Size.PlatformDefault = False
+        TextSettings.Font.Size = 24.000000000000000000
+        TextSettings.FontColor = xFFF5F8FC
+        Text = #1050#1086#1085#1090#1088#1086#1083#1099' Rune '#215' FMX'
+      end
+      object GalleryIntro: TLabel
+        Anchors = [akLeft, akTop, akRight]
+        StyledSettings = [Family, Style, Other]
+        Position.X = 18.000000000000000000
+        Position.Y = 44.000000000000000000
+        Size.Width = 904.000000000000000000
+        Size.Height = 24.000000000000000000
+        Size.PlatformDefault = False
+        TextSettings.Font.Size = 13.000000000000000000
+        TextSettings.FontColor = xFFAAC9D5
+        Text = #1046#1080#1074#1099#1077' '#1087#1088#1080#1084#1077#1088#1099'. '#1055#1077#1088#1077#1090#1072#1089#1082#1080#1074#1072#1085#1080#1077' '#1085#1080#1078#1077'; '#1079#1072#1087#1080#1089#1080' '#1072#1090#1083#1072#1089#1072' '#1085#1077' '#1084#1077#1085#1103#1102#1090#1089#1103'.'
+      end
+      object GalleryInputCard: TRectangle
+        Fill.Color = xFF24354A
+        Position.X = 18.000000000000000000
+        Position.Y = 77.000000000000000000
+        Size.Width = 300.000000000000000000
+        Size.Height = 281.000000000000000000
+        Size.PlatformDefault = False
+        Stroke.Kind = None
+        XRadius = 9.000000000000000000
+        YRadius = 9.000000000000000000
+        object GalleryInputHeading: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 8.000000000000000000
+          Size.Width = 280.000000000000000000
+          Size.Height = 21.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFF99DCCC
+          Text = '01  '#1050#1053#1054#1055#1050#1048', '#1042#1042#1054#1044' '#1048' '#1042#1067#1041#1054#1056
+        end
+        object edtGalleryText: TEdit
+          Touch.InteractiveGestures = [LongTap, DoubleTap]
+          Position.X = 10.000000000000000000
+          Position.Y = 33.000000000000000000
+          Size.Width = 280.000000000000000000
+          Size.Height = 30.000000000000000000
+          Size.PlatformDefault = False
+          TextPrompt = #1042#1074#1077#1076#1080#1090#1077' '#1087#1086#1076#1087#1080#1089#1100' '#1082' '#1080#1083#1083#1102#1089#1090#1088#1072#1094#1080#1080
+        end
+        object btnGalleryCaption: TButton
+          Position.X = 10.000000000000000000
+          Position.Y = 70.000000000000000000
+          Size.Width = 168.000000000000000000
+          Size.Height = 28.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1054#1073#1085#1086#1074#1080#1090#1100' '#1087#1086#1076#1087#1080#1089#1100
+          TextSettings.Trimming = None
+        end
+        object btnGalleryDisabled: TButton
+          Enabled = False
+          Position.X = 186.000000000000000000
+          Position.Y = 70.000000000000000000
+          Size.Width = 104.000000000000000000
+          Size.Height = 28.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1042#1099#1082#1083#1102#1095#1077#1085#1086
+          TextSettings.Trimming = None
+        end
+        object chkGalleryReady: TCheckBox
+          Position.X = 10.000000000000000000
+          Position.Y = 106.000000000000000000
+          Size.Width = 280.000000000000000000
+          Size.Height = 29.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1069#1089#1082#1080#1079' '#1075#1086#1090#1086#1074
+        end
+        object prgGalleryReady: TProgressBar
+          Max = 1.000000000000000000
+          Orientation = Horizontal
+          Position.X = 11.000000000000000000
+          Position.Y = 144.000000000000000000
+          Size.Width = 224.000000000000000000
+          Size.Height = 9.000000000000000000
+          Size.PlatformDefault = False
+          Value = 0.250000000000000000
+        end
+        object lblGalleryProgress: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 244.000000000000000000
+          Position.Y = 138.000000000000000000
+          Size.Width = 53.000000000000000000
+          Size.Height = 18.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFAFE3D5
+          Text = '25 %'
+        end
+        object lstGallerySamples: TListBox
+          Position.X = 10.000000000000000000
+          Position.Y = 165.000000000000000000
+          Size.Width = 137.000000000000000000
+          Size.Height = 104.000000000000000000
+          Size.PlatformDefault = False
+          DisableFocusEffect = True
+          ItemHeight = 26.000000000000000000
+          DefaultItemStyles.ItemStyle = ''
+          DefaultItemStyles.GroupHeaderStyle = ''
+          DefaultItemStyles.GroupFooterStyle = ''
+          Viewport.Width = 117.000000000000000000
+          Viewport.Height = 100.000000000000000000
+          object GalleryAlpine: TListBoxItem
+            Size.Width = 117.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 0
+            Text = #1040#1083#1100#1087#1099
+          end
+          object GalleryDunes: TListBoxItem
+            Position.Y = 26.000000000000000000
+            Size.Width = 117.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 1
+            Text = #1044#1102#1085#1099
+          end
+          object GalleryTides: TListBoxItem
+            Position.Y = 52.000000000000000000
+            Size.Width = 117.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 2
+            Text = #1055#1088#1080#1083#1080#1074
+          end
+          object GalleryLocked: TListBoxItem
+            Position.Y = 78.000000000000000000
+            Size.Width = 117.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 3
+            Text = #1053#1077#1076#1086#1089#1090#1091#1087#1085#1086
+          end
+        end
+        object imgGallerySample: TImage
+          MultiResBitmap = <
+            item
+            end>
+          Position.X = 157.000000000000000000
+          Position.Y = 165.000000000000000000
+          Size.Width = 133.000000000000000000
+          Size.Height = 78.000000000000000000
+          Size.PlatformDefault = False
+        end
+        object lblGalleryCaption: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 157.000000000000000000
+          Position.Y = 248.000000000000000000
+          Size.Width = 133.000000000000000000
+          Size.Height = 21.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFD6E4EF
+          Text = #1048#1083#1083#1102#1089#1090#1088#1072#1094#1080#1103
+        end
+      end
+      object GalleryScrollCard: TRectangle
+        Anchors = [akLeft, akTop, akRight]
+        Fill.Color = xFF22344A
+        Position.X = 332.000000000000000000
+        Position.Y = 77.000000000000000000
+        Size.Width = 590.000000000000000000
+        Size.Height = 281.000000000000000000
+        Size.PlatformDefault = False
+        Stroke.Kind = None
+        XRadius = 9.000000000000000000
+        YRadius = 9.000000000000000000
+        object GalleryScrollHeading: TLabel
+          Anchors = [akLeft, akTop, akRight]
+          StyledSettings = [Family, Style, Other]
+          Position.X = 13.000000000000000000
+          Position.Y = 8.000000000000000000
+          Size.Width = 558.000000000000000000
+          Size.Height = 21.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFF99DCCC
+          Text = '02  '#1055#1056#1054#1050#1056#1059#1058#1050#1040': X, Y, X + Y'
+        end
+        object GalleryScrollHelp: TLabel
+          Anchors = [akLeft, akTop, akRight]
+          StyledSettings = [Family, Style, Other]
+          Position.X = 13.000000000000000000
+          Position.Y = 33.000000000000000000
+          Size.Width = 558.000000000000000000
+          Size.Height = 21.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFBED0E0
+          Text = 'Shift + '#1082#1086#1083#1077#1089#1086': '#1093#1086#1083#1089#1090' '#1087#1086' X.'
+        end
+        object GalleryXLabel: TLabel
+          Anchors = [akLeft, akTop, akRight]
+          StyledSettings = [Family, Style, Other]
+          Position.X = 14.000000000000000000
+          Position.Y = 59.000000000000000000
+          Size.Width = 560.000000000000000000
+          Size.Height = 18.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFE1EBF4
+          Text = #1043#1086#1088#1080#1079#1086#1085#1090#1072#1083#1100#1085#1072#1103' '#183' X'
+        end
+        object GalleryX: THorzScrollBox
+          Anchors = [akLeft, akTop, akRight]
+          Position.X = 14.000000000000000000
+          Position.Y = 79.000000000000000000
+          Size.Width = 562.000000000000000000
+          Size.Height = 50.000000000000000000
+          Size.PlatformDefault = False
+          Viewport.Width = 562.000000000000000000
+          Viewport.Height = 50.000000000000000000
+          object GalleryXContent: TLayout
+            Size.Width = 836.000000000000000000
+            Size.Height = 50.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 0
+            object GalleryStrip0: TRectangle
+              Fill.Color = xFF426779
+              Position.X = 3.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel0: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 8.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 01'
+              end
+            end
+            object GalleryStrip1: TRectangle
+              Fill.Color = xFF776554
+              Position.X = 107.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel1: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 02'
+              end
+            end
+            object GalleryStrip2: TRectangle
+              Fill.Color = xFF545984
+              Position.X = 211.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel2: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 03'
+              end
+            end
+            object GalleryStrip3: TRectangle
+              Fill.Color = xFF437569
+              Position.X = 315.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel3: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 04'
+              end
+            end
+            object GalleryStrip4: TRectangle
+              Fill.Color = xFF896073
+              Position.X = 419.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel4: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 05'
+              end
+            end
+            object GalleryStrip5: TRectangle
+              Fill.Color = xFF498698
+              Position.X = 523.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel5: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 06'
+              end
+            end
+            object GalleryStrip6: TRectangle
+              Fill.Color = xFF4C6D9A
+              Position.X = 627.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel6: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 07'
+              end
+            end
+            object GalleryStrip7: TRectangle
+              Fill.Color = xFF66527D
+              Position.X = 731.000000000000000000
+              Position.Y = 4.000000000000000000
+              Size.Width = 96.000000000000000000
+              Size.Height = 39.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 5.000000000000000000
+              YRadius = 5.000000000000000000
+              object GalleryStripLabel7: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 9.000000000000000000
+                Position.Y = 11.000000000000000000
+                Size.Width = 77.000000000000000000
+                Size.Height = 18.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'X 08'
+              end
+            end
+          end
+        end
+        object GalleryYLabel: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 14.000000000000000000
+          Position.Y = 139.000000000000000000
+          Size.Width = 112.000000000000000000
+          Size.Height = 18.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFE1EBF4
+          Text = #1042#1077#1088#1090#1080#1082#1072#1083#1100#1085#1072#1103' '#183' Y'
+        end
+        object GalleryXYLabel: TLabel
+          Anchors = [akLeft, akTop, akRight]
+          StyledSettings = [Family, Style, Other]
+          Position.X = 142.000000000000000000
+          Position.Y = 139.000000000000000000
+          Size.Width = 433.000000000000000000
+          Size.Height = 18.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.FontColor = xFFE1EBF4
+          Text = #1061#1086#1083#1089#1090' '#183' X + Y'
+        end
+        object GalleryY: TVertScrollBox
+          Position.X = 14.000000000000000000
+          Position.Y = 160.000000000000000000
+          Size.Width = 108.000000000000000000
+          Size.Height = 108.000000000000000000
+          Size.PlatformDefault = False
+          Viewport.Width = 92.000000000000000000
+          Viewport.Height = 108.000000000000000000
+          object GalleryYContent: TLayout
+            Size.Width = 108.000000000000000000
+            Size.Height = 233.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 0
+            object GalleryYCell0: TRectangle
+              Fill.Color = xFF426779
+              Position.X = 3.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText0: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 01'
+              end
+            end
+            object GalleryYCell1: TRectangle
+              Fill.Color = xFF776554
+              Position.X = 3.000000000000000000
+              Position.Y = 36.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText1: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 02'
+              end
+            end
+            object GalleryYCell2: TRectangle
+              Fill.Color = xFF545984
+              Position.X = 3.000000000000000000
+              Position.Y = 69.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText2: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 03'
+              end
+            end
+            object GalleryYCell3: TRectangle
+              Fill.Color = xFF437569
+              Position.X = 3.000000000000000000
+              Position.Y = 102.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText3: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 04'
+              end
+            end
+            object GalleryYCell4: TRectangle
+              Fill.Color = xFF896073
+              Position.X = 3.000000000000000000
+              Position.Y = 135.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText4: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 05'
+              end
+            end
+            object GalleryYCell5: TRectangle
+              Fill.Color = xFF498698
+              Position.X = 3.000000000000000000
+              Position.Y = 168.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText5: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 06'
+              end
+            end
+            object GalleryYCell6: TRectangle
+              Fill.Color = xFF4C6D9A
+              Position.X = 3.000000000000000000
+              Position.Y = 201.000000000000000000
+              Size.Width = 102.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GalleryYText6: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 8.000000000000000000
+                Position.Y = 4.000000000000000000
+                Size.Width = 80.000000000000000000
+                Size.Height = 20.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 13.000000000000000000
+                TextSettings.FontColor = xFFF8EEDD
+                Text = 'Y 07'
+              end
+            end
+          end
+        end
+        object GalleryXY: TScrollBox
+          Anchors = [akLeft, akTop, akRight]
+          Position.X = 142.000000000000000000
+          Position.Y = 160.000000000000000000
+          Size.Width = 434.000000000000000000
+          Size.Height = 108.000000000000000000
+          Size.PlatformDefault = False
+          Viewport.Width = 418.000000000000000000
+          Viewport.Height = 108.000000000000000000
+          object GalleryXYContent: TLayout
+            Size.Width = 689.000000000000000000
+            Size.Height = 238.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 0
+            object GallerySquare0: TRectangle
+              Fill.Color = xFF426779
+              Position.X = 3.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText0: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'A  /  1'
+              end
+            end
+            object GallerySquare1: TRectangle
+              Fill.Color = xFF545984
+              Position.X = 140.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText1: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'B  /  1'
+              end
+            end
+            object GallerySquare2: TRectangle
+              Fill.Color = xFF896073
+              Position.X = 277.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText2: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'C  /  1'
+              end
+            end
+            object GallerySquare3: TRectangle
+              Fill.Color = xFF4C6D9A
+              Position.X = 414.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText3: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'D  /  1'
+              end
+            end
+            object GallerySquare4: TRectangle
+              Fill.Color = xFF426779
+              Position.X = 551.000000000000000000
+              Position.Y = 3.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText4: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'E  /  1'
+              end
+            end
+            object GallerySquare5: TRectangle
+              Fill.Color = xFF437569
+              Position.X = 3.000000000000000000
+              Position.Y = 62.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText5: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'A  /  2'
+              end
+            end
+            object GallerySquare6: TRectangle
+              Fill.Color = xFF498698
+              Position.X = 140.000000000000000000
+              Position.Y = 62.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText6: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'B  /  2'
+              end
+            end
+            object GallerySquare7: TRectangle
+              Fill.Color = xFF66527D
+              Position.X = 277.000000000000000000
+              Position.Y = 62.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText7: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'C  /  2'
+              end
+            end
+            object GallerySquare8: TRectangle
+              Fill.Color = xFF776554
+              Position.X = 414.000000000000000000
+              Position.Y = 62.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText8: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'D  /  2'
+              end
+            end
+            object GallerySquare9: TRectangle
+              Fill.Color = xFF437569
+              Position.X = 551.000000000000000000
+              Position.Y = 62.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText9: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'E  /  2'
+              end
+            end
+            object GallerySquare10: TRectangle
+              Fill.Color = xFF4C6D9A
+              Position.X = 3.000000000000000000
+              Position.Y = 121.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText10: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'A  /  3'
+              end
+            end
+            object GallerySquare11: TRectangle
+              Fill.Color = xFF426779
+              Position.X = 140.000000000000000000
+              Position.Y = 121.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText11: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'B  /  3'
+              end
+            end
+            object GallerySquare12: TRectangle
+              Fill.Color = xFF545984
+              Position.X = 277.000000000000000000
+              Position.Y = 121.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText12: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'C  /  3'
+              end
+            end
+            object GallerySquare13: TRectangle
+              Fill.Color = xFF896073
+              Position.X = 414.000000000000000000
+              Position.Y = 121.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText13: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'D  /  3'
+              end
+            end
+            object GallerySquare14: TRectangle
+              Fill.Color = xFF4C6D9A
+              Position.X = 551.000000000000000000
+              Position.Y = 121.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText14: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'E  /  3'
+              end
+            end
+            object GallerySquare15: TRectangle
+              Fill.Color = xFF776554
+              Position.X = 3.000000000000000000
+              Position.Y = 180.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText15: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'A  /  4'
+              end
+            end
+            object GallerySquare16: TRectangle
+              Fill.Color = xFF437569
+              Position.X = 140.000000000000000000
+              Position.Y = 180.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText16: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'B  /  4'
+              end
+            end
+            object GallerySquare17: TRectangle
+              Fill.Color = xFF498698
+              Position.X = 277.000000000000000000
+              Position.Y = 180.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText17: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'C  /  4'
+              end
+            end
+            object GallerySquare18: TRectangle
+              Fill.Color = xFF66527D
+              Position.X = 414.000000000000000000
+              Position.Y = 180.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText18: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'D  /  4'
+              end
+            end
+            object GallerySquare19: TRectangle
+              Fill.Color = xFF776554
+              Position.X = 551.000000000000000000
+              Position.Y = 180.000000000000000000
+              Size.Width = 131.000000000000000000
+              Size.Height = 53.000000000000000000
+              Size.PlatformDefault = False
+              Stroke.Kind = None
+              XRadius = 4.000000000000000000
+              YRadius = 4.000000000000000000
+              object GallerySquareText19: TLabel
+                StyledSettings = [Family, Style, Other]
+                Position.X = 12.000000000000000000
+                Position.Y = 17.000000000000000000
+                Size.Width = 105.000000000000000000
+                Size.Height = 19.000000000000000000
+                Size.PlatformDefault = False
+                TextSettings.Font.Size = 14.000000000000000000
+                TextSettings.FontColor = xFFFFF0E0
+                Text = 'E  /  4'
+              end
+            end
+          end
+        end
+      end
+      object DragCard: TRectangle
+        Anchors = [akLeft, akTop, akRight]
+        Fill.Color = xFF24354A
+        Position.X = 18.000000000000000000
+        Position.Y = 370.000000000000000000
+        Size.Width = 904.000000000000000000
+        Size.Height = 185.000000000000000000
+        Size.PlatformDefault = False
+        Stroke.Kind = None
+        XRadius = 9.000000000000000000
+        YRadius = 9.000000000000000000
+        object lblDragHeading: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 7.000000000000000000
+          Size.Width = 320.000000000000000000
+          Size.Height = 26.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.Font.Size = 14.000000000000000000
+          TextSettings.FontColor = xFF99DCCC
+          Text = '03  '#1055#1045#1056#1045#1058#1040#1057#1050#1048#1042#1040#1053#1048#1045' '#1048' '#1052#1067#1064#1068
+        end
+        object lblDragGuide: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 33.000000000000000000
+          Size.Width = 535.000000000000000000
+          Size.Height = 24.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.FontColor = xFFBED0E0
+          Text = #1053#1072#1078#1084#1080#1090#1077#32#1085#1072#32#1092#1086#1085#32#1080#1083#1080#32#1087#1077#1088#1077#1090#1072#1097#1080#1090#1077#32#1082#1072#1088#1090#1086#1095#1082#1091#46#32#69#115#99#32#1086#1090#1084#1077#1085#1103#1077#1090#32#1087#1077#1088#1077#1085#1086#1089#46
+        end
+        object btnDragSample: TButton
+          StyledSettings = [Family, Style, FontColor, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 66.000000000000000000
+          Size.Width = 144.000000000000000000
+          Size.Height = 36.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1050#1072#1088#1090#1086#1095#1082#1072
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.Trimming = None
+        end
+        object DragDropA: TRectangle
+          Fill.Color = xFF19283C
+          Position.X = 170.000000000000000000
+          Position.Y = 61.000000000000000000
+          Size.Width = 132.000000000000000000
+          Size.Height = 48.000000000000000000
+          Size.PlatformDefault = False
+          Stroke.Kind = None
+          XRadius = 6.000000000000000000
+          YRadius = 6.000000000000000000
+          object lblDropA: TLabel
+            StyledSettings = [Family, Style, Other]
+            Position.X = 10.000000000000000000
+            Position.Y = 8.000000000000000000
+            Size.Width = 66.000000000000000000
+            Size.Height = 32.000000000000000000
+            Size.PlatformDefault = False
+            TextSettings.Font.Size = 14.000000000000000000
+            TextSettings.FontColor = xFFD6E4EF
+            Text = #1047#1086#1085#1072' A'
+          end
+          object markHoverA: TRectangle
+            Fill.Color = xFF75D9C9
+            Position.X = 5.000000000000000000
+            Position.Y = 3.000000000000000000
+            Size.Width = 122.000000000000000000
+            Size.Height = 3.000000000000000000
+            Size.PlatformDefault = False
+            Stroke.Kind = None
+            Visible = False
+            XRadius = 1.000000000000000000
+            YRadius = 1.000000000000000000
+          end
+          object markPlacedA: TRectangle
+            Fill.Color = xFFFFCA70
+            Position.X = 91.000000000000000000
+            Position.Y = 11.000000000000000000
+            Size.Width = 27.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            Stroke.Kind = None
+            Visible = False
+            XRadius = 5.000000000000000000
+            YRadius = 5.000000000000000000
+          end
+        end
+        object DragDropB: TRectangle
+          Fill.Color = xFF19283C
+          Position.X = 316.000000000000000000
+          Position.Y = 61.000000000000000000
+          Size.Width = 132.000000000000000000
+          Size.Height = 48.000000000000000000
+          Size.PlatformDefault = False
+          Stroke.Kind = None
+          XRadius = 6.000000000000000000
+          YRadius = 6.000000000000000000
+          object lblDropB: TLabel
+            StyledSettings = [Family, Style, Other]
+            Position.X = 10.000000000000000000
+            Position.Y = 8.000000000000000000
+            Size.Width = 66.000000000000000000
+            Size.Height = 32.000000000000000000
+            Size.PlatformDefault = False
+            TextSettings.Font.Size = 14.000000000000000000
+            TextSettings.FontColor = xFFD6E4EF
+            Text = #1047#1086#1085#1072' B'
+          end
+          object markHoverB: TRectangle
+            Fill.Color = xFF75D9C9
+            Position.X = 5.000000000000000000
+            Position.Y = 3.000000000000000000
+            Size.Width = 122.000000000000000000
+            Size.Height = 3.000000000000000000
+            Size.PlatformDefault = False
+            Stroke.Kind = None
+            Visible = False
+            XRadius = 1.000000000000000000
+            YRadius = 1.000000000000000000
+          end
+          object markPlacedB: TRectangle
+            Fill.Color = xFFFFCA70
+            Position.X = 91.000000000000000000
+            Position.Y = 11.000000000000000000
+            Size.Width = 27.000000000000000000
+            Size.Height = 26.000000000000000000
+            Size.PlatformDefault = False
+            Stroke.Kind = None
+            Visible = False
+            XRadius = 5.000000000000000000
+            YRadius = 5.000000000000000000
+          end
+        end
+        object btnDragToA: TButton
+          StyledSettings = [Family, Style, FontColor, Other]
+          Position.X = 466.000000000000000000
+          Position.Y = 61.000000000000000000
+          Size.Width = 109.000000000000000000
+          Size.Height = 22.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1042' '#1079#1086#1085#1091' A'
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.Trimming = None
+        end
+        object btnDragToB: TButton
+          StyledSettings = [Family, Style, FontColor, Other]
+          Position.X = 466.000000000000000000
+          Position.Y = 87.000000000000000000
+          Size.Width = 109.000000000000000000
+          Size.Height = 22.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1042' '#1079#1086#1085#1091' B'
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.Trimming = None
+        end
+        object btnDragReset: TButton
+          Anchors = [akTop, akRight]
+          StyledSettings = [Family, Style, FontColor, Other]
+          Position.X = 790.000000000000000000
+          Position.Y = 7.000000000000000000
+          Size.Width = 101.000000000000000000
+          Size.Height = 28.000000000000000000
+          Size.PlatformDefault = False
+          Text = #1057#1073#1088#1086#1089#1080#1090#1100
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.Trimming = None
+        end
+        object lblDragPoint: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 120.000000000000000000
+          Size.Width = 222.000000000000000000
+          Size.Height = 22.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.FontColor = xFFDDEBFA
+          Text = #1054#1082#1085#1086': X '#8212'   Y '#8212' DIP'
+        end
+        object lblDragMouse: TLabel
+          StyledSettings = [Family, Style, Other]
+          Position.X = 238.000000000000000000
+          Position.Y = 120.000000000000000000
+          Size.Width = 348.000000000000000000
+          Size.Height = 22.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.FontColor = xFFC1D0E3
+          Text = #1052#1099#1096#1100': '#8212
+        end
+        object lblDragEvent: TLabel
+          Anchors = [akLeft, akTop, akRight]
+          StyledSettings = [Family, Style, Other]
+          Position.X = 10.000000000000000000
+          Position.Y = 149.000000000000000000
+          Size.Width = 883.000000000000000000
+          Size.Height = 24.000000000000000000
+          Size.PlatformDefault = False
+          TextSettings.Font.Size = 13.000000000000000000
+          TextSettings.FontColor = xFFA1DED4
+          Text = #1055#1077#1088#1077#1085#1086#1089': '#1086#1078#1080#1076#1072#1077#1090' '#1082#1072#1088#1090#1086#1095#1082#1091'.'
+        end
+      end
+      object lblGalleryStatus: TLabel
+        Anchors = [akLeft, akRight, akBottom]
+        StyledSettings = [Family, Style, Other]
+        Position.X = 18.000000000000000000
+        Position.Y = 577.000000000000000000
+        Size.Width = 904.000000000000000000
+        Size.Height = 24.000000000000000000
+        Size.PlatformDefault = False
+        TextSettings.Font.Size = 13.000000000000000000
+        TextSettings.FontColor = xFFA8CFCD
+        Text = #1055#1077#1089#1086#1095#1085#1080#1094#1072': '#1080#1079#1084#1077#1085#1077#1085#1080#1103' '#1076#1077#1081#1089#1090#1074#1091#1102#1090' '#1090#1086#1083#1100#1082#1086' '#1085#1072' '#1101#1090#1086#1081' '#1074#1082#1083#1072#1076#1082#1077'.'
+      end
+    end
+  end
+end

@@ -1,0 +1,376 @@
+{
+  "id": "overlays",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Real Rune TabStrip selects Overlays",
+      "actions": [
+        {
+          "site": "overlayTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabOverlays"
+          }
+        }
+      ],
+      "screenshot": "overlays",
+      "settle_ms": 630,
+      "save": [
+        {
+          "id": "menuClosed",
+          "rect": [
+            170,
+            202,
+            95,
+            29
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Right click opens real contextual menu",
+      "actions": [
+        {
+          "site": "overlayContext",
+          "phase": "right"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_open",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "context",
+      "save": [
+        {
+          "id": "menuOpen",
+          "rect": [
+            170,
+            202,
+            95,
+            29
+          ]
+        }
+      ],
+      "compare": [
+        {
+          "id": "menuClosed",
+          "min": 4200
+        }
+      ]
+    },
+    {
+      "name": "Escape dismisses context without activating an action",
+      "actions": [
+        {
+          "key": "escape"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_action",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Selecting a real menu item reaches Delphi and closes the menu",
+      "actions": [
+        {
+          "site": "overlayContext",
+          "phase": "right"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_action",
+          "route": "registered",
+          "data": {
+            "id": "review"
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_action",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "context-action",
+      "forbid": [
+        {
+          "control": "ovpMenu",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "compare": [
+        {
+          "id": "menuOpen",
+          "min": 4200
+        },
+        {
+          "id": "menuClosed",
+          "max": 850
+        }
+      ],
+      "settle_ms": 350
+    },
+    {
+      "name": "A real hover opens and leaving closes the same tooltip",
+      "actions": [
+        {
+          "site": "overlayHint",
+          "phase": "hover"
+        },
+        {
+          "ms": 65
+        },
+        {
+          "site": "overlayAway",
+          "phase": "hover"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpHint",
+          "kind": "overlay_open",
+          "route": "registered"
+        },
+        {
+          "control": "ovpHint",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "timeout": 4
+    },
+    {
+      "name": "Popover opens and dismisses by outside click",
+      "actions": [
+        {
+          "site": "overlayDetails"
+        },
+        {
+          "ms": 300
+        },
+        {
+          "site": "overlayAway"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpDetails",
+          "kind": "overlay_open",
+          "route": "registered"
+        },
+        {
+          "control": "ovpDetails",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "ovpDetails",
+          "kind": "overlay_action",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Nonmodal toast opens",
+      "actions": [
+        {
+          "site": "overlayToast"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpToast",
+          "kind": "overlay_open",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "toast"
+    },
+    {
+      "name": "Toast expiry occurs with no input",
+      "actions": [
+        {
+          "ms": 3600
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpToast",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "timeout": 3,
+      "settle_ms": 400
+    },
+    {
+      "name": "Actual in-window modal opens",
+      "actions": [
+        {
+          "site": "overlayDialog"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_open",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "modal"
+    },
+    {
+      "name": "Modal protects feature tabs and background shortcuts",
+      "actions": [
+        {
+          "site": "eventsTabWide"
+        },
+        {
+          "key": "f7"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered"
+        },
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered"
+        },
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_action",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 350,
+      "screenshot": "modal-outside"
+    },
+    {
+      "name": "Escape closes the modal without choosing an action",
+      "actions": [
+        {
+          "key": "escape",
+          "mods": ""
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_close",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_action",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Keyboard focus returns to the same launcher after closing",
+      "actions": [
+        {
+          "key": "enter",
+          "mods": ""
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_open",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "modal-focus-return"
+    },
+    {
+      "name": "Escape closes modal; external navigation works again",
+      "actions": [
+        {
+          "key": "escape"
+        },
+        {
+          "ms": 250
+        },
+        {
+          "site": "eventsTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "ovpDialog",
+          "kind": "overlay_close",
+          "route": "registered"
+        },
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabEvents"
+          }
+        }
+      ]
+    }
+  ]
+}

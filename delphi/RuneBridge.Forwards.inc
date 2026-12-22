@@ -1,0 +1,123 @@
+// Helpers retain the prior named cdecl functions rather than exposing procedure variables.
+
+function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
+begin
+  Result := THostCreate(RequireBridgeProc(rbHostCreate))(ACallback, AUserData);
+end;
+
+function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl;
+begin
+  Result := TSetOverlayOpen(RequireBridgeProc(rbSetOverlayOpen))(AHost, AName, AOpen);
+end;
+
+procedure rune_host_destroy(AHost: PRuneHost); cdecl;
+begin
+  if AHost = nil then Exit; // Freeing nil never causes a lazy load.
+  THostDestroy(RequireBridgeProc(rbHostDestroy))(AHost);
+end;
+
+function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TLoadTree(RequireBridgeProc(rbLoadTree))(AHost, AJsonUtf8);
+end;
+
+function rune_bridge_patch_visibility(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPatchVisibility(RequireBridgeProc(rbPatchVisibility))(AHost, APatchJsonUtf8);
+end;
+
+function rune_bridge_push_text(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPushText(RequireBridgeProc(rbPushText))(AHost, AControlName, ATextUtf8);
+end;
+
+function rune_bridge_patch_list_items(AHost: PRuneHost; AListName, AItemsJsonUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPatchListItems(RequireBridgeProc(rbPatchListItems))(AHost, AListName, AItemsJsonUtf8);
+end;
+
+function rune_bridge_patch_edit(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPatchEdit(RequireBridgeProc(rbPatchEdit))(AHost, AControlName, APatchJsonUtf8);
+end;
+
+function rune_bridge_patch_input(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPatchInput(RequireBridgeProc(rbPatchInput))(AHost, AControlName, APatchJsonUtf8);
+end;
+
+function rune_bridge_data_nav(AHost: PRuneHost; AName, AAction: PAnsiChar): Integer; cdecl;
+begin
+  Result := TDataNav(RequireBridgeProc(rbDataNav))(AHost, AName, AAction);
+end;
+
+function rune_bridge_render_headless_png(AHost: PRuneHost; AWidth, AHeight: Cardinal; AOutPathUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TRenderHeadlessPng(RequireBridgeProc(rbRenderHeadlessPng))(AHost, AWidth, AHeight, AOutPathUtf8);
+end;
+
+function rune_bridge_emit_test_event(AHost: PRuneHost; AControlName, AEventKind, APayloadUtf8: PAnsiChar): Integer; cdecl;
+begin
+  Result := TEmitTestEvent(RequireBridgeProc(rbEmitTestEvent))(AHost, AControlName, AEventKind, APayloadUtf8);
+end;
+
+function rune_bridge_edit_input(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar;
+  ACaret: Cardinal): Integer; cdecl;
+begin
+  Result := TEditInput(RequireBridgeProc(rbEditInput))(AHost, AControlName, ATextUtf8, ACaret);
+end;
+
+function rune_bridge_get_edit(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TGetEdit(RequireBridgeProc(rbGetEdit))(AHost, AControlName, ABuffer, ACapacity, ARequired);
+end;
+
+function rune_bridge_press(AHost: PRuneHost; AControlName: PAnsiChar): Integer; cdecl;
+begin
+  Result := TPress(RequireBridgeProc(rbPress))(AHost, AControlName);
+end;
+
+function rune_bridge_select_item(AHost: PRuneHost; AListName: PAnsiChar;
+  AIndex: Cardinal): Integer; cdecl;
+begin
+  Result := TSelectItem(RequireBridgeProc(rbSelectItem))(AHost, AListName, AIndex);
+end;
+
+function rune_bridge_set_image_png(AHost: PRuneHost; AName: PAnsiChar; AData: PByte; ALength: NativeUInt): Integer; cdecl;
+begin
+  Result := TSetImagePng(RequireBridgeProc(rbSetImagePng))(AHost, AName, AData, ALength);
+end;
+
+function rune_bridge_validate_png(AData: PByte; ALength: NativeUInt): Integer; cdecl;
+begin
+  Result := TValidatePng(RequireBridgeProc(rbValidatePng))(AData, ALength);
+end;
+
+function rune_bridge_patch_canvas(AHost:PRuneHost; AName,ASceneJsonUtf8:PAnsiChar):Integer; cdecl;
+begin
+  Result := TPatchCanvas(RequireBridgeProc(rbPatchCanvas))(AHost, AName, ASceneJsonUtf8);
+end;
+
+function rune_bridge_set_value(AHost: PRuneHost; AName: PAnsiChar; AValue: Single): Integer; cdecl;
+begin
+  Result := TSetValue(RequireBridgeProc(rbSetValue))(AHost, AName, AValue);
+end;
+
+function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
+  AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
+begin
+  Result := TRunWindowChecked(RequireBridgeProc(rbRunWindowChecked))(AHost, ATitleUtf8, AClientWidth, AClientHeight, AQuery, AContext);
+end;
+
+function rune_bridge_run_window(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
+  AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
+begin
+  Result := TRunWindow(RequireBridgeProc(rbRunWindow))(AHost, ATitleUtf8, AClientWidth, AClientHeight);
+end;
+
+function rune_bridge_set_enabled(AHost: PRuneHost; AControlName: PAnsiChar;
+  AEnabled: Cardinal): Integer; cdecl;
+begin
+  Result := TSetEnabled(RequireBridgeProc(rbSetEnabled))(AHost, AControlName, AEnabled);
+end;

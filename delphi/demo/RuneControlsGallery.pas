@@ -1,0 +1,452 @@
+﻿unit RuneControlsGallery;
+
+interface
+
+uses
+  RuneBridge, RuneEventDispatch;
+
+type
+  /// <summary>Handles gallery input independently of the atlas document and draft.</summary>
+  /// <remarks>Owns no FMX window or files. The caller keeps the host and dispatcher live.</remarks>
+  TControlsGallery = class
+  private type
+    TDropZone = (dzNone, dzA, dzB);
+  private
+    FHost: PRuneHost;
+    FAssets, FCaptionDraft, FPointText: string;
+    FHover, FPlaced: TDropZone;
+    FDragging, FPlacedOnDrag: Boolean;
+    procedure BindDrag(Dispatch: TRuneDispatcher);
+    procedure PublishMarkers;
+    procedure PointerMoved(const Payload: string);
+    procedure PointerEntered;
+    procedure PointerLeft;
+    procedure StartDrag;
+    procedure EndDrag(const Payload: string);
+    procedure EnterZone(Zone: TDropZone);
+    procedure LeaveZone(Zone: TDropZone);
+    procedure DropInto(Zone: TDropZone; const Payload: string);
+    procedure PlaceIn(Zone: TDropZone; FromKeyboard: Boolean);
+    procedure ResetDrag;
+    procedure SetLabel(const Name: UTF8String; const Value: string);
+    procedure ShowSample(const Key: string);
+    procedure UpdateCaption;
+    procedure ChangeCaption(const Payload: string);
+    procedure ChangeReady(const Payload: string);
+    procedure SelectSample(const Payload: string);
+  public
+    /// <summary>Connect the gallery's Rune events and load its bundled preview.</summary>
+    constructor Create(Host: PRuneHost; Dispatch: TRuneDispatcher; const Assets: string);
+  end;
+
+implementation
+
+uses
+  System.SysUtils, System.Classes, System.JSON, System.IOUtils, System.Math,
+  RuneAtlasDocument, RuneErrors;
+
+function EventObject(const Payload: string): TJSONObject;
+var
+  Value: TJSONValue;
+begin
+  Value := TJSONObject.ParseJSONValue(Payload, True, True);
+  if not(Value is TJSONObject) then
+  begin
+    Value.Free;
+    raise ERuneProtocolError.Create('Expected a gallery event object.');
+  end;
+  Result := TJSONObject(Value);
+end;
+
+constructor TControlsGallery.Create(Host: PRuneHost; Dispatch: TRuneDispatcher; const Assets: string);
+begin
+  inherited Create;
+  FHost := Host;
+  FAssets := Assets;
+  Dispatch.RegisterHandler('edtGalleryText', 'change',
+    procedure(const Payload: string)
+    begin
+      ChangeCaption(Payload)
+    end);
+  Dispatch.RegisterHandler('btnGalleryCaption', 'press',
+    procedure(const Payload: string)
+    begin
+      UpdateCaption
+    end);
+  Dispatch.RegisterHandler('chkGalleryReady', 'change',
+    procedure(const Payload: string)
+    begin
+      ChangeReady(Payload)
+    end);
+  Dispatch.RegisterHandler('lstGallerySamples', 'select',
+    procedure(const Payload: string)
+    begin
+      SelectSample(Payload)
+    end);
+  BindDrag(Dispatch);
+  ShowSample('GalleryAlpine');
+end;
+
+procedure TControlsGallery.BindDrag(Dispatch: TRuneDispatcher);
+  procedure BindZone(const Name: string; Zone: TDropZone);
+  begin
+    Dispatch.RegisterHandler(Name, 'drag_enter',
+      procedure(const Payload: string)
+      begin
+        EnterZone(Zone)
+      end);
+    Dispatch.RegisterHandler(Name, 'drag_leave',
+      procedure(const Payload: string)
+      begin
+        LeaveZone(Zone)
+      end);
+    Dispatch.RegisterHandler(Name, 'drop',
+      procedure(const Payload: string)
+      begin
+        DropInto(Zone, Payload)
+      end);
+  end;
+
+begin
+  Dispatch.RegisterHandler('DragCard', 'pointer_enter',
+    procedure(const Payload: string)
+    begin
+      PointerEntered
+    end);
+  Dispatch.RegisterHandler('DragCard', 'pointer_leave',
+    procedure(const Payload: string)
+    begin
+      PointerLeft
+    end);
+  Dispatch.RegisterHandler('DragCard', 'pointer_move',
+    procedure(const Payload: string)
+    begin
+      PointerMoved(Payload)
+    end);
+  Dispatch.RegisterHandler('DragCard', 'pointer_down',
+    procedure(const Payload: string)
+    begin
+      SetLabel('lblDragMouse', 'Область: нажата кнопка мыши')
+    end);
+  Dispatch.RegisterHandler('DragCard', 'pointer_end',
+    procedure(const Payload: string)
+    begin
+      SetLabel('lblDragMouse', 'Область: нажатие завершено')
+    end);
+  Dispatch.RegisterHandler('btnDragSample', 'pointer_down',
+    procedure(const Payload: string)
+    begin
+      SetLabel('lblDragMouse', 'Мышь: кнопка нажата')
+    end);
+  Dispatch.RegisterHandler('btnDragSample', 'pointer_end',
+    procedure(const Payload: string)
+    begin
+      SetLabel('lblDragMouse', 'Мышь: нажатие завершено')
+    end);
+  Dispatch.RegisterHandler('btnDragSample', 'press',
+    procedure(const Payload: string)
+    begin
+      SetLabel('lblDragMouse', 'Мышь: щелчок по карточке')
+    end);
+  Dispatch.RegisterHandler('btnDragSample', 'drag_start',
+    procedure(const Payload: string)
+    begin
+      StartDrag
+    end);
+  Dispatch.RegisterHandler('btnDragSample', 'drag_end',
+    procedure(const Payload: string)
+    begin
+      EndDrag(Payload)
+    end);
+  BindZone('DragDropA', dzA);
+  BindZone('DragDropB', dzB);
+  Dispatch.RegisterHandler('btnDragToA', 'press',
+    procedure(const Payload: string)
+    begin
+      PlaceIn(dzA, True)
+    end);
+  Dispatch.RegisterHandler('btnDragToB', 'press',
+    procedure(const Payload: string)
+    begin
+      PlaceIn(dzB, True)
+    end);
+  Dispatch.RegisterHandler('btnDragReset', 'press',
+    procedure(const Payload: string)
+    begin
+      ResetDrag
+    end);
+end;
+
+function VisibleJson(Value: Boolean): UTF8String;
+begin
+  if Value then
+    Result := 'true'
+  else
+    Result := 'false';
+end;
+
+procedure TControlsGallery.PublishMarkers;
+var
+  Wire: UTF8String;
+begin
+  Wire := '[{"name":"markHoverA","visible":' + VisibleJson(FHover = dzA) + '},' + '{"name":"markHoverB","visible":' + VisibleJson(FHover = dzB) + '},' + '{"name":"markPlacedA","visible":' +
+    VisibleJson(FPlaced = dzA) + '},' + '{"name":"markPlacedB","visible":' + VisibleJson(FPlaced = dzB) + '}]';
+  CheckRune('gallery drag markers', rune_bridge_patch_visibility(FHost, PAnsiChar(Wire)));
+end;
+
+procedure TControlsGallery.PointerEntered;
+begin
+  SetLabel('lblDragMouse', 'Мышь: вошла в область');
+end;
+
+procedure TControlsGallery.PointerLeft;
+begin
+  // Keep the last reading for inspection; the separate event line reports that the mouse left.
+  SetLabel('lblDragMouse', 'Мышь: покинула область');
+end;
+
+procedure TControlsGallery.PointerMoved(const Payload: string);
+var
+  E: TJSONObject;
+  X, Y: Double;
+  S: string;
+begin
+  E := EventObject(Payload);
+  try
+    X := E.GetValue<Double>('window_x');
+    Y := E.GetValue<Double>('window_y');
+  finally
+    E.Free;
+  end;
+  if IsNan(X) or IsNan(Y) or IsInfinite(X) or IsInfinite(Y) or (Abs(X) > 1000000) or (Abs(Y) > 1000000) then
+    Exit;
+  S := Format('Окно: X %d   Y %d DIP', [Round(X), Round(Y)]);
+  if S <> FPointText then
+  begin
+    SetLabel('lblDragPoint', S);
+    FPointText := S;
+  end;
+end;
+
+procedure TControlsGallery.StartDrag;
+begin
+  FDragging := True;
+  FPlacedOnDrag := False;
+  SetLabel('lblDragMouse', 'Мышь: кнопка удерживается');
+  SetLabel('lblDragEvent', 'Перенос: карточка захвачена.');
+end;
+
+procedure TControlsGallery.EndDrag(const Payload: string);
+var
+  E: TJSONObject;
+  Outcome: string;
+begin
+  E := EventObject(Payload);
+  try
+    Outcome := E.GetValue<string>('outcome');
+  finally
+    E.Free;
+  end;
+  FDragging := False;
+  if (Outcome = 'dropped') or (Outcome = 'outside') then
+    SetLabel('lblDragMouse', 'Мышь: кнопка отпущена')
+  else
+    SetLabel('lblDragMouse', 'Мышь: жест завершён');
+  if FHover <> dzNone then
+  begin
+    FHover := dzNone;
+    PublishMarkers;
+  end;
+  if Outcome = 'dropped' then
+  begin
+    if not FPlacedOnDrag then
+      SetLabel('lblDragEvent', 'Перенос: зона не приняла карточку.');
+  end
+  else if Outcome = 'escaped' then
+    SetLabel('lblDragEvent', 'Перенос: отменён клавишей Esc.')
+  else if Outcome = 'outside' then
+    SetLabel('lblDragEvent', 'Перенос: отпущено вне окна.')
+  else
+    SetLabel('lblDragEvent', 'Перенос: отменён, карточка не переместилась.');
+  FPlacedOnDrag := False;
+end;
+
+procedure TControlsGallery.EnterZone(Zone: TDropZone);
+begin
+  if not FDragging or (Zone = FHover) then
+    Exit;
+  FHover := Zone;
+  PublishMarkers;
+  if Zone = dzA then
+    SetLabel('lblDragEvent', 'Перенос: наведение на A.')
+  else
+    SetLabel('lblDragEvent', 'Перенос: наведение на B.');
+end;
+
+procedure TControlsGallery.LeaveZone(Zone: TDropZone);
+begin
+  if FHover <> Zone then
+    Exit;
+  FHover := dzNone;
+  PublishMarkers;
+  if FDragging and not FPlacedOnDrag then
+    SetLabel('lblDragEvent', 'Перенос: указатель покинул зону.');
+end;
+
+procedure TControlsGallery.DropInto(Zone: TDropZone; const Payload: string);
+var
+  E: TJSONObject;
+begin
+  if not FDragging then
+    Exit;
+  E := EventObject(Payload);
+  try
+    if E.GetValue<string>('source') <> 'btnDragSample' then
+      Exit;
+  finally
+    E.Free;
+  end;
+  FPlacedOnDrag := True;
+  PlaceIn(Zone, False);
+end;
+
+procedure TControlsGallery.PlaceIn(Zone: TDropZone; FromKeyboard: Boolean);
+var
+  ZoneName, Origin: string;
+begin
+  FPlaced := Zone;
+  PublishMarkers;
+  if Zone = dzA then
+    ZoneName := 'A'
+  else
+    ZoneName := 'B';
+  if FromKeyboard then
+    Origin := ' (кнопка)'
+  else
+    Origin := '';
+  SetLabel('lblDragEvent', 'Перенос: карточка в зоне ' + ZoneName + Origin + '.');
+end;
+
+procedure TControlsGallery.ResetDrag;
+begin
+  FHover := dzNone;
+  FPlaced := dzNone;
+  FDragging := False;
+  FPlacedOnDrag := False;
+  PublishMarkers;
+  SetLabel('lblDragEvent', 'Перенос: сброшен, зоны пусты.');
+end;
+
+procedure TControlsGallery.SetLabel(const Name: UTF8String; const Value: string);
+var
+  Wire: UTF8String;
+begin
+  Wire := UTF8String(Value);
+  CheckRune(string(Name), rune_bridge_push_text(FHost, PAnsiChar(Name), PAnsiChar(Wire)));
+end;
+
+procedure TControlsGallery.ChangeCaption(const Payload: string);
+var
+  E: TJSONObject;
+begin
+  E := EventObject(Payload);
+  try
+    FCaptionDraft := E.GetValue<string>('text');
+  finally
+    E.Free;
+  end;
+end;
+
+procedure TControlsGallery.UpdateCaption;
+begin
+  if FCaptionDraft.Trim.IsEmpty then
+  begin
+    SetLabel('lblGalleryStatus', 'Введите текст, чтобы обновить подпись к иллюстрации.');
+    Exit;
+  end;
+  SetLabel('lblGalleryCaption', FCaptionDraft);
+  SetLabel('lblGalleryStatus', 'Кнопка обновила подпись. Атлас не изменился.');
+end;
+
+procedure TControlsGallery.ChangeReady(const Payload: string);
+var
+  E: TJSONObject;
+  Checked: Boolean;
+begin
+  E := EventObject(Payload);
+  try
+    Checked := E.GetValue<Boolean>('checked');
+  finally
+    E.Free;
+  end;
+  if Checked then
+  begin
+    CheckRune('gallery progress', rune_bridge_set_value(FHost, 'prgGalleryReady', 1));
+    SetLabel('lblGalleryProgress', '100 %');
+  end
+  else
+  begin
+    CheckRune('gallery progress', rune_bridge_set_value(FHost, 'prgGalleryReady', 0.25));
+    SetLabel('lblGalleryProgress', '25 %');
+  end;
+end;
+
+procedure TControlsGallery.SelectSample(const Payload: string);
+var
+  E: TJSONObject;
+begin
+  E := EventObject(Payload);
+  try
+    ShowSample(E.GetValue<string>('key'));
+  finally
+    E.Free;
+  end;
+end;
+
+procedure TControlsGallery.ShowSample(const Key: string);
+var
+  Filename, Caption: string;
+  Bytes: TBytes;
+begin
+  if Key = 'GalleryAlpine' then
+  begin
+    Filename := 'alpine.png';
+    Caption := 'Альпы';
+  end
+  else if Key = 'GalleryDunes' then
+  begin
+    Filename := 'dunes.png';
+    Caption := 'Дюны';
+  end
+  else if Key = 'GalleryTides' then
+  begin
+    Filename := 'tidal.png';
+    Caption := 'Прилив';
+  end
+  else
+    Exit;
+  try
+    Bytes := ReadLimited(TPath.Combine(FAssets, Filename), MaxPngBytes);
+    CheckRune('gallery image', rune_bridge_set_image_png(FHost, 'imgGallerySample', @Bytes[0], Length(Bytes)));
+  except
+    on E: EAtlasDocument do
+    begin
+      SetLabel('lblGalleryStatus', 'Иллюстрация недоступна: ' + Filename);
+      Exit;
+    end;
+    on E: EStreamError do
+    begin
+      SetLabel('lblGalleryStatus', 'Иллюстрация недоступна: ' + Filename);
+      Exit;
+    end;
+    on E: ERuneBridgeInputError do
+    begin
+      SetLabel('lblGalleryStatus', 'Не удалось прочитать PNG: ' + Filename);
+      Exit;
+    end;
+  end;
+  SetLabel('lblGalleryCaption', Caption);
+  SetLabel('lblGalleryStatus', 'Галерея: ' + Caption + '. Проба не меняет атлас.');
+end;
+
+end.

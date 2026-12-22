@@ -1,0 +1,431 @@
+{
+  "id": "data",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Real Rune TabStrip selects Data",
+      "actions": [
+        {
+          "site": "dataTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabData"
+          }
+        }
+      ],
+      "screenshot": "data",
+      "settle_ms": 630
+    },
+    {
+      "name": "Select first real visible tree child",
+      "actions": [
+        {
+          "site": "treeChild"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTree",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "DataCityA"
+          }
+        }
+      ],
+      "screenshot": "data-child"
+    },
+    {
+      "name": "F2 edits a Rune cell and Delphi accepts Unicode exactly once",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "ms": 160
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "Волга 河"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "edits": [
+              {
+                "column": "DataNameCol",
+                "value": "Волга 河"
+              }
+            ]
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "grid-unicode"
+    },
+    {
+      "name": "Escape discards the draft without changing Delphi data",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "ms": 160
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "Отклонить"
+        },
+        {
+          "key": "escape"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells"
+        }
+      ],
+      "screenshot": "grid-cancel"
+    },
+    {
+      "name": "Switching away discards a pending edit instead of saving it to an inactive tab",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "ms": 160
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "Черновик"
+        },
+        {
+          "site": "dataNotesTab"
+        },
+        {
+          "ms": 280
+        },
+        {
+          "site": "dataCatalogueTab"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "data": {
+            "key": "DataTabNotes"
+          }
+        },
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "data": {
+            "key": "DataTabCatalogue"
+          }
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells"
+        }
+      ],
+      "screenshot": "grid-tab-cancel"
+    },
+    {
+      "name": "A direct tab child remains editable and retains the committed value after tab switches",
+      "actions": [
+        {
+          "site": "dataNotesTab"
+        },
+        {
+          "ms": 280
+        },
+        {
+          "site": "dataCatalogueTab"
+        },
+        {
+          "ms": 300
+        },
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "ms": 160
+        },
+        {
+          "key": "A",
+          "mods": "ctrl"
+        },
+        {
+          "chars": "Волга"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "data": {
+            "key": "DataTabNotes"
+          }
+        },
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "data": {
+            "key": "DataTabCatalogue"
+          }
+        },
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "edits": [
+              {
+                "column": "DataNameCol",
+                "previous": "Волга 河",
+                "value": "Волга"
+              }
+            ]
+          }
+        }
+      ],
+      "screenshot": "grid-reopen"
+    },
+    {
+      "name": "Grid header sorts, not row activation",
+      "actions": [
+        {
+          "site": "gridHeader"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "sort",
+          "route": "registered",
+          "data": {
+            "key": "DataNameCol",
+            "descending": false
+          }
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "select",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "grid-sort"
+    },
+    {
+      "name": "The next click reverses the sort",
+      "actions": [
+        {
+          "site": "gridHeader"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "sort",
+          "route": "registered",
+          "data": {
+            "key": "DataNameCol",
+            "descending": true
+          }
+        }
+      ],
+      "screenshot": "grid-sort-reverse"
+    },
+    {
+      "name": "Drag header grip resizes a column without sorting",
+      "actions": [
+        {
+          "site": "gridDivider",
+          "phase": "down"
+        },
+        {
+          "ms": 120
+        },
+        {
+          "site": "gridDividerEnd",
+          "phase": "move"
+        },
+        {
+          "ms": 140
+        },
+        {
+          "site": "gridDividerEnd",
+          "phase": "up"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "columns",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "sort",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "grid-column"
+    },
+    {
+      "name": "Splitter drag moves both panes",
+      "actions": [
+        {
+          "site": "dataSplit",
+          "phase": "down"
+        },
+        {
+          "ms": 120
+        },
+        {
+          "site": "dataSplitEnd",
+          "phase": "move"
+        },
+        {
+          "ms": 120
+        },
+        {
+          "site": "dataSplitEnd",
+          "phase": "up"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataSplit",
+          "kind": "split",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "splitter"
+    },
+    {
+      "name": "Real collapsible emits its next state",
+      "actions": [
+        {
+          "site": "dataCollapse"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataDetails",
+          "kind": "disclosure",
+          "route": "registered"
+        }
+      ],
+      "screenshot": "disclosure"
+    },
+    {
+      "name": "Nested Rune TabStrip shows settings",
+      "actions": [
+        {
+          "site": "dataNotesTab"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "DataTabNotes"
+          }
+        }
+      ],
+      "screenshot": "data-notes"
+    },
+    {
+      "name": "A real Delphi command resets the table",
+      "actions": [
+        {
+          "site": "dataReset"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataReset",
+          "kind": "press",
+          "route": "registered"
+        }
+      ]
+    }
+  ]
+}

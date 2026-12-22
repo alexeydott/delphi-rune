@@ -1,0 +1,273 @@
+# Windows distribution: one pinned, patched Rune dependency tree, one DLL.
+# No source edits in the original upstream Cargo cache.
+function Initialize-RuneWin64Source([string]$Root) {
+    $targetDir=Join-Path $Root 'target'
+    $revision='d2cf2fd99fc7b7307d5809ee8af0edaabce84461'
+    $patch=Join-Path $Root 'benchmarks\rune-compare\rune-live-render.patch'
+    if((Get-FileHash -LiteralPath $patch).Hash -ne 'E81306B910C536DBE907529943B5FB802D7D15FD512960D801DF7A7C46B62555'){throw 'Rune renderer patch hash mismatch.'}
+    $hidePatch=Join-Path $Root 'benchmarks\rune-compare\rune-win32-explicit-hide.patch'
+    if((Get-FileHash -LiteralPath $hidePatch).Hash -ne '7719B94A2BE52358E3A9122608B49D608AFABAF3D7761615F8BA730ACD3B13A8'){throw 'Rune Win32 visibility patch hash mismatch.'}
+    $source=Join-Path $targetDir 'rune-patched-d2cf2fd'
+    $marker=Join-Path $targetDir 'rune-patched-d2cf2fd.diff.sha256'
+    function Get-RuneDiffHash {
+        $diff=@(& git -C $source -c core.autocrlf=false diff --binary)
+        if($LASTEXITCODE -ne 0){throw 'Cannot inspect Rune source patch.'}
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($diff -join "\n"))
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+    }
+    if(-not(Test-Path -LiteralPath $source)){
+        $checkouts=Join-Path $env:CARGO_HOME 'git\checkouts'
+        $candidates=@(Get-ChildItem -LiteralPath $checkouts -Directory -ErrorAction SilentlyContinue | Where-Object Name -Like 'rune-*' | ForEach-Object {
+            Get-ChildItem -LiteralPath $_.FullName -Directory | Where-Object Name -EQ 'd2cf2fd'
+        })
+        if($candidates.Count -eq 1){
+            & git clone --no-hardlinks --no-checkout -- $candidates[0].FullName $source
+        }else{
+            & git clone --no-checkout https://github.com/anomalyco/rune $source
+        }
+        if($LASTEXITCODE -ne 0){throw 'Could not obtain pinned Rune checkout.'}
+        & git -C $source -c core.autocrlf=false checkout --detach $revision
+        if($LASTEXITCODE -ne 0){throw 'Could not select pinned Rune revision.'}
+        & git -C $source apply --check $patch
+        if($LASTEXITCODE -ne 0){throw 'Rune patch does not apply.'}
+        & git -C $source apply $patch
+        if($LASTEXITCODE -ne 0){throw 'Rune patch application failed.'}
+        # Include the three new files introduced by the pinned patch in the diff.
+        & git -C $source add -N -- changelog/unreleased/2026-12-22-manual-renderer-policy.md crates/rune-host/src/app/requests/live_renderer.rs crates/rune-host/src/window/linux/live_renderer.rs
+        if($LASTEXITCODE -ne 0){throw 'Cannot fingerprint patch additions.'}
+        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
+    }
+    $head=(& git -C $source rev-parse HEAD).Trim()
+    if($LASTEXITCODE -ne 0 -or $head -ne $revision){throw 'Unexpected renderer source revision.'}
+    & git -C $source apply --reverse --check $patch
+    if($LASTEXITCODE -ne 0){throw 'Renderer source is not the expected patched revision.'}
+    if(-not(Test-Path -LiteralPath $marker) -or ([IO.File]::ReadAllText($marker) -ne (Get-RuneDiffHash))){throw 'Patched Rune checkout has additional changes.'}
+    # Apply the separately pinned Win32 visibility correction only after validating
+    # the exact existing checkout and old renderer patch fingerprint. Idempotent.
+    & git -C $source apply --reverse --check $hidePatch 2>$null
+    if($LASTEXITCODE -ne 0){
+        & git -C $source apply --check --whitespace=error $hidePatch
+        if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction does not apply.'}
+        & git -C $source apply --whitespace=error $hidePatch
+        if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction failed.'}
+        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
+    }
+    & git -C $source apply --reverse --check $hidePatch
+    if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction missing or changed.'}
+    $untracked=@(& git -C $source ls-files --others --exclude-standard)
+    if($LASTEXITCODE -ne 0 -or $untracked.Count -ne 0){throw 'Unexpected untracked files in patched Rune source.'}
+    return $source
+}
+
+function New-RuneWin64BuildStage([string]$Root,[string]$RuneSource) {
+    $stage=Join-Path $Root ('target\win64-build-stage-'+[Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($stage)
+    $safe=$RuneSource.Replace('\','/')
+    $cfg=Join-Path $stage 'rune-patch.toml'
+    $text=@('[patch."https://github.com/anomalyco/rune"]',
+        ('rune = {{ path = "{0}/crates/rune" }}' -f $safe),
+        ('rune-kit-core = {{ path = "{0}/crates/rune-kit-core" }}' -f $safe),
+        ('rune-svg = {{ path = "{0}/crates/rune-svg" }}' -f $safe))
+    [IO.File]::WriteAllLines($cfg,$text,[Text.UTF8Encoding]::new($false))
+    return $stage
+}
+
+function Find-RuneResourceCompiler {
+    if($env:RUNE_RC){return (Get-Item -LiteralPath $env:RUNE_RC).FullName}
+    $roots=@()
+    foreach($key in @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots','HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots')){
+        $entry=Get-ItemProperty -LiteralPath $key -Name KitsRoot10 -ErrorAction SilentlyContinue
+        if($entry){$roots+=$entry.KitsRoot10}
+    }
+    if($env:WindowsSdkDir){$roots+=$env:WindowsSdkDir}
+    foreach($sdk in ($roots|Select-Object -Unique)){
+        $hit=Get-ChildItem -LiteralPath (Join-Path $sdk 'bin') -Directory -ErrorAction SilentlyContinue | Where-Object Name -Match '^\d+\.\d+\.\d+\.\d+$' |
+            Sort-Object {[version]$_.Name} -Descending | ForEach-Object {Join-Path $_.FullName 'x64\rc.exe'} |
+            Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1
+        if($hit){return $hit}
+    }
+    throw 'Windows SDK rc.exe not found. Set RUNE_RC to its full path.'
+}
+
+function Copy-RuneBuildInputs([string]$Root,[string]$Stage) {
+    Copy-Item -LiteralPath (Join-Path $Root 'Cargo.toml'),(Join-Path $Root 'Cargo.lock'),(Join-Path $Root 'build.rs'),(Join-Path $Root 'src') -Destination $Stage -Recurse
+    foreach($sub in @('delphi\demo','benchmarks\render-stress','benchmarks\rune-compare')){
+        [void][IO.Directory]::CreateDirectory((Join-Path $Stage $sub))
+    }
+    Copy-Item -LiteralPath (Join-Path $Root 'delphi\demo\alpine.png') -Destination (Join-Path $Stage 'delphi\demo')
+    Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\render-stress\main.rs') -Destination (Join-Path $Stage 'benchmarks\render-stress')
+    Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\rune-compare\live.rs') -Destination (Join-Path $Stage 'benchmarks\rune-compare')
+}
+function Assert-RuneBridgeVersion([string]$Root,[string]$Dll) {
+    $expected=[regex]::Match([IO.File]::ReadAllText((Join-Path $Root 'Cargo.toml')),'(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+    $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($Dll)
+    if(-not $expected -or $info.FileVersion -ne $expected -or $info.ProductVersion -ne $expected -or
+       $info.OriginalFilename -ne 'rune_bridge.dll' -or $info.ProductName -ne 'Rune FMX Bridge' -or
+       [string]::IsNullOrWhiteSpace($info.FileDescription) -or
+       "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)" -ne "$expected.0" -or
+       "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$expected.0"){
+        throw "Bridge VERSIONINFO does not match Cargo package version $expected : $Dll"
+    }
+    & (Join-Path $Root 'tests\acceptance\check_exports_win64.ps1') -Path $Dll -Required @(
+        'rune_bridge_register_font_v1','rune_bridge_animation_v1','rune_bridge_patch_fill','rune_bridge_patch_layout_v1',
+        'rune_bridge_stress_protocol_version','rune_bridge_run_stress','rune_bridge_run_stress_with_trace')
+}
+function Remove-RuneBuildStage([string]$Root,[string]$Stage) {
+    if(-not(Test-Path -LiteralPath $Stage)){return}
+    $resolved=(Resolve-Path -LiteralPath $Stage).Path
+    $target=(Resolve-Path -LiteralPath (Join-Path $Root 'target')).Path.TrimEnd('\')+'\'
+    if($resolved -ne [IO.Path]::GetFullPath($Stage) -or -not $resolved.StartsWith($target,[StringComparison]::OrdinalIgnoreCase) -or
+       (Split-Path -Leaf $resolved) -notlike 'win64-build-stage-*'){
+        throw "Refusing unexpected stage cleanup: $resolved"
+    }
+    $links=@(Get-ChildItem -LiteralPath $resolved -Recurse -Force -Attributes ReparsePoint)
+    if($links.Count -ne 0){throw 'Unexpected link in build stage; not deleting.'}
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}
+
+# Hash the distributable set, never include temporary build/probe directories.
+function Write-RuneWin64Manifest([string]$Out) {
+    $items=@()
+    foreach($name in @('rune_bridge.dll','RuneGuiDemo.exe','RuneHeadlessDemo.exe',
+        'RuneRenderStress.exe','RuneRenderStressRust.exe','RuneCompareFmx.exe',
+        'RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
+        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe',
+        'headless_preview.png','fmx_preview.png','Inter-Regular.ttf','README.md')){
+        $path=Join-Path $Out $name
+        if(Test-Path -LiteralPath $path -PathType Leaf){$items+=Get-Item -LiteralPath $path}
+    }
+    foreach($name in @('atlas-samples','ru-signs-font','docs','licenses')){
+        $path=Join-Path $Out $name
+        if(Test-Path -LiteralPath $path -PathType Container){
+            $items+=Get-ChildItem -LiteralPath $path -File -Recurse
+        }
+    }
+    $base=(Resolve-Path -LiteralPath $Out).Path.TrimEnd('\')+'\'
+    $lines=@(foreach($item in ($items|Sort-Object FullName)){
+        if(-not $item.FullName.StartsWith($base,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid manifest path.'}
+        $rel=$item.FullName.Substring($base.Length).Replace('\','/')
+        "$((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $rel"
+    })
+    [IO.File]::WriteAllLines((Join-Path $Out 'RuneCurrent-SHA256SUMS.txt'),$lines,[Text.UTF8Encoding]::new($false))
+}
+function Assert-RuneRegistryLock([string]$Original,[string]$Staged) {
+    function Records([string]$Path) {
+        $text=[IO.File]::ReadAllText($Path)
+        foreach($section in ($text -split '(?m)^\[\[package\]\]')){
+            if($section -notmatch '(?m)^source = "registry\+'){continue}
+            $name=[regex]::Match($section,'(?m)^name = "([^"]+)"').Groups[1].Value
+            $version=[regex]::Match($section,'(?m)^version = "([^"]+)"').Groups[1].Value
+            $hash=[regex]::Match($section,'(?m)^checksum = "([^"]+)"').Groups[1].Value
+            if(-not $name -or -not $version -or -not $hash){throw 'Malformed registry lock entry.'}
+            "$name|$version|$hash"
+        }
+    }
+    $a=@(Records $Original | Sort-Object)
+    $b=@(Records $Staged | Sort-Object)
+    if(@(Compare-Object $a $b).Count){throw 'Registry packages or checksums changed during Rune source substitution.'}
+}
+
+# Build an independent Rune executable from the same pinned patched upstream
+# checkout. Keep the project's registry lock unchanged; only the staged
+# lock may substitute local Rune path crates.
+function Build-RuneNativeWin64Project([string]$Root,[string]$Manifest,[string]$Binary,[string]$Out) {
+    $old=@{RUSTUP_HOME=$env:RUSTUP_HOME;CARGO_HOME=$env:CARGO_HOME;CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR}
+    $target='x86_64-pc-windows-msvc'
+    $toolchain="1.99.1-$target"
+    $targetDir=Join-Path $Root 'target'
+    $stage=$null
+    $complete=$false
+    Push-Location -LiteralPath $Root
+    try {
+        $env:RUSTUP_HOME=Join-Path $targetDir 'rustup-home'
+        $env:CARGO_HOME=Join-Path $targetDir 'cargo-home'
+        $env:CARGO_TARGET_DIR=$targetDir
+        $source=Initialize-RuneWin64Source $Root
+        $stage=New-RuneWin64BuildStage $Root $source
+        $crate=Split-Path -Parent (Get-Item -LiteralPath $Manifest).FullName
+        $src=Join-Path $stage 'native-source'
+        [void][IO.Directory]::CreateDirectory($src)
+        foreach($file in @(Get-ChildItem -LiteralPath $crate -File | Where-Object {$_.Extension -in @('.rs','.toml','.lock')})){
+            Copy-Item -LiteralPath $file.FullName -Destination $src
+        }
+        $nested=Join-Path $crate 'src'
+        if(Test-Path -LiteralPath $nested -PathType Container){
+            if(@(Get-ChildItem -LiteralPath $nested -Recurse -Force -Attributes ReparsePoint).Count){throw "Unexpected link in native sources: $nested"}
+            Copy-Item -LiteralPath $nested -Destination $src -Recurse
+        }
+        $cfg=@('--config',(Join-Path $stage 'rune-patch.toml'))
+        $man=Join-Path $src 'Cargo.toml'
+        & rustup run $toolchain cargo @cfg metadata --format-version 1 --filter-platform $target --manifest-path $man | Out-Null
+        if($LASTEXITCODE -ne 0){throw "Resolve staged $Binary failed"}
+        Assert-RuneRegistryLock (Join-Path $crate 'Cargo.lock') (Join-Path $src 'Cargo.lock')
+        & rustup run $toolchain cargo @cfg test --locked --target $target --manifest-path $man
+        if($LASTEXITCODE -ne 0){throw "Tests $Binary failed"}
+        & rustup run $toolchain cargo @cfg build --locked --release --target $target --manifest-path $man
+        if($LASTEXITCODE -ne 0){throw "Build $Binary failed"}
+        [void][IO.Directory]::CreateDirectory($Out)
+        Copy-Item -LiteralPath (Join-Path $targetDir "$target\release\$Binary.exe") -Destination (Join-Path $Out "$Binary.exe") -Force
+        & (Join-Path $Root 'tests\acceptance\check_runtime_win64.ps1') -Path (Join-Path $Out "$Binary.exe")
+        $complete=$true
+    } finally {
+        Pop-Location
+        foreach($k in $old.Keys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}
+        if($stage -and $complete){Remove-RuneBuildStage $Root $stage}
+        elseif($stage){Write-Output "Retained failed build stage: $stage"}
+    }
+}
+
+# Read RT_MANIFEST #1 from the PE resource directory without executing the EXE.
+function Assert-RuneDelphiManifest([string]$Path) {
+    if (-not ('RuneManifestResource' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class RuneManifestResource {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern uint SizeofResource(IntPtr module, IntPtr resource);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr LoadResource(IntPtr module, IntPtr resource);
+    [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr resource);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+    public static byte[] Read(string path) {
+        var h=LoadLibraryEx(path, IntPtr.Zero, 0x22);
+        if(h==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            var r=FindResourceW(h,new IntPtr(1),new IntPtr(24));
+            if(r==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            uint n=SizeofResource(h,r); var p=LockResource(LoadResource(h,r));
+            if(n==0 || p==IntPtr.Zero) throw new InvalidOperationException("Empty manifest resource");
+            var bytes=new byte[checked((int)n)]; Marshal.Copy(p,bytes,0,bytes.Length); return bytes;
+        } finally { FreeLibrary(h); }
+    }
+}
+'@
+    }
+    $full=(Resolve-Path -LiteralPath $Path).Path
+    $bytes=[RuneManifestResource]::Read($full)
+    $stream=[IO.MemoryStream]::new($bytes)
+    try { $xml=[xml]::new(); $xml.Load($stream) } finally { $stream.Dispose() }
+    $dpi=$xml.SelectSingleNode("//*[local-name()='dpiAwareness' and namespace-uri()='http://schemas.microsoft.com/SMI/2016/WindowsSettings']")
+    $theme=$xml.SelectSingleNode("//*[local-name()='dependency']//*[local-name()='assemblyIdentity' and @name='Microsoft.Windows.Common-Controls' and @version='6.0.0.0']")
+    if ($null -eq $dpi -or $dpi.InnerText -ne 'PerMonitorV2' -or $null -eq $theme) { throw "Missing PerMonitorV2 or Common-Controls v6 in $full" }
+    Write-Output "Verified embedded Delphi manifest: $full"
+}
+
+# Use project-based resource generation for all packaged Delphi executables.
+function Invoke-RuneDelphiWin64Build([string]$DelphiRoot,[string]$Project,[string]$ExeOutput,[string]$DcuOutput,[string[]]$ExtraProperties=@()) {
+    $projectFile=(Resolve-Path -LiteralPath ([IO.Path]::ChangeExtension($Project,'.dproj'))).Path
+    $ExeOutput=[IO.Path]::GetFullPath($ExeOutput); $DcuOutput=[IO.Path]::GetFullPath($DcuOutput)
+    [void][IO.Directory]::CreateDirectory($ExeOutput); [void][IO.Directory]::CreateDirectory($DcuOutput)
+    $msbuild=Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\MSBuild.exe'
+    $saved=@{}
+    foreach($key in @('BDS','BDSCOMMONDIR','BDSINCLUDE','LANGDIR','Path')){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
+    try {
+        $env:BDS=$DelphiRoot; $env:BDSCOMMONDIR=Join-Path $env:PUBLIC 'Documents\Embarcadero\Studio\23.0'
+        $env:BDSINCLUDE=Join-Path $DelphiRoot 'include'; $env:LANGDIR='EN'; $env:Path="$(Join-Path $DelphiRoot 'bin');$env:Path"
+        & $msbuild $projectFile /t:Rebuild /p:Config=Release /p:Platform=Win64 "/p:DCC_ExeOutput=$ExeOutput" "/p:DCC_DcuOutput=$DcuOutput" "/p:BRCC_OutputDir=$DcuOutput\" /v:minimal @ExtraProperties
+        if($LASTEXITCODE -ne 0){throw "Delphi MSBuild failed: $projectFile ($LASTEXITCODE)"}
+        Assert-RuneDelphiManifest (Join-Path $ExeOutput ([IO.Path]::GetFileNameWithoutExtension($projectFile)+'.exe'))
+    } finally { foreach($key in $saved.Keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')} }
+}

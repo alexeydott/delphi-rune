@@ -1,0 +1,357 @@
+{
+  "id": "grid",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Real Rune TabStrip selects Data",
+      "actions": [
+        {
+          "site": "dataTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabData"
+          }
+        }
+      ],
+      "screenshot": "data",
+      "settle_ms": 630
+    },
+    {
+      "name": "F2 edits in place; Escape never proposes cell data",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "chars": "Cancel"
+        },
+        {
+          "key": "escape"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "select",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Enter acknowledges unicode into both models",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "chars": "東京7"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "op": "edit_cells",
+            "edits": [
+              {
+                "row": "row.0",
+                "column": "DataNameCol",
+                "previous": "Порт",
+                "value": "東京7"
+              }
+            ]
+          }
+        }
+      ],
+      "screenshot": "grid-committed"
+    },
+    {
+      "name": "A subsequent commit reads back the accepted Delphi cell; Tab commits and advances",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "chars": "Port3"
+        },
+        {
+          "key": "tab"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "op": "edit_cells",
+            "edits": [
+              {
+                "row": "row.0",
+                "column": "DataNameCol",
+                "previous": "東京7",
+                "value": "Port3"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Changing tab with an open editor discards the draft before dispatch",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "chars": "NotSaved"
+        },
+        {
+          "site": "dataNotesTab"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "route": "registered"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Return from Notes to the editable table",
+      "actions": [
+        {
+          "site": "dataCatalogueTab"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataTabStrip",
+          "kind": "select",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Read-only count never proposes edits",
+      "actions": [
+        {
+          "site": "gridReadOnly"
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "chars": "No"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Backspace in navigation does not clear writable cells",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "key": "back"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered"
+        }
+      ]
+    },
+    {
+      "name": "Sort before editing by stable source key: ascending",
+      "actions": [
+        {
+          "site": "gridHeader"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "sort",
+          "route": "registered",
+          "data": {
+            "key": "DataNameCol",
+            "descending": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sort before editing by stable source key: descending",
+      "actions": [
+        {
+          "site": "gridHeader"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "sort",
+          "route": "registered",
+          "data": {
+            "key": "DataNameCol",
+            "descending": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Two native clicks open a cell after sorting; commit targets source row, not visible ordinal",
+      "actions": [
+        {
+          "site": "gridRow"
+        },
+        {
+          "ms": 60
+        },
+        {
+          "site": "gridRow"
+        },
+        {
+          "ms": 150
+        },
+        {
+          "chars": "Sorted42"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "edits": [
+              {
+                "row": "row.1",
+                "column": "DataNameCol",
+                "previous": "Станция",
+                "value": "Sorted42"
+              }
+            ]
+          }
+        }
+      ],
+      "screenshot": "grid-sorted-edit"
+    },
+    {
+      "name": "Single click in the third sorted row and F2 edits the intended cell",
+      "actions": [
+        {
+          "site": "gridThirdRow"
+        },
+        {
+          "ms": 180
+        },
+        {
+          "key": "f2"
+        },
+        {
+          "ms": 160
+        },
+        {
+          "chars": "BetaF2"
+        },
+        {
+          "key": "enter"
+        }
+      ],
+      "expect": [
+        {
+          "control": "DataGrid",
+          "kind": "edit_cells",
+          "route": "registered",
+          "data": {
+            "edits": [
+              {
+                "row": "row.3",
+                "column": "DataNameCol",
+                "previous": "Берег",
+                "value": "BetaF2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Build the native Linux bridge and its Free Pascal demo; no WSL-specific API.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+out="$root/build/linux-x64"
+if [[ ${1-} == --help ]]; then
+    printf 'Usage: bash build-linux.sh [--output-dir DIR]\n'
+    exit 0
+fi
+if [[ $# -ne 0 ]]; then
+    if [[ $# -ne 2 || $1 != --output-dir || -z $2 ]]; then
+        printf 'Usage: bash build-linux.sh [--output-dir DIR]\n' >&2
+        exit 2
+    fi
+    out=$2
+fi
+if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    printf 'The verified Linux build target is x86_64 (including WSL2).\n' >&2
+    exit 1
+fi
+# WSL's non-login `wsl --exec` does not source $HOME/.cargo/env.
+if ! command -v rustup >/dev/null 2>&1 && [[ -x ${HOME:-}/.cargo/bin/rustup ]]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
+for tool in rustup fpc cc pkg-config; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf 'Missing %s; see Linux / Free Pascal prerequisites in README.md.\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+cache="${RUNE_LINUX_CACHE:-$root/target/linux}"
+mkdir -p -- "$cache" "$out"
+cache=$(cd -- "$cache" && pwd)
+out=$(cd -- "$out" && pwd)
+export RUSTUP_HOME="$cache/rustup-home"
+export CARGO_HOME="$cache/cargo-home"
+export CARGO_TARGET_DIR="$cache/cargo-target"
+export TMPDIR="$cache/tmp"
+mkdir -p -- "$TMPDIR" "$CARGO_HOME" "$cache/fpc-stage/units"
+
+toolchain=1.99.1
+target=x86_64-unknown-linux-gnu
+if ! rustup run "$toolchain" cargo --version >/dev/null 2>&1; then
+    rustup toolchain install "$toolchain" --profile minimal --no-self-update
+fi
+cd -- "$root"
+rustup run "$toolchain" cargo test --locked --target "$target"
+rustup run "$toolchain" cargo build --locked --release --target "$target"
+
+stage="$cache/fpc-stage"
+install -m 755 -- "$CARGO_TARGET_DIR/$target/release/librune_bridge.so" "$stage/librune_bridge.so"
+# The default FPC build has no static link or rpath dependency on the bridge.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo.lpr"
+
+# Fresh output in a uniquely named file so a stale PNG cannot satisfy this run.
+preview=$(mktemp "$stage/preview-XXXXXXXX")
+abi_run=$(mktemp -d "$stage/abi-smoke-XXXXXXXX")
+cleanup() {
+    rm -f -- "$preview" "$abi_run/switch-before.png" "$abi_run/switch-after.png" "$abi_run/switch-after-rejected.png"
+    rmdir -- "$abi_run" || true
+}
+trap cleanup EXIT
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-demo" --png "$preview"
+test -s "$preview"
+
+# Also call extended ABI entries from FPC rather than running only the notebook demo.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-fpc-extended-tests "$root/tests/acceptance/RuneFpcExtendedTests.lpr"
+(
+    cd -- "$abi_run"
+    env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-extended-tests"
+)
+
+install -m 755 -- "$stage/librune_bridge.so" "$out/librune_bridge.so.pending"
+install -m 755 -- "$stage/rune-fpc-demo" "$out/rune-fpc-demo.pending"
+mv -f -- "$out/librune_bridge.so.pending" "$out/librune_bridge.so"
+mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
+install -m 644 -- "$preview" "$out/fpc-preview.png"
+mkdir -p -- "$out/licenses"
+install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$out/licenses"
+printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
+

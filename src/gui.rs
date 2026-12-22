@@ -1,0 +1,687 @@
+//! Rune owns the native window and transient editing/focus state. Delphi owns the model and
+//! all application decisions. The FIFO bridge remains the authoritative source of every view.
+use crate::host::{GuiClient, ViewSnapshot, ViewStamp};
+use crate::{Code, EditState, UiNode, HOST_ERROR, NO_CALLBACK, UNKNOWN_CONTROL};
+use rune::{AppSpec, CpuFirst, TextEdit, Tx, Waker};
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
+
+#[path = "gui_animation.rs"]
+mod animation;
+#[path = "gui_data_nav.rs"]
+mod data_nav;
+#[path = "gui_event_graphics.rs"]
+mod event_graphics;
+#[path = "gui_geometry.rs"]
+mod geometry;
+#[path = "gui_inputs.rs"]
+mod inputs;
+#[path = "gui_overlays.rs"]
+mod overlays;
+
+#[path = "gui_pointer.rs"]
+mod pointer;
+#[path = "gui_view.rs"]
+mod view;
+
+#[cfg(feature = "live-render-switch")]
+#[path = "gui_live_render.rs"]
+mod live_render;
+
+
+struct EditWidget {
+    editor: TextEdit,
+    applied_text: String,
+    applied_caret: usize,
+    token: u64,
+    history_token: u64,
+}
+
+fn scalar_to_byte(s: &str, chars: usize) -> usize {
+    s.char_indices().nth(chars).map_or(s.len(), |(i, _)| i)
+}
+
+fn byte_to_scalar(s: &str, at: usize) -> usize {
+    // Rune's offset is a byte boundary. Counting starting offsets also handles clamped input
+    // without slicing inside a Unicode character.
+    s.char_indices().take_while(|(i, _)| *i < at).count()
+}
+
+impl EditWidget {
+    fn new(model: &EditState, token: u64, history_token: u64) -> Self {
+        let mut editor = TextEdit::new(&model.text);
+        editor.set_caret(scalar_to_byte(&model.text, model.caret_chars));
+        Self {
+            editor,
+            applied_text: model.text.clone(),
+            applied_caret: model.caret_chars,
+            token,
+            history_token,
+        }
+    }
+
+    fn synchronize(&mut self, model: &EditState, token: u64, history_token: u64) {
+        if self.token == token && self.history_token == history_token {
+            return;
+        }
+        if self.history_token != history_token || self.editor.text != model.text {
+            // An explicit draft switch can stay byte-identical. Don't
+            // preserve Undo when Delphi switches contexts or replaces the text.
+            // Undo could otherwise replay text belonging to the former draft.
+            let focused = self.editor.focused;
+            *self = Self::new(model, token, history_token);
+            self.editor.focused = focused;
+            return;
+        }
+        if self.applied_caret != model.caret_chars || self.applied_text != model.text {
+            let at = scalar_to_byte(&model.text, model.caret_chars);
+            if self.editor.focus != at {
+                self.editor.set_caret(at);
+            }
+        }
+        // A normal local edit/Delphi echo reaches this path without recreating the TextEdit
+        // or touching its selection, composition, or undo stack.
+        self.applied_text.clone_from(&model.text);
+        self.applied_caret = model.caret_chars;
+        self.token = token;
+    }
+
+    fn restore(&mut self) {
+        let mut editor = TextEdit::new(&self.applied_text);
+        editor.set_caret(scalar_to_byte(&self.applied_text, self.applied_caret));
+        editor.focused = self.editor.focused;
+        self.editor = editor;
+    }
+}
+
+fn collect_edits<'a>(
+    node: &'a UiNode,
+    fields: &mut BTreeMap<String, EditWidget>,
+    seen: &mut HashSet<&'a str>,
+) {
+    if let Some(model) = node.edit_state() {
+        let name = node.name.as_str();
+        seen.insert(name);
+        let token = node.edit_token();
+        let history_token = node.edit_history_token();
+        if let Some(old) = fields.get_mut(name) {
+            old.synchronize(model, token, history_token);
+        } else {
+            fields.insert(
+                name.to_owned(),
+                EditWidget::new(model, token, history_token),
+            );
+        }
+    }
+    for child in &node.children {
+        collect_edits(child, fields, seen);
+    }
+}
+
+type ScrollOffsets = BTreeMap<String, [f32; 2]>;
+
+type CloseQuery = (
+    extern "C" fn(*mut std::ffi::c_void) -> i32,
+    *mut std::ffi::c_void,
+);
+#[cfg(all(feature = "bench-telemetry", windows))]
+#[path = "../benchmarks/rune-compare/live.rs"]
+mod compare_live;
+#[cfg(all(feature = "bench-telemetry", windows))]
+#[path = "gui_animation_bench.rs"]
+mod animation_bench;
+
+struct WindowState {
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    trace: Option<Rc<bench::Trace>>,
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    compare_live: Option<Rc<compare_live::Live>>,
+    animations: animation::Bindings,
+    nav: data_nav::Cache,
+    close_query: Option<CloseQuery>,
+    client: GuiClient,
+    snapshot: ViewSnapshot,
+    geometry: geometry::Cache,
+    fields: BTreeMap<String, EditWidget>,
+    viewport_offsets: ScrollOffsets,
+    shutdown: Rc<Cell<Option<Code>>>,
+    inputs: inputs::Inputs,
+    pointer: pointer::InputState,
+    overlay_input: overlays::Hints,
+    #[cfg(feature = "render-stress")]
+    stress: Option<Rc<stress::Stress>>,
+    #[cfg(feature = "render-stress")]
+    stress_scale: Cell<f32>,
+    #[cfg(feature = "live-render-switch")]
+    live: Option<Rc<live_render::Live>>,
+}
+
+impl WindowState {
+    fn update_fields(&mut self, reset: bool) {
+        self.animations
+            .sync(&self.snapshot.tree, reset, std::time::Instant::now());
+        self.nav
+            .sync(&self.snapshot.tree, self.snapshot.stamp, reset);
+        if reset {
+            self.fields.clear();
+            self.inputs = inputs::Inputs::default();
+        }
+        self.inputs.sync(&self.snapshot.tree, true);
+        let mut seen = HashSet::new();
+        collect_edits(&self.snapshot.tree, &mut self.fields, &mut seen);
+        self.fields.retain(|name, _| seen.contains(name.as_str()));
+    }
+
+    fn refresh(&mut self) -> bool {
+        self.refresh_with(|_, _| {})
+    }
+
+    fn refresh_with(&mut self, changed: impl FnOnce(&UiNode, &UiNode)) -> bool {
+        match self.client.snapshot(Some(self.snapshot.stamp)) {
+            Ok(Some(snapshot)) => {
+                let reopen = snapshot.stamp.epoch != self.snapshot.stamp.epoch;
+                if reopen {
+                    self.viewport_offsets.clear();
+                    self.pointer.forget_moves();
+                    self.overlay_input = Default::default();
+                } else {
+                    changed(&self.snapshot.tree, &snapshot.tree);
+                }
+                self.overlay_input.prune(&snapshot.tree);
+                self.snapshot = snapshot;
+                self.update_fields(reopen);
+                true
+            }
+            Ok(None) => false,
+            Err(code) => {
+                self.shutdown.set(Some(code));
+                false
+            }
+        }
+    }
+
+    fn observe_scroll(&mut self, epoch: u64, name: &str, offset: [f32; 2]) {
+        if self.snapshot.stamp.epoch != epoch || !offset.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let offset = offset.map(|v| v.max(0.0));
+        if let Some(old) = self.viewport_offsets.get_mut(name) {
+            *old = offset;
+        } else {
+            self.viewport_offsets.insert(name.to_owned(), offset);
+        }
+    }
+
+    fn flush_edits(&mut self) -> bool {
+        let mut refreshed = false;
+        // A change can call back into Delphi, which may patch this or another field. Capture
+        // IDs first, but re-read each widget's token/content after the previous callback.
+        let dirty: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|(_, field)| {
+                field.applied_text != field.editor.text && !field.editor.is_composing()
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in dirty {
+            let Some(field) = self.fields.get(&name) else {
+                continue;
+            };
+            if field.applied_text == field.editor.text || field.editor.is_composing() {
+                continue;
+            }
+            let fresh = field.editor.text.clone();
+            let caret = byte_to_scalar(&fresh, field.editor.focus);
+            let result =
+                self.client
+                    .edit_input(self.snapshot.stamp, &name, field.token, fresh, caret);
+            refreshed |= self.refresh();
+            // The input can go stale between the view and a patch on another thread. Never
+            // echo it indefinitely or rebase a stale native edit onto the new application value.
+            if !matches!(result, Ok(()) | Err(NO_CALLBACK)) {
+                if let Some(field) = self.fields.get_mut(&name) {
+                    if field.editor.text != field.applied_text {
+                        field.restore();
+                    }
+                }
+                refreshed = true;
+            }
+            if self.shutdown.get().is_some() {
+                break;
+            }
+        }
+        refreshed
+    }
+
+    fn press(&mut self, stamp: ViewStamp, name: &str, _tx: &mut Tx) {
+        #[cfg(all(feature = "bench-telemetry", windows))]
+        if name == "BenchLoad" && self.snapshot.stamp.epoch == stamp.epoch {
+            if let Some(live) = &self.compare_live {
+                live.toggle(_tx);
+                return;
+            }
+        }
+        #[cfg(feature = "live-render-switch")]
+        if self.snapshot.stamp.epoch == stamp.epoch && self.request_stress_policy(name) {
+            return;
+        }
+        #[cfg(feature = "render-stress")]
+        if self.snapshot.stamp.epoch == stamp.epoch && name == crate::stress_fixture::APPLY {
+            if let Some(stress) = &self.stress {
+                let value = |id| {
+                    self.fields
+                        .get(id)
+                        .map_or("", |field| field.editor.text.as_str())
+                };
+                stress.apply_input(
+                    stamp,
+                    value(crate::stress_fixture::ROWS_VALUE),
+                    value(crate::stress_fixture::COLS_VALUE),
+                    _tx,
+                );
+                return;
+            }
+        }
+        #[cfg(feature = "render-stress")]
+        if self.snapshot.stamp.epoch == stamp.epoch
+            && self
+                .stress
+                .as_ref()
+                .is_some_and(|stress| stress.press(stamp, name, _tx))
+        {
+            return;
+        }
+        self.flush_edits();
+        if self.shutdown.get().is_none() {
+            let _ = self.client.press(stamp, name);
+            self.refresh();
+        }
+    }
+
+    #[cfg(feature = "live-render-switch")]
+    fn request_stress_policy(&self, name: &str) -> bool {
+        if let (Some(live), Some(mode)) = (&self.live, live_render::mode_for(name)) {
+            live.request(mode);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn select(&mut self, stamp: ViewStamp, name: &str, i: usize, key: &str) -> bool {
+        self.flush_edits();
+        if self.shutdown.get().is_some() {
+            return false;
+        }
+        let result = self.client.select(stamp, name, i, key);
+        self.refresh();
+        matches!(result, Ok(()) | Err(NO_CALLBACK)) && self.snapshot.stamp.epoch == stamp.epoch
+    }
+}
+
+fn setup(state: &mut WindowState, waker: Waker) {
+    if let Err(code) = state.client.set_waker(waker) {
+        state.shutdown.set(Some(code));
+    }
+}
+
+fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
+    let changed = state.flush_edits();
+    #[cfg(feature = "render-stress")]
+    if let Some(stress) = &state.stress {
+        stress.apply_grid(&state.client, state.snapshot.stamp, tx);
+    }
+    state.pointer.flush_moves(&state.client, tx);
+    let changed = state.refresh_with(|old, new| {
+        // Application-driven patches have no input transaction and would otherwise snap.
+        // Do not animate typing, ordinary tree updates, or initial window construction.
+        if crate::event_graphics::retargeted(old, new) {
+            tx.animated();
+        }
+    }) || changed;
+    state.animations.tick(std::time::Instant::now(), tx);
+    let changed = overlays::tick(state, tx) || changed;
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let changed = if state.compare_live.as_ref().is_some_and(|m| m.tick(tx))
+        && state.shutdown.get().is_none() {
+        state.press(state.snapshot.stamp, "BenchStep", tx);
+        true
+    } else { changed };
+    #[cfg(feature = "render-stress")]
+    let changed = state.stress.as_ref().is_some_and(|stress| stress.tick(tx)) || changed;
+    #[cfg(feature = "live-render-switch")]
+    let changed = state.live.as_ref().is_some_and(|live| live.poll()) || changed;
+    if state.shutdown.get().is_some() {
+        tx.close_window();
+    }
+    changed
+}
+
+impl WindowState {
+    fn from_snapshot(
+        client: GuiClient,
+        snapshot: ViewSnapshot,
+        close_query: Option<CloseQuery>,
+    ) -> Self {
+        let mut state = WindowState {
+            #[cfg(all(feature = "bench-telemetry", windows))]
+            trace: None,
+            #[cfg(all(feature = "bench-telemetry", windows))]
+            compare_live: None,
+            animations: Default::default(),
+            nav: data_nav::Cache::default(),
+            close_query,
+            client,
+            snapshot,
+            geometry: Default::default(),
+            fields: BTreeMap::new(),
+            viewport_offsets: ScrollOffsets::new(),
+            shutdown: Rc::new(Cell::new(None)),
+            inputs: inputs::Inputs::default(),
+            pointer: pointer::InputState::default(),
+            overlay_input: Default::default(),
+            #[cfg(feature = "render-stress")]
+            stress: None,
+            #[cfg(feature = "render-stress")]
+            stress_scale: Cell::new(1.0),
+            #[cfg(feature = "live-render-switch")]
+            live: None,
+        };
+        state.update_fields(true);
+        state
+    }
+}
+
+/// Paint the real Rune widget tree without opening a native window, polling a host or emitting events.
+pub(crate) fn preview_widgets(tree: &UiNode, w: u32, h: u32) -> std::io::Result<Vec<u8>> {
+    let snap = ViewSnapshot {
+        stamp: Default::default(),
+        tree: tree.clone(),
+        overlays: Default::default(),
+    };
+    let state = WindowState::from_snapshot(GuiClient::render_only(), snap, None);
+    let rt = rune::Runtime::new(
+        state,
+        view::preview_view,
+        (w as f32, h as f32),
+        rune::Env::new(true, 1.0),
+    );
+    crate::rune_renderer::paint_runtime(rt, w, h)
+}
+
+/// Runs a native Rune event loop on the caller's owning (Delphi UI) thread. No application
+/// callback runs on the render/state worker; neither the app nor the view owns the FFI handle.
+pub(crate) fn run_window(
+    client: GuiClient,
+    title: String,
+    width: u32,
+    height: u32,
+    close_query: Option<CloseQuery>,
+) -> Result<(), Code> {
+    run_window_with_options(
+        client,
+        title,
+        width,
+        height,
+        close_query,
+        NativeWindowOptions::default(),
+    )
+}
+
+#[derive(Default)]
+pub(crate) struct NativeWindowOptions {
+    #[cfg(feature = "render-stress")]
+    pub(crate) stress: Option<crate::StressOptions>,
+}
+
+pub(crate) fn run_window_with_options(
+    client: GuiClient,
+    title: String,
+    width: u32,
+    height: u32,
+    close_query: Option<CloseQuery>,
+    options: NativeWindowOptions,
+) -> Result<(), Code> {
+    #[cfg(not(feature = "live-render-switch"))]
+    let _ = options;
+    let snapshot = client.snapshot(None)?.ok_or(UNKNOWN_CONTROL)?;
+    #[cfg(feature = "render-stress")]
+    if let Some(stress) = &options.stress {
+        crate::stress_fixture::validate_blueprint(&snapshot.tree, stress.grid)?;
+    }
+    crate::fonts::seal();
+    let mut state = WindowState::from_snapshot(client, snapshot, close_query);
+    let start_policy = CpuFirst::Only;
+    #[cfg(feature = "render-stress")]
+    let start_policy = if options.stress.as_ref().is_some_and(|stress| stress.auto) {
+        CpuFirst::Auto
+    } else {
+        start_policy
+    };
+    // Honor the process-local startup selection before initializing the
+    // renderer-switch status. An explicit GPU launch uses CpuFirst::Off.
+    let start_policy = start_policy.effective();
+    #[cfg(feature = "render-stress")]
+    let meter = options.stress.as_ref().map(|options| {
+        let stress = Rc::new(stress::Stress::new(
+            title.clone(),
+            options.grid,
+            options.load,
+        ));
+        state.stress = Some(stress.clone());
+        stress
+    });
+    #[cfg(feature = "render-stress")]
+    let title = meter.as_ref().map_or(title, |stress| stress.title(0));
+    #[cfg(feature = "live-render-switch")]
+    let live = meter.as_ref().map(|_| {
+        let controller = Rc::new(live_render::Live::new(start_policy));
+        state.live = Some(controller.clone());
+        controller
+    });
+    let shutdown = state.shutdown.clone();
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let is_stress = { #[cfg(feature = "render-stress")] { state.stress.is_some() } #[cfg(not(feature = "render-stress"))] { false } };
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let anim_session=if is_stress {None} else {animation_bench::Session::begin(&state.snapshot.tree.name)};
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let trace = if is_stress {
+        None
+    } else {
+        bench::Trace::from_env(&state, anim_session.is_some()).map_err(|why| {
+            eprintln!("Rune comparison setup: {why}");
+            HOST_ERROR
+        })?
+    };
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    { state.trace = trace.clone(); }
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let live_compare = if trace.is_none() && !is_stress && anim_session.is_none() {
+        let compare_controls=state.snapshot.tree.children.iter().any(|n| n.name=="BenchStep")
+            && state.snapshot.tree.children.iter().any(|n| n.name=="BenchLoad");
+        match std::env::var("RUNE_COMPARE_INTERACTIVE").as_deref() {
+            Ok("metrics") => Some(compare_live::Live::new_metrics(title.clone())),
+            Ok("idle") if compare_controls => Some(compare_live::Live::new(title.clone(),false)),
+            Ok("load") if compare_controls => Some(compare_live::Live::new(title.clone(),true)),
+            _ => None,
+        }
+    } else { None };
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    { state.compare_live=live_compare.clone(); }
+    let mut app = AppSpec::without_init(title, (width as f32, height as f32), view::view);
+    let min_size = (width.min(640) as f32, height.min(420) as f32);
+    #[cfg(feature = "render-stress")]
+    let min_size = if state.stress.is_some() {
+        (width.min(320) as f32, height.min(240) as f32)
+    } else {
+        min_size
+    };
+    app.min_size = Some(min_size);
+    app.setup = Some(setup);
+    app.poll = Some(poll);
+    // Rune's default fast quit calls process exit. The caller needs to regain
+    // control after the native window closes. In CPU-only mode no GPU startup is required.
+    rune::orderly_exit();
+    let mut application = app.with_state(state);
+    if close_query.is_some() {
+        application.on_close_request = Some(|s, _tx| {
+            s.flush_edits();
+            if s.shutdown.get().is_some()
+                || s.close_query
+                    .is_none_or(|(callback, ctx)| {
+                        crate::host::with_callback(|| callback(ctx)) == 1
+                    })
+            {
+                rune::CloseResponse::Close
+            } else {
+                rune::CloseResponse::Defer
+            }
+        });
+    }
+    #[cfg(feature = "render-stress")]
+    let application = {
+        let legacy_probe = meter.is_none() && std::env::var_os("RUNE_COMPARE_TRACE").is_none();
+        let trace = options.stress.and_then(|options| options.trace).or_else(|| {
+            if legacy_probe { std::env::var_os("RUNE_FMX_STRESS_TRACE").map(std::path::PathBuf::from) } else { None }
+        });
+        if let Some(path) = trace {
+            stress::observe(
+                application,
+                &path,
+                meter,
+                #[cfg(feature = "live-render-switch")]
+                live.clone(),
+            )
+            .map_err(|error| {
+                eprintln!("Rune stress trace: {error}");
+                crate::IO_ERROR
+            })?
+        } else {
+            if let Some(meter) = meter {
+                stress::observe_meter(
+                    application,
+                    meter,
+                    #[cfg(feature = "live-render-switch")]
+                    live.clone(),
+                )
+            } else {
+                application
+            }
+        }
+    };
+    #[cfg(feature = "live-render-switch")]
+    if let Some(live) = &live {
+        live.bind(application.handle());
+    }
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let (application, start_policy) = match &trace {
+        Some(trace) => (trace.attach(application,anim_session.as_ref().map(|s|s.0.clone())), trace.mode),
+        None => (match &anim_session {Some(s)=>s.0.observe(application),None=>application}, start_policy),
+    };
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    let application = if let Some(live)=live_compare { live.observe(application) } else { application };
+    let result = application
+        .args([])
+        .cpu_first(start_policy)
+        .tab_visits_controls(true)
+        .try_run()
+        .map_err(|why| {
+            eprintln!("Rune bridge: native window failed: {why}");
+            HOST_ERROR
+        });
+    #[cfg(feature = "live-render-switch")]
+    if let Some(live) = &live {
+        live.unbind();
+    }
+    #[cfg(all(feature = "bench-telemetry", windows))]
+    if let Some(trace) = trace {
+        trace.finish().map_err(|why| {
+            eprintln!("Rune comparison trace: {why}");
+            HOST_ERROR
+        })?;
+    }
+    result?;
+    shutdown.get().map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_edit_offsets_round_trip_unicode_scalars() {
+        let s = "AЁ🙂м";
+        assert_eq!(
+            (0..=4).map(|i| scalar_to_byte(s, i)).collect::<Vec<_>>(),
+            [0, 1, 3, 7, 9]
+        );
+        assert_eq!(scalar_to_byte(s, usize::MAX), s.len());
+        for carets in 0..=4 {
+            assert_eq!(byte_to_scalar(s, scalar_to_byte(s, carets)), carets);
+        }
+    }
+
+    #[test]
+    fn accepted_edit_keeps_rune_selection_and_external_patch_resets_value() {
+        let model = EditState {
+            text: "Аня".into(),
+            caret_chars: 3,
+            ..EditState::default()
+        };
+        let mut field = EditWidget::new(&model, 1, 0);
+        field.editor.set_selection(2, 6);
+        field.synchronize(&model, 2, 0);
+        assert_eq!(field.editor.selected(), "ня");
+
+        let patch = EditState {
+            text: "Юра".into(),
+            caret_chars: 1,
+            ..EditState::default()
+        };
+        field.synchronize(&patch, 3, 0);
+        assert_eq!(field.editor.text, "Юра");
+        assert_eq!(field.editor.range(), (2, 2));
+    }
+
+    #[test]
+    fn author_echo_preserves_undo_but_new_draft_with_same_text_clears_it() {
+        let start = EditState {
+            text: "Alpha".into(),
+            caret_chars: 5,
+            ..EditState::default()
+        };
+        let mut field = EditWidget::new(&start, 1, 0);
+        field.editor.focused = true;
+        field.editor.insert("!");
+        let accepted = EditState {
+            text: "Alpha!".into(),
+            caret_chars: 6,
+            ..EditState::default()
+        };
+        field.synchronize(&accepted, 2, 0);
+        field.editor.undo();
+        assert_eq!(field.editor.text, "Alpha");
+        field.editor.redo();
+        assert_eq!(field.editor.text, "Alpha!");
+
+        field.synchronize(&accepted, 3, 1);
+        assert!(field.editor.focused);
+        assert_eq!(field.editor.history_len(), (0, 0));
+        field.editor.undo();
+        assert_eq!(field.editor.text, "Alpha!");
+    }
+}
+
+#[cfg(test)]
+#[path = "gui_integration_review_tests.rs"]
+mod integration_review_tests;
+
+#[cfg(all(feature = "bench-telemetry", windows))]
+#[path = "gui_bench.rs"]
+mod bench;
+
+#[cfg(feature = "render-stress")]
+#[path = "gui_stress.rs"]
+mod stress;

@@ -1,0 +1,455 @@
+{
+  "id": "events",
+  "steps": [
+    {
+      "name": "Main Features tab opens through normal Delphi navigation",
+      "actions": [
+        {
+          "site": "features"
+        }
+      ],
+      "expect": [
+        {
+          "control": "btnTabFeatures",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        15,
+        96,
+        590,
+        160
+      ],
+      "screenshot": "features-inputs",
+      "settle_ms": 630
+    },
+    {
+      "name": "Real Rune TabStrip selects Events",
+      "actions": [
+        {
+          "site": "eventsTabWide"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabEvents"
+          }
+        }
+      ],
+      "screenshot": "events",
+      "settle_ms": 630
+    },
+    {
+      "name": "Shell can locate own registered OLE target",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "probe"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 300
+    },
+    {
+      "name": "A native leave cancels the Shell selection",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "enter"
+        },
+        {
+          "ms": 175
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over"
+        },
+        {
+          "ms": 175
+        },
+        {
+          "ole": "externalZone",
+          "phase": "leave"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 350,
+      "same": [
+        16,
+        176,
+        540,
+        26
+      ]
+    },
+    {
+      "name": "A native drop outside this zone does not change Delphi or label",
+      "actions": [
+        {
+          "ole": "externalOutside",
+          "phase": "enter"
+        },
+        {
+          "ms": 200
+        },
+        {
+          "ole": "externalOutside",
+          "phase": "over"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalOutside",
+          "phase": "drop"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 350,
+      "same": [
+        16,
+        176,
+        540,
+        26
+      ]
+    },
+    {
+      "name": "MOVE-only source is refused; it must not be told to remove the original",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "enter-move"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-move"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-move",
+          "effect": 0
+        },
+        {
+          "ms": 100
+        },
+        {
+          "ole": "externalZone",
+          "phase": "drop-move",
+          "effect": 0
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 260
+    },
+    {
+      "name": "LINK-only source is refused; the presenter does not create links",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "enter-link"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-link"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-link",
+          "effect": 0
+        },
+        {
+          "ms": 100
+        },
+        {
+          "ole": "externalZone",
+          "phase": "drop-link",
+          "effect": 0
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 260
+    },
+    {
+      "name": "COPY+MOVE with Shift still advertises COPY; native leave cancels",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "enter-mixed"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-mixed"
+        },
+        {
+          "ms": 220
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over-mixed",
+          "effect": 1
+        },
+        {
+          "ms": 100
+        },
+        {
+          "ole": "externalZone",
+          "phase": "leave"
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 260
+    },
+    {
+      "name": "Two actual Windows Shell files arrive in exact order without modification",
+      "actions": [
+        {
+          "ole": "externalZone",
+          "phase": "enter"
+        },
+        {
+          "ms": 225
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over"
+        },
+        {
+          "ms": 225
+        },
+        {
+          "ole": "externalZone",
+          "phase": "drop",
+          "effect": 1
+        }
+      ],
+      "expect": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered",
+          "data": {
+            "paths": [
+              "$file0",
+              "$file1"
+            ]
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        16,
+        176,
+        540,
+        26
+      ],
+      "screenshot": "unicode-shell-drop"
+    },
+    {
+      "name": "CTRL+SHIFT+J dispatches to Delphi, not a local no-op",
+      "actions": [
+        {
+          "key": "J",
+          "mods": "ctrl+shift"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered",
+          "data": {
+            "chord": "ctrl+shift+j"
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        16,
+        250,
+        560,
+        26
+      ],
+      "settle_ms": 120,
+      "screenshot": "chord"
+    },
+    {
+      "name": "Non-modifier F7 uses same Delphi model",
+      "actions": [
+        {
+          "key": "f7"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered",
+          "data": {
+            "chord": "F7"
+          }
+        }
+      ],
+      "exactly_once": [
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 500,
+      "screenshot": "f7"
+    },
+    {
+      "name": "Delphi redraws vector canvas, not unrelated SVG",
+      "actions": [
+        {
+          "site": "externalDraw"
+        }
+      ],
+      "expect": [
+        {
+          "control": "egDraw",
+          "kind": "press",
+          "route": "registered"
+        }
+      ],
+      "change": [
+        16,
+        341,
+        238,
+        114
+      ],
+      "same": [
+        280,
+        341,
+        148,
+        114
+      ],
+      "min_pixels": 150,
+      "screenshot": "vector"
+    },
+    {
+      "name": "After switching away its chord/native drop do not reach the hidden Events page",
+      "actions": [
+        {
+          "site": "overlayTabWide"
+        },
+        {
+          "ms": 200
+        },
+        {
+          "key": "f7"
+        },
+        {
+          "ole": "externalZone",
+          "phase": "enter"
+        },
+        {
+          "ms": 200
+        },
+        {
+          "ole": "externalZone",
+          "phase": "over"
+        },
+        {
+          "ms": 200
+        },
+        {
+          "ole": "externalZone",
+          "phase": "drop"
+        }
+      ],
+      "expect": [
+        {
+          "control": "FeatureTabs",
+          "kind": "select",
+          "route": "registered",
+          "data": {
+            "key": "TabOverlays"
+          }
+        }
+      ],
+      "forbid": [
+        {
+          "control": "egMove",
+          "kind": "shortcut",
+          "route": "registered"
+        },
+        {
+          "control": "egDrop",
+          "kind": "file_drop",
+          "route": "registered"
+        }
+      ],
+      "settle_ms": 350,
+      "screenshot": "hidden-events"
+    }
+  ]
+}

@@ -1,0 +1,288 @@
+{
+  "animationPlay": [47, 516],
+  "animationPause": [116, 516],
+  "animationResume": [207, 516],
+  "animationSeek": [304, 516],
+  "animationStop": [379, 516],
+  "animationPose": [467, 516],
+  "atlasTab": [
+    245,
+    16
+  ],
+  "galleryPlain": [156, 442],
+  "galleryDrag": [100, 486],
+  "galleryTab": [
+    355,
+    16
+  ],
+  "layoutTab": [
+    468,
+    16
+  ],
+  "features": [
+    573,
+    16
+  ],
+  "oldCheck": [
+    90,
+    230
+  ],
+  "oldDropA": [
+    240,
+    487
+  ],
+  "oldSample": [
+    66,
+    314
+  ],
+  "oldEdit": [
+    49,
+    157
+  ],
+  "oldApply": [
+    103,
+    194
+  ],
+  "oldAway": [
+    665,
+    96
+  ],
+  "inputsTab": [
+    78,
+    53
+  ],
+  "dataTab": [
+    159,
+    53
+  ],
+  "overlayTab": [
+    260,
+    53
+  ],
+  "eventsTab": [
+    402,
+    53
+  ],
+  "externalZone": [
+    266,
+    146
+  ],
+  "externalOutside": [
+    721,
+    302
+  ],
+  "externalMove": [
+    100,
+    225
+  ],
+  "externalDraw": [
+    264,
+    225
+  ],
+  "inputTabWide": [
+    110,
+    55
+  ],
+  "dataTabWide": [
+    330,
+    55
+  ],
+  "overlayTabWide": [
+    555,
+    55
+  ],
+  "eventsTabWide": [
+    800,
+    55
+  ],
+  "narrowInput": [
+    72,
+    53
+  ],
+  "narrowData": [
+    239,
+    53
+  ],
+  "narrowOverlays": [
+    402,
+    53
+  ],
+  "narrowEvents": [
+    557,
+    53
+  ],
+  "inputReset": [
+    122,
+    166
+  ],
+  "inputMemo": [
+    76,
+    252
+  ],
+  "inputSliderLow": [
+    30,
+    395
+  ],
+  "inputSliderMid": [
+    319,
+    395
+  ],
+  "inputSliderHigh": [
+    597,
+    395
+  ],
+  "inputRangeLow": [
+    147,
+    484
+  ],
+  "inputRangeHigh": [
+    442,
+    484
+  ],
+  "inputRadioTwo": [
+    125,
+    568
+  ],
+  "inputScroll": [
+    668,
+    403
+  ],
+  "overlayContext": [
+    130,
+    174
+  ],
+  "overlayHint": [
+    140,
+    218
+  ],
+  "overlayDetails": [
+    140,
+    265
+  ],
+  "overlayToast": [
+    140,
+    306
+  ],
+  "overlayDialog": [
+    140,
+    355
+  ],
+  "overlayAway": [
+    716,
+    280
+  ],
+  "overlayDialogPrimary": [
+    473,
+    359
+  ],
+  "overlayDialogCancel": [
+    564,
+    359
+  ],
+  "treeParent": [
+    58,
+    163
+  ],
+  "treeToggle": [
+    10,
+    161
+  ],
+  "treeChild": [
+    82,
+    191
+  ],
+  "gridHeader": [
+    394,
+    158
+  ],
+  "gridReadOnly": [653, 188],
+  "gridThirdRow": [391, 244],
+  "gridRow": [
+    391,
+    188
+  ],
+  "gridDivider": [
+    488,
+    158
+  ],
+  "gridDividerEnd": [
+    544,
+    158
+  ],
+  "dataSplit": [
+    329,
+    297
+  ],
+  "dataSplitEnd": [
+    436,
+    297
+  ],
+  "dataCollapse": [
+    55,
+    -97
+  ],
+  "dataNotesTab": [
+    330,
+    123
+  ],
+  "dataCatalogueTab": [
+    111,
+    123
+  ],
+  "dataReset": [
+    79,
+    246
+  ],
+  "inputLowerSwitch": [
+    50,
+    203
+  ],
+  "inputAtHalf": [
+    655,
+    451
+  ],
+  "inputComboBottom": [
+    130,
+    117
+  ],
+  "inputNumberBottom": [
+    130,
+    234
+  ],
+  "inputDateBottom": [
+    235,
+    367
+  ],
+  "inputColorBottom": [
+    135,
+    502
+  ],
+  "inputNumberPlus": [
+    580,
+    251
+  ],
+  "inputDateCalendar": [
+    585,
+    350
+  ],
+  "inputFilterChoice": [
+    112,
+    196
+  ],
+  "overlayContextItem": [
+    184,
+    199
+  ],
+  "inputWheelA": [
+    760,
+    550
+  ],
+  "inputWheelB": [
+    761,
+    550
+  ],
+  "inputSwitchAtLarge": [
+    47,
+    660
+  ]
+}
