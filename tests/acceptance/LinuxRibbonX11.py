@@ -104,6 +104,15 @@ class Window:
         finally:
             self.drop_image(image)
 
+    def pointer(self):
+        """Query actual X server pointer position relative to this process-owned window."""
+        I, U, L, V = C.c_int, C.c_uint, C.c_ulong, C.c_void_p
+        root, child, rx, ry, x, y, mask = L(), L(), I(), I(), I(), I(), U()
+        query = bind(self.x, "XQueryPointer", I, V, L, C.POINTER(L), C.POINTER(L),
+                     C.POINTER(I), C.POINTER(I), C.POINTER(I), C.POINTER(I), C.POINTER(U))
+        assert query(self.d, self.xid, *(C.byref(v) for v in (root, child, rx, ry, x, y, mask)))
+        return x.value, y.value
+
     def move(self, x, y):
         ax, ay, child = C.c_int(), C.c_int(), C.c_ulong()
         assert self.translate(self.d, self.xid, self.root, x, y, C.byref(ax), C.byref(ay), C.byref(child))

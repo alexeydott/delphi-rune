@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 from LinuxRibbonX11 import Window, private_x11
 
@@ -59,6 +60,32 @@ def exercise(gallery, lib, samples, scratch):
                 key_frame(key, "shown control overlay " + key)
             else:
                 w.key(key)
+
+        # Physical split-button coordinates of the authored fixture at 96 DPI.
+        # Witness the popup on screen before entering a row. A posted synthetic
+        # mouse move alone cannot prove that the system pointer stayed there.
+        held_ms = {}
+        for ident, arrow, hover, probe, item in [
+                ("ink", (60, 164), (120, 237), (116, 233), "blue"),
+                ("undo", (122, 164), (152, 226), (351, 222), "older")]:
+            w.move(920, 460)
+            before = w.pixels(*probe, 6, 8, 1)
+            w.click(*arrow)
+            w.wait(lambda: w.pixels(*probe, 6, 8, 1) != before, ident + " popup presented")
+            n = mark()
+            w.move(*hover)
+            preview = seen(n, "ribbon_preview", ident, phase="preview", item_id=item)
+            t = time.monotonic()
+            while time.monotonic() - t < .65:
+                assert w.pointer() == hover and not find(n, "ribbon_preview", ident, phase="cancel"), ident
+                time.sleep(.025)
+            held_ms[ident] = round((time.monotonic()-t)*1000)
+            w.key("Escape")
+            cancel = seen(n, "ribbon_preview", ident, phase="cancel")
+            row_events = [r for r in events()[n:] if r.get("id") == ident]
+            assert [r["phase"] for r in row_events] == ["preview", "cancel"], row_events
+            assert cancel["revision"] == preview["revision"] and cancel["item_id"] is None
+            w.wait(lambda: w.pixels(*probe, 6, 8, 1) == before, ident + " popup dismissed")
 
         # The target from <commands> is invoked precisely once. Its pin is not a second command.
         n = mark()
@@ -138,7 +165,11 @@ def exercise(gallery, lib, samples, scratch):
         assert not closed["snapshot_backstage_open"] and closed["revision"] == opened["revision"] + 1, closed
 
         assert w.window() == w.xid, "Native XID was replaced"
+        def cancels():
+            return [r for r in events() if r["event"] == "ribbon_preview" and r["phase"] == "cancel"]
+        before_close = cancels()
         w.close()
+        assert cancels() == before_close, "Closing a settled popup emitted another cancellation"
         all_rows = events()
         for kind, id_, count in [("ribbon_change", "look", 1), ("ribbon_change", "ink", 1),
                                  ("ribbon_action", "undo", 1), ("ribbon_action", "sharedSave", 1)]:
@@ -147,7 +178,7 @@ def exercise(gallery, lib, samples, scratch):
                           "bridge_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(), "gallery": ["facet", "flat"],
                           "undo": undo["undo_ids"], "no_color": ink["snapshot_no_color"],
                           "context": [show["active_tab"], hide["active_tab"]], "qat": q["source_id"],
-                          "file_open_close": [opened["open"], closed["open"]], "clean_close": True}, separators=(",", ":")))
+                          "pointer_hold_ms": held_ms, "file_open_close": [opened["open"], closed["open"]], "clean_close": True}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

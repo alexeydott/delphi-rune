@@ -213,10 +213,19 @@ def check_fpc(lib, work):
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
                          ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
+                         ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
+                         ("rune-fpc-minimal-client", "tests/acceptance/RuneFpcMinimalClient.dpr"),
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", ROOT / source, cwd=stage)
+    # Bare Pascal consumer: no extra link flags or process-wide Unicode manager.
+    # The binary directory and runner system directories contain no installed bridge.
+    bare_env = dict(env, PATH="/usr/bin:/bin")
+    bare_env.pop("RUNE_BRIDGE_LIB_PATH", None)
+    run(stage / "rune-fpc-minimal-client", "--missing", cwd=stage, env=bare_env)
+    run(stage / "rune-fpc-minimal-client", lib, cwd=stage, env=bare_env)
+    run(stage / "rune-ribbon-surface-tests", ROOT / "tests" / "acceptance" / "RibbonSurfaceConsumer.xml", cwd=stage, env=env)
     preview = stage / "fpc-preview.png"
     run(stage / "rune-fpc-demo", "--png", preview, cwd=stage, env=env)
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
@@ -238,6 +247,8 @@ def check_fpc(lib, work):
     # Exercise actual editing, blur/commit order, selection identity and no-echo
     # callbacks in the packaged FPC GUI on a fresh X server, not a headless snapshot.
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonEditorGui.py",
+        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonSurfaceGui.py",
         stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
