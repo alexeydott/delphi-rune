@@ -116,6 +116,7 @@ install -m 644 -- "$preview" "$out/fpc-preview.png"
 mkdir -p -- "$out/licenses" "$out/docs"
 install -m 644 -- "$root/docs/THEMES.md" "$out/docs/THEMES.md"
 install -m 644 -- "$root/docs/RIBBON-UI.md" "$out/docs/RIBBON-UI.md"
+install -m 644 -- "$root/docs/RIBBON-EDITORS.md" "$root/docs/RIBBON-EDITORS-PASCAL.md" "$out/docs/"
 install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$root/licenses/roxmltree-MIT.txt" "$root/licenses/roxmltree-APACHE-2.0.txt" "$out/licenses"
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 
