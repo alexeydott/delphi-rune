@@ -779,8 +779,11 @@ idle without deliberately repainting. The explicit --trace ABS_NEW.csv
 mode retains the original externally paced measurement scene without the
 interactive meter or timer. --profile tiles selects the equal-area variant.
 
-All nine Windows demo EXEs except the CPU-only headless preview accept
---cpu / --gpu / --auto for their window renderer. Rune CPU uses CpuPainter;
+On Windows, `RuneGuiDemo`, the `RuneCompare*`, `RuneAnimation*` and
+`RuneSigns*` variants, and both `RuneRenderStress` and `RuneRenderStressRust`
+accept `--cpu`, `--gpu` or `--auto` for their window renderer. The Ribbon and
+Theme demos do not expose these renderer switches. The headless PNG demo and
+the MFC converter do not open a rendering window. Rune CPU uses CpuPainter;
 GPU starts on the GPU path directly (no CpuPainter fallback; an available
 software GPU may still be selected), Auto opens on CPU and hands over to
 a hardware adapter when available. FMX CPU selects GDI+; GPU enables
