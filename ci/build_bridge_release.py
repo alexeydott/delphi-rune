@@ -324,6 +324,8 @@ def main():
             check_payload(lib, work, is_windows)
             test_env = dict(os.environ, RUNE_BRIDGE_LIB_PATH=str(lib.resolve()))
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_mfc_ribbon_converter.py", cwd=ROOT, env=test_env)
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_controls_wave1.py",
+                "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
             package(args.out.resolve(), lib, version, target, toolchain)

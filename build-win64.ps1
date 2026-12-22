@@ -198,6 +198,8 @@ try {
         Write-Output "Win64 GUI demo: $guiPath"
     }
     if ($Robustness) {
+        & python -B (Join-Path $tests 'verify_ribbon_controls_wave1.py') --bridge $env:RUNE_BRIDGE_LIB_PATH
+        Assert-ExitCode 'Typed Ribbon ABI acceptance' $LASTEXITCODE
         $testOut = Join-Path $targetDir 'delphi-robustness'
         [void] [IO.Directory]::CreateDirectory($testOut)
         Invoke-RuneDelphiWin64Build $DelphiRoot $robustProject $testOut $testOut

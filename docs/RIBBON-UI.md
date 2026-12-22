@@ -109,6 +109,40 @@ These controls extend the supported subset; they do not depend on Office, FMX pr
 
 In the locally shipped Gadgets gallery, the two **Show Progress** commands exercise the Delphi owner; the hyperlink target is displayed, never launched. Optional `--trace <new absolute path>` preserves the usual history and adds `RibbonEvent:` JSON records with event and snapshot revisions/values; `RibbonOwner:` records identify the resulting progress update. No event stream is saved unless requested. `RuneRibbonWaveTests` checks the typed API on both Delphi and Free Pascal. On Linux, run `python3 -B tests/acceptance/LinuxRibbonWaveGui.py <gallery> <librune_bridge.so> <samples-dir>` from a writable directory (use an absolute script path if needed). It starts its own Xvfb and session bus, drags and cancels a real slider, activates a hyperlink by KeyTip and checks the owner callbacks, inert target and normal window close.
 
+### Acceptance checks
+
+Release CI, the Linux build and the Windows *Robustness* build run the inexpensive
+typed ABI check against the just-built library (Python 3 is needed for these
+checks, not for the installed applications). It asserts document/revision
+atomicity, no owner callback echo, typed fields and explicit theme selection.
+For a separate manual run, point it at that exact DLL or SO:
+
+```powershell
+python -B tests/acceptance/verify_ribbon_controls_wave1.py --bridge $bridge
+```
+
+Use `--bridge-sha256` to enforce the build receipt's digest and `--headless-out`
+with a new directory to save actual 920/300-DIP PNGs for dark/light and owner
+changes. These software-rendered images do not certify system DPI, native
+interaction, or animation while a host is hidden.
+
+On Windows, run the real Delphi Gallery probe with the paired executable and
+library digests from the build receipt. Run from the repository root and use a
+new evidence directory:
+
+```powershell
+python -B tests/acceptance/gui_ribbon_controls_win64.py --gallery $gallery --bridge $bridge `
+    --samples-dir (Resolve-Path .\delphi\demo) --out $evidence `
+    --exe-sha256 $gallerySha --bridge-sha256 $bridgeSha
+```
+
+It opens its own inactive desktop, reads UI Automation and verifies actual
+pointer/keyboard events, progress pixels, narrow groups, and minimized and
+explicitly hidden window behavior. `--expect-dpi` makes a chosen real DPI a
+requirement. Its owned-process cycle comparison is a performance diagnostic,
+not a frame counter; the Rune scheduler test separately checks that inactive,
+collapsed, disabled and reduced-motion progress does not request animation wakes.
+
 ## Proposal audit
 
 The scratch proposal is preserved as an original research input, not a second

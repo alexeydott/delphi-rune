@@ -124,6 +124,19 @@ def png_pixels(path):
 
 def run(bridge, out):
     callbacks=[]
+    set_theme=bridge.dll.rune_bridge_set_theme_v1
+    get_theme=bridge.dll.rune_bridge_get_theme_v1
+    set_theme.argtypes=[C.c_void_p,C.c_uint32]
+    get_theme.argtypes=[C.c_void_p,*([C.POINTER(C.c_uint32)]*3)]
+    set_theme.restype=get_theme.restype=C.c_int
+
+    def theme(h, value):
+        ok(set_theme(h,value),"choose explicit light/dark theme")
+        request,effective,source=(C.c_uint32() for _ in range(3))
+        ok(get_theme(h,C.byref(request),C.byref(effective),C.byref(source)),"read coherent theme")
+        require((request.value,effective.value,source.value)==(value,value,0),
+                "explicit theme was ignored or leaked across hosts")
+
     @CALLBACK
     def callback(_context,name,kind,payload):
         callbacks.append((name,kind,payload))
@@ -132,6 +145,7 @@ def run(bridge, out):
         h=bridge.create(C.cast(callback,C.c_void_p),None)
         require(h,"create a disposable Ribbon host")
         try:
+            theme(h,2)
             ok(bridge.tree(h,tree(w)),"load authored tree")
             ok(bridge.load(h,TARGET,VALID),"load all typed Wave-1 XML")
             return h
@@ -161,6 +175,28 @@ def run(bridge, out):
         require(actual==w,"headless dimensions changed")
         draws[name]=dict(width=w,logical_ribbon_height=RIBBON_H,sha256=digest)
         return rows
+
+    themes={}
+    def theme_pair(h,w,label,dark_rows):
+        before=snapshot(h)
+        theme(h,1)
+        light_rows=render(h,w,label+"-light")
+        require(snapshot(h)==before,"Light policy changed the authored document")
+        theme(h,2)
+        dark_again=render(h,w,label+"-dark-restored")
+        require(snapshot(h)==before,"restoring Dark changed the authored document")
+        if dark_rows is not None:
+            require(dark_again==dark_rows,"Dark pixels did not return after transient Light policy")
+            bpp=len(dark_rows[0])//w
+            changed=sum(
+                a[i:i+bpp]!=b[i:i+bpp]
+                for a,b in zip(dark_rows[32:110],light_rows[32:110])
+                for i in range(0,len(a),bpp)
+            )
+            require(changed>w*10,"light/dark switch did not recolor the Ribbon control band")
+            themes[label]=dict(width=w,control_band_changed_pixels=changed)
+        else:
+            themes[label]=dict(width=w,model_and_revisions_preserved=True)
 
     negatives=[]
     h=host_new(920)
@@ -244,6 +280,7 @@ def run(bridge, out):
         actual=render(h,920,"03-wave1-after-rejections")
         if actual is not None:
             require(actual==after_image,"bad author operation affected live headless pixels")
+        theme_pair(h,920,"03b-wave1-wide-theme",actual)
 
         ok(update(h,[dict(id="signed",visible=False,enabled=False),dict(id="busy",visible=False),dict(id="amount",indeterminate=True)]),
            "typed hidden/disabled owner changes")
@@ -267,11 +304,13 @@ def run(bridge, out):
     if out is not None:
         h=host_new(300)
         try:
-            render(h,300,"05-wave1-narrow")
+            ok(update(h,[dict(id="busy",visible=False)]),"freeze determinate-only narrow theme fixture")
+            narrow=render(h,300,"05-wave1-narrow")
+            theme_pair(h,300,"05b-wave1-narrow-theme",narrow)
         finally:
             bridge.destroy(h)
     require(not callbacks,"owner routes unexpectedly emitted real-user callbacks")
-    return dict(ok=True,dll_sha256=bridge.sha256,rejected=negatives,owner_event_count=len(callbacks),draws=draws,
+    return dict(ok=True,dll_sha256=bridge.sha256,rejected=negatives,owner_event_count=len(callbacks),draws=draws,themes=themes,
                 scope="Public exact Ribbon ABI plus optional 96-logical headless output; native input/motion are separate gates.")
 
 

@@ -284,6 +284,37 @@ class Bridge:
                 f"bridge state read: code={rc}, needed={needed.value}")
         return load_report(buf.value)
 
+    @staticmethod
+    def verify_typed_state(name, xml, state):
+        """For each actual converted row, check values, not merely its ID."""
+        seen = Counter()
+        for row in ET.fromstring(xml).iter():
+            kind = row.tag.rsplit("}", 1)[-1]
+            if kind not in ("label", "labelControl", "slider", "progress", "hyperlink"):
+                continue
+            if kind == "labelControl":
+                kind = "label"
+            c = state["controls"][row.attrib["id"]]
+            expected = dict(kind=kind, label=row.get("label", ""), tooltip=row.get("tooltip"),
+                            on_action=row.get("onAction"), href=row.get("href"))
+            if kind in ("slider", "progress"):
+                lo = int(row.get("min", "0"))
+                expected.update(min=lo, max=int(row.get("max", "100")),
+                                value=int(row.get("value", str(lo))), get_value=row.get("getValue"))
+            if kind == "slider":
+                expected.update(step=int(row.get("step", "1")),
+                                zoom_buttons=row.get("zoomButtons") in ("true", "1"),
+                                on_preview=row.get("onPreview"))
+            if kind == "progress":
+                expected.update(indeterminate=row.get("indeterminate") in ("true", "1"),
+                                get_indeterminate=row.get("getIndeterminate"))
+            if kind in ("label", "progress"):
+                require(c["keytip"] == "", f"{name}: passive row acquired a native shortcut {c['id']!r}")
+            got = {k: c[k] for k in expected}
+            require(got == expected, f"{name}: bridge lost a restored {kind} {c['id']!r}: {got!r} != {expected!r}")
+            seen[kind] += 1
+        return dict(sorted(seen.items()))
+
     def verify(self, name, actual_xml, actual_report):
         require(actual_report["ribbonx_sha256"] == sha(actual_xml),
                 f"{name}: must not apply sidecar to different XML bytes")
@@ -302,6 +333,7 @@ class Bridge:
             expected_tabs = [r["id"] for r in actual_report["nodes"] if r["kind"] == "tab"]
             require(set(before["controls"]) == expected_controls and before["tabs"] == expected_tabs,
                     f"{name}: actual bridge control IDs/tab order mismatches compiled converter report")
+            typed = self.verify_typed_state(name, actual_xml, before)
             owner_patch = dict(actual_report["initial_patch"])
             owner_patch.update(generation=before["generation"], revision=before["revision"])
             wire = json.dumps(owner_patch, ensure_ascii=False, separators=(",",":")).encode()
@@ -322,7 +354,8 @@ class Bridge:
                         f"{name}: bridge did not restore actual initial selection {entry!r}")
                 selections.append((entry["id"], entry["selected_id"]))
             self.checks.append(dict(case=name, controls=len(expected_controls),
-                                    tabs=len(expected_tabs), verified_selections=selections))
+                                    tabs=len(expected_tabs), verified_selections=selections,
+                                    verified_typed_controls=typed))
         finally:
             self.destroy(host)
 

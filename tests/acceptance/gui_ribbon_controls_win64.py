@@ -30,7 +30,7 @@ ZOOM=OTHER+"_p4_e5"
 LINK=OTHER+"_p3_e3"
 PROGRESS=OTHER+"_p5_e2"
 BUSY=OTHER+"_p5_e6"
-VK_ESCAPE,VK_F10,VK_HOME,VK_END,VK_RIGHT=0x1b,0x79,0x24,0x23,0x27
+VK_ESCAPE,VK_RETURN,VK_HOME,VK_END,VK_RIGHT=0x1b,0x0d,0x24,0x23,0x27
 
 
 def ps_quote(s):
@@ -190,26 +190,80 @@ def progress_roi(demo,bar):
     return dict(client_pixels=roi, samples=hashes, observed_pixel_motion=len(set(hashes))>1)
 
 
-def native_hide_restore(demo):
-    # This verifies actual window lifecycle on the inactive test desktop.
-    # Without renderer telemetry a minimized window cannot prove zero wakes.
+def client_area_animation_allowed():
+    # The same read-only SPI used by Rune's Windows reduced-motion preference.
+    # No desktop state mutation. Lack of a result is not proof of motion policy.
+    u=C.WinDLL("user32",use_last_error=True)
+    u.SystemParametersInfoW.argtypes=[W.UINT,W.UINT,C.c_void_p,W.UINT]
+    u.SystemParametersInfoW.restype=W.BOOL
+    allowed=W.BOOL()
+    require(bool(u.SystemParametersInfoW(0x1042,0,C.byref(allowed),0)),
+            "cannot read Windows client animation preference")
+    return bool(allowed.value)
+
+
+def progress_pair(demo, rows, allowed):
+    bars=[r for r in rows if r["visible"] and r["type"]=="ProgressBar"]
+    require(len(bars)==2 and all(not r["focusable"] for r in bars),"progress missing or focusable")
+    samples=[dict(uia=r, pixels=progress_roi(demo,r)) for r in bars]
+    # Some UIA versions expose a default range even when no current value is
+    # asserted. Require exactly one visibly moving track in normal motion
+    # mode, or neither when reduced motion was observed, without guessing
+    # which bar is busy when UIA omits that distinction.
+    require(sum(s["pixels"]["observed_pixel_motion"] for s in samples)==int(allowed),
+            f"active Other bar animation contradicts Windows preference: {samples!r}")
+    no_numeric=[s for s in samples if s["uia"]["range"] is None]
+    if allowed and len(no_numeric)==1:
+        require(no_numeric[0]["pixels"]["observed_pixel_motion"],
+                "the determinate bar animates while indeterminate does not")
+    return samples
+
+
+def process_idle_interval(demo, still=None):
+    # Reuse the runner's process cycle/native time API on its own open process
+    # handle. No new polling thread in the app, no new DLL feature, no claim of
+    # zero frames from a zero (coarse timer) CPU-time reading.
+    from win_driver import F, snap
+    demo.check_target()
+    first=snap(demo.process)
+    time.sleep(.8)
+    last=snap(demo.process)
+    demo.check_target()
+    require(still is None or still(),"owned window state changed during load measurement")
+    elapsed=(last["tick"]-first["tick"])/F
+    cycles=last["process_cycles"]-first["process_cycles"]
+    cpu=last["cpu_100ns"]-first["cpu_100ns"]
+    require(elapsed>=.75 and cycles>=0 and cpu>=0,"non-monotonic owned process diagnostic")
+    return dict(seconds=round(elapsed,4),cycles=cycles,
+                cycles_per_second=round(cycles/elapsed),cpu_ms=round(cpu/10_000,3))
+
+
+def native_hide_restore(demo, explicit=False):
+    # Distinguish taskbar minimize from literally hiding an otherwise
+    # unminimized HWND. Both operations are confined to the same test desktop.
     demo.check_target()
     u=C.WinDLL("user32",use_last_error=True)
     u.ShowWindow.argtypes,u.ShowWindow.restype=[W.HWND,C.c_int],W.BOOL
     u.IsIconic.argtypes,u.IsIconic.restype=[W.HWND],W.BOOL
-    u.ShowWindow(demo.hwnd,7)  # SW_SHOWMINNOACTIVE, no desktop takeover.
-    ng.await_observed("owned HWND is truly minimized",lambda: bool(u.IsIconic(demo.hwnd)),4)
-    start=time.monotonic()
-    time.sleep(.65)
-    still_hidden=bool(u.IsIconic(demo.hwnd))
-    # SW_RESTORE is confined to the same nonactive, task-owned desktop.
-    demo.check_target()
-    u.ShowWindow(demo.hwnd,9)
-    ng.await_observed("owned HWND is truly restored",lambda: not u.IsIconic(demo.hwnd),4)
-    require(still_hidden,"owned HWND did not stay minimized for the hidden interval")
-    return dict(minimized=True,restored=True,hidden_seconds_lower_bound=.65,
-                observed_round_trip_seconds=round(time.monotonic()-start,3))
-
+    u.IsWindowVisible.argtypes,u.IsWindowVisible.restype=[W.HWND],W.BOOL
+    if explicit:
+        u.ShowWindow(demo.hwnd,0)  # SW_HIDE
+        quiet=lambda: not u.IsWindowVisible(demo.hwnd) and not u.IsIconic(demo.hwnd)
+    else:
+        u.ShowWindow(demo.hwnd,7)  # SW_SHOWMINNOACTIVE
+        quiet=lambda: bool(u.IsIconic(demo.hwnd))
+    state="hidden" if explicit else "minimized"
+    try:
+        ng.await_observed(f"owned HWND is truly {state}",quiet,4)
+        # Exclude transition work before comparing two adjacent steady windows.
+        time.sleep(.45)
+        diagnostic=[process_idle_interval(demo,quiet) for _ in range(2)]
+    finally:
+        demo.check_target()
+        u.ShowWindow(demo.hwnd,8 if explicit else 9)  # SW_SHOWNA / SW_RESTORE
+    ng.await_observed("owned HWND is truly restored",
+                      lambda: bool(u.IsWindowVisible(demo.hwnd)) and not u.IsIconic(demo.hwnd),4)
+    return dict(native_state=state,restored=True,settle_seconds=.45,process=diagnostic)
 
 def run(opt):
     exe=opt.gallery.resolve(strict=True)
@@ -254,15 +308,10 @@ def run(opt):
                 zero=[r for r in sliders if r["range"] and r["range"]["value"]==0]
                 simple=zero[0] if len(zero)==1 else sliders[0]
                 zoom=next(r for r in sliders if r is not simple)
-                bars=[r for r in rows if r["visible"] and r["type"]=="ProgressBar"]
-                require(len(bars)==2 and all(not r["focusable"] for r in bars),"progress missing or focusable")
-                unspecified=[r for r in bars if r["range"] is None]
-                if len(unspecified)==1:
-                    result["indeterminate_roi"]=progress_roi(demo,unspecified[0])
-                else:
-                    # An adapter may expose an indeterminate bar's range via
-                    # UIA despite no current value. Record both physically.
-                    result["progress_rois"]=[progress_roi(demo,r) for r in bars]
+                allow_animation=client_area_animation_allowed()
+                result["windows_client_area_animation_enabled"]=allow_animation
+                result["active_progress_roi"]=progress_pair(demo,rows,allow_animation)
+                result["visible_active_process"]=process_idle_interval(demo)
                 link=choose(rows,"Launch Notepad",("Hyperlink",))
                 require(link["focusable"] and link["enabled"],"hyperlink not a real keyboard-focusable control")
 
@@ -301,20 +350,19 @@ def run(opt):
                     require(row["value"]==wanted,f"{name} produced {row['value']}, expected {wanted}")
                     result["keyboard_"+name]=row
 
-                # Locate +/- around the actual UIA slider, not by screenshot
-                # pixel guesses. The surrounding group has no other buttons.
+                # Verify accessible action names and physical placement,
+                # not just an anonymous button near the current slider.
                 rows=ui_observation(desktop,demo,out,"before-zoom")
                 zx,zy,zw,zh=zoom["rect"]
-                near=[]
-                for b in rows:
+                minus=choose(rows,"Decrease Slider",("Button",))
+                plus=choose(rows,"Increase Slider",("Button",))
+                for b,is_minus in ((minus,True),(plus,False)):
                     x,y,w,h=b["rect"]
-                    if (b["visible"] and b["type"]=="Button" and abs((y+h/2)-(zy+zh/2))<=max(12,zh*.65)
-                            and zx-55<=x+w/2<=zx+zw+55):
-                        near.append(b)
-                left=[b for b in near if b["rect"][0]+b["rect"][2]/2<zx+zw/2]
-                right=[b for b in near if b["rect"][0]+b["rect"][2]/2>=zx+zw/2]
-                require(len(left)==len(right)==1,f"zoom +/- not individually accessible around the owned slider: {near!r}")
-                for b,wanted,direction in ((left[0],49,"minus"),(right[0],50,"plus")):
+                    require(b["enabled"] and b["focusable"]
+                            and abs((y+h/2)-(zy+zh/2))<=max(12,zh*.65)
+                            and (zx-55<=x+w/2<zx+zw/2 if is_minus else zx+zw/2<x+w/2<=zx+zw+55),
+                            f"zoom button not operable beside the owned slider: {b!r}")
+                for b,wanted,direction in ((minus,49,"minus"),(plus,50,"plus")):
                     first=len(trace(trace_path)); click_row(demo,b)
                     row=commit(trace_path,first,ZOOM)
                     require(row["value"]==wanted,f"zoom {direction} committed {row['value']}, expected {wanted}")
@@ -327,6 +375,11 @@ def run(opt):
                         f"owner lost inert hyperlink metadata: {href!r}")
                 require(notepad_pids()==pids,"fixture unexpectedly started another Notepad process")
                 result["hyperlink"]=href
+                first=len(trace(trace_path)); demo.key(VK_RETURN)
+                keyboard_link=wait_event(trace_path,first,LINK,"ribbon_action")
+                require(keyboard_link==href and notepad_pids()==pids,
+                        f"Enter did not preserve the same inert owner event: {keyboard_link!r}")
+                result["hyperlink_keyboard"]=keyboard_link
 
                 for name,ident,wanted in (("Show Progress 1",PROGRESS,{"value":10,"indeterminate":False}),
                                          ("Show Progress 2",BUSY,{"indeterminate":False})):
@@ -351,6 +404,12 @@ def run(opt):
                     demo.key(VK_ESCAPE)
                 demo.resize(1080,510)
                 demo.stable_frame(static_box(demo),"04-other-restored")
+                # Matched test desktop, HWND geometry, slot values and styles.
+                # Only this progress loop is armed in the later pass.
+                result["minimized_no_motion"]=native_hide_restore(demo)
+                demo.stable_frame(static_box(demo),"02a-other-steady-restored")
+                result["explicit_hide_no_motion"]=native_hide_restore(demo,explicit=True)
+                demo.stable_frame(static_box(demo),"02b-other-steady-unhidden")
                 restored=ui_observation(desktop,demo,out,"restored")
                 first=len(trace(trace_path)); click_row(demo,choose(restored,"Buttons",("TabItem","Button")))
                 wait_event(trace_path,first,BUTTONS,"ribbon_select_tab")
@@ -358,6 +417,7 @@ def run(opt):
                 inactive=ui_observation(desktop,demo,out,"inactive")
                 require(not any(r["visible"] and r["type"] in ("Slider","ProgressBar") for r in inactive),
                         "Other contributions are still visible while the Buttons tab is active")
+                result["inactive_progress_process"]=process_idle_interval(demo)
                 first=len(trace(trace_path)); click_row(demo,choose(inactive,"Other",("TabItem","Button")))
                 wait_event(trace_path,first,OTHER,"ribbon_select_tab")
                 demo.stable_frame(static_box(demo),"06-other-before-hide")
@@ -366,16 +426,32 @@ def run(opt):
                 require(wait_event(trace_path,first,BUSY,"progress_update")["indeterminate"] is True,
                         "fixture did not put real progress into indeterminate mode before hiding")
                 result["inactive_other_hides_typed_controls"]=True
-                result["window_visibility"]=native_hide_restore(demo)
-                demo.stable_frame(static_box(demo),"07-other-after-restore")
-                result["wide_roles"]={"sliders":len(sliders),"progress":len(bars),"label":label,"hyperlink":link}
+                result["minimized"]=native_hide_restore(demo)
+                demo.stable_frame(static_box(demo),"07-other-after-minimize")
+                result["explicit_hide"]=native_hide_restore(demo,explicit=True)
+                demo.stable_frame(static_box(demo),"08-other-after-hide")
+                final_rows=ui_observation(desktop,demo,out,"after-window-restore")
+                result["restored_progress_roi"]=progress_pair(demo,final_rows,allow_animation)
+                result["wide_roles"]={"sliders":len(sliders),"progress":len(result["active_progress_roi"]),
+                                      "label":label,"hyperlink":link}
                 demo.close()
         finally:
             if startup:
                 win.set_dpi(startup)
-    result["ok"]=True
-    result["note"]="Actual native input, inactive tab/minimized HWND and physical progress ROI. Static pixels or a minimized window alone do not prove zero animation wakes; require the separate renderer lifecycle/reduced-motion test."
+    compare={}
+    for mode in ("minimized","explicit_hide"):
+        baseline=max(w["cycles_per_second"] for w in result[mode+"_no_motion"]["process"])
+        busy=min(w["cycles_per_second"] for w in result[mode]["process"])
+        # Avoid promoting coarse CPU time or a single transition to a frame
+        # count. Flag only strong sustained excess in *both* post-settle windows.
+        limit=max(baseline+10_000_000,baseline*3)
+        compare[mode]=dict(max_static_cycles_per_sec=baseline,min_busy_cycles_per_sec=busy,
+                           sustained_excess=busy>limit)
+    result["hidden_process_comparison"]=compare
+    result["ok"]=not any(v["sustained_excess"] for v in compare.values())
+    result["note"]="Native input, inactive tab, explicit hide/minimize, and physical progress ROI. Matched owned process cycles can flag sustained excess, not count OS frames; require the separate renderer lifecycle/reduced-motion gate."
     (out/"report.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+    require(result["ok"],f"sustained hidden process activity with indeterminate progress: {compare!r}")
     print("PASS real Win64 Wave-1 controls: passive semantics, cancel, keyboard/zoom, inert hyperlink, progress and resize")
 
 
