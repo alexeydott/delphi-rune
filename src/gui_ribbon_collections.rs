@@ -158,6 +158,37 @@ impl Address {
             self.retire_preview(s);
         }
     }
+    /// Back out of this chooser, not its parent collapsed group. A pointer
+    /// opens a submenu without necessarily transferring keyboard focus into it.
+    fn nested_escape(&self, s: &mut WindowState, tx: &mut Tx) -> bool {
+        let Site::Panel(gate, _) = &self.site else {
+            return false;
+        };
+        if self.doc(s).is_none()
+            || !s
+                .ribbon_ui
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.path.last() == Some(&self.id))
+        {
+            return false;
+        }
+        // Notify while the original level is mounted. The owner may synchronously
+        // change the document, open a modal, or invalidate this occurrence.
+        cancel_level(s, gate);
+        // Ending this local level is not another owner command. Accept e.g.
+        // an OnCancel caption patch, but never a replacement document, closed
+        // or reopened level, newly disabled control, or covering app modal.
+        if self.scoped(s) && self.o.doc(s).is_some_and(|doc| doc.can_activate(&self.id)) {
+            if let Some(p) = s.ribbon_ui.popup.as_mut() {
+                p.path.pop();
+                p.level_session = Rc::new(());
+                p.prefix.clear();
+            }
+            tx.focus(self.o.key("entry", &self.id), true);
+        }
+        true
+    }
     fn retire_preview(&self, s: &mut WindowState) {
         if s.ribbon_ui
             .collections
@@ -336,6 +367,13 @@ pub(super) fn navigation(s: &mut WindowState, g: &menu::Gate, ev: &KeyEvent, tx:
     let Some(m) = a.doc(s) else {
         return false;
     };
+    if ev.key == Key::Escape && ev.mods == Default::default() {
+        if a.nested_escape(s, tx) {
+            return true;
+        }
+        cancel_level(s, g);
+        return false; // A standalone chooser uses the Kit's own dismissal and focus return.
+    }
     let c = &m.controls[&a.id];
     let focused = tx
         .focused()
@@ -365,10 +403,6 @@ pub(super) fn navigation(s: &mut WindowState, g: &menu::Gate, ev: &KeyEvent, tx:
     let secondary = visible(m, &c.children)
         .find(|v| a.o.key("entry", &v.id) == focused)
         .map(|v| v.id.clone());
-    if ev.key == Key::Escape {
-        cancel_level(s, g);
-        return false; // Rune closes only the active level; never eat Escape.
-    }
     if ev.key == Key::Tab {
         if let Some(v) = visible(m, &c.children)
             .find(|v| v.enabled && !separator(v))

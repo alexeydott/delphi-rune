@@ -523,3 +523,287 @@ fn automatic_ink_preserves_authored_help_and_exposes_rgb_independently() {
         }
     });
 }
+
+fn physical_escape(rt: &mut Rt) {
+    for pressed in [true, false] {
+        let mods = rune::Mods::default();
+        rt.physical_then(
+            rune::PhysicalInput::Key {
+                key: rune::PhysicalKeyCode::Escape,
+                mods,
+                pressed,
+                repeat: false,
+                text: None,
+                consumed_mods: mods,
+            },
+            Some(KeyEvent {
+                key: Key::Escape,
+                mods,
+            }),
+            None,
+            None,
+        );
+    }
+    frames(rt);
+}
+#[test]
+fn one_native_escape_rolls_back_a_stationary_collection_preview_before_unmount() {
+    // Don't shortcut this through a logical key or an owner method. Gallery
+    // callbacks update ordinary scene text while the pointer is over the open grid.
+    for (tag, extra, attrs) in [
+        (
+            "colorPalette",
+            "defaultCommand='true' color='#102030'",
+            "color='#EE2233'",
+        ),
+        ("gallery", "columns='1'", ""),
+        ("undoList", "defaultCommand='true'", ""),
+    ] {
+        for collapsed in [false, true] {
+            test_app(if collapsed { 75. } else { 652. }, |rt, host, _, ev| {
+                let body = format!("<{tag} id='picker' label='Picker' onPreview='Preview' onAction='Pick' {extra}><item id='first' label='One' {attrs}/><item id='second' label='Two' {attrs}/></{tag}><button id='tail' label='Another choice' onAction='Tail'/>");
+                let o = install(rt, host, &body);
+                let root = o.key("command", if collapsed { "group" } else { "picker" });
+                if !collapsed && tag != "gallery" {
+                    click(rt, &o.key("collection-apply", "picker"));
+                    assert!(rt.state.ribbon_ui.popup.is_none());
+                }
+                click(rt, &root);
+                if collapsed {
+                    click(rt, &o.key("entry", "picker"));
+                }
+                let row = choice(&o, "picker", "second");
+                // Settle the open geometry before moving the mouse, just as a
+                // real user sees a stable menu before choosing its second tile.
+                for _ in 0..15 {
+                    rt.frame(0.04);
+                }
+                ev.borrow_mut().clear();
+                hover(rt, &row);
+                assert!(
+                    ev.borrow().iter().any(|(k, p)| k == "ribbon_preview"
+                        && p["phase"] == "preview"
+                        && p["item_id"] == "second"),
+                    "{tag} collapsed={collapsed}: {:?}",
+                    ev.borrow()
+                );
+                // Same non-Ribbon host mutation as a Delphi Status label update:
+                // no reload or owner revision change, no pointer move or click.
+                host.change(|s| s.node("Body", false)?.set_text("Preview shown".to_string()))
+                    .unwrap();
+                for _ in 0..30 {
+                    rt.frame(0.04);
+                }
+                let phases = || {
+                    ev.borrow()
+                        .iter()
+                        .filter(|(k, _)| k == "ribbon_preview")
+                        .map(|(_, p)| p["phase"].as_str().unwrap().to_owned())
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(
+                    phases(),
+                    ["preview"],
+                    "stationary pointer lost its preview: {tag} collapsed={collapsed}"
+                );
+                physical_escape(rt);
+                assert_eq!(
+                    phases(),
+                    ["preview", "cancel"],
+                    "one physical Escape must notify the owner now: {tag} collapsed={collapsed}"
+                );
+                assert!(
+                    rt.find(&row).is_none(),
+                    "Escape retained the inner {tag} chooser"
+                );
+                assert_eq!(
+                    rt.state.ribbon_ui.popup.as_ref().map(|p| p.id.as_str()),
+                    collapsed.then_some("group"),
+                    "Escape closed the wrong level: {tag}"
+                );
+                assert_eq!(o.doc(&rt.state).unwrap().revision, o.revision);
+                assert!(!ev
+                    .borrow()
+                    .iter()
+                    .any(|(k, _)| k == "ribbon_change" || k == "ribbon_action"));
+                if collapsed {
+                    assert!(
+                        element(rt, &o.key("entry", "picker")).focused,
+                        "first Escape did not restore parent row for {tag}"
+                    );
+                    physical_escape(rt);
+                    assert!(
+                        rt.state.ribbon_ui.popup.is_none(),
+                        "second Escape must close the parent group"
+                    );
+                    assert!(
+                        element(rt, &root).focused,
+                        "second Escape did not restore the outer trigger for {tag}"
+                    );
+                }
+                // No extra cancel as the exit animation finishes or the mouse
+                // leaves after Escape. The editor on the page remains mounted.
+                move_off(rt);
+                for _ in 0..20 {
+                    rt.frame(0.05);
+                }
+                assert_eq!(phases(), ["preview", "cancel"]);
+            });
+        }
+    }
+}
+
+#[test]
+fn cancel_callback_reimport_cannot_back_out_of_a_new_collection_with_reused_ids() {
+    reentrant_cancel(true);
+}
+#[test]
+fn cancel_callback_caption_patch_keeps_the_same_parent_and_finishes_the_local_back_step() {
+    reentrant_cancel(false);
+}
+fn reentrant_cancel(reload: bool) {
+    use std::{
+        cell::Cell,
+        ffi::{c_char, c_void, CStr},
+    };
+    #[derive(Default)]
+    struct Sink {
+        host: Cell<*mut RuneHost>,
+        reload: bool,
+        result: Cell<Option<crate::Code>>,
+        phases: RefCell<Vec<String>>,
+    }
+    const REPLACEMENT:&std::ffi::CStr = c"<customUI><ribbon><tabs><tab id='t'><group id='group'><colorPalette id='picker' label='New paint' onPreview='NewPreview'><item id='one' label='New one' color='#22AA12'/></colorPalette><button id='tail' label='Keep group collapsed'/></group></tab></tabs></ribbon></customUI>";
+    extern "C" fn on_event(
+        user: *mut c_void,
+        _: *const c_char,
+        kind: *const c_char,
+        payload: *const c_char,
+    ) {
+        if user.is_null() || kind.is_null() || payload.is_null() {
+            return;
+        }
+        // This sink/host and C strings live for the complete synchronous call.
+        let sink = unsafe { &*(user.cast::<Sink>()) };
+        if unsafe { CStr::from_ptr(kind) }.to_bytes() != b"ribbon_preview" {
+            return;
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(
+            unsafe { CStr::from_ptr(payload) }.to_bytes(),
+        ) else {
+            return;
+        };
+        let Some(phase) = value["phase"].as_str() else {
+            return;
+        };
+        sink.phases.borrow_mut().push(phase.to_owned());
+        if phase == "cancel" && sink.result.get().is_none() {
+            let code = unsafe {
+                if sink.reload {
+                    crate::ribbon_ffi::rune_bridge_ribbon_load_v1(
+                        sink.host.get(),
+                        c"MainRibbon".as_ptr(),
+                        REPLACEMENT.as_ptr(),
+                    )
+                } else {
+                    crate::ribbon_ffi::rune_bridge_ribbon_patch_v1(
+                        sink.host.get(), c"MainRibbon".as_ptr(),
+                        cr#"{"controls":[{"id":"picker","label":"Edited by Delphi during cancel"}]}"#.as_ptr(),
+                    )
+                }
+            };
+            sink.result.set(Some(code));
+        }
+    }
+    let _guard = crate::host::WINDOW_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut sink = Sink {
+        reload,
+        ..Default::default()
+    };
+    let mut host = RuneHost::start(Some(on_event), (&mut sink as *mut Sink).cast()).unwrap();
+    sink.host.set(&mut host);
+    let mut tree:UiNode=serde_json::from_value(serde_json::json!({"kind":"form","name":"Root","w":700,"h":400,"children":[{"name":"MainRibbon","kind":"ribbon","x":10,"y":12,"w":75,"h":132}]})).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();
+    let m=Model::parse(&format!("{START}<colorPalette id='picker' label='Original' onPreview='Preview'><item id='one' label='Original one' color='#D52888'/></colorPalette><button id='tail' label='Keep group collapsed'/>{STOP}")).unwrap();
+    host.change(move |s| {
+        s.replace_tree(tree);
+        s.install_ribbon("MainRibbon", m)
+    })
+    .unwrap();
+    let scope = host.open_gui().unwrap();
+    let client = scope.client();
+    let snap = client.snapshot(None).unwrap().unwrap();
+    let owner = |s: &crate::host::ViewSnapshot| {
+        Owner::new(
+            "MainRibbon",
+            s.stamp,
+            find_active(&s.tree, "MainRibbon")
+                .unwrap()
+                .ribbon
+                .as_ref()
+                .unwrap(),
+        )
+    };
+    let old = owner(&snap);
+    let mut app = rune::AppSpec::without_init(
+        "Collection cancel fence",
+        (700., 400.),
+        crate::gui::view::view,
+    );
+    app.poll = Some(crate::gui::poll);
+    let mut rt = app
+        .with_state(WindowState::from_snapshot(client, snap, None))
+        .headless_runtime((700., 400.), rune::Env::new(true, 1.));
+    frames(&mut rt);
+    let show = |rt: &mut Rt, o: &Owner| {
+        if rt.state.ribbon_ui.popup.is_none() {
+            click(rt, &o.key("command", "group"));
+        }
+        click(rt, &o.key("entry", "picker"));
+        let a = rt
+            .state
+            .ribbon_ui
+            .collections
+            .sheet
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .addr
+            .clone();
+        assert!(a.doc(&rt.state).is_some());
+        a
+    };
+    let stale = show(&mut rt, &old);
+    hover(&mut rt, &choice(&old, "picker", "one"));
+    physical_escape(&mut rt);
+    assert_eq!(sink.result.get(), Some(crate::OK));
+    assert_eq!(&*sink.phases.borrow(), &["preview", "cancel"]);
+    if reload {
+        assert!(old.doc(&rt.state).is_none());
+        assert!(rt.state.ribbon_ui.popup.is_none());
+    } else {
+        let doc = old.doc(&rt.state).unwrap();
+        assert_eq!(doc.revision, old.revision + 1);
+        assert_eq!(
+            doc.controls["picker"].label,
+            "Edited by Delphi during cancel"
+        );
+        let p = rt.state.ribbon_ui.popup.as_ref().expect("same outer group");
+        assert_eq!(p.id, "group");
+        assert!(
+            p.path.is_empty(),
+            "a caption-only owner patch swallowed the first Escape"
+        );
+        assert!(element(&mut rt, &old.key("entry", "picker")).focused);
+    }
+    let current = owner(&rt.state.snapshot);
+    let new = show(&mut rt, &current);
+    // Also replay the old actual occurrence after re-opening the replacement's
+    // identically named chooser. No new close, no new callback, no stale focus.
+    assert!(!stale.nested_escape(&mut rt.state, &mut Tx::default()));
+    assert!(new.scoped(&rt.state));
+    assert!(rt.find(&choice(&current, "picker", "one")).is_some());
+    assert_eq!(&*sink.phases.borrow(), &["preview", "cancel"]);
+}

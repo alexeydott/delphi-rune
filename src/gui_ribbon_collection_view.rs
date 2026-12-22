@@ -256,6 +256,19 @@ pub(in crate::gui::ribbon) fn panel(p: &Paint<'_>, c: &Control, g: &menu::Gate) 
         id: c.id.clone(),
         site: Site::Panel(g.clone(), pop.level_session.clone()),
     };
+    // A pointer-open submenu may retain focus on its parent MenuItem. Its own
+    // surface must still own the first Escape; Rune's modal fallback otherwise
+    // closes the enclosing menu. Never register this on the wide/root chooser.
+    let with_back = |el: El| {
+        if pop.path.last() == Some(&c.id) {
+            let addr = a.clone();
+            el.on_escape(move |s: &mut WindowState, tx: &mut Tx| {
+                addr.nested_escape(s, tx);
+            })
+        } else {
+            el
+        }
+    };
     let window = (p.window_width, p.window_height);
     let requested =
         p.s.ribbon_ui
@@ -290,13 +303,15 @@ pub(in crate::gui::ribbon) fn panel(p: &Paint<'_>, c: &Control, g: &menu::Gate) 
             .as_deref()
             .map(missing)
             .unwrap_or_else(|| "No items".into());
-        return text(&detail)
-            .key(a.o.key("collection-status", &a.id))
-            .font(TextStyle::new(12., 400.))
-            .role("label")
-            .a11y_value(&detail)
-            .color(Color::srgb(t.muted))
-            .size(plan.width, 27.);
+        return with_back(
+            text(&detail)
+                .key(a.o.key("collection-status", &a.id))
+                .font(TextStyle::new(12., 400.))
+                .role("label")
+                .a11y_value(&detail)
+                .color(Color::srgb(t.muted))
+                .size(plan.width, 27.),
+        );
     }
     let h = if requested.is_some() {
         plan.viewport
@@ -493,7 +508,7 @@ pub(in crate::gui::ribbon) fn panel(p: &Paint<'_>, c: &Control, g: &menu::Gate) 
             });
         out = out.child(grip);
     }
-    out
+    with_back(out)
 }
 
 fn appearance(p: &Paint<'_>, c: &Control, w: f32, h: f32, large: bool, arrow: f32) -> El {
