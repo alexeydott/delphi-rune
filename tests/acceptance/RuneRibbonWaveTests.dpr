@@ -161,6 +161,53 @@ begin
   Check(rune_bridge_register_font_v1(@Bytes[0],Length(Bytes),PAnsiChar(Family))=RUNE_OK,'private font registration');
 end;
 
+// Validate the third-party owner path independently of native GUI validation.
+// Use a BMP character plus a supplemental scalar; Delphi Length counts 3 UTF-16 units.
+procedure ChoiceBudgets(R:TRuneRibbon);
+var S:TRuneRibbonSnapshot; Before:TRuneRibbonVersion; C,OriginalFixed:TRuneRibbonControl;
+    D:TRuneRibbonDelta; U:string; Failed,Found:Boolean; I:Integer;
+begin
+  OriginalFixed:=R.ReadControl('fixed');
+  U:=WideChar($6F22)+WideChar($D83D)+WideChar($DE80);
+  D:=Default(TRuneRibbonDelta); D.Fields:=[rrItems,rrMaxLength]; D.MaxLength:=2;
+  SetLength(D.Items,3);
+  D.Items[0]:=TRuneRibbonItem.Make('ok',U);
+  D.Items[1]:=TRuneRibbonItem.Make('hidden','later'); D.Items[1].Visible:=False;
+  D.Items[2]:=TRuneRibbonItem.Make('off','longer'); D.Items[2].Enabled:=False;
+  R.Update('fixed',D); R.SelectItem('fixed','ok'); S:=R.ReadState; C:=S.Control('fixed');
+  Check((C.MaxLength=2) and (C.Text=U) and (C.SelectedItemId='ok') and (Length(C.Items)=3),
+    'inactive choices or Unicode scalar budget rejected');
+  R.SelectItem('fixed',''); Before:=R.ReadState.Version;
+  D.Fields:=[rrItems]; D.Items[1].Visible:=True; Failed:=False;
+  try R.UpdateAt('fixed',D,Before) except on E:ERuneRibbonError do Failed:=E.Status<0 end;
+  Check(Failed,'showing an oversized selectable option succeeded');
+  D.Items[1].Visible:=False; D.Items[2].Enabled:=True; Failed:=False;
+  try R.UpdateAt('fixed',D,Before) except on E:ERuneRibbonError do Failed:=E.Status<0 end;
+  Check(Failed,'enabling an oversized selectable option succeeded');
+  D.Items[2].Enabled:=False; D.Items[0].LabelText:=U+'x'; Failed:=False;
+  try R.UpdateAt('fixed',D,Before) except on E:ERuneRibbonError do Failed:=E.Status<0 end;
+  Check(Failed,'oversized selectable option accepted despite no selected item');
+  S:=R.ReadState; C:=S.Control('fixed');
+  Check((S.Revision=Before.Revision) and (not C.Items[1].Visible) and (not C.Items[2].Enabled)
+    and (C.Items[0].LabelText=U) and (C.SelectedIndex<0),'invalid choices partly mutated owner state');
+  // The missing authored font is preserved. Its field budget may not truncate it.
+  Failed:=False;
+  try R.SetMaxLength('font',2) except on E:ERuneRibbonError do Failed:=E.Status<0 end;
+  Check(Failed and (R.ReadState.Revision=Before.Revision),'shortened existing font text without owner consent');
+  D:=Default(TRuneRibbonDelta); D.Fields:=[rrText,rrMaxLength]; D.Text:=''; D.MaxLength:=2;
+  R.UpdateAt('font',D,Before); S:=R.ReadState; C:=S.Control('font'); Found:=False;
+  for I:=0 to High(S.FontFamilies) do
+    if (S.FontFamilies[I].Name='RuSignsFont Hybrid') and (S.FontFamilies[I].Source=rfsPrivate) then Found:=True;
+  Check((C.Text='') and (C.MaxLength=2) and Found,'field limit filtered the shared font inventory');
+  Failed:=False;
+  try R.SetFontFamily('font','RuSignsFont Hybrid') except on E:ERuneRibbonError do Failed:=E.Status<0 end;
+  Check(Failed and (R.ReadState.Revision=S.Revision),'font exceeding its local budget selected');
+  R.SetMaxLength('font',256);
+  D:=Default(TRuneRibbonDelta); D.Fields:=[rrItems,rrSelection,rrMaxLength];
+  D.Items:=OriginalFixed.Items; D.SelectedId:=OriginalFixed.SelectedItemId;
+  D.MaxLength:=OriginalFixed.MaxLength; R.Update('fixed',D);
+end;
+
 procedure EditorIntegration(R:TRuneRibbon; O:TObserver; var Calls:Integer);
 const Missing='Rune Missing Fixture 749A';
 var S,After:TRuneRibbonSnapshot; C:TRuneRibbonControl; D:TRuneRibbonDelta; V:TRuneRibbonVersion;
@@ -181,6 +228,7 @@ begin
     Check((S.FontFamilies[I].Name<>'') and (S.FontFamilies[I].Source in [rfsPrivate,rfsSystem]),'untyped font membership');
     if S.FontFamilies[I].Name='RuSignsFont Hybrid' then begin Check(not Seen and (S.FontFamilies[I].Source=rfsPrivate),'private provenance'); Seen:=True end
   end;Check(Seen,'registered private face missing');
+  ChoiceBudgets(R);
   R.SetFontFamily('font','RUSIGNSFONT HYBRID');C:=R.ReadControl('font');
   Check(C.FontAvailable and (C.FontSource=rfsPrivate) and (C.Text='RuSignsFont Hybrid'),'canonical private family');
   R.SetFontFamily('font','');C:=R.ReadControl('font');Check(C.HasText and (C.Text='') and not C.FontAvailable,'clear font');

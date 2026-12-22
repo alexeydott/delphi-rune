@@ -15,6 +15,8 @@ Use `EditorKind` and the `Has…` fields before reading properties shared by dif
 
 Two items can have the same visible label. `SelectItem('type','stable-id')` chooses by ID; `SetEditorText('type','same label')` explicitly writes *free text* and clears selection. The unselected index is `-1` and the unselected ID is empty. A selection-only combo must be assigned through `SelectItem`, not by label. Use a single delta to change editability, items, selection or limits together; do not send both `rrText` and `rrSelection` in one delta.
 
+On a combo, every visible **and** enabled item's label must fit the field's scalar limit, even if it is not selected. A hidden or disabled option may be longer; making it selectable validates it again. When reducing a Font Combo limit, clear or replace a too-long current name in the **same delta**. The limit belongs to the field, not the shared font catalog: other controls still see the complete inventory.
+
 The font catalog is captured at Ribbon XML import. Register private fonts **before** import; reload the document to rebuild the catalog. Each `FontFamilies[I]` contains a canonical `Name` and a typed `Source` (`rfsPrivate` or `rfsSystem`). When a document imports a family unavailable on the current system, its authored text remains visible and `FontAvailable=False`, `FontSource=rfsUnavailable`. Owner/user assignments must name an available family or clear the field. Read back the canonical spelling. The bridge does not install a missing font or promise that it can render every glyph in a covered family.
 
 ## Two-way changes without echo
