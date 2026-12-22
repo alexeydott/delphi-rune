@@ -285,6 +285,9 @@ fn slider(p: &Paint<'_>, c: &Control, w: f32, h: f32, gate: Option<menu::Gate>) 
     track = tooltip(track, c).on_unmount(move |s: &mut WindowState, _: &mut Tx| {
         unmount.clear(s);
     });
+    if !en && p.enabled {
+        track = track.opacity(0.55);
+    }
     let mut row = el().size(w, h).child(track.absolute(zoom, 0.));
     if c.zoom_buttons {
         for (dir, caption, x) in [(-1, "−", 0.), (1, "+", w - zoom)] {
@@ -321,17 +324,15 @@ fn slider(p: &Paint<'_>, c: &Control, w: f32, h: f32, gate: Option<menu::Gate>) 
                     .on_press(move |s: &mut WindowState, _: &mut Tx| t.step(s, dir));
             } else {
                 b = b.inert();
-                // Only an individually clamped endpoint owns this dim. A disabled
-                // slider or ancestor already dims the complete row exactly once.
-                if en {
+                // Use the exact same compositing layer for a clamped endpoint
+                // and a disabled slider. An authored disabled ancestor owns
+                // the dim for its subtree and must not be dimmed a second time.
+                if p.enabled {
                     b = b.opacity(0.55);
                 }
             }
             row = row.child(b);
         }
-    }
-    if !en && p.enabled {
-        row = row.opacity(0.55);
     }
     row
 }

@@ -210,11 +210,20 @@ fn zoom_at_an_endpoint_and_on_a_disabled_slider_share_one_dim_and_never_dispatch
                     r#"{"controls":[{"id":"range","value":-7,"enabled":false}]}"#,
                 );
                 let all_off = settle(rt);
-                assert_eq!(
-                    at_limit.diff(&all_off, roi),
-                    0,
-                    "the same disabled glyph must be dimmed once, not twice: {mode:?}, {key_kind}"
-                );
+                let different = at_limit.diff(&all_off, roi);
+                if different != 0 {
+                    let [x, y, w, h] = roi;
+                    let samples: Vec<_> = (y..y + h)
+                        .flat_map(|py| (x..x + w).map(move |px| (px, py)))
+                        .filter_map(|(px, py)| {
+                            let a = at_limit.rgb(px, py);
+                            let b = all_off.rgb(px, py);
+                            (a != b).then_some((px, py, a, b))
+                        })
+                        .take(8)
+                        .collect();
+                    panic!("the same disabled glyph must be dimmed once, not twice: {mode:?}, {key_kind}, {different} different pixels in {roi:?}, {samples:?}");
+                }
                 click(rt, &key);
                 assert_eq!(value(rt, &o), -7);
                 assert_eq!(
