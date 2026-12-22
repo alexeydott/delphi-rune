@@ -14,7 +14,7 @@ type
   TMfcRibbonResult = record
     /// <summary>Rune-compatible RibbonX XML ready for TRuneRibbon.LoadXml.</summary>
     RibbonXml: UTF8String;
-    /// <summary>JSON mapping of occurrences to MFC IDs, source locations, conversion losses and optional initial selection patch. Check ribbonx_sha256 before applying its patch.</summary>
+    /// <summary>JSON mapping of occurrences, original command IDs, native input fields and conversion losses. Check ribbonx_sha256 against the paired XML; initial combo selections are already encoded in RibbonXml.</summary>
     ReportJson: UTF8String;
     /// <summary>Human-readable notices, one line per mapping warning.</summary>
     WarningText: UTF8String;
@@ -40,7 +40,7 @@ uses
 
 const
   NS = 'http://schemas.microsoft.com/office/2009/07/customui';
-  ControlKinds: array[0..13] of UnicodeString = ('button','dropDown','group','hyperlink','item','label','menu','menuSeparator','progress','separator','slider','splitButton','tab','toggleButton');
+  ControlKinds: array[0..17] of UnicodeString = ('button','comboBox','dropDown','editBox','fontComboBox','group','hyperlink','item','label','menu','menuSeparator','progress','separator','slider','spinBox','splitButton','tab','toggleButton');
   StandardNames: array[0..12] of UnicodeString =
    ('ID_EDIT_PASTE','ID_EDIT_COPY','ID_EDIT_CUT','ID_EDIT_SELECT_ALL','ID_EDIT_UNDO','ID_EDIT_REDO',
     'ID_FILE_NEW','ID_FILE_OPEN','ID_FILE_SAVE','ID_FILE_SAVE_AS','ID_FILE_PRINT','ID_FILE_PRINT_DIRECT','ID_FILE_PRINT_PREVIEW');
@@ -59,7 +59,7 @@ type
     FControls,FItems,FWarnings,FCategories,FPanels,FReportBytes,FExpansionSteps: Integer;
     FById: TDictionary<UnicodeString,TMfcNode>;
     FUsed, FWarned: TDictionary<UnicodeString,Byte>;
-    FNodes, FResources, FNotices, FInitial, FLog: TMfcBuffer;
+    FNodes, FResources, FNotices, FLog: TMfcBuffer;
     procedure Row(B: TMfcBuffer; const Fields: UTF8String; Depth: Integer);
     procedure Scan(S: TMfcNode; Index, InBar: Boolean);
     procedure Warn(const Code: UTF8String; S: TMfcNode; const Detail: UnicodeString);
@@ -70,7 +70,7 @@ type
     procedure EmitValue(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
     procedure Command(S: TMfcNode; var A: TMfcAttrs; Route: Boolean; Radio: Boolean=False);
     procedure Emit(P: TMfcOut; S: TMfcNode; const Id: UnicodeString; Origin: TMfcNode=nil);
-    procedure Combo(P: TMfcOut; S: TMfcNode; const Id, L, Typ: UnicodeString; Origin: TMfcNode);
+    procedure EmitInput(P: TMfcOut; S: TMfcNode; const Id,Typ: UnicodeString; Origin: TMfcNode);
     procedure Category(S: TMfcNode; const Id: UnicodeString; Context: TMfcNode=nil);
     procedure Extras;
   public
@@ -125,13 +125,13 @@ begin
   FSrc:=S; FBar:=S.Find('RIBBON_BAR'); FShow:=Show;
   FById:=TDictionary<UnicodeString,TMfcNode>.Create;
   FUsed:=TDictionary<UnicodeString,Byte>.Create; FWarned:=TDictionary<UnicodeString,Byte>.Create;
-  FNodes:=TMfcBuffer.Create(MfcMaxReport); FInitial:=TMfcBuffer.Create(MfcMaxReport);
+  FNodes:=TMfcBuffer.Create(MfcMaxReport);
   FResources:=TMfcBuffer.Create(MfcMaxReport); FNotices:=TMfcBuffer.Create(MfcMaxReport); FLog:=TMfcBuffer.Create(MfcMaxReport);
   FRoot:=TMfcOut.Create('customUI'); FRoot.Attrs.Put('xmlns',NS); FTabs:=FRoot.Append('ribbon').Append('tabs');
   Scan(FSrc,True,False)
 end;
 destructor TProjector.Destroy;
-begin FRoot.Free; FById.Free; FUsed.Free; FWarned.Free; FNodes.Free; FInitial.Free;
+begin FRoot.Free; FById.Free; FUsed.Free; FWarned.Free; FNodes.Free;
   FResources.Free; FNotices.Free; FLog.Free; inherited end;
 
 procedure TProjector.Row(B:TMfcBuffer; const Fields:UTF8String; Depth:Integer);
@@ -161,7 +161,7 @@ begin
   InBar:=InBar or (S=FBar);
   if Index then begin
     if S.Name='ELEMENT' then begin Typ:=S.Value('ELEMENT_NAME');
-      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','ComboBox','ComboBox_Font','FontComboBox','Slider','Button_LinkCtrl']) then begin
+      if Any(Typ,['Button','Button_Main_Panel','Button_Launch','Button_Check','Button_Radio','Edit','ComboBox','ComboBox_Font','FontComboBox','Slider','Button_LinkCtrl']) then begin
         Cmd:=S.Value('ID/NAME'); Value:=S.Value('ID/VALUE');
         if (Cmd<>'') and not FById.ContainsKey('n:'+Cmd) then FById.Add('n:'+Cmd,S);
         if (Value<>'') and not FById.ContainsKey('v:'+Value) then FById.Add('v:'+Value,S)
@@ -181,6 +181,20 @@ begin
     if InBar and Any(S.Name,['INDEX_SMALL','INDEX_LARGE']) and not Any(Strip(S.Text),['','-1']) then FImageIndex:=True;
   end;
   for I:=0 to S.Count-1 do Scan(S.Children[I],Index,InBar)
+end;
+
+function InputSourceFields(S:TMfcNode):UTF8String;
+const Keys:array[0..17] of UnicodeString=('ELEMENT_NAME','EDIT_BOX','SPIN_BUTTONS','DROPDOWN_LIST',
+  'DROPDOWN_LIST_RESIZE','WIDTH','WIDTH_FLOATY','STYLE','VALUE','MIN','MAX','STEP','FONT_TYPE',
+  'CHAR_SET','PITCH_AND_FAMILY','MAX_LENGTH','READ_ONLY','ALWAYS_LARGE');
+var I:Integer; N:TMfcNode;
+begin
+  Result:='';
+  for I:=Low(Keys) to High(Keys) do begin
+    N:=S.Find(Keys[I]); if N<>nil then
+      JField(Result,UTF8Encode(Keys[I]),JsonQuote(N.Text),3);
+  end;
+  Result:=JObject(Result,3);
 end;
 
 function TProjector.Add(P:TMfcOut; const Kind,Id:UnicodeString; S:TMfcNode; const L:UnicodeString;
@@ -208,6 +222,8 @@ begin
     JField(J,'context_id_name',JsonNullable(Context.Value('ID/NAME')),2); JField(J,'context_id_value',JsonNullable(Context.Value('ID/VALUE')),2);
     JField(J,'context_label',JsonQuote(Context.Value('TEXT',Context.Value('NAME'))),2)
   end;
+  if Any(Kind,['editBox','spinBox','comboBox','fontComboBox']) then
+    JField(J,'mfc_input',InputSourceFields(S),2);
   Row(FNodes,J,2);
   for I:=0 to High(ControlKinds) do if Kind=ControlKinds[I] then begin Inc(FCount[I]); Exit end;
   raise EMfcRibbonError.Create('Internal: unexpected generated kind '+Kind)
@@ -254,34 +270,6 @@ begin
   else if Route then begin A.Put('enabled','false'); Warn('unbound-command',S,'No original command ID; displayed without an action') end;
   if Radio then Warn('projected-radio',S,'Radio is projected to a toggle; the owner must enforce mutual exclusion')
 end;
-procedure TProjector.Combo(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
-var D:TMfcOut; A,Choice,St:TMfcAttrs; Arr:TNodeArray; I,Matches:Integer; It:TMfcNode;
-    Raw,Initial,ItemId,MatchId,FirstId:UnicodeString; J:UTF8String;
-begin
-  A:=State(S); Command(S,A,True); D:=Add(P,'dropDown',Id,S,L,A,'',Origin);
-  Arr:=Collect(S,'ITEMS/ITEM');
-  if Length(Arr)=0 then Warn('runtime-items',S,'No static items in the resource; Delphi must supply the choices with SetItems');
-  if (Typ<>'ComboBox') or IsTrue(S.Value('EDIT_BOX')) then
-    Warn('selection-only',S,'Only dropdown choices are projected; editing/font enumeration requires owner code');
-  Initial:=S.Value('VALUE'); FirstId:=''; Matches:=0; MatchId:='';
-  for I:=0 to High(Arr) do begin
-    It:=Arr[I]; Raw:=It.Value('TEXT',It.Value('LABEL',Strip(It.Text)));
-    if Raw='' then raise EMfcRibbonError.Create('Dropdown item without representable text at '+It.Location);
-    Choice:=EmptyAttrs; St:=State(It); if St.Get('enabled')<>'' then Choice.Put('enabled',St.Get('enabled'));
-    if St.Get('visible')<>'' then Choice.Put('visible',St.Get('visible'));
-    ItemId:=Id+'_i'+Num(I+1); Add(D,'item',ItemId,It,FoldSpace(Raw),Choice,'',Origin);
-    if not ((Choice.Get('enabled')='false') or (Choice.Get('visible')='false')) then begin
-      if FirstId='' then FirstId:=ItemId;
-      if Raw=Initial then begin Inc(Matches); MatchId:=ItemId end
-    end
-  end;
-  if Initial<>'' then begin
-    if (Matches=1) and (MatchId<>FirstId) then begin
-      J:=''; JField(J,'id',JsonQuote(Id),3); JField(J,'selected_id',JsonQuote(MatchId),3); Row(FInitial,J,3);
-      Warn('initial-selection',S,'Apply report.initial_patch after import to restore this MFC selection')
-    end else if Matches<>1 then Warn('unresolved-selection',S,'MFC VALUE is not one unique enabled static item; owner must resolve it')
-  end
-end;
 // MFC positions are signed 32-bit decimal. Reject malformed, out-of-range and
 // off-lattice source data rather than importing a different command value.
 function MfcRangeInt(S:TMfcNode; const Field:UnicodeString; Default:Integer):Integer;
@@ -314,6 +302,138 @@ begin
   V:=UpperAscii(S.Value(Field)); if Any(V,['TRUE','1']) then Exit(True);
   if Any(V,['FALSE','0']) then Exit(False);
   raise EMfcRibbonError.Create('Invalid Boolean '+Field+' at '+S.Location);
+end;
+
+function RawInputValue(S: TMfcNode; const Key: UnicodeString): UnicodeString;
+var N: TMfcNode;
+begin
+  N:=S.Find(Key);
+  if N=nil then Exit('');
+  if N.Count<>0 then raise EMfcRibbonError.Create('Expected scalar '+Key+' at '+N.Location);
+  Result:=N.Text; // Unlike Value(), do not strip the user's edit buffer.
+end;
+
+function InputTextScalars(const V,At: UnicodeString): Integer;
+var I,C: Integer;
+begin
+  Result:=0;
+  for I:=1 to Length(V) do begin
+    C:=Ord(V[I]);
+    if (C<32) or ((C>=127) and (C<=159)) or (C=$2028) or (C=$2029) then
+      raise EMfcRibbonError.Create('Expected single-line input text at '+At);
+    // The XML reader has already rejected unpaired UTF-16 surrogates.
+    if (C<$DC00) or (C>$DFFF) then Inc(Result);
+  end;
+  if Result>4096 then raise EMfcRibbonError.Create('Edit text exceeds 4096 Unicode characters at '+At);
+end;
+
+procedure TProjector.EmitInput(P:TMfcOut; S:TMfcNode; const Id,Typ:UnicodeString; Origin:TMfcNode);
+var A,Choice,St:TMfcAttrs; D:TMfcOut; Arr:TNodeArray; It:TMfcNode;
+    K,CaptionText,Tip,Detail,Initial,Raw,ItemId,MatchId,At:UnicodeString;
+    Font,Combo,Editable,Spin,HasValue,HasPopup,Resizable,ReadOnlyMode,Selected:Boolean;
+    Width,FloatWidth,LowV,HighV,Step,PosV,Limit,Count,I,Matches:Integer;
+begin
+  if P.Kind<>'group' then begin
+    Warn('unsupported-placement',S,Typ+' needs a Ribbon group, not '+P.Kind+'; no substitute command is executed');
+    Exit
+  end;
+  At:=S.Location; Font:=Any(Typ,['ComboBox_Font','FontComboBox']);
+  Combo:=Font or (Typ='ComboBox'); Spin:=MfcRangeBool(S,'SPIN_BUTTONS');
+  Arr:=Collect(S,'ITEMS/ITEM');
+  if (Length(Arr)>0) and (not Combo or Font) then
+    raise EMfcRibbonError.Create('Cannot preserve static ITEMS in a plain edit, spin or system-font picker at '+At);
+  if Combo and Spin then
+    Warn('native-input-hints',S,'Combined MFC combo/spin is not a Rune control. The combo and its choices are retained; SPIN_BUTTONS is in the report');
+  if Combo then begin
+    if S.Find('EDIT_BOX')<>nil then Editable:=MfcRangeBool(S,'EDIT_BOX')
+    else begin
+      Editable:=Font;
+      Warn('unspecified-edit-mode',S,'MFC EDIT_BOX is absent; the font picker is editable, an ordinary combo is selection-only');
+    end;
+    HasPopup:=(S.Find('DROPDOWN_LIST')=nil) or MfcRangeBool(S,'DROPDOWN_LIST');
+    if not HasPopup then begin
+      if not Editable or Font or (Length(Arr)<>0) then
+        raise EMfcRibbonError.Create('Cannot preserve DROPDOWN_LIST=FALSE with choices, a font picker or a noneditable input at '+At);
+      K:='editBox';
+      Warn('list-disabled',S,'DROPDOWN_LIST=FALSE with no choices is projected as a real text editor without a popup');
+    end else if Font then begin
+      K:='fontComboBox';
+      if not Editable then Warn('native-input-hints',S,'MFC noneditable font mode is not represented by the editable local font picker');
+    end else K:='comboBox'
+  end else begin
+    Editable:=True;
+    if Spin then K:='spinBox' else K:='editBox';
+  end;
+  A:=State(S); Command(S,A,False);
+  if A.Get('tag')<>'' then A.Put('onChange','MfcCommand')
+  else begin A.Put('enabled','false'); Warn('unbound-command',S,'No original command ID; displayed without an action') end;
+  CaptionText:=Caption(S.Value('TEXT',S.Value('NAME')),'');
+  if CaptionText='' then A.Put('label',''); // an absent native caption is not a displayed command number
+  Tip:=FoldSpace(S.Value('TOOLTIP')); Detail:=FoldSpace(S.Value('DESCRIPTION'));
+  if (Detail<>'') and (Detail<>Tip) then begin if Tip<>'' then Tip:=Tip+' - '; Tip:=Tip+Detail end;
+  if Tip<>'' then A.Put('tooltip',SafeLabel(Tip,At+' tooltip'));
+  Width:=MfcRangeInt(S,'WIDTH',0); FloatWidth:=MfcRangeInt(S,'WIDTH_FLOATY',0);
+  Resizable:=MfcRangeBool(S,'DROPDOWN_LIST_RESIZE');
+  ReadOnlyMode:=MfcRangeBool(S,'READ_ONLY');
+  if (Width>=24) and (Width<=2048) then A.Put('width',Num(Width))
+  else if Width<>0 then Warn('input-width',S,'Native WIDTH is outside the 24..2048 Rune width-hint range; uses intrinsic width');
+  if (FloatWidth<>0) or Resizable or not Any(S.Value('STYLE'),['','0']) or ReadOnlyMode then
+    Warn('native-input-hints',S,'Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control');
+  if MfcRangeBool(S,'ALWAYS_LARGE') then
+    Warn('responsive-layout',S,'Native ALWAYS_LARGE edit presentation is retained in nodes[].mfc_input; Rune uses the responsive width hint');
+  if Font and ((S.Find('FONT_TYPE')<>nil) or (S.Find('CHAR_SET')<>nil) or (S.Find('PITCH_AND_FAMILY')<>nil)) then
+    Warn('native-font-filter',S,'Rune enumerates actual local font families; native FONT_TYPE, CHAR_SET and PITCH_AND_FAMILY filters are preserved in nodes[].mfc_input, not applied');
+  HasValue:=S.Find('VALUE')<>nil; Initial:=RawInputValue(S,'VALUE');
+  if K='spinBox' then begin
+    LowV:=MfcRangeInt(S,'MIN',0); HighV:=MfcRangeInt(S,'MAX',100); Step:=MfcRangeInt(S,'STEP',1);
+    PosV:=MfcRangeInt(S,'VALUE',LowV);
+    if (LowV>=HighV) or (Step<=0) or (PosV<LowV) or (PosV>HighV) then
+      raise EMfcRibbonError.Create('Inconsistent spin MIN/MAX/STEP/VALUE at '+At);
+    if (PosV<>HighV) and ((Int64(PosV)-Int64(LowV)) mod Step<>0) then
+      raise EMfcRibbonError.Create('Spin VALUE is not on its STEP lattice at '+At);
+    if (S.Find('MIN')=nil) or (S.Find('MAX')=nil) then
+      Warn('default-spin-range',S,'Missing MFC bound uses the documented Rune default range; no original bound is inferred');
+    A.Put('min',Num(LowV)); A.Put('max',Num(HighV)); A.Put('step',Num(Step)); A.Put('value',Num(PosV));
+    Add(P,K,Id,S,CaptionText,A,'',Origin); Exit
+  end;
+  Count:=InputTextScalars(Initial,At+' VALUE');
+  if K='comboBox' then begin if Editable then A.Put('editable','true') else A.Put('editable','false') end;
+  if K='fontComboBox' then begin
+    // Markup supplies a requested family, never an invented installation or fake static item.
+    if HasValue then A.Put('text',Initial)
+  end else if (K='editBox') and HasValue then A.Put('text',Initial);
+  D:=Add(P,K,Id,S,CaptionText,A,'',Origin);
+  Matches:=0; MatchId:='';
+  for I:=0 to High(Arr) do begin
+    It:=Arr[I];
+    if It.Find('TEXT')<>nil then Raw:=RawInputValue(It,'TEXT')
+    else if It.Find('LABEL')<>nil then Raw:=RawInputValue(It,'LABEL')
+    else Raw:=It.Text;
+    if Raw='' then raise EMfcRibbonError.Create('Combo item has no representable text at '+It.Location);
+    Choice:=EmptyAttrs; St:=State(It);
+    if St.Get('enabled')<>'' then Choice.Put('enabled',St.Get('enabled'));
+    if St.Get('visible')<>'' then Choice.Put('visible',St.Get('visible'));
+    Limit:=InputTextScalars(Raw,It.Location); if Limit>Count then Count:=Limit;
+    ItemId:=Id+'_i'+Num(I+1); Add(D,'item',ItemId,It,Raw,Choice,'',Origin);
+    if HasValue and (Raw=Initial) and (Choice.Get('enabled')<>'false') and (Choice.Get('visible')<>'false') then
+      begin Inc(Matches); MatchId:=ItemId end
+  end;
+  if K='comboBox' then begin
+    if Length(Arr)=0 then Warn('runtime-items',S,'No static items in the resource; the owner can supply the actual choices with SetItems');
+    Selected:=HasValue and (Matches=1);
+    if Selected then D.Attrs.Put('selectedId',MatchId)
+    else if HasValue then begin
+      if Editable then D.Attrs.Put('text',Initial);
+      if (Matches>1) or (not Editable and (Initial<>'')) then
+        Warn('unresolved-selection',S,'VALUE has no unique enabled visible static choice; no item ID was inferred (source retained in report)');
+    end
+  end;
+  if S.Find('MAX_LENGTH')<>nil then begin
+    Limit:=MfcRangeInt(S,'MAX_LENGTH',256);
+    if (Limit<1) or (Limit>4096) or (Limit<Count) then
+      raise EMfcRibbonError.Create('Inconsistent MAX_LENGTH for input text/choices at '+At);
+    D.Attrs.Put('maxLength',Num(Limit));
+  end else if Count>256 then D.Attrs.Put('maxLength','4096');
 end;
 
 procedure TProjector.EmitValue(P:TMfcOut; S:TMfcNode; const Id,L,Typ:UnicodeString; Origin:TMfcNode);
@@ -391,7 +511,13 @@ begin
   if T='Separator' then begin if P.Kind='menu' then Kind:='menuSeparator' else Kind:='separator';
     Add(P,Kind,Id,S,'',State(S),'',Origin); Exit
   end;
-  if Any(T,['ComboBox','ComboBox_Font','FontComboBox']) then begin Combo(P,S,Id,L,T,Origin); Exit end;
+  if Any(T,['Edit','ComboBox','ComboBox_Font','FontComboBox']) then begin
+    EmitInput(P,S,Id,T,Origin);
+    if Length(Kids)>0 then begin
+      Warn('preserved-children',S,'Children of an input are projected alongside the field; it cannot contain a control subtree');
+      AddKids(P)
+    end; Exit
+  end;
   if Any(T,['Label','Slider','Progress','Button_LinkCtrl']) then begin
     EmitValue(P,S,Id,L,T,Origin);
     if Length(Kids)>0 then begin
@@ -516,7 +642,8 @@ begin
   B:=TMfcBuffer.Create(MfcMaxXml);
   try B.Append('<?xml version=''1.0'' encoding=''utf-8''?>'+#10); FRoot.WriteXml(B,0); Result.RibbonXml:=B.Bytes finally B.Free end;
   Counts:=''; for I:=0 to High(ControlKinds) do if FCount[I]>0 then JField(Counts,UTF8Encode(ControlKinds[I]),Num8(FCount[I]),1);
-  Initial:=''; JField(Initial,'controls',AsArray(FInitial,2),1);
+  // Retain the report shape for older hosts. Editor selection now travels in RibbonX.
+  Initial:=''; JField(Initial,'controls','[]',1);
   R:=''; JField(R,'schema','1',0); JField(R,'source_format','"AFX_RIBBON"',0);
   JField(R,'source_version',JsonNullable(Ver),0); JField(R,'target_namespace',JsonQuote(NS),0);
   JField(R,'counts',JObject(Counts,1),0); JField(R,'source_categories',Num8(FCategories),0); JField(R,'source_panels',Num8(FPanels),0);

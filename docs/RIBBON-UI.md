@@ -84,7 +84,7 @@ state. Programmatic updates are not user commands.
 
 ## Value controls and event ownership
 
-These controls extend the supported subset; they do not depend on Office, FMX presentation or platform launch services.
+These controls extend the supported subset; they do not depend on Office, FMX presentation or platform launch services. For editable text, numeric spin controls, editable or list-only combos and local font pickers, see the [Ribbon editor contract](RIBBON-EDITORS.md) and [Delphi/FPC editor API](RIBBON-EDITORS-PASCAL.md).
 
 | Markup | Typed state and owner operations | User interaction |
 |---|---|---|
@@ -243,6 +243,10 @@ Converted := ConvertMfcRibbonStream(Source);
 Ribbon.LoadXml(UTF8ToString(Converted.RibbonXml));
 ```
 
+MFC `Edit` becomes a single-line `editBox`, or a numeric `spinBox` when `SPIN_BUTTONS` is set. `ComboBox` becomes a genuine `comboBox`: `EDIT_BOX=FALSE` permits list selection but not free text. A unique, enabled, visible match to the initial `VALUE` becomes `selectedId`; otherwise an editable combo keeps the exact text. An unresolved nonempty selection-only value is reported, not guessed. A combo with no static items remains empty for the owner to populate. `ComboBox_Font` becomes a `fontComboBox` backed by the local font catalog; the requested family in the resource is not proof of installation. These fields use `onChange="MfcCommand"` with the original command ID in `tag`.
+
+The report records original editor properties under `nodes[].mfc_input`. Native floaty widths, resizable popup flags, nonzero styles and font filters are retained there and reported when Rune cannot reproduce them. An original `READ_ONLY` flag is reported rather than silently changing the control to disabled.
+
 The text API canonicalizes a declared encoding to UTF-8; only bytes/streams preserve the original file digest. Input is limited to 4 MiB, 80,000 elements and 96 levels. RibbonX is limited to 1 MiB, 32 control levels, 4096 controls and 4096 dropdown items. A 64 MiB ceiling on the diagnostic report and a maximum of 160,000 source occurrence visits bound repeated QAT references. The CLI stages outputs beside their destinations and replaces each file atomically, publishing XML first. No filesystem can atomically replace both paths in this operation: validate `ribbonx_sha256` before using the sidecar. Omit `--report` to print all mapping notices to stderr. Wrong input, unsupported budgets or an I/O failure exit with code 2.
 
 On Windows, pass ordinary drive or UNC paths, absolute or relative. The converter handles long paths internally, including staging or backup names that exceed 259 characters even when the requested output does not. No registry change or long-path manifest is required. Caller-supplied device namespaces, extended path prefixes and alternate data streams are rejected. A failed report replacement restores the previous XML when possible. The Win64 converter `-Test` verifies this with ordinary long paths and a locked report.
@@ -253,11 +257,7 @@ The converter works on local files. It does not resolve external entities,
 load MFC DLLs or graphics resources, run external software, or fabricate an
 application's dynamic choices. Command occurrence IDs are unique, while `tag`
 retains the original MFC command name or numeric ID and `onAction` is the
-literal `MfcCommand` metadata. Use `--show-contexts` for an exploratory gallery that exposes contextual tabs. Without it, contextual tabs are hidden until the Delphi owner enables their visibility. The JSON report records unmapped controls,
-contextual/menu/QAT approximations and resource references; it can also contain
-an initial owner-state patch for properties not expressible in XML. A host may
-choose to apply that patch explicitly; the generic gallery does not automatically
-apply reports. The source and derived examples, attribution and notices can
+literal `MfcCommand` metadata. Use `--show-contexts` for an exploratory gallery that exposes contextual tabs. Without it, contextual tabs are hidden until the Delphi owner enables their visibility. The JSON report records unmapped controls, contextual/menu/QAT approximations and resource references. The generic gallery does not automatically apply reports. Older reports could carry a selection patch; the converter now writes an unambiguous original combo selection in the RibbonX itself. The source and derived examples, attribution and notices can
 be found in [the gallery source directory](../delphi/demo/ribbon-sample-sources.md), or in a built package at `ribbon-samples/ribbon-sample-sources.md`.
 
 ## Command icons and sizes (Rune extension)

@@ -36,19 +36,19 @@
         </group>
         <group id="mfc_c3_p3" label="環境マッピング">
           <button id="mfc_c3_p3_e1" label="マップ画像" tag="ID_MY_BUTTON_LOAD_ENV_MAP_IMG" onAction="MfcCommand" />
-          <dropDown id="mfc_c3_p3_e2" label="効果" tag="ID_MY_COMBO_ENV_MAP_EFFECT_TYPE" onAction="MfcCommand">
+          <comboBox id="mfc_c3_p3_e2" label="効果" tag="ID_MY_COMBO_ENV_MAP_EFFECT_TYPE" onChange="MfcCommand" width="108" editable="false" selectedId="mfc_c3_p3_e2_i1">
             <item id="mfc_c3_p3_e2_i1" label="なし" />
             <item id="mfc_c3_p3_e2_i2" label="反射" />
             <item id="mfc_c3_p3_e2_i3" label="屈折" />
             <item id="mfc_c3_p3_e2_i4" label="フレネル反射+屈折" />
-          </dropDown>
+          </comboBox>
         </group>
       </tab>
       <tab id="mfc_c4" label="アニメーション(A)" keytip="A">
         <group id="mfc_c4_p1" label="モデル アニメーション コントローラー">
           <button id="mfc_c4_p1_e1" label="再生" size="large" tag="ID_MY_BUTTON_ANIM_PLAY" onAction="MfcCommand" />
           <button id="mfc_c4_p1_e2" label="停止" tag="ID_MY_BUTTON_ANIM_STOP" onAction="MfcCommand" />
-          <dropDown id="mfc_c4_p1_e3" label="トラック" tag="ID_MY_COMBO_ANIM_TRACK" onAction="MfcCommand" />
+          <comboBox id="mfc_c4_p1_e3" label="トラック" tag="ID_MY_COMBO_ANIM_TRACK" onChange="MfcCommand" width="108" editable="false" />
           <button id="mfc_c4_p1_e4" label="スクリプト読み込み" tag="ID_MY_BUTTON_LOAD_ANIM_SCRIPT" onAction="MfcCommand" />
         </group>
         <group id="mfc_c4_p2" label="UI アニメーション">

@@ -95,6 +95,7 @@
         <group id="mfc_c4_p2" label="Manual">
           <button id="mfc_c4_p2_e1_e1" label="32886" tag="32886" onAction="MfcCommand" />
           <button id="mfc_c4_p2_e1_e2" label="32887" tag="32887" onAction="MfcCommand" />
+          <editBox id="mfc_c4_p2_e1_e3" tag="32888" onChange="MfcCommand" label="" width="65" text="Edit" />
           <button id="mfc_c4_p2_e1_e4" label="32889" tag="32889" onAction="MfcCommand" />
           <button id="mfc_c4_p2_e1_e5" label="32890" tag="32890" onAction="MfcCommand" />
           <button id="mfc_c4_p2_e2_e1" label="32891" tag="32891" onAction="MfcCommand" />
@@ -130,7 +131,9 @@
       </tab>
       <tab id="mfc_c5" label="Edit and Combo" keytip="E">
         <group id="mfc_c5_p1" label="Standard">
-          <dropDown id="mfc_c5_p1_e3" label="32911" tag="32911" onAction="MfcCommand">
+          <editBox id="mfc_c5_p1_e1" tag="32909" onChange="MfcCommand" label="" width="90" text="Edit" />
+          <spinBox id="mfc_c5_p1_e2" tag="32910" onChange="MfcCommand" label="" width="90" min="0" max="99" step="1" value="0" />
+          <comboBox id="mfc_c5_p1_e3" tag="32911" onChange="MfcCommand" label="" width="74" editable="true" selectedId="mfc_c5_p1_e3_i1">
             <item id="mfc_c5_p1_e3_i1" label="Combo Box" />
             <item id="mfc_c5_p1_e3_i2" label="Item 1" />
             <item id="mfc_c5_p1_e3_i3" label="Item 2" />
@@ -152,10 +155,12 @@
             <item id="mfc_c5_p1_e3_i19" label="Item 18" />
             <item id="mfc_c5_p1_e3_i20" label="Item 19" />
             <item id="mfc_c5_p1_e3_i21" label="Item 20" />
-          </dropDown>
+          </comboBox>
         </group>
         <group id="mfc_c5_p2" label="With Icons and Labels">
-          <dropDown id="mfc_c5_p2_e3" label="Label:" tag="32915" onAction="MfcCommand">
+          <editBox id="mfc_c5_p2_e1" label="Label:" tag="32913" onChange="MfcCommand" width="90" text="Edit" />
+          <spinBox id="mfc_c5_p2_e2" label="Label:" tag="32914" onChange="MfcCommand" width="90" min="0" max="99" step="1" value="0" />
+          <comboBox id="mfc_c5_p2_e3" label="Label:" tag="32915" onChange="MfcCommand" width="74" editable="true" selectedId="mfc_c5_p2_e3_i1">
             <item id="mfc_c5_p2_e3_i1" label="Combo Box" />
             <item id="mfc_c5_p2_e3_i2" label="Item 1" />
             <item id="mfc_c5_p2_e3_i3" label="Item 2" />
@@ -177,10 +182,10 @@
             <item id="mfc_c5_p2_e3_i19" label="Item 18" />
             <item id="mfc_c5_p2_e3_i20" label="Item 19" />
             <item id="mfc_c5_p2_e3_i21" label="Item 20" />
-          </dropDown>
+          </comboBox>
         </group>
         <group id="mfc_c5_p3" label="Font">
-          <dropDown id="mfc_c5_p3_e1" label="32916" tag="32916" onAction="MfcCommand" />
+          <fontComboBox id="mfc_c5_p3_e1" tag="32916" onChange="MfcCommand" label="" width="108" text="Arial" />
         </group>
       </tab>
       <tab id="mfc_c6" label="Other" keytip="O">

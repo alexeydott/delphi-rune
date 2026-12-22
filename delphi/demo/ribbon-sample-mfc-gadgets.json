@@ -5,7 +5,9 @@
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
     "button": 83,
-    "dropDown": 3,
+    "comboBox": 2,
+    "editBox": 3,
+    "fontComboBox": 1,
     "group": 22,
     "hyperlink": 3,
     "item": 42,
@@ -15,6 +17,7 @@
     "progress": 2,
     "separator": 3,
     "slider": 2,
+    "spinBox": 2,
     "splitButton": 4,
     "tab": 7,
     "toggleButton": 3
@@ -649,6 +652,22 @@
       "mfc_index_small": "1"
     },
     {
+      "id": "mfc_c4_p2_e1_e3",
+      "kind": "editBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[4]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[3]",
+      "role": "editBox",
+      "mfc_id_name": null,
+      "mfc_id_value": "32888",
+      "mfc_input": {
+        "ELEMENT_NAME": "Edit",
+        "SPIN_BUTTONS": "FALSE",
+        "WIDTH": "65",
+        "WIDTH_FLOATY": "65",
+        "VALUE": "Edit",
+        "ALWAYS_LARGE": "FALSE"
+      }
+    },
+    {
       "id": "mfc_c4_p2_e1_e4",
       "kind": "button",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[4]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[4]",
@@ -883,12 +902,57 @@
       "mfc_id_value": null
     },
     {
-      "id": "mfc_c5_p1_e3",
-      "kind": "dropDown",
-      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "dropDown",
+      "id": "mfc_c5_p1_e1",
+      "kind": "editBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[1]",
+      "role": "editBox",
       "mfc_id_name": null,
-      "mfc_id_value": "32911"
+      "mfc_id_value": "32909",
+      "mfc_input": {
+        "ELEMENT_NAME": "Edit",
+        "SPIN_BUTTONS": "FALSE",
+        "WIDTH": "90",
+        "WIDTH_FLOATY": "90",
+        "VALUE": "Edit",
+        "ALWAYS_LARGE": "FALSE"
+      }
+    },
+    {
+      "id": "mfc_c5_p1_e2",
+      "kind": "spinBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "spinBox",
+      "mfc_id_name": null,
+      "mfc_id_value": "32910",
+      "mfc_input": {
+        "ELEMENT_NAME": "Edit",
+        "SPIN_BUTTONS": "TRUE",
+        "WIDTH": "90",
+        "WIDTH_FLOATY": "90",
+        "VALUE": "0",
+        "MIN": "0",
+        "MAX": "99",
+        "ALWAYS_LARGE": "FALSE"
+      }
+    },
+    {
+      "id": "mfc_c5_p1_e3",
+      "kind": "comboBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[3]",
+      "role": "comboBox",
+      "mfc_id_name": null,
+      "mfc_id_value": "32911",
+      "mfc_input": {
+        "ELEMENT_NAME": "ComboBox",
+        "EDIT_BOX": "TRUE",
+        "SPIN_BUTTONS": "FALSE",
+        "DROPDOWN_LIST": "TRUE",
+        "DROPDOWN_LIST_RESIZE": "TRUE",
+        "WIDTH": "74",
+        "WIDTH_FLOATY": "74",
+        "VALUE": "Combo Box",
+        "ALWAYS_LARGE": "FALSE"
+      }
     },
     {
       "id": "mfc_c5_p1_e3_i1",
@@ -1067,13 +1131,60 @@
       "mfc_id_value": null
     },
     {
+      "id": "mfc_c5_p2_e1",
+      "kind": "editBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
+      "role": "editBox",
+      "mfc_id_name": null,
+      "mfc_id_value": "32913",
+      "mfc_index_small": "0",
+      "mfc_input": {
+        "ELEMENT_NAME": "Edit",
+        "SPIN_BUTTONS": "FALSE",
+        "WIDTH": "90",
+        "WIDTH_FLOATY": "90",
+        "VALUE": "Edit",
+        "ALWAYS_LARGE": "FALSE"
+      }
+    },
+    {
+      "id": "mfc_c5_p2_e2",
+      "kind": "spinBox",
+      "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[2]",
+      "role": "spinBox",
+      "mfc_id_name": null,
+      "mfc_id_value": "32914",
+      "mfc_index_small": "1",
+      "mfc_input": {
+        "ELEMENT_NAME": "Edit",
+        "SPIN_BUTTONS": "TRUE",
+        "WIDTH": "90",
+        "WIDTH_FLOATY": "90",
+        "VALUE": "0",
+        "MIN": "0",
+        "MAX": "99",
+        "ALWAYS_LARGE": "FALSE"
+      }
+    },
+    {
       "id": "mfc_c5_p2_e3",
-      "kind": "dropDown",
+      "kind": "comboBox",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[3]",
-      "role": "dropDown",
+      "role": "comboBox",
       "mfc_id_name": null,
       "mfc_id_value": "32915",
-      "mfc_index_small": "2"
+      "mfc_index_small": "2",
+      "mfc_input": {
+        "ELEMENT_NAME": "ComboBox",
+        "EDIT_BOX": "TRUE",
+        "SPIN_BUTTONS": "FALSE",
+        "DROPDOWN_LIST": "TRUE",
+        "DROPDOWN_LIST_RESIZE": "TRUE",
+        "WIDTH": "74",
+        "WIDTH_FLOATY": "74",
+        "VALUE": "Combo Box",
+        "ALWAYS_LARGE": "FALSE"
+      }
     },
     {
       "id": "mfc_c5_p2_e3_i1",
@@ -1253,11 +1364,25 @@
     },
     {
       "id": "mfc_c5_p3_e1",
-      "kind": "dropDown",
+      "kind": "fontComboBox",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "dropDown",
+      "role": "fontComboBox",
       "mfc_id_name": null,
-      "mfc_id_value": "32916"
+      "mfc_id_value": "32916",
+      "mfc_input": {
+        "ELEMENT_NAME": "ComboBox_Font",
+        "EDIT_BOX": "TRUE",
+        "SPIN_BUTTONS": "FALSE",
+        "DROPDOWN_LIST": "TRUE",
+        "DROPDOWN_LIST_RESIZE": "TRUE",
+        "WIDTH": "108",
+        "WIDTH_FLOATY": "108",
+        "VALUE": "Arial",
+        "FONT_TYPE": "7",
+        "CHAR_SET": "1",
+        "PITCH_AND_FAMILY": "0",
+        "ALWAYS_LARGE": "FALSE"
+      }
     },
     {
       "id": "mfc_c6",
@@ -2012,9 +2137,9 @@
       "detail": "MFC element group is flattened into its parent, preserving order"
     },
     {
-      "code": "unsupported-control",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[4]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]/ELEMENTS[1]/ELEMENT[3]",
-      "detail": "Edit widget is not implemented; no substitute command is executed",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32888"
     },
     {
@@ -2028,57 +2153,51 @@
       "detail": "MFC element group is flattened into its parent, preserving order"
     },
     {
-      "code": "unsupported-control",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Edit widget is not implemented; no substitute command is executed",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32909"
     },
     {
-      "code": "unsupported-control",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Edit widget is not implemented; no substitute command is executed",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32910"
     },
     {
-      "code": "selection-only",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[1]/ELEMENTS[1]/ELEMENT[3]",
-      "detail": "Only dropdown choices are projected; editing/font enumeration requires owner code",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32911"
     },
     {
-      "code": "unsupported-control",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Edit widget is not implemented; no substitute command is executed",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32913"
     },
     {
-      "code": "unsupported-control",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "Edit widget is not implemented; no substitute command is executed",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32914"
     },
     {
-      "code": "selection-only",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[3]",
-      "detail": "Only dropdown choices are projected; editing/font enumeration requires owner code",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32915"
     },
     {
-      "code": "runtime-items",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "No static items in the resource; Delphi must supply the choices with SetItems",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_value": "32916"
     },
     {
-      "code": "selection-only",
+      "code": "native-font-filter",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Only dropdown choices are projected; editing/font enumeration requires owner code",
-      "mfc_id_value": "32916"
-    },
-    {
-      "code": "unresolved-selection",
-      "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[5]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "MFC VALUE is not one unique enabled static item; owner must resolve it",
+      "detail": "Rune enumerates actual local font families; native FONT_TYPE, CHAR_SET and PITCH_AND_FAMILY filters are preserved in nodes[].mfc_input, not applied",
       "mfc_id_value": "32916"
     },
     {
@@ -2280,5 +2399,5 @@
     }
   ],
   "source_sha256": "3ce5f324a1335e35ec070b24d4a072c89d4a07ef90c4ce2c7183c8f08eee0c93",
-  "ribbonx_sha256": "369a8d21fa88b5cce7b66acb6554ec8697d13fffbac1e3bd7f9bb5865cbe4356"
+  "ribbonx_sha256": "9c5106b8e1299586723eeefa590a70f99c224f2dc963bc390cf310e3eda80cbe"
 }

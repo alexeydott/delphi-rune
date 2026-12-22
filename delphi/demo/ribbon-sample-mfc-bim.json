@@ -5,7 +5,7 @@
   "target_namespace": "http://schemas.microsoft.com/office/2009/07/customui",
   "counts": {
     "button": 29,
-    "dropDown": 2,
+    "comboBox": 2,
     "group": 10,
     "label": 1,
     "menu": 1,
@@ -121,11 +121,21 @@
     },
     {
       "id": "mfc_c1_p3_e2",
-      "kind": "dropDown",
+      "kind": "comboBox",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[2]",
-      "role": "dropDown",
+      "role": "comboBox",
       "mfc_id_name": "ID_COMBO_SEL_LEVEL",
-      "mfc_id_value": "32800"
+      "mfc_id_value": "32800",
+      "mfc_input": {
+        "ELEMENT_NAME": "ComboBox",
+        "EDIT_BOX": "FALSE",
+        "SPIN_BUTTONS": "FALSE",
+        "DROPDOWN_LIST": "TRUE",
+        "DROPDOWN_LIST_RESIZE": "FALSE",
+        "WIDTH": "63",
+        "WIDTH_FLOATY": "0",
+        "ALWAYS_LARGE": "FALSE"
+      }
     },
     {
       "id": "mfc_c1_p3_e3",
@@ -297,11 +307,21 @@
     },
     {
       "id": "mfc_c3_p2_e1",
-      "kind": "dropDown",
+      "kind": "comboBox",
       "source": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[3]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "role": "dropDown",
+      "role": "comboBox",
       "mfc_id_name": "ID_COMBO_FLOOR",
-      "mfc_id_value": "32837"
+      "mfc_id_value": "32837",
+      "mfc_input": {
+        "ELEMENT_NAME": "ComboBox",
+        "EDIT_BOX": "TRUE",
+        "SPIN_BUTTONS": "FALSE",
+        "DROPDOWN_LIST": "TRUE",
+        "DROPDOWN_LIST_RESIZE": "TRUE",
+        "WIDTH": "120",
+        "WIDTH_FLOATY": "0",
+        "ALWAYS_LARGE": "FALSE"
+      }
     },
     {
       "id": "mfc_c3_p2_e2",
@@ -542,21 +562,21 @@
     {
       "code": "runtime-items",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[1]/PANELS[1]/PANEL[3]/ELEMENTS[1]/ELEMENT[2]",
-      "detail": "No static items in the resource; Delphi must supply the choices with SetItems",
+      "detail": "No static items in the resource; the owner can supply the actual choices with SetItems",
       "mfc_id_name": "ID_COMBO_SEL_LEVEL",
       "mfc_id_value": "32800"
     },
     {
-      "code": "runtime-items",
+      "code": "native-input-hints",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[3]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "No static items in the resource; Delphi must supply the choices with SetItems",
+      "detail": "Native floaty width, resizable popup, style or read-only flag is retained in nodes[].mfc_input; it is not implemented by the Rune control",
       "mfc_id_name": "ID_COMBO_FLOOR",
       "mfc_id_value": "32837"
     },
     {
-      "code": "selection-only",
+      "code": "runtime-items",
       "at": "AFX_RIBBON/RIBBON_BAR[1]/CATEGORIES[1]/CATEGORY[3]/PANELS[1]/PANEL[2]/ELEMENTS[1]/ELEMENT[1]",
-      "detail": "Only dropdown choices are projected; editing/font enumeration requires owner code",
+      "detail": "No static items in the resource; the owner can supply the actual choices with SetItems",
       "mfc_id_name": "ID_COMBO_FLOOR",
       "mfc_id_value": "32837"
     },
@@ -657,5 +677,5 @@
     }
   ],
   "source_sha256": "bb5ce4fff1ad12bbb4874f7e9940b279104b9c65239a58ea82db9e4fd06aa787",
-  "ribbonx_sha256": "e17d1a5f645b6fb0021cb36ff3e3a3b30ab93e0c879af5387cbcc82270307b53"
+  "ribbonx_sha256": "13e07b168dfce38863d7301ebd133f066d0531c10532fea50dc6cc2094882ff2"
 }

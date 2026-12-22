@@ -77,6 +77,88 @@ begin
   Reject('Button_LinkCtrl','<LINK> </LINK>');
 end;
 
+procedure TestRibbonEditors;
+const
+  CommandID = '<ID><VALUE>32911</VALUE></ID>';
+  Spin = '<SPIN_BUTTONS>TRUE</SPIN_BUTTONS>';
+  Editable = '<EDIT_BOX>TRUE</EDIT_BOX>';
+  PickOnly = '<EDIT_BOX>FALSE</EDIT_BOX>';
+  Choices = '<ITEMS><ITEM><TEXT>A</TEXT></ITEM><ITEM><TEXT>B</TEXT></ITEM></ITEMS>';
+  Astral = #$D83D#$DE00;
+var Xml, Report: UnicodeString;
+  procedure Convert(const Kind, Fields: UnicodeString);
+  var R: TMfcRibbonResult;
+  begin
+    R := ConvertMfcRibbonText(Prefix + '<ELEMENT><ELEMENT_NAME>' + Kind +
+      '</ELEMENT_NAME>' + CommandID + Fields + '</ELEMENT>' + Suffix);
+    Xml := UTF8ToString(R.RibbonXml);
+    Report := UTF8ToString(R.ReportJson);
+  end;
+  procedure Reject(const Kind, Fields, Why: UnicodeString);
+  var Failed: Boolean;
+  begin
+    Failed := False;
+    try Convert(Kind, Fields) except on EMfcRibbonError do Failed := True end;
+    Check(Failed, Why);
+  end;
+begin
+  Convert('Edit','<VALUE>  '+Astral+'  </VALUE><MAX_LENGTH>5</MAX_LENGTH><WIDTH>150</WIDTH>'+
+    '<VISIBLE>FALSE</VISIBLE><ENABLED>FALSE</ENABLED><TOOLTIP>Length</TOOLTIP><DESCRIPTION>cm</DESCRIPTION>');
+  Check(Pos('<editBox ',Xml)>0,'a real edit');
+  Check(Pos('text="  '+Astral+'  "',Xml)>0,'non-BMP buffer and both whitespace edges preserved');
+  Check(Pos('maxLength="5"',Xml)>0,'astral code point counts once');
+  Check(Pos('width="150"',Xml)>0,'control width');
+  Check(Pos('tooltip="Length - cm"',Xml)>0,'edit tooltip and description');
+  Check((Pos('label=""',Xml)>0) and (Pos('label="32911"',Xml)=0),'no invented visible editor label');
+  Check((Pos('visible="false"',Xml)>0) and (Pos('enabled="false"',Xml)>0),'editor state preserved');
+  Check((Pos('onChange="MfcCommand"',Xml)>0) and (Pos('onAction=',Xml)=0) and (Pos('tag="32911"',Xml)>0),'owner receives commit metadata');
+  Check(Pos('"mfc_input"',Report)>0,'raw input metadata retained');
+  Convert('Edit','<WIDTH>5</WIDTH><READ_ONLY>TRUE</READ_ONLY>');
+  Check((Pos('width="5"',Xml)=0) and (Pos('input-width',Report)>0),'nonrepresentable width reported, not clamped');
+  Check((Pos('native-input-hints',Report)>0) and (Pos('enabled="false"',Xml)=0),'readOnly is disclosed, not disabled');
+  Convert('Edit','<ALWAYS_LARGE>TRUE</ALWAYS_LARGE>');
+  Check((Pos('responsive-layout',Report)>0) and (Pos('size="large"',Xml)=0),'unsupported large editor presentation documented');
+  Convert('Edit',Spin+'<MIN>-2147483648</MIN><MAX>2147483647</MAX><STEP>2147483647</STEP><VALUE>-1</VALUE>');
+  Check((Pos('<spinBox ',Xml)>0) and (Pos('min="-2147483648"',Xml)>0) and (Pos('value="-1"',Xml)>0),'Int32 extreme lattice');
+  Convert('Edit',Spin+'<MIN>2</MIN><MAX>8</MAX><STEP>4</STEP><VALUE>8</VALUE>');
+  Check(Pos('value="8"',Xml)>0,'off-lattice maximum remains a valid endpoint');
+  Convert('ComboBox',PickOnly+Choices+'<VALUE>B</VALUE>');
+  Check((Pos('<comboBox ',Xml)>0) and (Pos('editable="false"',Xml)>0) and (Pos('selectedId="mfc_c1_p1_e1_i2"',Xml)>0),'selection-only combo preserves unique source selection');
+  Check(Pos('text="B"',Xml)=0,'a choice is not also a free-text assignment');
+  Convert('ComboBox',PickOnly+Choices+'<VALUE>unknown</VALUE>');
+  Check((Pos('selectedId=',Xml)=0) and (Pos('text="unknown"',Xml)=0) and (Pos('unresolved-selection',Report)>0),'no invented selection for missing readonly value');
+  Convert('ComboBox',Editable+Choices+'<VALUE> B </VALUE>');
+  Check((Pos('selectedId=',Xml)=0) and (Pos('text=" B "',Xml)>0),'free combo text compared exactly; no trimming');
+  Convert('ComboBox',Editable+'<VALUE>A</VALUE><ITEMS><ITEM>A</ITEM><ITEM>A</ITEM></ITEMS>');
+  Check((Pos('selectedId=',Xml)=0) and (Pos('text="A"',Xml)>0) and (Pos('unresolved-selection',Report)>0),'ambiguous labels remain free text');
+  Convert('ComboBox',PickOnly+'<VALUE>A</VALUE><ITEMS><ITEM><TEXT>A</TEXT><ENABLED>FALSE</ENABLED></ITEM></ITEMS>');
+  Check((Pos('selectedId=',Xml)=0) and (Pos('enabled="false"',Xml)>0),'disabled choice not originally selected');
+  Convert('ComboBox',PickOnly+'<VALUE>A</VALUE><ITEMS><ITEM><TEXT>A</TEXT><VISIBLE>FALSE</VISIBLE></ITEM></ITEMS>');
+  Check((Pos('selectedId=',Xml)=0) and (Pos('visible="false"',Xml)>0),'hidden choice not originally selected');
+  Convert('ComboBox',PickOnly);
+  Check((Pos('<comboBox ',Xml)>0) and (Pos('<item ',Xml)=0) and (Pos('selectedId=',Xml)=0) and (Pos('runtime-items',Report)>0),'an empty runtime combo does not become an inert command');
+  Convert('ComboBox_Font',Editable+'<FONT_TYPE>7</FONT_TYPE><CHAR_SET>1</CHAR_SET><PITCH_AND_FAMILY>0</PITCH_AND_FAMILY><VALUE>Missing Sample Family</VALUE>');
+  Check((Pos('<fontComboBox ',Xml)>0) and (Pos('text="Missing Sample Family"',Xml)>0) and (Pos('<item ',Xml)=0),'font request is not a fabricated installed choice');
+  Check((Pos('native-font-filter',Report)>0) and (Pos('"FONT_TYPE"',Report)>0),'unapplied native font filters remain inspectable');
+  Convert('ComboBox',Editable+'<DROPDOWN_LIST>FALSE</DROPDOWN_LIST>');
+  Check((Pos('<editBox ',Xml)>0) and (Pos('list-disabled',Report)>0),'no popup requested on free empty combo');
+  Convert('Edit','<VALUE>'+StringOfChar('x',257)+'</VALUE>');
+  Check(Pos('maxLength="4096"',Xml)>0,'long source text not silently truncated');
+  Reject('Edit',Spin+'<VALUE>3</VALUE><STEP>2</STEP>','off-lattice spin rejects');
+  Reject('Edit',Spin+'<MIN>-2147483649</MIN>','out-of-Int32 minimum rejects');
+  Reject('Edit',Spin+'<STEP>0</STEP>','zero step rejects');
+  Reject('Edit','<VALUE>a&#10;b</VALUE>','multiline edit rejected');
+  Reject('Edit','<VALUE>a&#x2028;b</VALUE>','Unicode line separator rejected');
+  Reject('Edit','<VALUE>'+Astral+Astral+'</VALUE><MAX_LENGTH>1</MAX_LENGTH>','maxLength measured in scalars');
+  Reject('Edit','<VALUE>'+StringOfChar('x',4097)+'</VALUE>','text beyond hard limit rejects');
+  Reject('Edit','<MAX_LENGTH>4097</MAX_LENGTH>','cap cannot be bypassed');
+  Reject('Edit','<WIDTH_FLOATY>120</WIDTH_FLOATY><READ_ONLY>typo</READ_ONLY>','invalid boolean never skipped by another hint');
+  Reject('Edit','<SPIN_BUTTONS>maybe</SPIN_BUTTONS>','invalid boolean rejected');
+  Reject('ComboBox',Editable+Choices+'<DROPDOWN_LIST>FALSE</DROPDOWN_LIST>','unsupported popup/choice combination fails explicitly');
+  Reject('ComboBox_Font',Editable+Choices,'font choices never silently dropped');
+  Reject('Edit',Choices,'edit cannot silently erase static options');
+end;
+
 procedure Run;
 const DecU8='<?xml version="1.0" encoding="UTF-8"?>';
 var Markup,Text:UnicodeString; Raw:TBytes; Src:TChunkStream; A,C:TMfcRibbonResult;
@@ -115,6 +197,6 @@ begin
   C:=ConvertMfcRibbonText(Markup); Check(C.Nodes=8,'next call succeeds after independent failures')
 end;
 begin
-  try Run; TestRibbonValues; WriteLn(Checks,' Pascal MFC converter API checks passed.')
+  try Run; TestRibbonValues; TestRibbonEditors; WriteLn(Checks,' Pascal MFC converter API checks passed.')
   except on E:Exception do begin WriteLn(ErrOutput,E.ClassName,': ',E.Message); Halt(1) end end
 end.

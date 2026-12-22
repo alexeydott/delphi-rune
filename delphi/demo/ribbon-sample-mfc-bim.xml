@@ -15,7 +15,7 @@
         </group>
         <group id="mfc_c1_p3" label="Selection">
           <label id="mfc_c1_p3_e1" label="Selection Level" />
-          <dropDown id="mfc_c1_p3_e2" label="ID_COMBO_SEL_LEVEL" tag="ID_COMBO_SEL_LEVEL" onAction="MfcCommand" />
+          <comboBox id="mfc_c1_p3_e2" tag="ID_COMBO_SEL_LEVEL" onChange="MfcCommand" label="" width="63" editable="false" />
           <button id="mfc_c1_p3_e3" label="Point" keytip="P" tag="ID_OPERATORS_SELECT_POINT" onAction="MfcCommand" />
           <button id="mfc_c1_p3_e4" label="Area" keytip="A" tag="ID_OPERATORS_SELECT_AREA" onAction="MfcCommand" />
         </group>
@@ -40,7 +40,7 @@
           <button id="mfc_c3_p1_e4" label="User Code 4" keytip="4" tag="ID_USER_CODE_4" onAction="MfcCommand" />
         </group>
         <group id="mfc_c3_p2" label="IFC">
-          <dropDown id="mfc_c3_p2_e1" label="Select Floor" tag="ID_COMBO_FLOOR" onAction="MfcCommand" />
+          <comboBox id="mfc_c3_p2_e1" label="Select Floor" tag="ID_COMBO_FLOOR" onChange="MfcCommand" width="120" editable="true" />
           <toggleButton id="mfc_c3_p2_e2" label="Component Properties" tag="ID_CHECK_COMP_PROPS" onAction="MfcCommand" />
           <toggleButton id="mfc_c3_p2_e3" label="Component Quantites" tag="ID_CHK_COMPONENT_QUANTITIES" onAction="MfcCommand" />
           <toggleButton id="mfc_c3_p2_e4" label="Show Plan View" tag="ID_CHECK_PLAN" onAction="MfcCommand" />
