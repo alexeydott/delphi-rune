@@ -25,7 +25,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from ribbon_wave1_reference import verify_delta, verify_licensed_summary
+from ribbon_wave1_reference import verify_licensed_summary
+from ribbon_wave2_reference import EDITOR_KINDS, verify_delta
 
 ROOT = Path(__file__).resolve().parents[2]
 NS = "http://schemas.microsoft.com/office/2009/07/customui"
@@ -164,6 +165,11 @@ def inspect_contract(source, wire, report, show_contexts):
             require(xml_node.get("onAction") == "MfcCommand" and kind in ("button", "toggleButton", "dropDown", "slider", "hyperlink")
                     and xml_node.get("tag") == (name or number) and (name or number),
                     f"{row['id']}: false or unidentified executable action")
+        if xml_node.get("onChange") is not None:
+            require(kind in EDITOR_KINDS and xml_node.get("onChange") == "MfcCommand"
+                    and xml_node.get("tag") == (name or number) and (name or number)
+                    and xml_node.get("onAction") is None,
+                    f"{row['id']}: false or unidentified editor change route")
         if kind == "splitButton":
             require(len(xml_node) == 2 and xml_node[0].tag in (NAMESPACE + "button", NAMESPACE + "toggleButton")
                     and xml_node[1].tag == NAMESPACE + "menu" and xml_node.get("onAction") is None,
@@ -290,14 +296,14 @@ class Bridge:
         seen = Counter()
         for row in ET.fromstring(xml).iter():
             kind = row.tag.rsplit("}", 1)[-1]
-            if kind not in ("label", "labelControl", "slider", "progress", "hyperlink"):
+            if kind not in ("label", "labelControl", "slider", "progress", "hyperlink") and kind not in EDITOR_KINDS:
                 continue
             if kind == "labelControl":
                 kind = "label"
             c = state["controls"][row.attrib["id"]]
-            expected = dict(kind=kind, label=row.get("label", ""), tooltip=row.get("tooltip"),
+            expected = dict(kind=kind, label=row.get("label", row.attrib["id"]), tooltip=row.get("tooltip"),
                             on_action=row.get("onAction"), href=row.get("href"))
-            if kind in ("slider", "progress"):
+            if kind in ("slider", "progress", "spinBox"):
                 lo = int(row.get("min", "0"))
                 expected.update(min=lo, max=int(row.get("max", "100")),
                                 value=int(row.get("value", str(lo))), get_value=row.get("getValue"))
@@ -308,6 +314,32 @@ class Bridge:
             if kind == "progress":
                 expected.update(indeterminate=row.get("indeterminate") in ("true", "1"),
                                 get_indeterminate=row.get("getIndeterminate"))
+            if kind in EDITOR_KINDS:
+                expected.update(width=int(row.get("width", "120")), on_change=row.get("onChange"))
+                if kind=="spinBox":
+                    expected.update(step=int(row.get("step", "1")), text=None, max_length=None, get_text=None)
+                else:
+                    expected.update(max_length=int(row.get("maxLength", "256")), get_text=row.get("getText"))
+                    value=row.get("text", "")
+                    if kind=="comboBox":
+                        options=[(opt.get("id"),opt.get("label"),opt.get("visible","true") not in ("false","0"),
+                                  opt.get("enabled","true") not in ("false","0")) for opt in row]
+                        require(options==[(it["id"],it["label"],it["visible"],it["enabled"]) for it in c["items"]],
+                                f"{name}: imported combo static identity/visibility/enabled state changed")
+                        selected=row.get("selectedId")
+                        expected.update(editable=row.get("editable", "true") in ("true", "1"),
+                                        selected_index=None if selected is None else
+                                        next(i for i,opt in enumerate(options) if opt[0]==selected))
+                        if selected is not None:
+                            value=options[expected["selected_index"]][1]
+                    if kind=="fontComboBox":
+                        families=state["font_families"]
+                        actual=next((family for family in families if family.casefold()==value.casefold()),None)
+                        expected.update(font_available=actual is not None,
+                                        font_source=state["font_sources"].get(actual))
+                        require(not c["items"], f"{name}: actual font selector populated a fake authored item")
+                        value=actual or value
+                    expected["text"]=value
             if kind in ("label", "progress"):
                 require(c["keytip"] == "", f"{name}: passive row acquired a native shortcut {c['id']!r}")
             got = {k: c[k] for k in expected}
@@ -360,7 +392,7 @@ class Bridge:
             self.destroy(host)
 
 
-def first_result(cmd, reference, source, case, *, show=False, golden=None, twice=False):
+def first_result(cmd, reference, source, case, *, show=False, golden=None, twice=False, licensed=None):
     base = case / "different name A"
     base.mkdir(parents=True, exist_ok=False)
     xml, report = base / "ribbon result.xml", base / "mapping result.json"
@@ -372,10 +404,9 @@ def first_result(cmd, reference, source, case, *, show=False, golden=None, twice
     actual = load_report(sidecar)
     root = inspect_contract(frozen_source, wire, actual, show)
     oracle_xml, oracle_report = reference.convert(frozen_source, show_contexts=show)
-    # The frozen Python implementation intentionally omits the four new
-    # types. Verify the only source occurrences that are allowed to differ,
-    # including their original state and all unaffected XML/report records.
-    verify_delta(frozen_source, wire, actual, oracle_xml, oracle_report, context=case.name)
+    # Freeze the old oracle; test allowed differences on their explicit source paths
+    # and keep unaffected XML/report records exact across both waves.
+    verify_delta(frozen_source, wire, actual, oracle_xml, oracle_report, context=case.name, licensed=licensed)
     if golden is not None:
         golden_xml, golden_json = golden
         require(wire == golden_xml.read_bytes(),
@@ -414,14 +445,16 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
             mode = "published" if show else "default"
             golden = (demo / (slug + ".xml"), demo / (slug + ".json")) if show else None
             wire, r, root = first_result(cmd, reference, local_source, fixture_dir / mode,
-                                         show=show, golden=golden, twice=True)
+                                         show=show, golden=golden, twice=True, licensed=name)
             require((r["source_categories"], r["source_panels"]) == counts, f"{name}: panel/category count changed")
             require(r["bitmap_resources"], f"{name}: bitmap references lost")
             added = {k:v for k,v in r["counts"].items() if k in ("label","slider","progress","hyperlink")}
             verify_licensed_summary(name, {"types":added})
             nested = sum(1 for n in r["nodes"] if n["kind"]=="label" and "/CATEGORY_MAIN[" in n["source"])
             receipts.append(dict(fixture=name, show_contexts=show, source_sha256=r["source_sha256"],
-                                 ribbonx_sha256=sha(wire), wave1_types=added, nested_file_labels=nested))
+                                 ribbonx_sha256=sha(wire), wave1_types=added, nested_file_labels=nested,
+                                 wave2_types={k:v for k,v in r["counts"].items() if k in EDITOR_KINDS},
+                                 wave2_static_items=sum(len(n) for n in root.iter(NAMESPACE+"comboBox"))))
             pair[show] = (wire, r, root)
             if bridge is not None:
                 bridge.verify(f"{name}/{mode}", wire, r)
@@ -476,9 +509,12 @@ def synthetic_cases(cmd, reference, dest, bridge=None):
             "unsupported widget fabricated an action or dropped its supported child")
     toggle = next(n for n in expected_xml.iter() if n.get("tag") == "ID_TOGGLE")
     require(toggle.get("pressed") == "true" and toggle.get("enabled") == "false", "inherited disabled/pressed state lost")
-    require(len(base_report["initial_patch"]["controls"]) == 1
-            and expected_xml.find(f".//{NAMESPACE}dropDown/{NAMESPACE}item[2]").get("label") == '版本 <二> & "три"',
-            "static list values or initial selection were not preserved")
+    combo = next(n for n in expected_xml.iter() if n.get("tag") == "ID_FORMAT")
+    source_combo = next(n for n in ET.fromstring(text).iter("ELEMENT") if n.findtext("ID/NAME") == "ID_FORMAT")
+    require(combo.tag == NAMESPACE+"comboBox" and combo.get("editable") == "true"
+            and len(combo) == 2 and combo[1].get("label")==source_combo.findtext("VALUE")
+            and combo.get("selectedId")==combo[1].get("id") and not base_report["initial_patch"]["controls"],
+            "Wave 2 static list lost Unicode selection identity or applied it twice")
     _, preview, _ = snapshots["context-preview"]
     require("context-category" in {r["role"] for r in preview["nodes"]}, "synthetic context coverage missing")
     no_sidecar = dest / "no report requested"
@@ -488,10 +524,12 @@ def synthetic_cases(cmd, reference, dest, bridge=None):
     require(target.read_bytes() == initial and {p.name for p in no_sidecar.iterdir()} == {target.name},
             "optional report-free CLI generated a different XML or unexpected file")
     if bridge is not None:
-        # The four shipped sources have empty sidecars; this case proves
-        # that a real selected_id patch is applied and read back.
-        bridge.verify("synthetic/nonempty-initial-patch", initial, base_report)
-        require(bridge.checks[-1]["verified_selections"], "missing bridge selection regression")
+        bridge.verify("synthetic/wave2-inline-selected-id", initial, base_report)
+        # Keep a separate historical compatibility specimen for the previously
+        # emitted nonempty dropDown selection sidecar. It is not a new CLI output.
+        legacy_xml, legacy_report = reference.convert(text.encode("utf-8"))
+        bridge.verify("legacy/nonempty-selection-sidecar", legacy_xml, legacy_report)
+        require(bridge.checks[-1]["verified_selections"], "missing historical sidecar selection regression")
     print("PASS synthetic: encodings, occurrence IDs, Unicode, mnemonics, split, QAT, loss metadata, selection and no-report mode")
 
 
@@ -627,9 +665,9 @@ def main():
         negatives = rejected_cases(cmd, reference, temp / "negative")
     require(sha(exe.read_bytes()) == binary_sha, "compiled CLI changed while tests were running")
     if bridge is not None:
-        require(len(bridge.checks) == 9, f"expected 8 licensed+1 bridge validation, got {bridge.checks!r}")
+        require(len(bridge.checks) == 10, f"expected 8 licensed+2 synthetic bridge validations, got {bridge.checks!r}")
         require(sha(bridge.path.read_bytes()) == bridge.sha256, "bridge library changed during validation")
-        print("PASS companion Ribbon ABI: 8 exact compiled licensed outputs + synthetic selected_id restored")
+        print("PASS companion Ribbon ABI: 8 compiled licensed outputs, inline editor selection and legacy sidecar")
     print(json.dumps({"ok":True,"converter_sha256":binary_sha,"cli_invocations":cmd.invocations,
                       "licensed":receipts,"safe_refusal_cases":negatives,
                       "bridge":None if bridge is None else dict(sha256=bridge.sha256,checks=bridge.checks)},

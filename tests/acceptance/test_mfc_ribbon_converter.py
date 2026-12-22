@@ -14,7 +14,8 @@ from unittest import mock
 import sys
 import xml.etree.ElementTree as ET
 
-from ribbon_wave1_reference import verify_delta, verify_licensed_summary
+from ribbon_wave1_reference import verify_licensed_summary
+from ribbon_wave2_reference import verify_delta
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent / "reference"))
@@ -206,7 +207,7 @@ class ConverterTests(unittest.TestCase):
         self.assertEqual(r["source_sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(pr["ribbonx_sha256"], hashlib.sha256(preview).hexdigest())
 
-    def test_shipped_conversions_match_frozen_reference_outside_wave_1_types(self):
+    def test_shipped_conversions_match_frozen_reference_outside_declared_wave_deltas(self):
         for name in BASES:
             with self.subTest(name=name):
                 raw = sample(name).read_bytes()
@@ -215,8 +216,8 @@ class ConverterTests(unittest.TestCase):
                 report = json.loads(sample(name).with_suffix(".json").read_bytes())
                 self.assertEqual(report["source_sha256"], hashlib.sha256(raw).hexdigest())
                 self.assertEqual(report["ribbonx_sha256"], hashlib.sha256(actual).hexdigest())
-                coverage = verify_delta(raw, actual, report, legacy, legacy_report, context=name)
-                verify_licensed_summary(name, coverage)
+                coverage = verify_delta(raw, actual, report, legacy, legacy_report, context=name, licensed=name)
+                verify_licensed_summary(name, coverage["wave1"])
 
     @unittest.skipUnless(os.environ.get("RUNE_BRIDGE_LIB_PATH"), "set RUNE_BRIDGE_LIB_PATH to test the installed native ABI")
     def test_real_sources_import_into_paired_bridge_and_patches_roundtrip(self):
