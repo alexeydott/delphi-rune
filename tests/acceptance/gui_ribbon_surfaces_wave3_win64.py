@@ -149,6 +149,41 @@ def hidden(g,kinds,name):
     ng.await_observed(f"actual {name} no longer visible",lambda: not shown(g,kinds,name),5)
 
 
+def pointer_preview(g,row,ident,**expected):
+    # WM_MOUSEMOVE exercises the owned Win32 hover handler. The real cursor is
+    # not moved onto this inactive desktop, so Rune may cancel before a later
+    # key. Only the separate keyboard arm may claim an active draft at Escape.
+    at=g.mark()
+    hover(g,row)
+    preview=single_event(g,at,ident,"ribbon_preview",phase="preview",**expected)
+    leave=g.mark()
+    if not any(r["phase"]=="cancel" for r in events(g.path,at,ident,"ribbon_preview")):
+        w,h=g.d.logical_size()
+        g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(*g.d.physical(w-22,h-45)))
+    cancelled=single_event(g,at,ident,"ribbon_preview",phase="cancel",revision=preview["revision"])
+    require([r["phase"] for r in events(g.path,at,ident,"ribbon_preview")]==["preview","cancel"],
+            "one posted in/out cycle did not publish exactly one preview and one terminal cancel")
+    g.quiet(at)
+    return dict(preview=preview,cancel=cancelled,cancel_seen_before_explicit_leave=leave>at+1)
+
+
+def active_preview_then_escape(g,ident,kind,name,**expected):
+    at=g.mark()
+    g.d.key(VK_DOWN)
+    preview=single_event(g,at,ident,"ribbon_preview",phase="preview",**expected)
+    time.sleep(.4)  # an intentionally held draft, not a simultaneous close
+    require(events(g.path,at,ident,"ribbon_preview")==[preview],
+            "keyboard draft did not stay alive until Escape")
+    close=g.mark()
+    g.d.key(VK_ESCAPE)
+    cancel=single_event(g,close,ident,"ribbon_preview",phase="cancel",revision=preview["revision"])
+    g.quiet(close)
+    hidden(g,kind,name)
+    require(events(g.path,at,ident,"ribbon_preview")==[preview,cancel]
+            and g.d.process.poll() is None,"Cancel must be unique before cleanup")
+    return [preview,cancel]
+
+
 def colors(g,rec):
     at=g.mark()
     g.click(g.control(BUTTON,"Apply current: Accent paint"))
@@ -165,16 +200,11 @@ def colors(g,rec):
     require(not shown(g,GRID_CELL,"Hidden amber"),"hidden swatch appeared in the live pane")
     poppy=scoped(g,GRID_CELL,"Poppy",GRID,"Accent paint")
     ng.await_observed("real red swatch paint",lambda: tile_ink(g,poppy,(226,32,50))>=16,5)
-    hover(g,poppy)
-    peek=single_event(g,at,"paint","ribbon_preview",phase="preview",item_id="c_poppy",
-                      color="#E22032",snapshot_color="#112233",revision=applied["revision"])
-    g.quiet(at)
-    rest=g.mark()
-    g.d.key(VK_ESCAPE)
-    rec["preview"]=[peek,single_event(g,rest,"paint","ribbon_preview",phase="cancel",
-                                      snapshot_color="#112233",revision=applied["revision"])]
-    g.quiet(rest)
-    hidden(g,GRID,"Accent paint")
+    rec["posted_pointer_action"]=pointer_preview(g,poppy,"paint",item_id="c_poppy",
+                                                color="#E22032",snapshot_color="#112233",
+                                                revision=applied["revision"])
+    rec["held_keyboard_escape"]=active_preview_then_escape(g,"paint",GRID,"Accent paint",
+        item_id="c_ocean",color="#204DBE",snapshot_color="#112233",revision=applied["revision"])
 
     def choose(label):
         g.click(g.control(BUTTON,"Options for Accent paint"))
@@ -190,6 +220,14 @@ def colors(g,rec):
     rec["other_request"]=single_event(g,choose("Custom ink"),"paint","ribbon_action",phase="request",
                                       action="other_color",color=None,snapshot_color="#0D173B",
                                       revision=rec["automatic"]["revision"])
+    g.click(g.control(BUTTON,"Options for Accent paint"))
+    g.control(GRID,"Accent paint")
+    at=g.mark()
+    g.d.key(VK_ESCAPE)
+    hidden(g,GRID,"Accent paint")
+    require(not events(g.path,at,"paint","ribbon_preview"),"no active draft must not emit a phantom Cancel")
+    g.quiet(at)
+    rec["escape_without_active_preview_is_silent"]=True
 
 
 def gallery(g,rec):
@@ -220,18 +258,28 @@ def gallery(g,rec):
     g.d.resize(340,500)
     w,_=g.d.logical_size()
     g.d.stable_frame((0,90,w-2,156),"02-real-narrow-after-gallery-commit")
-    if not shown(g,BUTTON,"Templates"):
-        g.click(g.control(BUTTON,"Format"))
-        g.click(g.control(("MenuItem",),"Templates"))
-    else:
-        g.click(g.control(BUTTON,"Templates"))
+    require(not shown(g,BUTTON,"Templates"),"340 DIP did not collapse the Format group")
+    g.click(g.control(BUTTON,"Format"))
+    g.click(g.control(("MenuItem",),"Templates"))
     g.control(GRID,"Templates")
     g.capture("03-real-narrow-gallery-grid")
     nosave=g.mark()
     g.d.key(VK_ESCAPE)
     g.quiet(nosave)
     hidden(g,GRID,"Templates")
-    rec["narrow_real_grid"]=True
+    # There are two popup levels. Dismiss only the child and restore the
+    # parent's row; consuming the entire stack on Escape loses user focus.
+    returned=g.control(("MenuItem",),"Templates")
+    require(returned["enabled"] and returned["focusable"],"parent collection row was not restored")
+    g.capture("04-one-escape-leaves-parent-menu")
+    parent_mark=g.mark()
+    g.d.key(VK_ESCAPE)
+    hidden(g,("MenuItem",),"Templates")
+    g.control(BUTTON,"Format")
+    g.quiet(parent_mark)
+    require(not events(g.path,parent_mark,"preview","ribbon_preview"),
+            "closing parent after child cancel emitted a duplicate preview event")
+    rec["narrow_real_grid_and_two_escape_levels"]=True
 
 
 def undo(g,rec):
@@ -247,14 +295,10 @@ def undo(g,rec):
     require(not scoped(g,ITEM,"Unavailable boundary",LIST,"Undo history")["enabled"] and
             not scoped(g,ITEM,"Must not cross boundary",LIST,"Undo history")["enabled"],
             "a stale or disabled prefix can skip the unavailable boundary")
-    hover(g,second)
-    preview=single_event(g,at,"undo","ribbon_preview",phase="preview",undo_ids=["undo_a","undo_b"],
-                         count=2,revision=one["revision"])
-    unroll=g.mark()
-    g.d.key(VK_ESCAPE)
-    canceled=single_event(g,unroll,"undo","ribbon_preview",phase="cancel",revision=one["revision"])
-    g.quiet(unroll)
-    hidden(g,LIST,"Undo history")
+    observed_pointer=pointer_preview(g,second,"undo",undo_ids=["undo_a","undo_b"],
+                                     count=2,revision=one["revision"])
+    canceled=active_preview_then_escape(g,"undo",LIST,"Undo history",undo_ids=["undo_a","undo_b"],
+                                        count=2,revision=one["revision"])
     g.click(g.control(BUTTON,"Options for Undo history"))
     scoped(g,ITEM,"Second",LIST,"Undo history")
     do=g.mark()
@@ -268,8 +312,8 @@ def undo(g,rec):
     scoped(g,ITEM,"Newest",LIST,"Undo history")
     scoped(g,ITEM,"Second",LIST,"Undo history")  # owner history did not auto-delete its first two entries
     g.d.key(VK_ESCAPE)
-    rec.update(primary=one,preview=preview,cancel=canceled,keyboard_preview=keyboard,
-               keyboard_commit=done,owner_history_retained=True)
+    rec.update(primary=one,posted_pointer_action=observed_pointer,held_keyboard_escape=canceled,
+               keyboard_preview=keyboard,keyboard_commit=done,owner_history_retained=True)
 
 
 def qat(g,rec):
