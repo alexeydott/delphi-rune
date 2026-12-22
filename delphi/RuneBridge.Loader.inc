@@ -52,6 +52,9 @@ var
   BridgeApi: TBridgeProcs;
 
 {$IF DEFINED(FPC) AND DEFINED(LINUX)}
+// glibc >= 2.34 supplies dl* from libc; older glibc still needs libdl.
+// A plain FPC console program need not link libc for any other reason.
+{$linklib c}
 // Resolve relocations now, so a failed dependency cannot terminate a later ABI call.
 // On Linux RTLD_LOCAL is zero; do not make a bridge's symbols global.
 const

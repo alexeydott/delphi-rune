@@ -134,6 +134,11 @@ successful import/patch. The native document enforces aggregate asset budgets.
 Build the supplied `.dproj` on Win64 or compile the same `.dpr` with
 `fpc -Mdelphiunicode -Fudelphi` on Linux x86-64; pass an absolute
 `RUNE_BRIDGE_LIB_PATH` and an explicit path to `RibbonSurfaceConsumer.xml`.
+A single-threaded FPC client on GNU/Linux x86-64 needs no application-wide linker
+flag or wide-string manager to load the library and round-trip Ribbon Unicode.
+The lazy loader links the OS dynamic-loader symbols (libdl on older glibc, libc
+on glibc 2.34+). This is not a musl compatibility claim. Applications creating
+Pascal threads should still initialize their thread manager as usual.
 For instance, from the checkout run the built executable with
 `tests/acceptance/RibbonSurfaceConsumer.xml`. `--routes-only` deliberately tests
 Pascal decoding and compatibility only; it is **not** evidence a GUI interaction
