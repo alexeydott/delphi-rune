@@ -266,6 +266,20 @@ impl RibbonControl {
         )
     }
 
+    /// Every selectable Combo option is also a legal editor value. Hidden or
+    /// disabled rows may carry an unselectable label until the owner enables
+    /// them; never truncate labels, manufacture a selection, or alter a Font
+    /// Combo's shared inventory to satisfy just one field's limit.
+    pub(super) fn check_combo_options(&self) -> Result<(), Code> {
+        if self.kind == RibbonKind::ComboBox {
+            let max = self.max_length.ok_or(INVALID_SCHEMA)?;
+            for item in self.items.iter().filter(|i| i.visible && i.enabled) {
+                one_line(&item.label, max)?;
+            }
+        }
+        Ok(())
+    }
+
     fn check_text_type(&self) -> Result<(), Code> {
         if !self.kind.is_text_editor() {
             return Ok(());

@@ -367,3 +367,119 @@ fn editor_rejection_on_hidden_ancestors_or_inactive_tab_and_document_text_budget
         "rebalancing an atomic final tuple is legal"
     );
 }
+
+#[test]
+fn public_combo_options_always_fit_the_final_field_without_truncating_or_partial_patch() {
+    for editable in ["true", "false"] {
+        let doc = |body: &str, attrs: &str| {
+            xml(&format!("<editBox id='E' text='before'/><comboBox id='C' editable='{editable}' maxLength='3' {attrs}>{body}</comboBox>"))
+        };
+        let ok = "<item id='k' label='ok'/>";
+        let long = "<item id='x' label='four'/>";
+        for selection in ["", "selectedId='k'"] {
+            assert_eq!(
+                RibbonModel::parse(&doc(&format!("{ok}{long}"), selection)).unwrap_err(),
+                OUT_OF_RANGE
+            );
+        }
+        let line = "<item id='x' label='a&#x2028;b'/>";
+        assert_eq!(
+            RibbonModel::parse(&doc(line, "")).unwrap_err(),
+            INVALID_SCHEMA
+        );
+
+        // These are 2 Unicode scalars, not their seven UTF-8 bytes.
+        let two = "<item id='u' label='&#x1F642;&#x4E00;'/>";
+        let m = RibbonModel::parse(&doc(
+            &format!("{ok}{two}<item id='h' label='long' visible='false'/><item id='d' label='longer' enabled='false'/>"),
+            "selectedId='k'"
+        )).unwrap();
+        let initial = serde_json::to_value(&m).unwrap();
+        assert_eq!(initial["controls"]["C"]["selected_index"], 0);
+        // All invalid updates follow a genuine change to another field. The
+        // old selected ID, labels, list, text and revision remain unchanged.
+        for (fields, code) in [
+            (
+                json!({"items":[{"id":"k","label":"ok"},{"id":"h","label":"long"}]}),
+                OUT_OF_RANGE,
+            ),
+            (
+                json!({"items":[{"id":"k","label":"ok"},{"id":"d","label":"longer","visible":true,"enabled":true}]}),
+                OUT_OF_RANGE,
+            ),
+            (
+                json!({"items":[{"id":"k","label":"way too long"}]}),
+                OUT_OF_RANGE,
+            ),
+            (
+                json!({"items":[{"id":"k","label":"ok"},{"id":"x","label":"a\u{2029}b"}]}),
+                INVALID_SCHEMA,
+            ),
+            (json!({"max_length":1,"selected_id":null}), OUT_OF_RANGE),
+        ] {
+            let mut fields = fields;
+            fields["id"] = json!("C");
+            assert_eq!(
+                patch(&m, json!([{"id":"E","text":"changed"},fields])).unwrap_err(),
+                code
+            );
+            assert_eq!(serde_json::to_value(&m).unwrap(), initial);
+        }
+        let unbound = patch(&m, json!([{"id":"C","selected_id":null}])).unwrap();
+        assert_eq!(
+            patch(
+                &unbound,
+                json!([{"id":"C","items":[{"id":"x","label":"four"}]}])
+            )
+            .unwrap_err(),
+            OUT_OF_RANGE
+        );
+        let valid = patch(
+            &m,
+            json!([{"id":"C","max_length":4,
+            "items":[{"id":"h","label":"long"},{"id":"k","label":"ok"}],"selected_id":"h"}]),
+        )
+        .unwrap();
+        assert_eq!(valid.controls["C"].text.as_deref(), Some("long"));
+        assert_eq!(valid.controls["C"].selected_index, Some(0));
+        let hidden = patch(
+            &valid,
+            json!([{"id":"C","max_length":2,"items":[
+                {"id":"h","label":"long","enabled":false},{"id":"k","label":"ok"}
+            ]}]),
+        )
+        .unwrap();
+        assert_eq!(hidden.controls["C"].selected_index, None);
+        assert_eq!(hidden.controls["C"].text.as_deref(), Some(""));
+        assert_eq!(hidden.controls["C"].items[0].label, "long");
+        let (choice, _) = m
+            .editor_commit("C", RibbonEdit::SelectItem("u".into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            choice.controls["C"].text.as_deref(),
+            Some("\u{1F642}\u{4E00}")
+        );
+    }
+
+    // One Font Combo's max_length does not trim any shared names; it does
+    // constrain both a manual commit and the field's own current value.
+    let m = model(
+        "<fontComboBox id='small' maxLength='2'/><fontComboBox id='normal' text='Private Local'/>",
+    );
+    assert_eq!(
+        m.fonts.lookup("private local"),
+        Some(("Private Local", "private"))
+    );
+    assert_eq!(
+        m.validate_edit("small", &RibbonEdit::Text("private local".into())),
+        Err(OUT_OF_RANGE)
+    );
+    assert_eq!(
+        patch(&m, json!([{"id":"normal","max_length":2}])).unwrap_err(),
+        OUT_OF_RANGE
+    );
+    let z = patch(&m, json!([{"id":"normal","max_length":2,"text":""}])).unwrap();
+    assert_eq!(z.controls["normal"].text.as_deref(), Some(""));
+    assert!(Arc::ptr_eq(&m.font_families, &z.font_families));
+}

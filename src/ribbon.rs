@@ -458,6 +458,7 @@ impl Builder<'_> {
                     && (c.items.is_empty() || c.get_item_count.is_none()),
                 INVALID_SCHEMA,
             )?;
+            c.check_combo_options()?;
             if kind == RibbonKind::DropDown {
                 c.selected_index = c.items.iter().position(|i| i.visible && i.enabled);
             } else if let Some(key) = node.attribute("selectedId") {
@@ -555,6 +556,7 @@ impl ControlPatch {
         // text assignment, even of the same spelling, must resolve on this machine.
         let allow_missing_font = !explicit_text;
         let items_changed = self.items.is_some();
+        let recheck_combo_options = items_changed || self.max_length.is_some();
         checked(
             self.icon.is_none() || self.image_mso.is_none(),
             INVALID_SCHEMA,
@@ -653,6 +655,9 @@ impl ControlPatch {
                 checked(item.visible && item.enabled, OUT_OF_RANGE)?;
             }
             c.selected_index = index;
+        }
+        if recheck_combo_options {
+            c.check_combo_options()?;
         }
         c.finish_editor_patch(fonts, was_bound, selection_specified, explicit_text, items_changed, allow_missing_font)
     }
