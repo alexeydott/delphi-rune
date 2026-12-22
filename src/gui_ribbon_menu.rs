@@ -85,6 +85,14 @@ impl Gate {
         pop.prefix.clear();
         true
     }
+    pub(super) fn disarm_keytips(&self, local: &mut Local) -> bool {
+        let Some(pop) = local.popup.as_mut().filter(|p| self.at(p) && p.keytips) else {
+            return false;
+        };
+        pop.keytips = false;
+        pop.prefix.clear();
+        true
+    }
     fn dismiss(&self, local: &mut Local) -> bool {
         if !local.popup.as_ref().is_some_and(|p| self.at(p)) {
             return false;
@@ -425,6 +433,33 @@ pub(super) fn trigger(
             );
         }
     }
+    // The Kit will auto-focus its first row even for a keyboard-opened group.
+    // A real pointer gesture, in contrast, explicitly hands control to the
+    // target. A passive observer inside this modal sees the original down
+    // without replacing the Kit's own outside-press handling, hit area or focus.
+    if let Some(g) = gate.as_ref().filter(|_| {
+        before.is_some_and(|pop| {
+            pop.keytips
+                && p.m
+                    .controls
+                    .get(pop.path.last().unwrap_or(&pop.id))
+                    .is_some_and(|c| contains_editor(p.m, c))
+        })
+    }) {
+        if let Some(surface) = layers[at..].last_mut() {
+            let g = g.clone();
+            let observer = el()
+                .absolute(0., 0.)
+                .size(0., 0.)
+                .a11y_hidden()
+                .on_any_press(move |s: &mut WindowState, _, _, tx: &mut Tx| {
+                    if g.disarm_keytips(&mut s.ribbon_ui) {
+                        tx.set_keyboard_cues(false);
+                    }
+                });
+            *surface = std::mem::replace(surface, el()).child(observer);
+        }
+    }
     // Build the parent menu before appending editable Combo/Font layers. They
     // are sibling portals in Rune: reversing the order lets the outer modal
     // shield eat clicks intended for the inner list.
@@ -564,17 +599,27 @@ fn mixed_tab(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mu
 }
 fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if edit_widgets::has_composition(s) {
+        if gate.disarm_keytips(&mut s.ribbon_ui) {
+            tx.set_keyboard_cues(false);
+        }
         return false;
     }
-    if mixed_tab(s, o, gate, ev, tx) {
-        return true;
-    }
-    if edit_widgets::is_editor_focus(s, tx) {
-        return false;
+    if ev.key == Key::Tab {
+        if gate.disarm_keytips(&mut s.ribbon_ui) {
+            tx.set_keyboard_cues(false);
+        }
+        if mixed_tab(s, o, gate, ev, tx) {
+            return true;
+        }
     }
     let Some(pop) = s.ribbon_ui.popup.as_ref().filter(|p| gate.at(p)) else {
         return false;
     };
+    // Default Kit focus is not user adoption. Honor the explicitly armed
+    // group KeyTip before a genuine field owns subsequent typing.
+    if !pop.keytips && edit_widgets::is_editor_focus(s, tx) {
+        return false;
+    }
     let container = pop.path.last().unwrap_or(&pop.id);
     let Some(doc) = o.doc(s).filter(|m| m.revision == o.revision) else {
         return false;
@@ -605,6 +650,15 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
         s.ribbon_ui.popup.as_mut().unwrap().prefix.pop();
         return true;
     }
+    // A Menu can lend focus to its first text row before the user adopts it.
+    // Backspace edits a pending KeyTip prefix above; at the empty prefix it
+    // must not erase the editor, and Delete must not reach it either.
+    if explicit
+        && matches!(ev.key, Key::Backspace | Key::Delete)
+        && edit_widgets::is_editor_focus(s, tx)
+    {
+        return true;
+    }
     let matched = if explicit {
         resolve(&h, &pop.prefix, ev)
     } else if let Key::Text(letter) = &ev.key {
@@ -620,9 +674,8 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
             let chosen = &h[i];
             let id = chosen.id.clone();
             if chosen.route == Route::Focus {
-                if let Some(p) = s.ribbon_ui.popup.as_mut() {
-                    p.keytips = false;
-                    p.prefix.clear();
+                if gate.disarm_keytips(&mut s.ribbon_ui) {
+                    tx.set_keyboard_cues(false);
                 }
                 let key = o.key("command", &id);
                 tx.focus(key.clone(), true);
@@ -656,6 +709,12 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 if let Some(p) = s.ribbon_ui.popup.as_mut() {
                     p.prefix.clear();
                 }
+                // A mistyped mnemonic in an explicitly armed level must not
+                // dirty its automatically focused first text field.
+                return explicit
+                    && !ev.mods.alt
+                    && !tx.key_modifier_state().alt_graph()
+                    && matches!(&ev.key, Key::Text(k) if k.chars().count() == 1 && k.chars().all(char::is_alphanumeric));
             }
             false
         }

@@ -18,7 +18,10 @@ const DOCUMENT: &str = r#"<customUI><ribbon><tabs><tab id="home" label="Home" ke
 </group></tab></tabs></ribbon></customUI>"#;
 
 fn put(rt: &mut rune::Runtime<WindowState>, host: &RuneHost) -> Owner {
-    let model = Model::parse(DOCUMENT).unwrap();
+    put_xml(rt, host, DOCUMENT)
+}
+fn put_xml(rt: &mut rune::Runtime<WindowState>, host: &RuneHost, xml: &str) -> Owner {
+    let model = Model::parse(xml).unwrap();
     host.change(move |st| st.install_ribbon("MainRibbon", model))
         .unwrap();
     frames(rt);
@@ -68,6 +71,146 @@ fn collapsed_real_editor_keeps_sibling_mnemonic_letters_for_click_and_keytip_foc
             assert_eq!(events.borrow()[0].1["id"], "e");
         });
     }
+}
+#[test]
+fn first_editor_does_not_swallow_armed_popup_keytips_or_lose_normal_typing() {
+    // When the real Menu mounts, its first focusable row is auto-focused.
+    // KeyTip input must still work even when that row is itself a TextEdit.
+    let xml = DOCUMENT.replace(
+        r#"<button id="save" label="Save" keytip="S" onAction="Save"/>"#,
+        "",
+    );
+    for (letter, id) in [("e", "e"), ("u", "one")] {
+        test_app(86., |rt, host, _, events| {
+            let o = put_xml(rt, host, &xml);
+            key(rt, Key::Function(10));
+            key(rt, Key::Text("h".into()));
+            key(rt, Key::Text("g".into()));
+            assert!(rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+            events.borrow_mut().clear();
+            key(rt, Key::Text("z".into())); // no such tip: never leak into the first field
+            assert!(rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+            key(rt, Key::Text(letter.into()));
+            assert_eq!(
+                rt.presented_focus_key(),
+                Some(o.key("command", id).as_str())
+            );
+            assert!(!rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+            assert!(events.borrow().is_empty());
+            // After adopting the field the very same key is ordinary text,
+            // not a second invocation and not a character from the earlier tip.
+            key(rt, Key::Text("e".into()));
+            key(rt, Key::Enter);
+            assert_eq!(events.borrow().len(), 1);
+            let d = o.doc(&rt.state).unwrap();
+            assert_eq!(events.borrow()[0].1["id"], id);
+            assert_eq!(d.controls[id].text.as_deref(), Some("e"));
+            if id != "e" {
+                assert_eq!(d.controls["e"].text.as_deref(), Some(""));
+            }
+        });
+    }
+}
+#[test]
+fn first_editor_pointer_or_tab_adopts_plain_typing_in_armed_group() {
+    let xml = DOCUMENT.replace(
+        r#"<button id="save" label="Save" keytip="S" onAction="Save"/>"#,
+        "",
+    );
+    for pointer in [true, false] {
+        test_app(86., |rt, host, _, events| {
+            let o = put_xml(rt, host, &xml);
+            key(rt, Key::Function(10));
+            key(rt, Key::Text("h".into()));
+            key(rt, Key::Text("g".into()));
+            events.borrow_mut().clear();
+            let id = if pointer {
+                // In particular a click on the already auto-focused control
+                // is a handoff without any FocusChanged event.
+                click(rt, &o.key("command", "e"));
+                "e"
+            } else {
+                key(rt, Key::Tab);
+                "one"
+            };
+            assert_eq!(
+                rt.presented_focus_key(),
+                Some(o.key("command", id).as_str())
+            );
+            assert!(!rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+            key(rt, Key::Text("n".into())); // would otherwise focus the SpinBox
+            assert!(events.borrow().is_empty());
+            key(rt, Key::Enter);
+            assert_eq!(events.borrow().len(), 1);
+            assert_eq!(events.borrow()[0].1["id"], id);
+            assert_eq!(
+                o.doc(&rt.state).unwrap().controls[id].text.as_deref(),
+                Some("n")
+            );
+        });
+    }
+}
+#[test]
+fn armed_empty_keytip_prefix_does_not_erase_first_editor_but_adopted_backspace_works() {
+    let xml = DOCUMENT
+        .replace(
+            r#"<button id="save" label="Save" keytip="S" onAction="Save"/>"#,
+            "",
+        )
+        .replace(
+            r#"id="e" label="Name" text="""#,
+            r#"id="e" label="Name" text="keep""#,
+        );
+    test_app(86., |rt, host, _, events| {
+        let o = put_xml(rt, host, &xml);
+        key(rt, Key::Function(10));
+        key(rt, Key::Text("h".into()));
+        key(rt, Key::Text("g".into()));
+        assert!(rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+        events.borrow_mut().clear();
+        // Cover both possible positions of the initial caret/selection.
+        key(rt, Key::Backspace);
+        key(rt, Key::Delete);
+        assert!(rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+        key(rt, Key::Text("e".into()));
+        assert!(!rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+        key(rt, Key::End);
+        key(rt, Key::Backspace);
+        key(rt, Key::Enter);
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(
+            o.doc(&rt.state).unwrap().controls["e"].text.as_deref(),
+            Some("kee")
+        );
+    });
+}
+#[test]
+fn first_editor_direct_ime_commit_adopts_the_field_without_a_keydown() {
+    let xml = DOCUMENT.replace(
+        r#"<button id="save" label="Save" keytip="S" onAction="Save"/>"#,
+        "",
+    );
+    test_app(86., |rt, host, _, events| {
+        let o = put_xml(rt, host, &xml);
+        key(rt, Key::Function(10));
+        key(rt, Key::Text("h".into()));
+        key(rt, Key::Text("g".into()));
+        assert!(rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+        events.borrow_mut().clear();
+        // OS text services can commit directly, with no preceding KeyEvent.
+        rt.ime(rune::Ime::Commit("\u{1f4a1}".into()));
+        frames(rt);
+        assert!(!rt.state.ribbon_ui.popup.as_ref().unwrap().keytips);
+        key(rt, Key::Text("n".into()));
+        assert!(events.borrow().is_empty());
+        key(rt, Key::Enter);
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(events.borrow()[0].1["id"], "e");
+        assert_eq!(
+            o.doc(&rt.state).unwrap().controls["e"].text.as_deref(),
+            Some("\u{1f4a1}n")
+        );
+    });
 }
 #[test]
 fn collapsed_ime_composition_owns_return_and_escape_and_enforces_one_unicode_scalar() {
