@@ -30,15 +30,32 @@ type
     OnAction, GetLabel, GetVisible, GetEnabled, GetPressed, GetItemCount, GetItemLabel,
       GetSelectedItemIndex: string;
   end;
+  /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
+  TRuneRibbonIconKind = (rikNone, rikFont, rikSvg);
+  /// <summary>An exact font glyph/ligature or self-contained SVG text. No filenames or URLs are resolved through the markup.</summary>
+  TRuneRibbonIcon = record
+    Kind: TRuneRibbonIconKind;
+    FontFamily, GlyphText, SvgText: string;
+    /// <summary>Describe a glyph or ligature from an explicitly registered private or installed family. The renderer does not substitute a fallback face.</summary>
+    class function Font(const Family, Glyph: string): TRuneRibbonIcon; static;
+    /// <summary>Describe an inline, self-contained vector icon validated by the native SVG reader.</summary>
+    class function Svg(const Markup: string): TRuneRibbonIcon; static;
+  end;
+  /// <summary>Ribbon layout size of a button, toggle, menu or split button. Normal is the default.</summary>
+  TRuneRibbonSize = (rrsNormal, rrsSmall, rrsLarge);
   /// <summary>Copy of one ribbon control and its static metadata and current resolved state.</summary>
   TRuneRibbonControl = record
     Id, Parent, Kind, LabelText, Tag, Keytip, ImageMso, Size: string;
+    /// <summary>Resolved custom source, or rikNone when a built-in symbol or no icon is assigned.</summary>
+    Icon: TRuneRibbonIcon;
     Visible, Enabled, Pressed: Boolean;
     /// <summary>Zero-based index or -1 for no selection.</summary>
     SelectedIndex: Integer;
     Items: TRuneRibbonItems;
     Children: TRuneRibbonIds;
     Callbacks: TRuneRibbonCallbacks;
+    /// <summary>Read the native size as a typed value; an omitted size defaults to normal.</summary>
+    function ButtonSize: TRuneRibbonSize;
   end;
   /// <summary>An owned array of control descriptions; ordered children and tabs retain their XML order.</summary>
   TRuneRibbonControls = array of TRuneRibbonControl;
@@ -61,13 +78,15 @@ type
   end;
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible,
-    rrPressed, rrItems, rrSelection);
+    rrPressed, rrItems, rrSelection, rrIcon, rrSize);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
-  /// <summary>Delta for a control. An empty SelectedId clears selection; an empty ImageMso removes the icon.</summary>
+  /// <summary>Delta for a control. Empty SelectedId clears selection. Supply rrIcon or rrImage, never both. Clearing either removes any active icon.</summary>
   TRuneRibbonDelta = record
     Fields: TRuneRibbonFields;
     LabelText, Tag, Keytip, ImageMso, SelectedId: string;
+    Icon: TRuneRibbonIcon;
+    Size: TRuneRibbonSize;
     Visible, Enabled, Pressed: Boolean;
     Items: TRuneRibbonItems;
   end;
@@ -116,6 +135,16 @@ type
     procedure SetVisible(const Id: string; Value: Boolean);
     /// <summary>Replace a toggle's checked state.</summary>
     procedure SetPressed(const Id: string; Value: Boolean);
+    /// <summary>Replace a built-in or custom icon with a glyph/ligature from an exact, registered private or installed family. A missing face/glyph fails; this method takes no path.</summary>
+    procedure SetFontIcon(const Id, Family, Glyph: string);
+    /// <summary>Replace a command icon with self-contained SVG markup. No external resources or files are resolved.</summary>
+    procedure SetSvgIcon(const Id, Markup: string); overload;
+    /// <summary>Read up to 64 KiB of inline SVG from the current position of a borrowed UTF-8 stream, optionally with a BOM. Does not rewind, close, or own the stream.</summary>
+    procedure SetSvgIcon(const Id: string; Stream: TStream); overload;
+    /// <summary>Remove any custom or built-in icon without changing the label, size or command identity.</summary>
+    procedure ClearIcon(const Id: string);
+    /// <summary>Set the size for an existing button, toggle, menu or split button without replacing its callbacks or state.</summary>
+    procedure SetSize(const Id: string; Value: TRuneRibbonSize);
     /// <summary>Set or clear a dropdown selection by stable item ID; empty clears.</summary>
     procedure SelectItem(const Id, ItemId: string);
     /// <summary>Replace a dropdown's ordered items and selection in one transaction; empty selection clears it.</summary>
@@ -143,6 +172,7 @@ uses
 
 const
   MaxXml = 1024 * 1024;
+  MaxSvg = 64 * 1024;
 
 type
   // Free Pascal 3.2 TStringBuilder.Append uses RawByteString; do not pass
@@ -235,6 +265,25 @@ begin
   Result.Id := AnId; Result.LabelText := ALabel; Result.Visible := True; Result.Enabled := True;
 end;
 
+class function TRuneRibbonIcon.Font(const Family, Glyph: string): TRuneRibbonIcon;
+begin
+  Result:=Default(TRuneRibbonIcon); Result.Kind:=rikFont;
+  Result.FontFamily:=Family; Result.GlyphText:=Glyph;
+end;
+
+class function TRuneRibbonIcon.Svg(const Markup: string): TRuneRibbonIcon;
+begin
+  Result:=Default(TRuneRibbonIcon); Result.Kind:=rikSvg; Result.SvgText:=Markup;
+end;
+
+function TRuneRibbonControl.ButtonSize: TRuneRibbonSize;
+begin
+  if (Size='normal') or (Size='') then Exit(rrsNormal);
+  if Size='small' then Exit(rrsSmall);
+  if Size='large' then Exit(rrsLarge);
+  raise ERuneProtocolError.Create('Unknown ribbon size: '+Size);
+end;
+
 function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
 var I: Integer;
 begin
@@ -280,26 +329,31 @@ begin
   ImportBytes(Encoded(Xml));
 end;
 
-procedure TRuneRibbon.LoadXml(Stream: TStream);
+function ReadBounded(Stream:TStream; const Op:string; Limit:Integer):UTF8String;
 var Bytes: UTF8String; Buf: array[0..8191] of Byte; Used, Got, Capacity: Integer;
 begin
-  if Stream = nil then Bad('load ribbon stream','Nil stream');
+  if Stream = nil then Bad(Op,'Nil stream');
   Used := 0; Capacity := 0; Bytes := '';
   repeat
     try Got := Stream.Read(Buf[0],Longint(SizeOf(Buf)))
-    except on E:EStreamError do raise ERuneRibbonError.CreateStatus('load ribbon stream',RUNE_IO_ERROR,string(E.Message)) end;
-    if (Got < 0) or (Got > SizeOf(Buf)) then Bad('load ribbon stream','Invalid read count',RUNE_IO_ERROR);
+    except on E:EStreamError do raise ERuneRibbonError.CreateStatus(Op,RUNE_IO_ERROR,string(E.Message)) end;
+    if (Got < 0) or (Got > SizeOf(Buf)) then Bad(Op,'Invalid read count',RUNE_IO_ERROR);
     if Got = 0 then Break;
-    if Used > MaxXml-Got then Bad('load ribbon stream','XML exceeds 1 MiB',RUNE_BAD_RANGE);
+    if Used > Limit-Got then Bad(Op,'Stream exceeds '+string(IntToStr(Limit))+' bytes',RUNE_BAD_RANGE);
     if Used+Got > Capacity then begin
       if Capacity=0 then Capacity:=SizeOf(Buf) else Capacity:=Capacity*2;
       if Capacity<Used+Got then Capacity:=Used+Got;
-      if Capacity>MaxXml then Capacity:=MaxXml;
+      if Capacity>Limit then Capacity:=Limit;
       SetLength(Bytes,Capacity);
     end;
     Move(Buf[0],Bytes[Used+1],Got); Inc(Used,Got);
   until False;
-  SetLength(Bytes,Used); ImportBytes(Bytes);
+  SetLength(Bytes,Used); Result:=Bytes;
+end;
+
+procedure TRuneRibbon.LoadXml(Stream: TStream);
+begin
+  ImportBytes(ReadBounded(Stream,'load ribbon stream',MaxXml));
 end;
 
 type
@@ -410,12 +464,20 @@ begin
 end;
 
 function DecodeControl(N: TNode): TRuneRibbonControl;
-var A, Item: TNode; I: Integer;
+var A, Item: TNode; I: Integer; IconKind:string;
 begin
   Result.Id := Str(N,'id'); Result.Parent := Str(N,'parent',True);
   Result.Kind := Str(N,'kind'); Result.LabelText := Str(N,'label');
   Result.Tag := Str(N,'tag',True); Result.Keytip := Str(N,'keytip',True);
   Result.ImageMso := Str(N,'image_mso',True); Result.Size := Str(N,'size',True);
+  Result.Icon:=Default(TRuneRibbonIcon); A:=Field(N,'icon');
+  if not IsNull(A) then begin
+    IconKind:=Str(A,'kind');
+    if IconKind='font' then Result.Icon:=TRuneRibbonIcon.Font(Str(A,'family'),Str(A,'glyph'))
+    else if IconKind='svg' then Result.Icon:=TRuneRibbonIcon.Svg(Str(A,'svg'))
+    else InvalidJson('icon.kind');
+    if Result.ImageMso<>'' then InvalidJson('icon and image_mso');
+  end;
   Result.Visible := Bool(N,'visible'); Result.Enabled := Bool(N,'enabled');
   Result.Pressed := Bool(N,'pressed'); Result.SelectedIndex := OptIndex(N,'selected_index');
   Result.Children := Ids(N,'children');
@@ -485,6 +547,22 @@ begin
     if rrLabel in D.Fields then Add('label',Quoted(D.LabelText));
     if rrTag in D.Fields then Add('tag',Quoted(D.Tag));
     if rrKeytip in D.Fields then Add('keytip',Quoted(D.Keytip));
+    if (rrImage in D.Fields) and (rrIcon in D.Fields) then
+      Bad('ribbon icon','Specify rrImage or rrIcon, not both');
+    if rrIcon in D.Fields then begin
+      case D.Icon.Kind of
+        rikNone: Add('icon','null');
+        rikFont: Add('icon','{"kind":"font","family":'+Quoted(D.Icon.FontFamily)+',"glyph":'+Quoted(D.Icon.GlyphText)+'}');
+        rikSvg: Add('icon','{"kind":"svg","svg":'+Quoted(D.Icon.SvgText)+'}');
+        else Bad('ribbon icon','Unknown custom source')
+      end;
+    end;
+    if rrSize in D.Fields then case D.Size of
+      rrsSmall: Add('size','"small"');
+      rrsNormal: Add('size','"normal"');
+      rrsLarge: Add('size','"large"');
+      else Bad('ribbon size','Unknown command size')
+    end;
     if rrImage in D.Fields then
       if D.ImageMso='' then Add('image_mso','null') else Add('image_mso',Quoted(D.ImageMso));
     if rrVisible in D.Fields then Add('visible',BoolText(D.Visible));
@@ -536,6 +614,33 @@ begin D.Fields:=[rrVisible]; D.Visible:=Value; ApplyOne(Id,D) end;
 procedure TRuneRibbon.SetPressed(const Id: string; Value: Boolean);
 var D: TRuneRibbonDelta;
 begin D.Fields:=[rrPressed]; D.Pressed:=Value; ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetFontIcon(const Id, Family, Glyph: string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Font(Family,Glyph); ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetSvgIcon(const Id, Markup: string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Markup); ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetSvgIcon(const Id: string; Stream:TStream);
+var U:UTF8String; S:string;
+begin
+  U:=ReadBounded(Stream,'read ribbon SVG',MaxSvg);
+  if (Length(U)>=3) and (Byte(U[1])=$EF) and (Byte(U[2])=$BB) and (Byte(U[3])=$BF) then Delete(U,1,3);
+  {$IFDEF FPC}S:=UTF8Decode(U);{$ELSE}S:=UTF8ToString(U);{$ENDIF}
+  // A lossy RTL decoder must never silently replace invalid input in the artwork.
+  if UTF8Encode(S)<>U then Bad('read ribbon SVG','Invalid UTF-8',RUNE_BAD_UTF8);
+  SetSvgIcon(Id,S);
+end;
+
+procedure TRuneRibbon.ClearIcon(const Id: string);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon]; D.Icon:=Default(TRuneRibbonIcon); ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetSize(const Id: string; Value:TRuneRibbonSize);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrSize]; D.Size:=Value; ApplyOne(Id,D) end;
 
 procedure TRuneRibbon.SelectItem(const Id, ItemId: string);
 var D: TRuneRibbonDelta;

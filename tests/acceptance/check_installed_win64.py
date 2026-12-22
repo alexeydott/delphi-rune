@@ -29,6 +29,7 @@ def main():
     cases=[
         ("atlas","RuneGuiDemo.exe","Rune FMX - Field Atlas",[],True),
         ("ribbon","RuneRibbonDemo.exe","Ribbon UI - Delphi / Rune",[],True),
+        ("ribbon-gallery","RuneRibbonGallery.exe","Ribbon Gallery - Delphi / Rune",[],True),
         ("font-rune","RuneSignsBridge.exe","Road Signs - Rune Bridge",[],True),
         ("font-fmx","RuneSignsFmx.exe","Road Signs - FMX",[],False),
         ("font-native","RuneSignsNative.exe","Road Signs - Native Rune",[],False),

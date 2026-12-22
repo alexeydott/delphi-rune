@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ledger Bench / records and validation. Original RibbonX for the Rune/Delphi gallery. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="records_home" label="Records" keytip="R" onAction="SelectPage">
+        <group id="records_record_sets" label="Working set" keytip="WS">
+          <dropDown id="records_preset" label="Record set" keytip="S" tag="records.working-set" onAction="SelectPreset" getItemCount="PresetCount" getItemLabel="PresetLabel" getSelectedItemIndex="SelectedPreset"/>
+          <splitButton id="records_verify_split" label="Check set" keytip="V" size="large">
+            <button id="records_apply" label="Check set" keytip="C" tag="check.current" onAction="ApplyPrimary"/>
+            <menu id="records_verify_menu" label="Check options" keytip="V">
+              <button id="records_check_rows" label="Changed rows" keytip="H" tag="check.changed" onAction="RunCommand"/>
+              <button id="records_check_keys" label="Keys only" keytip="K" tag="check.keys" onAction="RunCommand"/>
+              <menu id="records_maintenance" label="Desk setup" keytip="U">
+                <button id="records_reset" label="Reset desk" keytip="R" tag="session.reset" onAction="ResetSample"/>
+              </menu>
+            </menu>
+          </splitButton>
+        </group>
+        <group id="records_record_flags" label="Editing" keytip="ED">
+          <toggleButton id="records_lock" label="Lock edits" keytip="L" tag="editing.lock" onAction="SetLocked"/>
+          <toggleButton id="records_details" label="Show counts" keytip="D" tag="display.counts" pressed="true" onAction="ShowDetails"/>
+        </group>
+        <group id="records_detail_group" label="Counters" keytip="CT" getVisible="DetailsVisible">
+          <button id="records_count_rows" label="Count rows" keytip="N" tag="counts.rows" onAction="RunCommand"/>
+          <button id="records_count_flags" label="Count flags" keytip="F" tag="counts.flags" onAction="RunCommand"/>
+        </group>
+      </tab>
+      <tab id="records_query" label="Query" keytip="Q" onAction="SelectPage">
+        <group id="records_conditions" label="Conditions" keytip="CN">
+          <dropDown id="records_where" label="Field" keytip="F" tag="query.field" onAction="ChooseOption">
+            <item id="records_where_status" label="Status"/>
+            <item id="records_where_owner" label="Owner"/>
+            <item id="records_where_modified" label="Modified date"/>
+          </dropDown>
+          <menu id="records_criteria" label="Add condition" keytip="A">
+            <button id="records_exact" label="Exact value" keytip="E" tag="query.exact" onAction="RunCommand"/>
+            <button id="records_interval" label="Range" keytip="R" tag="query.range" onAction="RunCommand"/>
+            <button id="records_no_value" label="Missing value" keytip="M" tag="query.empty" onAction="RunCommand"/>
+          </menu>
+        </group>
+        <group id="records_result" label="Result set" keytip="RS">
+          <button id="records_run_query" label="Run query" keytip="R" tag="query.run" onAction="RunCommand" size="large" imageMso="Find"/>
+          <toggleButton id="records_distinct" label="Unique rows" keytip="U" tag="query.distinct" onAction="SetOption"/>
+          <button id="records_copy_query" label="Copy query" keytip="C" tag="query.copy" imageMso="Copy" onAction="RunCommand"/>
+        </group>
+      </tab>
+      <tab id="records_quality" label="Quality" keytip="Y" onAction="SelectPage">
+        <group id="records_rules" label="Rule book" keytip="RB">
+          <toggleButton id="records_unique" label="Unique keys" keytip="K" tag="rules.unique" pressed="true" onAction="SetOption"/>
+          <toggleButton id="records_references" label="Valid links" keytip="L" tag="rules.links" pressed="true" onAction="SetOption"/>
+          <dropDown id="records_severity" label="Severity" keytip="S" tag="rules.severity" onAction="ChooseOption">
+            <item id="records_severity_all" label="All levels"/>
+            <item id="records_severity_warn" label="Warning"/>
+            <item id="records_severity_error" label="Error"/>
+          </dropDown>
+        </group>
+        <group id="records_queue" label="Review queue" keytip="RQ">
+          <button id="records_next_issue" label="Next issue" keytip="N" tag="review.next" onAction="RunCommand" size="large" imageMso="Find"/>
+          <button id="records_defer" label="Defer issue" keytip="D" tag="review.defer" onAction="RunCommand"/>
+        </group>
+      </tab>
+      <tab id="records_reports" label="Reports" keytip="P" onAction="SelectPage">
+        <group id="records_rollup" label="Rollup" keytip="RU">
+          <dropDown id="records_group_by" label="Group by" keytip="G" tag="report.group" onAction="ChooseOption">
+            <item id="records_group_by_owner" label="Owner"/>
+            <item id="records_group_by_status" label="Status"/>
+            <item id="records_group_by_day" label="Day"/>
+          </dropDown>
+          <button id="records_summarize" label="Build rollup" keytip="B" tag="report.rollup" onAction="RunCommand" size="large" imageMso="TableInsert"/>
+        </group>
+        <group id="records_export" label="Presentation" keytip="PR">
+          <menu id="records_export_shape" label="Output shape" keytip="O">
+            <button id="records_flat" label="Flat rows" keytip="F" tag="output.rows" onAction="RunCommand"/>
+            <button id="records_pivot" label="Pivot table" keytip="P" tag="output.pivot" onAction="RunCommand"/>
+            <menuSeparator id="records_shape_sep"/>
+            <button id="records_sample_rows" label="Sample rows" keytip="S" tag="output.sample" onAction="RunCommand"/>
+          </menu>
+          <toggleButton id="records_include_header" label="Headers" keytip="H" tag="output.headers" pressed="true" onAction="SetOption"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

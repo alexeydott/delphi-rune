@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -123,6 +124,14 @@ def check_payload(lib, work, is_windows):
     dll.rune_bridge_load_tree.restype = C.c_int
     dll.rune_bridge_render_headless_png.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_char_p]
     dll.rune_bridge_render_headless_png.restype = C.c_int
+    # The icon gallery uses a process-private real font. Register once before
+    # any Rune renderer seals the private-font registry.
+    font_bytes = (ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf").read_bytes()
+    font_data = C.create_string_buffer(font_bytes)
+    dll.rune_bridge_register_font_v1.argtypes = [C.c_void_p, C.c_size_t, C.c_char_p]
+    dll.rune_bridge_register_font_v1.restype = C.c_int
+    if dll.rune_bridge_register_font_v1(font_data, len(font_bytes), b"RuSignsFont Hybrid") != 0:
+        raise RuntimeError("Private Ribbon icon font registration failed")
     h = dll.rune_host_create(None, None)
     if not h:
         raise RuntimeError("ABI host creation failed")
@@ -161,6 +170,27 @@ def check_payload(lib, work, is_windows):
         if dll.rune_bridge_render_headless_png(h, 300, 120, str(ribbon_preview).encode("utf-8")) != 0 or not ribbon_preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Ribbon headless smoke failed")
         print("Ribbon ABI smoke passed: XML import, owner patch, state query and PNG", flush=True)
+        # Every shipped example exercises actual XML parsing/painting on both OSes.
+        examples = sorted((ROOT / "delphi" / "demo").glob("ribbon-sample-*.xml"))
+        if len(examples) < 9:
+            raise RuntimeError("Ribbon gallery examples missing")
+        for sample in examples:
+            code = dll.rune_bridge_ribbon_load_v1(h, b"Tools", sample.read_bytes())
+            if code != 0:
+                raise RuntimeError(f"Ribbon example failed: {sample.name}, status {code}")
+            needed = C.c_uint32()
+            if dll.rune_bridge_ribbon_get_v1(h, b"Tools", None, 0, C.byref(needed)) != 0 or not 1 < needed.value < 8 * 1024 * 1024:
+                raise RuntimeError(f"Ribbon example size query failed: {sample.name}")
+            model = C.create_string_buffer(needed.value)
+            if dll.rune_bridge_ribbon_get_v1(h, b"Tools", model, len(model), C.byref(needed)) != 0:
+                raise RuntimeError(f"Ribbon example snapshot failed: {sample.name}")
+            data = json.loads(model.value)
+            if not data["tabs"] or not data["controls"]:
+                raise RuntimeError(f"Ribbon example is empty: {sample.name}")
+            png = work / (sample.stem + ".png")
+            if dll.rune_bridge_render_headless_png(h, 300, 120, str(png).encode("utf-8")) != 0 or not png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError(f"Ribbon example render failed: {sample.name}")
+            print(f"Ribbon gallery sample {sample.name}: {len(data['tabs'])} tabs, {len(data['controls'])} controls", flush=True)
     finally:
         dll.rune_host_destroy(h)
     print(f"ABI smoke passed; all {len(syms)} exports are present", flush=True)
@@ -176,7 +206,8 @@ def check_fpc(lib, work):
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
-                         ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr")):
+                         ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
+                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", ROOT / source, cwd=stage)
     preview = stage / "fpc-preview.png"
@@ -185,6 +216,7 @@ def check_fpc(lib, work):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
+    run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
 
 
 def package(out, lib, version, target, toolchain):
@@ -259,6 +291,8 @@ def main():
             run(*base, "build", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
             lib = Path(os.environ["CARGO_TARGET_DIR"]) / target / "release" / ("rune_bridge.dll" if is_windows else "librune_bridge.so")
             check_payload(lib, work, is_windows)
+            test_env = dict(os.environ, RUNE_BRIDGE_LIB_PATH=str(lib.resolve()))
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_mfc_ribbon_converter.py", cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
             package(args.out.resolve(), lib, version, target, toolchain)

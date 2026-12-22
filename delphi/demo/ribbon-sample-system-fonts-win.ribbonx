@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Optional Windows-only preview. Requires both exact installed system families. No font files included. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon><tabs>
+    <tab id="fluent" label="Segoe Fluent Icons" keytip="F">
+      <group id="fluent_file" label="File">
+        <button id="fluent_save" size="large" label="Save" imageFont="Segoe Fluent Icons" imageGlyph="&#xE74E;" onAction="ReportIcon"/>
+        <button id="fluent_open" label="Folder" imageFont="Segoe Fluent Icons" imageGlyph="&#xE8B7;" onAction="ReportIcon"/>
+        <button id="fluent_print" label="Print" imageFont="Segoe Fluent Icons" imageGlyph="&#xE749;" onAction="ReportIcon"/>
+        <button id="fluent_copy" size="small" label="Copy" imageFont="Segoe Fluent Icons" imageGlyph="&#xE8C8;" onAction="ReportIcon"/>
+      </group>
+      <group id="fluent_edit" label="Edit">
+        <button id="fluent_cut" label="Cut" imageFont="Segoe Fluent Icons" imageGlyph="&#xE8C6;" onAction="ReportIcon"/>
+        <toggleButton id="fluent_bold" size="small" label="Bold" imageFont="Segoe Fluent Icons" imageGlyph="&#xE8DD;" onAction="ReportIcon"/>
+        <toggleButton id="fluent_italic" size="small" label="Italic" imageFont="Segoe Fluent Icons" imageGlyph="&#xE8DB;" onAction="ReportIcon"/>
+      </group>
+    </tab>
+    <tab id="mdl2" label="Segoe MDL2 Assets" keytip="M">
+      <group id="mdl2_file" label="File">
+        <button id="mdl2_save" size="large" label="Save" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE74E;" onAction="ReportIcon"/>
+        <button id="mdl2_open" label="Folder" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE8B7;" onAction="ReportIcon"/>
+        <button id="mdl2_print" label="Print" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE749;" onAction="ReportIcon"/>
+        <button id="mdl2_copy" size="small" label="Copy" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE8C8;" onAction="ReportIcon"/>
+      </group>
+      <group id="mdl2_edit" label="Edit">
+        <button id="mdl2_cut" label="Cut" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE8C6;" onAction="ReportIcon"/>
+        <toggleButton id="mdl2_bold" size="small" label="Bold" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE8DD;" onAction="ReportIcon"/>
+        <toggleButton id="mdl2_italic" size="small" label="Italic" imageFont="Segoe MDL2 Assets" imageGlyph="&#xE8DB;" onAction="ReportIcon"/>
+      </group>
+    </tab>
+  </tabs></ribbon>
+</customUI>

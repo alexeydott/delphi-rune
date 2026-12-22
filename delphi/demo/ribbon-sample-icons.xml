@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Rune RibbonX gallery example. Register RuSignsFont Hybrid before importing, not in Windows' font store. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="icons_home" label="Icon Studio" keytip="I">
+        <group id="icons_signs" label="Private typeface">
+          <button id="icons_preview" label="Preview" size="large" imageFont="RuSignsFont Hybrid" imageGlyph="&#xE000;" onAction="ReportIcon" keytip="P" tag="Rail crossing · PUA E000"/>
+          <button id="icons_unbarred" label="Crossing" size="normal" imageFont="RuSignsFont Hybrid" imageGlyph="&#xE00D;" onAction="ReportIcon" keytip="C" tag="Crossing without barrier · PUA E00D"/>
+          <button id="icons_ligature" label="Ligature" size="small" imageFont="RuSignsFont Hybrid" imageGlyph="1.1" onAction="ReportIcon" keytip="L" tag="Same sign as E000, shaped from 1.1"/>
+        </group>
+        <group id="icons_vectors" label="Inline vector">
+          <button id="icons_vector" label="Vector" size="normal" imageSvg="&lt;svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'&gt;&lt;path fill='#22B8CF' d='M12 1L23 12L12 23L1 12Z'/&gt;&lt;path fill='#172433' d='M5 11H19V13H5Z'/&gt;&lt;/svg&gt;" onAction="ReportIcon" keytip="V"/>
+          <menu id="icons_menu" label="Markers" size="normal" imageMso="FileOpen" keytip="M">
+            <button id="icons_menu_svg" label="Vector marker" imageSvg="&lt;svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'&gt;&lt;path fill='#FFBE55' d='M8 1L15 14H1Z'/&gt;&lt;/svg&gt;" onAction="ReportIcon" keytip="V"/>
+            <button id="icons_menu_char" label="Font marker" imageFont="RuSignsFont Hybrid" imageGlyph="&#xE00D;" onAction="ReportIcon" keytip="F"/>
+          </menu>
+        </group>
+        <group id="icons_owner" label="Delphi actions">
+          <button id="icons_cycle" label="Change icon" imageMso="FileSave" onAction="ChangeIcon" keytip="A"/>
+          <button id="icons_clear" label="Clear icon" onAction="ClearIcon" keytip="X"/>
+        </group>
+        <group id="icons_sizes" label="Set Preview size">
+          <button id="icons_small" label="Small" size="small" onAction="SetIconSize" keytip="S"/>
+          <button id="icons_normal" label="Normal" size="normal" onAction="SetIconSize" keytip="N"/>
+          <button id="icons_large" label="Large" size="large" onAction="SetIconSize" keytip="G"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

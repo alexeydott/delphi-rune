@@ -13,13 +13,15 @@ uses
   RuneBridge, RuneRibbon, RuneErrors;
 
 const
+  MarkerSvg = '<svg xmlns=''http://www.w3.org/2000/svg'' width=''24'' height=''24'' viewBox=''0 0 24 24''>'+
+    '<path fill=''#22B8CF'' d=''M12 1L23 12L12 23L1 12Z''/></svg>';
   Tree = '{"kind":"form","name":"Document","w":920,"h":490,"fmx_layout":true,"children":['+
-    '{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":920,"h":160},'+
-    '{"kind":"label","name":"Status","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":194,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},'+
-    '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":252,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
+    '{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":920,"h":132},'+
+    '{"kind":"label","name":"Status","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":166,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},'+
+    '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":224,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
   Xml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>'+
     '<tab id="home" label="Home" keytip="H"><group id="document" label="Document">'+
-    '<button id="save" label="Save" imageMso="FileSave" keytip="S" onAction="SaveDocument" tag="document"/>'+
+    '<button id="save" label="Save" size="large" imageMso="FileSave" keytip="S" onAction="SaveDocument" tag="document"/>'+
     '<toggleButton id="editing" label="Read only" onAction="SetReadOnly" keytip="R"/>'+
     '<dropDown id="format" label="Format" onAction="PickFormat" getItemCount="FormatCount" '+
     'getItemLabel="FormatLabel" getSelectedItemIndex="FormatSelection"/>'+
@@ -29,8 +31,10 @@ const
     '<button id="back" label="Go to Home" onAction="GoHome"/>'+
     '<separator id="divider"/><toggleButton id="showextra" label="Show export" pressed="true" onAction="ShowExtra"/>'+
     '</group><group id="extras" label="Export" getVisible="ExtraVisible">'+
-    '<splitButton id="split"><button id="export" label="Export" imageMso="FileSave" onAction="Export"/>'+
-    '<menu id="variants" label="Export as"><button id="export_copy" label="Export copy" onAction="ExportCopy"/></menu></splitButton>'+
+    '<splitButton id="split" size="large"><button id="export" label="Export" imageMso="FileSave" onAction="Export"/>'+
+    '<menu id="variants" label="Export as"><button id="export_copy" label="Export copy" size="small" '+
+    'imageSvg="&lt;svg xmlns=&apos;http://www.w3.org/2000/svg&apos; width=&apos;24&apos; height=&apos;24&apos; viewBox=&apos;0 0 24 24&apos;&gt;'+
+    '&lt;path fill=&apos;#22B8CF&apos; d=&apos;M12 1L23 12L12 23L1 12Z&apos;/&gt;&lt;/svg&gt;" onAction="ExportCopy"/></menu></splitButton>'+
     '</group></tab></tabs></ribbon></customUI>';
 
 type
@@ -246,6 +250,8 @@ begin
   S:=Ribbon.ReadState;
   Require((S.ActiveTab='home') and (Length(S.Tabs)=2),'tab order or selection incorrect');
   C:=S.Control('format');
+  Require((S.Control('export_copy').Icon.Kind=rikSvg) and (S.Control('export_copy').ButtonSize=rrsSmall),
+    'XML SVG and small size missing');
   Require((ResolveCount=1) and (C.SelectedIndex=1) and (Length(C.Items)=3),'getter refresh or selection missing');
   Require((C.Callbacks.OnAction='PickFormat') and (C.Callbacks.GetItemLabel='FormatLabel'),'callback metadata lost');
   Ribbon.OnResolve:=UnsubscribeDuringRefresh;
@@ -265,6 +271,30 @@ begin
   C:=Ribbon.ReadControl('save'); Require((C.Tag=Name) and (C.Keytip='K') and (C.ImageMso='FileOpen'),'command metadata not updated');
   Delta.Fields:=[rrImage]; Delta.ImageMso:=''; Ribbon.Update('save',Delta);
   Require(Ribbon.ReadControl('save').ImageMso='','typed icon removal failed');
+  Ribbon.SetSvgIcon('save',MarkerSvg); Ribbon.SetSize('save',rrsNormal);
+  C:=Ribbon.ReadControl('save'); Require((C.Icon.Kind=rikSvg) and (C.Icon.SvgText<>'') and (C.ButtonSize=rrsNormal),
+    'SVG string and normal size missing');
+  // Verify a borrowed, short-read stream (including BOM) on the same setter.
+  U:=UTF8Encode(MarkerSvg); SetLength(Prefix,3);
+  Prefix[1]:=AnsiChar($EF); Prefix[2]:=AnsiChar($BB); Prefix[3]:=AnsiChar($BF);
+  Pipe:=TReadOnlyPipe.Create(Prefix+U);
+  try Ribbon.SetSvgIcon('save',Pipe) finally Pipe.Free end;
+  S:=Ribbon.ReadState;
+  SetLength(U,1); U[1]:=AnsiChar($FF); Pipe:=TReadOnlyPipe.Create(U);
+  try Failed:=False; try Ribbon.SetSvgIcon('save',Pipe) except on E:ERuneRibbonError do Failed:=True end;
+    Require(Failed and (Ribbon.ReadState.Revision=S.Revision),'Malformed UTF-8 SVG changed state')
+  finally Pipe.Free end;
+  Failed:=False; try Ribbon.SetSvgIcon('save','not SVG') except on E:ERuneRibbonError do Failed:=True end;
+  Require(Failed and (Ribbon.ReadState.Revision=S.Revision),'Invalid SVG changed state');
+  Failed:=False; try Ribbon.SetSize('home',rrsSmall) except on E:ERuneRibbonError do Failed:=True end;
+  Require(Failed and (Ribbon.ReadState.Revision=S.Revision),'Structural size incorrectly accepted');
+  Delta:=Default(TRuneRibbonDelta); Delta.Fields:=[rrImage,rrIcon]; Delta.ImageMso:='FileOpen'; Delta.Icon:=TRuneRibbonIcon.Svg(MarkerSvg);
+  Failed:=False; try Ribbon.Update('save',Delta) except on E:ERuneRibbonError do Failed:=True end;
+  Require(Failed and (Ribbon.ReadState.Revision=S.Revision),'Accepted conflicting icon sources');
+  Delta.Fields:=[rrImage,rrSize]; Delta.Size:=rrsLarge; Ribbon.Update('save',Delta);
+  C:=Ribbon.ReadControl('save'); Require((C.ImageMso='FileOpen') and (C.Icon.Kind=rikNone) and (C.ButtonSize=rrsLarge),
+    'Built-in did not replace SVG'); Ribbon.ClearIcon('save'); C:=Ribbon.ReadControl('save');
+  Require((C.ImageMso='') and (C.Icon.Kind=rikNone),'Built-in icon not cleared');
   Ribbon.SetPressed('editing',True); Require(Ribbon.ReadControl('editing').Pressed,'toggle not patched');
   Ribbon.SetEnabled('save',False); Require(not Ribbon.ReadControl('save').Enabled,'disable failed');
   Ribbon.SetVisible('more',False); Require(not Ribbon.ReadControl('more').Visible,'visibility failed');

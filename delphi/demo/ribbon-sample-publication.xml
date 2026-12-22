@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folio Desk / document publishing. Original RibbonX for the Rune/Delphi gallery. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="publication_home" label="Manuscript" keytip="M" onAction="SelectPage">
+        <group id="publication_proof" label="Proof desk" keytip="PD">
+          <splitButton id="publication_proof_split" label="Build proof" keytip="V" size="large">
+            <button id="publication_apply" label="Build proof" keytip="B" tag="proof.current" imageMso="FileSave" onAction="ApplyPrimary"/>
+            <menu id="publication_proof_menu" label="Proof variants" keytip="V">
+              <button id="publication_page_proof" label="Current spread" keytip="C" tag="proof.spread" onAction="RunCommand"/>
+              <button id="publication_chapter_proof" label="Chapter only" keytip="H" tag="proof.chapter" onAction="RunCommand"/>
+              <menuSeparator id="publication_proof_separator"/>
+              <menu id="publication_draft_tools" label="Draft tools" keytip="D">
+                <button id="publication_reset" label="Reset proof desk" keytip="R" tag="session.reset" onAction="ResetSample"/>
+              </menu>
+            </menu>
+          </splitButton>
+          <dropDown id="publication_preset" label="Proof preset" keytip="P" tag="proof.audience" onAction="SelectPreset" getItemCount="PresetCount" getItemLabel="PresetLabel" getSelectedItemIndex="SelectedPreset"/>
+        </group>
+        <group id="publication_manuscript_tools" label="Revision" keytip="RV">
+          <toggleButton id="publication_lock" label="Lock revision" keytip="L" tag="revision.lock" onAction="SetLocked"/>
+          <toggleButton id="publication_details" label="Show marks" keytip="M" tag="revision.marks" pressed="true" onAction="ShowDetails"/>
+        </group>
+        <group id="publication_detail_group" label="Markup" keytip="MK" getVisible="DetailsVisible">
+          <button id="publication_insert_note" label="Margin note" keytip="N" tag="markup.note" onAction="RunCommand"/>
+          <toggleButton id="publication_show_breaks" label="Show breaks" keytip="K" tag="markup.breaks" onAction="SetOption"/>
+        </group>
+      </tab>
+      <tab id="publication_compose" label="Compose" keytip="C" onAction="SelectPage">
+        <group id="publication_paragraph" label="Paragraph" keytip="PA">
+          <dropDown id="publication_style" label="Style" keytip="S" tag="paragraph.style" onAction="ChooseOption">
+            <item id="publication_style_body" label="Body"/>
+            <item id="publication_style_lead" label="Lead"/>
+            <item id="publication_style_quote" label="Pull quote"/>
+            <item id="publication_style_aside" label="Aside"/>
+          </dropDown>
+          <button id="publication_para_break" label="Section break" keytip="K" tag="paragraph.break" onAction="RunCommand"/>
+        </group>
+        <group id="publication_emphasis" label="Emphasis" keytip="EM">
+          <toggleButton id="publication_strong" label="Strong" keytip="B" tag="emphasis.strong" imageMso="Bold" onAction="SetOption" size="large"/>
+          <toggleButton id="publication_small_caps" label="Small caps" keytip="C" tag="emphasis.caps" onAction="SetOption"/>
+          <separator id="publication_emphasis_separator"/>
+          <button id="publication_clear_style" label="Clear style" keytip="X" tag="emphasis.clear" onAction="RunCommand"/>
+        </group>
+      </tab>
+      <tab id="publication_place" label="Insert" keytip="I" onAction="SelectPage">
+        <group id="publication_figures" label="Illustrations" keytip="IL">
+          <menu id="publication_add_figure" label="New figure" keytip="F">
+            <button id="publication_figure_full" label="Full width" keytip="W" tag="figure.full" onAction="RunCommand"/>
+            <button id="publication_figure_margin" label="In margin" keytip="M" tag="figure.margin" onAction="RunCommand"/>
+          </menu>
+          <button id="publication_caption" label="Add caption" keytip="C" tag="figure.caption" onAction="RunCommand" size="large" imageMso="PictureInsertFromFile"/>
+        </group>
+        <group id="publication_references" label="References" keytip="RF">
+          <button id="publication_note_mark" label="Footnote" keytip="N" tag="reference.footnote" onAction="RunCommand"/>
+          <dropDown id="publication_ref_kind" label="Link type" keytip="L" tag="reference.type" onAction="ChooseOption">
+            <item id="publication_ref_kind_heading" label="Heading"/>
+            <item id="publication_ref_kind_page" label="Page"/>
+            <item id="publication_ref_kind_figure" label="Figure"/>
+          </dropDown>
+        </group>
+      </tab>
+      <tab id="publication_review" label="Review" keytip="R" onAction="SelectPage">
+        <group id="publication_queries" label="Queries" keytip="QU">
+          <button id="publication_next_query" label="Next query" keytip="N" tag="review.next" onAction="RunCommand" size="large" imageMso="Find"/>
+          <button id="publication_resolve" label="Resolve query" keytip="R" tag="review.resolve" onAction="RunCommand"/>
+          <toggleButton id="publication_open_only" label="Open only" keytip="O" tag="review.open" pressed="true" onAction="SetOption"/>
+        </group>
+        <group id="publication_delivery" label="Proof delivery" keytip="DL">
+          <menu id="publication_delivery_menu" label="Check proof" keytip="C">
+            <button id="publication_overflow_text" label="Find overflow" keytip="F" tag="delivery.overflow" onAction="RunCommand"/>
+            <button id="publication_orphan_lines" label="Orphan lines" keytip="L" tag="delivery.orphans" onAction="RunCommand"/>
+            <button id="publication_unused_assets" label="Unused assets" keytip="U" tag="delivery.assets" onAction="RunCommand"/>
+          </menu>
+          <button id="publication_release_sheet" label="Make checklist" keytip="K" tag="delivery.checklist" onAction="RunCommand"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

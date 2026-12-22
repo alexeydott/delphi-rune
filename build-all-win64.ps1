@@ -14,13 +14,20 @@ try {
     & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-ru-signs-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
+    $sampleOut=Join-Path $stage 'ribbon-samples'
+    [void][IO.Directory]::CreateDirectory($sampleOut)
+    Get-ChildItem -LiteralPath (Join-Path $root 'delphi\demo') -File -Filter 'ribbon-sample-*' | Copy-Item -Destination $sampleOut
     $priorRibbonLib=$env:RUNE_BRIDGE_LIB_PATH
     try {
         $env:RUNE_BRIDGE_LIB_PATH=Join-Path $stage 'rune_bridge.dll'
         $ribbonTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($ribbonTest.ExitCode -ne 0){throw "Ribbon Delphi selftest failed: $($ribbonTest.ExitCode)"}
+        $galleryTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonGallery.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
+        if($galleryTest.ExitCode -ne 0){throw "Ribbon gallery selftest failed: $($galleryTest.ExitCode)"}
     } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorRibbonLib }
     & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot -OutputDir (Join-Path $stage 'docs')
+    Copy-Item -LiteralPath (Join-Path $root 'docs\RIBBON-UI.md') -Destination (Join-Path $stage 'docs\RIBBON-UI.md') -Force
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md') -Force
     & (Join-Path $root 'install-win64-package.ps1') -Stage $stage
     $completed=$true

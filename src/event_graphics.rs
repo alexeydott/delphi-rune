@@ -151,7 +151,7 @@ pub(crate) fn prepare(n: &mut UiNode, remaining: &mut u64) -> Result<(), Code> {
     }
     Ok(())
 }
-fn decode_svg(xml: &str, logical: f32, remaining: u64) -> Result<crate::image::Raster, Code> {
+pub(crate) fn decode_svg(xml: &str, logical: f32, remaining: u64) -> Result<crate::image::Raster, Code> {
     if xml.is_empty() || xml.contains('\0') {
         return Err(INVALID_SCHEMA);
     }

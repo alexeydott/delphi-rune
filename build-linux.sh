@@ -78,6 +78,14 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-ribbon-demo "$root/delphi/demo/RuneRibbonDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-demo" --selftest
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$root/delphi/demo" --selftest
+mkdir -p -- "$out/ribbon-samples" "$out/ru-signs-font"
+install -m 644 -- "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" "$out/ru-signs-font/RuSignsFont-Regular.ttf"
+for sample in "$root"/delphi/demo/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done
+install -m 755 -- "$stage/rune-ribbon-gallery" "$out/rune-ribbon-gallery.pending"
+mv -f -- "$out/rune-ribbon-gallery.pending" "$out/rune-ribbon-gallery"
 install -m 755 -- "$stage/rune-ribbon-demo" "$out/rune-ribbon-demo.pending"
 mv -f -- "$out/rune-ribbon-demo.pending" "$out/rune-ribbon-demo"
 install -m 755 -- "$stage/librune_bridge.so" "$out/librune_bridge.so.pending"
@@ -85,7 +93,8 @@ install -m 755 -- "$stage/rune-fpc-demo" "$out/rune-fpc-demo.pending"
 mv -f -- "$out/librune_bridge.so.pending" "$out/librune_bridge.so"
 mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
 install -m 644 -- "$preview" "$out/fpc-preview.png"
-mkdir -p -- "$out/licenses"
+mkdir -p -- "$out/licenses" "$out/docs"
+install -m 644 -- "$root/docs/RIBBON-UI.md" "$out/docs/RIBBON-UI.md"
 install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$root/licenses/roxmltree-MIT.txt" "$root/licenses/roxmltree-APACHE-2.0.txt" "$out/licenses"
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

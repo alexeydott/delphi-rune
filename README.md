@@ -7,7 +7,7 @@ Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
 
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
-For Office Ribbon XML import and bidirectional Delphi control, see [Ribbon UI](docs/RIBBON-UI.md).
+For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`).
 
 ## Bridge version and Windows distribution
 

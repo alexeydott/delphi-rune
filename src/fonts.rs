@@ -9,6 +9,7 @@ const MAX_SUM: usize = 64 * 1024 * 1024;
 const MAX_FACES: usize = 32;
 struct Face {
     names: Vec<String>,
+    canonical: String,
     data: Arc<[u8]>,
 }
 struct Registry {
@@ -107,7 +108,8 @@ pub(super) unsafe fn register(p: *const u8, len: usize, expected: &str) -> Resul
     {
         return Err(STALE);
     }
-    if rune::Family::try_intern(expected).is_none() {
+    let canonical = returned.iter().find(|n| norm(n) == expected_key).cloned().ok_or(INVALID_SCHEMA)?;
+    if rune::Family::try_intern(&canonical).is_none() {
         return Err(OUT_OF_RANGE);
     }
     // Even a caller registering unrelated faces concurrently outside the bridge cannot
@@ -116,6 +118,86 @@ pub(super) unsafe fn register(p: *const u8, len: usize, expected: &str) -> Resul
     if !arrived.iter().any(|v| norm(v) == expected_key) {
         return Err(INVALID_SCHEMA);
     }
-    reg.faces.push(Face { names, data: b });
+    reg.faces.push(Face { names, canonical, data: b });
     Ok(())
+}
+
+/// Per-transaction font verifier. No shaper, OS-font source, or retained layout
+/// is kept in a snapshot. A private registration is matched by its exact bytes;
+/// an explicitly named installed family is matched by its actual shaped OpenType
+/// family, not by whatever fallback Rune could draw. No font files are copied,
+/// installed or downloaded by Ribbon. One Unicode scalar or working ligature.
+#[derive(Default)]
+pub(crate) struct IconFonts {
+    private: Option<rune::text::TextSystem>,
+    system: Option<rune::text::TextSystem>,
+    loaded_private: std::collections::BTreeSet<String>,
+    loaded_system: std::collections::BTreeSet<String>,
+    verified: std::collections::BTreeMap<(String, String), (String, rune::Family)>,
+}
+impl IconFonts {
+    pub(crate) fn resolve(&mut self, family: &str, glyph: &str) -> Result<(String, rune::Family), Code> {
+        if !valid_family(family) || glyph.is_empty() || glyph.len() > 96
+            || glyph.chars().count() > 24 || glyph.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(INVALID_SCHEMA);
+        }
+        let key = norm(family);
+        if reserved(&key) {return Err(INVALID_SCHEMA);}
+        let cache_key = (key.clone(), glyph.to_string());
+        if let Some(ok) = self.verified.get(&cache_key) {return Ok(ok.clone());}
+        let private = {
+            let registry = FONTS.lock().map_err(|_| crate::HOST_ERROR)?;
+            registry.faces.iter().find(|f| f.names.contains(&key)).map(|f| (f.canonical.clone(), f.data.clone()))
+        };
+        let (canonical, private_bytes, probe) = if let Some((canonical, bytes)) = private {
+            let probe = self.private.get_or_insert_with(|| rune::text::TextSystem::with_config(
+                rune::text::FontConfig::new().system_fonts(false)
+            ));
+            if self.loaded_private.insert(canonical.clone()) && probe.add_font_bytes(bytes.clone()).is_empty() {
+                return Err(INVALID_SCHEMA);
+            }
+            (canonical, Some(bytes), probe)
+        } else {
+            if !rune::text::system_fonts_enabled() {return Err(INVALID_SCHEMA);}
+            // installed_families is the cached native enumeration (DirectWrite
+            // on Windows, fontconfig on Linux). Never treat user input as a path.
+            let name=rune::text::installed_families().iter().find(|f|norm(f.name())==key).ok_or(INVALID_SCHEMA)?.name();
+            if !self.loaded_system.contains(name) && self.loaded_system.len() >= MAX_FACES {return Err(OUT_OF_RANGE);}
+            self.loaded_system.insert(name.to_string());
+            let probe=self.system.get_or_insert_with(||rune::text::TextSystem::with_config(
+                rune::text::FontConfig::new().system_fonts(true)
+            ));
+            (name.to_owned(), None, probe)
+        };
+        let face = rune::Family::try_intern(&canonical).ok_or(OUT_OF_RANGE)?;
+        let style = rune::TextStyle::new(24., 400.).family(face).features("'liga' 1");
+        let layout = probe.layout_rich(glyph, &[], style, 1., None);
+        let mut count = 0;
+        for line in layout.lines() {
+            for run in line.glyph_runs() {
+                let font = run.run().font();
+                // Rune's FontBlob::from_arc_slice preserves our Arc's allocation.
+                // Pointer + length comparison is constant-time even for large fonts.
+                if let Some(bytes) = &private_bytes {
+                    if font.index != 0 || !std::ptr::eq::<[u8]>(font.blob.as_ref(), bytes.as_ref()) {
+                        return Err(INVALID_SCHEMA);
+                    }
+                }
+                for g in run.glyphs() {
+                    count += 1;
+                    if g.id == 0 || count > 1 {return Err(INVALID_SCHEMA);}
+                }
+            }
+        }
+        if count != 1 {return Err(INVALID_SCHEMA);}
+        if private_bytes.is_none() {
+            // With exactly one visible glyph, this is its OpenType family from
+            // the shaped face blob, not a catalog lookup of the requested name.
+            let actual=rune::text::resolved_family_of(&rune::text::TextLayout::Single(layout)).ok_or(INVALID_SCHEMA)?;
+            if norm(&actual)!=key {return Err(INVALID_SCHEMA);}
+        }
+        let out=(canonical,face);
+        self.verified.insert(cache_key,out.clone());
+        Ok(out)
+    }
 }

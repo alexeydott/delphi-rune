@@ -1,0 +1,31 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{F82C49E2-F436-471D-BC7F-4319F624AD81}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>None</FrameworkType>
+    <MainSource>RuneRibbonGallery.dpr</MainSource>
+    <ProjectName>RuneRibbonGallery</ProjectName>
+    <AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\build\win64</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\target\demo-mcp\RuneRibbonGallery\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>..\..\target\demo-mcp\RuneRibbonGallery\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+    <DCC_Optimize>true</DCC_Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="..\RuneRibbon.pas" />
+    <DCCReference Include="..\RuneBridge.pas" />
+    <DCCReference Include="..\RuneErrors.pas" />
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

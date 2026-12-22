@@ -133,12 +133,12 @@ function Write-RuneWin64Manifest([string]$Out) {
     foreach($name in @('rune_bridge.dll','RuneGuiDemo.exe','RuneHeadlessDemo.exe',
         'RuneRenderStress.exe','RuneRenderStressRust.exe','RuneCompareFmx.exe',
         'RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe',
+        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe',
         'headless_preview.png','fmx_preview.png','Inter-Regular.ttf','README.md')){
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Leaf){$items+=Get-Item -LiteralPath $path}
     }
-    foreach($name in @('atlas-samples','ru-signs-font','docs','licenses')){
+    foreach($name in @('atlas-samples','ru-signs-font','ribbon-samples','docs','licenses')){
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Container){
             $items+=Get-ChildItem -LiteralPath $path -File -Recurse

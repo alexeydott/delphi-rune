@@ -7,13 +7,13 @@ use std::ffi::{c_char, c_void, CStr};
 
 const XML: &str = r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>
 <tab id="home" label="Home" keytip="H"><group id="format" label="Format" keytip="G">
-<button id="save" label="Save" imageMso="FileSave" keytip="S" onAction="Save"/>
+<button id="save" label="Save" size="large" imageMso="FileSave" keytip="S" onAction="Save"/>
 <toggleButton id="bold" label="Bold" keytip="B" onAction="Toggle"/>
 <dropDown id="color" label="Color" keytip="C" onAction="Choose"><item id="red" label="Red"/><item id="green" label="Green"/></dropDown>
 <splitButton id="split" keytip="M"><button id="paste" label="Paste" onAction="Paste"/><menu id="pasteAs" label="Paste as"><menu id="nested" label="Nested" keytip="NX"><button id="plain" label="Plain text" keytip="TX" onAction="PastePlain"/></menu></menu></splitButton>
-</group></tab><tab id="view" label="View" keytip="V"><group id="other" label="View"><button id="zoom" label="Zoom"/></group></tab>
+</group></tab><tab id="view" label="View" keytip="V"><group id="other" label="View"><button id="zoom" label="Zoom"/><splitButton id="largeSplit" keytip="E" size="large"><button id="bigPrint" label="Print preview" imageMso="FilePrintPreview"/><menu id="bigOptions" label="Print options"><button id="selectedPrint" label="Selection only"/></menu></splitButton></group></tab>
 </tabs></ribbon></customUI>"#;
-type Events = RefCell<Vec<(String, Value)>>;
+pub(super) type Events = RefCell<Vec<(String, Value)>>;
 extern "C" fn record(
     user: *mut c_void,
     _id: *const c_char,
@@ -28,7 +28,7 @@ extern "C" fn record(
         ));
     }
 }
-fn frames(rt: &mut rune::Runtime<WindowState>) {
+pub(super) fn frames(rt: &mut rune::Runtime<WindowState>) {
     for _ in 0..4 {
         rt.frame(0.016);
     }
@@ -58,14 +58,14 @@ fn click(rt: &mut rune::Runtime<WindowState>, key: &str) {
     rt.pointer_up(x, y);
     frames(rt);
 }
-fn key(rt: &mut rune::Runtime<WindowState>, key: Key) {
+pub(super) fn key(rt: &mut rune::Runtime<WindowState>, key: Key) {
     rt.key(KeyEvent {
         key,
         mods: Default::default(),
     });
     frames(rt);
 }
-fn test_app(
+pub(super) fn test_app(
     w: f32,
     test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Owner, &Events),
 ) {
@@ -73,8 +73,8 @@ fn test_app(
     let mut events = Events::default();
     let host = RuneHost::start(Some(record), (&mut events as *mut Events).cast()).unwrap();
     let mut tree:UiNode=serde_json::from_value(json!({"name":"Root","kind":"form","w":700,"h":400,"fmx_layout":true,"children":[
-        {"name":"Area","kind":"layout","x":11,"y":14,"w":w,"h":104,"anchors":{"right":true},"children":[{"name":"MainRibbon","kind":"ribbon","x":3,"y":4,"w":w-4.,"h":100,"anchors":{"right":true}}]},
-        {"name":"Body","kind":"edit","x":11,"y":145,"w":190,"h":38,"text":"Existing page"}
+        {"name":"Area","kind":"layout","x":11,"y":14,"w":w,"h":140,"anchors":{"right":true,"bottom":true},"children":[{"name":"MainRibbon","kind":"ribbon","x":3,"y":4,"w":w-4.,"h":132,"anchors":{"right":true,"bottom":true}}]},
+        {"name":"Body","kind":"edit","x":11,"y":179,"w":190,"h":38,"text":"Existing page"}
     ]})).unwrap();
     tree.prepare(&mut Default::default()).unwrap();
     let m = Model::parse(XML).unwrap();
@@ -111,7 +111,7 @@ fn actual_input_commits_toggle_dropdown_split_and_nested_action_and_preserves_pa
         let choice = o.key("choice", "5:colorgreen");
         let p = rect(rt, &choice);
         assert!(
-            p[1] + p[3] > 118.,
+            p[1] + p[3] > 150.,
             "portal must escape mounted ribbon bounding box {p:?}"
         );
         click(rt, &choice);
@@ -357,7 +357,7 @@ fn native_preview_paints_current_ribbon_and_leaves_existing_page_pixels_unchange
             if px >= x - 1. && px <= x + w + 1. && py >= y - 1. && py <= y + h + 1. {
                 inside += 1
             }
-            if py >= 135. {
+            if py >= 158. {
                 outside += 1
             }
         }
@@ -366,5 +366,327 @@ fn native_preview_paints_current_ribbon_and_leaves_existing_page_pixels_unchange
             "button patch must change its actual rendered pixels, got {inside}"
         );
         assert_eq!(outside, 0, "preview changed outside the mounted ribbon");
+    });
+}
+
+#[test]
+fn actual_tree_stacks_normal_controls_keeps_flat_tabs_and_splits_distinct_hit_regions() {
+    test_app(675., |rt, _, o, events| {
+        let [_, _, _, th] = rect(rt, &o.key("tab", "home"));
+        let [save_x, save_y, save_w, save_h] = rect(rt, &o.key("command", "save"));
+        let [bold_x, bold_y, _, bold_h] = rect(rt, &o.key("command", "bold"));
+        let [color_x, color_y, _, color_h] = rect(rt, &o.key("command", "color"));
+        let [paste_x, paste_y, paste_w, paste_h] = rect(rt, &o.key("command", "paste"));
+        let [arrow_x, arrow_y, arrow_w, arrow_h] = rect(rt, &o.key("command", "pasteAs"));
+        let [_, cap_y, _, cap_h] = rect(rt, &o.key("caption", "format"));
+        assert!((24. ..=29.).contains(&th), "tab is too tall: {th}");
+        assert!((70. ..=80.).contains(&save_h) && (24. ..=26.).contains(&bold_h));
+        assert!(save_x + save_w <= bold_x && save_y == bold_y);
+        assert_eq!(bold_x, color_x);
+        assert_eq!(color_x, paste_x);
+        assert!(bold_y + bold_h <= color_y && color_y + color_h <= paste_y);
+        assert!(
+            paste_x + paste_w <= arrow_x
+                && paste_y == arrow_y
+                && arrow_w >= 22.
+                && paste_h == arrow_h
+        );
+        assert!(cap_y >= paste_y + paste_h && cap_h >= 15.);
+        click(rt, &o.key("tab", "view"));
+        let before = events.borrow().len();
+        let [px, py, pw, ph] = rect(rt, &o.key("command", "bigPrint"));
+        let [ax, ay, aw, ah] = rect(rt, &o.key("command", "bigOptions"));
+        assert_eq!((px, pw), (ax, aw));
+        assert!(py + ph <= ay && ph >= 44. && ah >= 20.);
+        click(rt, &o.key("command", "bigOptions"));
+        assert_eq!(events.borrow().len(), before);
+        click(rt, &o.key("entry", "selectedPrint"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "selectedPrint");
+        click(rt, &o.key("command", "bigPrint"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "bigPrint");
+    });
+}
+
+#[test]
+fn dropdown_retains_accessible_name_and_help_with_full_selected_value() {
+    test_app(675., |rt, host, o, _| {
+        host.change(|s|s.patch_ribbon("MainRibbon",r#"{"controls":[{"id":"color","items":[{"id":"x","label":"A deliberately long selection beginning with persistent metadata"}],"selected_id":"x"}]}"#).map(|_|())).unwrap();
+        frames(rt);
+        let k = o.key("command", "color");
+        let e = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(&k))
+            .unwrap();
+        assert_eq!(e.label.as_deref(), Some("Color"));
+        assert_eq!(
+            e.help.as_deref(),
+            Some("Color: A deliberately long selection beginning with persistent metadata")
+        );
+    });
+}
+
+#[test]
+fn hidden_split_primary_yields_a_named_menu_and_preserves_choice_callbacks() {
+    test_app(675., |rt, host, o, events| {
+        click(rt, &o.key("tab", "view"));
+        let (_, _, w, h) = {
+            let [x, y, w, h] = rect(rt, &o.key("large-symbol", "bigPrint"));
+            (x, y, w, h)
+        };
+        assert_eq!(
+            (w, h),
+            (32., 32.),
+            "a tall split primary has room for a standard 32-DIP symbol"
+        );
+        host.change(|s| {
+            s.patch_ribbon(
+                "MainRibbon",
+                r#"{"controls":[{"id":"bigPrint","visible":false}]}"#,
+            )
+            .map(|_| ())
+        })
+        .unwrap();
+        frames(rt);
+        let k = o.key("command", "bigOptions");
+        let [x, y, w, h] = rect(rt, &k);
+        assert!(rt
+            .elements()
+            .iter()
+            .all(|e| e.exiting || e.key.as_deref() != Some(&o.key("command", "bigPrint"))));
+        assert!(
+            rt.elements().iter().any(|e| !e.exiting
+                && e.text.as_deref() == Some("Print options")
+                && e.rect[0] >= x
+                && e.rect[1] >= y
+                && e.rect[0] + e.rect[2] <= x + w + 0.1
+                && e.rect[1] + e.rect[3] <= y + h + 0.1),
+            "a lone menu must visibly paint its own label"
+        );
+        click(rt, &k);
+        click(rt, &o.key("entry", "selectedPrint"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "selectedPrint");
+        host.change(|s| {
+            s.patch_ribbon(
+                "MainRibbon",
+                r#"{"controls":[{"id":"bigOptions","visible":false}]}"#,
+            )
+            .map(|_| ())
+        })
+        .unwrap();
+        frames(rt);
+        assert!(
+            rt.elements().iter().all(|e| e.exiting
+                || (e.key.as_deref() != Some(&k)
+                    && e.key.as_deref() != Some(&o.key("split", "largeSplit")))),
+            "no ghost split when both halves are hidden"
+        );
+    });
+}
+
+#[test]
+fn breakpoints_reclaim_available_space_and_unknown_symbols_never_hide_names() {
+    let commands = (0..6)
+        .map(|i| format!(r#"<button id="b{i}" label="Command {i}" imageMso="Unmapped{i}"/>"#))
+        .collect::<String>();
+    let doc=Model::parse(&format!(r#"<customUI><ribbon><tabs><tab id="t"><group id="g" label="Symbols">{commands}</group><group id="g2" label="Flags"><toggleButton id="b7" label="Show inspection readout"/><toggleButton id="b8" label="Lock chosen regions"/></group><group id="g3" label="Working area"><splitButton id="p" size="large"><button id="b9" label="Place sheet" imageMso="FileOpen"/><menu id="m"><button id="z"/></menu></splitButton></group></tab></tabs></ribbon></customUI>"#)).unwrap();
+    let deck = Deck::from_body(104.);
+    let tab = &doc.controls["t"];
+    pack(&doc, &doc.controls["g"], Tier::Icons, deck, |s| {
+        assert_ne!(
+            s.face,
+            Face::Icon,
+            "unrecognized symbol suppresses the distinguishing label"
+        )
+    });
+    for w in [118., 240., 360., 420., 480., 520., 700.] {
+        let a = layout(&doc, tab, w, deck);
+        let b = layout(&doc, tab, w, deck);
+        assert_eq!(
+            a, b,
+            "same width must yield identical tiers without UI history"
+        );
+        let sum = extent(&a);
+        if sum > w {
+            continue;
+        }
+        for (g, t, span) in a {
+            for better in [Tier::Full, Tier::Compact, Tier::Icons] {
+                if better == t {
+                    break;
+                }
+                assert!(
+                    sum + pack(&doc, g, better, deck, |_| {}) - span > w - 0.01,
+                    "{w} DIP leaves spare width for restoring {} to {better:?} from {t:?}",
+                    g.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn microscopic_hosts_have_no_ghost_focus_commands_or_late_menus() {
+    test_app(675., |rt, _, o, events| {
+        // Both the parent and its ribbon are anchored on all sides. Adjust the test
+        // viewport to produce an exact physical mount size (or a zero-size ancestor).
+        let resize = |rt: &mut rune::Runtime<WindowState>, w: f32, h: f32| {
+            rt.set_viewport((w + 29., h + 268.), 1.);
+            frames(rt);
+        };
+        for (w, h, has_tabs) in [
+            (0., 0., false),
+            (2., 3., false),
+            (580., 28., true),
+            (79., 30., true),
+        ] {
+            resize(rt, w, h);
+            let tab_key = o.key("tab", "home");
+            let group_key = o.key("command", "format");
+            let nodes = rt.elements();
+            assert_eq!(
+                nodes
+                    .iter()
+                    .any(|e| !e.exiting && e.key.as_deref() == Some(&tab_key)),
+                has_tabs,
+                "{w}×{h}"
+            );
+            assert!(
+                !nodes
+                    .iter()
+                    .any(|e| !e.exiting && e.key.as_deref() == Some(&group_key)),
+                "ghost group at {w}×{h}"
+            );
+            let n = events.borrow().len();
+            key(rt, Key::Function(10));
+            if !has_tabs {
+                assert!(rt.state.ribbon_ui.tips.is_none(), "zero area swallowed F10");
+            } else {
+                key(rt, Key::Text("h".into()));
+                key(rt, Key::Text("g".into()));
+                assert!(rt.state.ribbon_ui.popup.is_none());
+                assert!(!rt
+                    .state
+                    .ribbon_ui
+                    .tips
+                    .as_ref()
+                    .is_some_and(|t| t.scope == Scope::Commands));
+                key(rt, Key::Escape);
+            }
+            assert!(events.borrow()[n..]
+                .iter()
+                .all(|(k, _)| k != "ribbon_action"));
+            resize(rt, 671., 132.);
+            assert!(
+                rt.state.ribbon_ui.popup.is_none(),
+                "no old popup after restore"
+            );
+            assert!(rt
+                .elements()
+                .iter()
+                .all(|e| e.exiting || e.key.as_deref() != Some(&o.key("entry", "bold"))));
+        }
+        click(rt, &o.key("command", "color"));
+        assert!(rt.state.ribbon_ui.popup.is_some());
+        resize(rt, 90., 28.);
+        assert!(
+            rt.state.ribbon_ui.popup.is_none(),
+            "active popup retired when body unmounted"
+        );
+        resize(rt, 671., 132.);
+        assert!(rt.state.ribbon_ui.popup.is_none());
+    });
+}
+
+#[test]
+fn overflowing_header_reserves_the_whole_real_scrollbar_strip() {
+    test_app(89., |rt, _, o, _| {
+        let [_, y, _, h] = rect(rt, &o.key("tab", "home"));
+        let tracks = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.key.as_deref() == Some("scroll-bar"))
+            .collect::<Vec<_>>();
+        let top = tracks
+            .iter()
+            .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+            .unwrap();
+        assert!(
+            y + h <= top.rect[1] + 0.01,
+            "selected underline or usable tab overlaps the active scroll track: {y}+{h} vs {:?}",
+            top.rect
+        );
+        assert!(top.rect[3] >= 16.);
+        let tx = top.rect[0] + top.rect[2] * 0.55;
+        let ty = top.rect[1] + top.rect[3] * 0.5;
+        rt.pointer_move(tx, ty);
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        frames(rt);
+        assert!(rt.state.ribbon_ui.popup.is_none());
+        assert_eq!(
+            o.doc(&rt.state).unwrap().active_tab.as_deref(),
+            Some("home")
+        );
+    });
+}
+
+// The production CPU painter must render the cached SVG at the actual small,
+// normal and large sizes. Merely checking a source enum would miss a blank image.
+#[test]
+fn svg_buttons_paint_three_faces_and_owner_clear_restores_text() {
+    test_app(675., |rt, host, o, _| {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#ff3366"/></svg>"##;
+        let icon = json!({"kind":"svg","svg": svg});
+        let patch = json!({"controls":[
+            {"id":"bold","size":"small","icon":icon},
+            {"id":"color","icon":icon},
+            {"id":"save","size":"large","icon":icon}
+        ]})
+        .to_string();
+        host.change(move |s| s.patch_ribbon("MainRibbon", &patch).map(|_| ()))
+            .unwrap();
+        rt.update_if(|s, _| s.refresh());
+        frames(rt);
+        let pixels = super::super::preview_widgets(&rt.state.snapshot.tree, 700, 400).unwrap();
+        for (face, id, expected) in [
+            ("small-symbol", "bold", 16.),
+            ("normal-symbol", "color", 16.),
+            ("large-symbol", "save", 32.),
+        ] {
+            let [x, y, w, h] = rect(rt, &o.key(face, id));
+            assert_eq!(
+                (w, h),
+                (expected, expected),
+                "{face} {id} hit the wrong visual size"
+            );
+            let (cx, cy) = ((x + w / 2.).round() as usize, (y + h / 2.).round() as usize);
+            let area =
+                (cy - 2..cy + 2).flat_map(|py| (cx - 2..cx + 2).map(move |px| (py * 700 + px) * 4));
+            assert!(
+                area.into_iter().all(|i| pixels[i] > 245
+                    && (45..60).contains(&pixels[i + 1])
+                    && (95..110).contains(&pixels[i + 2])),
+                "{face} {id} not painted from SVG at {cx},{cy}; center={:?}",
+                &pixels[(cy * 700 + cx) * 4..(cy * 700 + cx) * 4 + 4]
+            );
+        }
+        host.change(|s| {
+            s.patch_ribbon("MainRibbon", r#"{"controls":[{"id":"bold","icon":null}]}"#)
+                .map(|_| ())
+        })
+        .unwrap();
+        rt.update_if(|s, _| s.refresh());
+        frames(rt);
+        let [x, y, w, h] = rect(rt, &o.key("command", "bold"));
+        assert!(
+            rt.elements().iter().any(|e| !e.exiting
+                && e.text.as_deref() == Some("Bold")
+                && e.rect[0] >= x
+                && e.rect[0] + e.rect[2] <= x + w + 0.1
+                && e.rect[1] >= y
+                && e.rect[1] + e.rect[3] <= y + h + 0.1),
+            "cleared small image must not leave an anonymous empty hitbox"
+        );
     });
 }

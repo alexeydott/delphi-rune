@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microlight / image inspection. Original RibbonX for the Rune/Delphi gallery. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="inspection_home" label="Frame" keytip="F" onAction="SelectPage">
+        <group id="inspection_capture" label="Capture" keytip="CA">
+          <splitButton id="inspection_capture_split" label="Sample area" keytip="V" size="large">
+            <button id="inspection_apply" label="Sample area" keytip="A" tag="sampling.active-region" imageMso="PictureInsertFromFile" onAction="ApplyPrimary"/>
+            <menu id="inspection_capture_menu" label="Sampling options" keytip="V">
+              <button id="inspection_sample_stack" label="Sample stack" keytip="S" tag="sampling.stack" onAction="RunCommand"/>
+              <menu id="inspection_maintenance" label="Session tools" keytip="T">
+                <button id="inspection_reset" label="Reset session" keytip="R" tag="session.reset" onAction="ResetSample"/>
+              </menu>
+            </menu>
+          </splitButton>
+          <dropDown id="inspection_preset" label="Target area" keytip="P" tag="sampling.target" onAction="SelectPreset" getItemCount="PresetCount" getItemLabel="PresetLabel" getSelectedItemIndex="SelectedPreset"/>
+        </group>
+        <group id="inspection_regions" label="Regions" keytip="RG">
+          <toggleButton id="inspection_lock" label="Lock regions" keytip="L" tag="regions.lock" onAction="SetLocked"/>
+          <toggleButton id="inspection_details" label="Show readout" keytip="D" tag="display.readout" pressed="true" onAction="ShowDetails"/>
+        </group>
+        <group id="inspection_detail_group" label="Readout" keytip="RO" getVisible="DetailsVisible">
+          <button id="inspection_read_probe" label="Probe center" keytip="C" tag="readout.center" onAction="RunCommand"/>
+          <dropDown id="inspection_channel" label="Channel" keytip="H" tag="readout.channel" onAction="ChooseOption">
+            <item id="inspection_channel_luma" label="Luminance"/>
+            <item id="inspection_channel_red" label="Red"/>
+            <item id="inspection_channel_green" label="Green"/>
+            <item id="inspection_channel_blue" label="Blue"/>
+          </dropDown>
+        </group>
+      </tab>
+      <tab id="inspection_geometry" label="Regions" keytip="R" onAction="SelectPage">
+        <group id="inspection_geometry_tools" label="Outline" keytip="OT">
+          <menu id="inspection_add_outline" label="New outline" keytip="N">
+            <button id="inspection_rect" label="Box" keytip="B" tag="outline.box" onAction="RunCommand"/>
+            <button id="inspection_ellipse" label="Ellipse" keytip="E" tag="outline.ellipse" onAction="RunCommand"/>
+            <button id="inspection_free" label="Free outline" keytip="F" tag="outline.free" onAction="RunCommand"/>
+          </menu>
+          <toggleButton id="inspection_snap_edges" label="Snap to edge" keytip="S" tag="outline.snap" pressed="true" onAction="SetOption"/>
+          <button id="inspection_invert" label="Invert mask" keytip="I" tag="outline.invert" onAction="RunCommand"/>
+        </group>
+        <group id="inspection_compare" label="Compare" keytip="CP">
+          <button id="inspection_pin" label="Pin region" keytip="P" tag="compare.pin" onAction="RunCommand" size="large" imageMso="Copy"/>
+          <button id="inspection_diff" label="Show delta" keytip="D" tag="compare.delta" onAction="RunCommand"/>
+          <separator id="inspection_compare_divider"/>
+          <dropDown id="inspection_metric" label="Measure" keytip="M" tag="compare.metric" onAction="ChooseOption">
+            <item id="inspection_metric_area" label="Area"/>
+            <item id="inspection_metric_length" label="Perimeter"/>
+            <item id="inspection_metric_mean" label="Mean intensity"/>
+          </dropDown>
+        </group>
+      </tab>
+      <tab id="inspection_tone" label="Tones" keytip="T" onAction="SelectPage">
+        <group id="inspection_levels" label="Levels" keytip="LV">
+          <button id="inspection_auto_range" label="Auto range" keytip="A" tag="levels.auto" onAction="RunCommand" size="large" imageMso="ZoomToSelection"/>
+          <dropDown id="inspection_curve" label="Curve" keytip="C" tag="levels.curve" onAction="ChooseOption">
+            <item id="inspection_curve_linear" label="Linear"/>
+            <item id="inspection_curve_log" label="Logarithmic"/>
+            <item id="inspection_curve_gamma" label="Gamma 2.2"/>
+          </dropDown>
+        </group>
+        <group id="inspection_histogram" label="Histogram" keytip="HG">
+          <toggleButton id="inspection_clipping" label="Clipping marks" keytip="M" tag="histogram.clipping" onAction="SetOption"/>
+          <toggleButton id="inspection_log_bins" label="Log counts" keytip="L" tag="histogram.log" onAction="SetOption"/>
+          <button id="inspection_copy_hist" label="Copy bins" keytip="B" tag="histogram.copy" imageMso="Copy" onAction="RunCommand"/>
+        </group>
+      </tab>
+      <tab id="inspection_sheet" label="Report" keytip="E" onAction="SelectPage">
+        <group id="inspection_report" label="Evidence" keytip="EV">
+          <button id="inspection_add_stamp" label="Stamp frame" keytip="F" tag="evidence.stamp" onAction="RunCommand"/>
+          <button id="inspection_add_note" label="Mark finding" keytip="N" tag="evidence.note" onAction="RunCommand"/>
+        </group>
+        <group id="inspection_output" label="Report layout" keytip="RL">
+          <menu id="inspection_format_menu" label="Output fields" keytip="O">
+            <toggleButton id="inspection_include_bounds" label="Include bounds" keytip="B" tag="report.bounds" pressed="true" onAction="SetOption"/>
+            <toggleButton id="inspection_include_curve" label="Include curve" keytip="C" tag="report.curve" onAction="SetOption"/>
+            <menuSeparator id="inspection_field_sep"/>
+            <button id="inspection_summary" label="Build summary" keytip="S" tag="report.summary" onAction="RunCommand"/>
+          </menu>
+          <button id="inspection_sheet_preview" label="Preview sheet" keytip="P" tag="report.preview" onAction="RunCommand" size="large" imageMso="FilePrintPreview"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

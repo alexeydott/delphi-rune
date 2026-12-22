@@ -1,0 +1,255 @@
+<?xml version='1.0' encoding='utf-8'?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="mfc_c1" label="Home" keytip="H">
+        <group id="mfc_c1_p1" label="Clipboard" keytip="D">
+          <button id="mfc_c1_p1_e1" label="Paste" keytip="V" tag="ID_EDIT_PASTE" onAction="MfcCommand" imageMso="Paste" />
+          <button id="mfc_c1_p1_e2" label="Cut" keytip="X" tag="ID_EDIT_CUT" onAction="MfcCommand" imageMso="Cut" />
+          <button id="mfc_c1_p1_e3" label="Copy" keytip="C" tag="ID_EDIT_COPY" onAction="MfcCommand" imageMso="Copy" />
+          <button id="mfc_c1_p1_e4" label="Select All" keytip="A" tag="ID_EDIT_SELECT_ALL" onAction="MfcCommand" imageMso="SelectAll" />
+        </group>
+        <group id="mfc_c1_p2" label="Action" keytip="A">
+          <button id="mfc_c1_p2_e1" label="Undo" keytip="Z" tag="ID_EDIT_UNDO" onAction="MfcCommand" imageMso="Undo" />
+          <button id="mfc_c1_p2_e2" label="Redo" keytip="Y" tag="ID_EDIT_REDO" onAction="MfcCommand" imageMso="Redo" />
+        </group>
+        <group id="mfc_c1_p3" label="Object" keytip="O">
+          <button id="mfc_c1_p3_e1" label="Duplicate" keytip="D" tag="ID_DUPLICATE" onAction="MfcCommand" />
+          <button id="mfc_c1_p3_e2" label="Properties" keytip="P" tag="ID_PROPERTY" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c2" label="View" keytip="V">
+        <group id="mfc_c2_p1" label="Grid and Margins" keytip="G">
+          <menu id="mfc_c2_p1_e1" label="Zoom Level" keytip="Z" tag="ID_ZOOM">
+            <button id="mfc_c2_p1_e1_e1" label="25% Zoom" tag="ID_ZOOM_25" onAction="MfcCommand" />
+            <button id="mfc_c2_p1_e1_e2" label="50% Zoom" tag="ID_ZOOM_50" onAction="MfcCommand" />
+            <button id="mfc_c2_p1_e1_e3" label="100% Zoom" tag="ID_ZOOM_100" onAction="MfcCommand" />
+            <button id="mfc_c2_p1_e1_e4" label="150% Zoom" tag="ID_ZOOM_150" onAction="MfcCommand" />
+            <button id="mfc_c2_p1_e1_e5" label="200% Zoom" tag="ID_ZOOM_200" onAction="MfcCommand" />
+          </menu>
+          <toggleButton id="mfc_c2_p1_e2" label="Show Grid" keytip="G" tag="ID_SHOW_GRID" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e3" label="Snap to Grid" keytip="N" tag="ID_SNAP" onAction="MfcCommand" />
+          <button id="mfc_c2_p1_e4" label="Page Settings" keytip="S" tag="IDC_SETTINGS" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e5" label="Show Margin" keytip="M" tag="ID_MARGINS" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e6" label="Restrain to Margin" keytip="R" tag="ID_RESTRAIN" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c2_p2" label="Window" keytip="W">
+          <splitButton id="mfc_c2_p2_e1" label="Windows" keytip="W" size="large" tag="ID_WINDOW_MANAGER">
+            <button id="mfc_c2_p2_e1_action" label="Windows" tag="ID_WINDOW_MANAGER" onAction="MfcCommand" />
+            <menu id="mfc_c2_p2_e1_menu" label="Windows">
+              <button id="mfc_c2_p2_e1_e1" label="New Window" tag="ID_WINDOW_NEW" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+        </group>
+      </tab>
+      <tab id="mfc_x1_c1" label="Dialog: Controls" keytip="C">
+        <group id="mfc_x1_c1_p1" label="Insert" keytip="I">
+          <button id="mfc_x1_c1_p1_e1" label="Button" keytip="Q" tag="ID_DIALOG_ADD_BUTTON" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e2" label="Check Box" keytip="C" tag="ID_DIALOG_ADD_CHECKBOX" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e3" label="Combo Box" keytip="M" tag="ID_DIALOG_ADD_COMBOBOX" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e4" label="Edit Box" keytip="E" tag="ID_DIALOG_ADD_EDIT" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e5" label="Group Box" keytip="Y" tag="ID_DIALOG_ADD_GROUPBOX" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e6" label="Label" keytip="A" tag="ID_DIALOG_ADD_STATIC" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e7" label="List Box" keytip="X" tag="ID_DIALOG_ADD_LISTBOX" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p1_e8" label="Radio Button" keytip="I" tag="ID_DIALOG_ADD_RADIOBUTTON" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x1_c1_p2" label="Arrange" keytip="A">
+          <button id="mfc_x1_c1_p2_e1" label="Top Align" keytip="T" tag="ID_TOP_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p2_e2" label="Left Align" keytip="L" tag="ID_LEFT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p2_e3" label="Send to Front" keytip="F" tag="ID_FRONT" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p2_e4" label="Bottom Align" keytip="B" tag="ID_BOTTOM_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p2_e5" label="Right Align" keytip="R" tag="ID_RIGHT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p2_e6" label="Send to Back" keytip="K" tag="ID_BOTTOM" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x1_c1_p3" label="Object" keytip="O">
+          <button id="mfc_x1_c1_p3_e1" label="Duplicate" keytip="D" tag="ID_DUPLICATE" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p3_e2" label="Properties" keytip="P" tag="ID_PROPERTY" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x1_c1_p4" label="Multiple" keytip="G">
+          <button id="mfc_x1_c1_p4_e1" label="Group" keytip="G" tag="ID_EDIT_GROUP" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p4_e2" label="Ungroup" keytip="U" tag="ID_EDIT_UNGROUP" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p4_e3" label="Make Same Size" keytip="Z" tag="ID_MAKE_SAME_SIZE" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x1_c1_p5" label="Export Diagram" keytip="E">
+          <button id="mfc_x1_c1_p5_e1" label="Enhanced Metafile" keytip="M" tag="ID_EXPORT_EMF" onAction="MfcCommand" />
+          <button id="mfc_x1_c1_p5_e2" label="HTML File" keytip="H" tag="ID_EXPORT_HTML" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_x2_c1" label="Flowchart: Diagram" keytip="D">
+        <group id="mfc_x2_c1_p1" label="Insert" keytip="I">
+          <button id="mfc_x2_c1_p1_e1" label="Terminator" keytip="M" tag="ID_FLOWCHART_BUTTON_START" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e2" label="Action" keytip="O" tag="ID_FLOWCHART_BUTTON_BOX" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e3" label="Input/Output" keytip="Q" tag="ID_FLOWCHART_BUTTON_IO" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e4" label="Condition" keytip="C" tag="ID_FLOWCHART_BUTTON_CONDITION" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e5" label="Connector" keytip="W" tag="ID_FLOWCHART_BUTTON_CONNECTOR" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e6" label="Linkable Line" keytip="W" tag="ID_FLOWCHART_BUTTON_ARROW" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e7" label="Divider" keytip="V" tag="ID_FLOWCHART_BUTTON_LINE" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p1_e8" label="Label" keytip="A" tag="ID_FLOWCHART_BUTTON_LABEL" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x2_c1_p2" label="Link" keytip="L">
+          <button id="mfc_x2_c1_p2_e1" label="Unlink" keytip="N" tag="ID_BUTTON_LINK" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p2_e2" label="Flip Link" keytip="I" tag="ID_FLOWCHART_FLIP_LINK" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p2_e3" label="Link Label" keytip="E" tag="ID_FLOWCHART_LINK_LABEL" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x2_c1_p3" label="Arrange" keytip="A">
+          <button id="mfc_x2_c1_p3_e1" label="Top Align" keytip="T" tag="ID_TOP_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p3_e2" label="Left Align" keytip="L" tag="ID_LEFT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p3_e3" label="Send to Front" keytip="F" tag="ID_FRONT" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p3_e4" label="Bottom Align" keytip="B" tag="ID_BOTTOM_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p3_e5" label="Right Align" keytip="R" tag="ID_RIGHT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p3_e6" label="Send to Back" keytip="K" tag="ID_BOTTOM" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x2_c1_p4" label="Object" keytip="O">
+          <button id="mfc_x2_c1_p4_e1" label="Duplicate" keytip="D" tag="ID_DUPLICATE" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p4_e2" label="Properties" keytip="P" tag="ID_PROPERTY" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x2_c1_p5" label="Multiple" keytip="G">
+          <button id="mfc_x2_c1_p5_e1" label="Group" keytip="G" tag="ID_EDIT_GROUP" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p5_e2" label="Ungroup" keytip="U" tag="ID_EDIT_UNGROUP" onAction="MfcCommand" />
+          <button id="mfc_x2_c1_p5_e3" label="Make Same Size" keytip="Z" tag="ID_MAKE_SAME_SIZE" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x2_c1_p6" label="Export Diagram" keytip="E">
+          <button id="mfc_x2_c1_p6_e1" label="Enhanced Metafile" keytip="M" tag="ID_EXPORT_EMF" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_x3_c1" label="Network: Diagram" keytip="D">
+        <group id="mfc_x3_c1_p1" label="Insert" keytip="I">
+          <button id="mfc_x3_c1_p1_e1" label="Server" keytip="S" tag="ID_NET_BUTTON_ADD_SERVER" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p1_e2" label="Client" keytip="C" tag="ID_NET_BUTTON_ADD_CLIENT" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p1_e3" label="Printer" keytip="E" tag="ID_NET_BUTTON_ADD_PRINTER" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p1_e4" label="Switch" keytip="W" tag="ID_NET_BUTTON_ADD_HUB" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p1_e5" label="Router" keytip="O" tag="ID_NET_BUTTON_ADD_MODEM" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p1_e6" label="Internet" keytip="I" tag="ID_NET_BUTTON_ADD_INTERNET" onAction="MfcCommand" />
+          <separator id="mfc_x3_c1_p1_e7" />
+          <button id="mfc_x3_c1_p1_e8" label="Unlink" keytip="N" tag="ID_BUTTON_LINK" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x3_c1_p2" label="Arrange" keytip="A">
+          <button id="mfc_x3_c1_p2_e1" label="Top Align" keytip="T" tag="ID_TOP_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p2_e2" label="Left Align" keytip="L" tag="ID_LEFT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p2_e3" label="Send to Front" keytip="F" tag="ID_FRONT" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p2_e4" label="Bottom Align" keytip="B" tag="ID_BOTTOM_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p2_e5" label="Right Align" keytip="R" tag="ID_RIGHT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p2_e6" label="Send to Back" keytip="K" tag="ID_BOTTOM" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x3_c1_p3" label="Object" keytip="O">
+          <button id="mfc_x3_c1_p3_e1" label="Duplicate" keytip="D" tag="ID_DUPLICATE" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p3_e2" label="Properties" keytip="P" tag="ID_PROPERTY" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x3_c1_p4" label="Multiple" keytip="G">
+          <button id="mfc_x3_c1_p4_e1" label="Group" keytip="G" tag="ID_EDIT_GROUP" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p4_e2" label="Ungroup" keytip="U" tag="ID_EDIT_UNGROUP" onAction="MfcCommand" />
+          <button id="mfc_x3_c1_p4_e3" label="Make Same Size" keytip="Z" tag="ID_MAKE_SAME_SIZE" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x3_c1_p5" label="Export Diagram" keytip="E">
+          <button id="mfc_x3_c1_p5_e1" label="Enhanced Metafile" keytip="M" tag="ID_EXPORT_EMF" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_x4_c1" label="UML: Diagram" keytip="D">
+        <group id="mfc_x4_c1_p1" label="Insert" keytip="I">
+          <button id="mfc_x4_c1_p1_e1" label="Class" keytip="S" tag="ID_BUTTON_CLASS" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p1_e2" label="Template" keytip="M" tag="ID_BUTTON_TEMPLATE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p1_e3" label="Package" keytip="Q" tag="ID_BUTTON_PACKAGE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p1_e4" label="Interface" keytip="C" tag="ID_BUTTON_INTERFACE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p1_e5" label="Note" keytip="E" tag="ID_BUTTON_NOTE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p1_e6" label="Label" keytip="A" tag="ID_BUTTON_LABEL" onAction="MfcCommand" />
+          <separator id="mfc_x4_c1_p1_e7" />
+          <button id="mfc_x4_c1_p1_e8" label="Link" keytip="N" tag="ID_BUTTON_LINK" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x4_c1_p2" label="Arrange" keytip="A">
+          <button id="mfc_x4_c1_p2_e1" label="Top Align" keytip="T" tag="ID_TOP_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p2_e2" label="Left Align" keytip="L" tag="ID_LEFT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p2_e3" label="Send to Front" keytip="F" tag="ID_FRONT" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p2_e4" label="Bottom Align" keytip="B" tag="ID_BOTTOM_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p2_e5" label="Right Align" keytip="R" tag="ID_RIGHT_ALIGN" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p2_e6" label="Send to Back" keytip="K" tag="ID_BOTTOM" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x4_c1_p3" label="Object" keytip="O">
+          <button id="mfc_x4_c1_p3_e1" label="Flip Link" keytip="I" tag="ID_FLIP_LINK" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p3_e2" label="Import Header" keytip="H" tag="ID_IMPORT" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p3_e3" label="Open Package" keytip="O" tag="ID_UML_OPEN_PACKAGE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p3_e4" label="Duplicate" keytip="D" tag="ID_DUPLICATE" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p3_e5" label="Properties" keytip="P" tag="ID_PROPERTY" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x4_c1_p4" label="Multiple" keytip="G">
+          <button id="mfc_x4_c1_p4_e1" label="Group" keytip="G" tag="ID_EDIT_GROUP" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p4_e2" label="Ungroup" keytip="U" tag="ID_EDIT_UNGROUP" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p4_e3" label="Make Same Size" keytip="Z" tag="ID_MAKE_SAME_SIZE" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_x4_c1_p5" label="Export Diagram" keytip="E">
+          <button id="mfc_x4_c1_p5_e1" label="Enhanced Metafile" keytip="M" tag="ID_EXPORT_EMF" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p5_e2" label="HTML File" keytip="H" tag="ID_EXPORT_HTML" onAction="MfcCommand" />
+          <button id="mfc_x4_c1_p5_e3" label="C++ Files" keytip="Z" tag="ID_EXPORT_CPP" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_aux" label="Application">
+        <group id="mfc_aux_file" label="File">
+          <splitButton id="mfc_aux_f1" label="New" tag="ID_FILE_NEW" imageMso="FileNew">
+            <button id="mfc_aux_f1_action" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+            <menu id="mfc_aux_f1_menu" label="New">
+              <button id="mfc_aux_f1_e1" label="Dialog" tag="ID_FILE_NEW_DIALOG" onAction="MfcCommand" />
+              <button id="mfc_aux_f1_e2" label="Flowchart Diagram" tag="ID_FILE_NEW_FLOWCHART" onAction="MfcCommand" />
+              <button id="mfc_aux_f1_e3" label="Network Diagram" tag="ID_FILE_NEW_NET" onAction="MfcCommand" />
+              <button id="mfc_aux_f1_e4" label="UML Diagram" tag="ID_FILE_NEW_UML" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+          <button id="mfc_aux_f2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
+          <button id="mfc_aux_f3" label="Save" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" />
+          <button id="mfc_aux_f4" label="Save As..." tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
+          <splitButton id="mfc_aux_f5" label="Print" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
+            <button id="mfc_aux_f5_action" label="Print" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
+            <menu id="mfc_aux_f5_menu" label="Print">
+              <button id="mfc_aux_f5_e1" label="Preview and print the diagram" enabled="false" />
+              <button id="mfc_aux_f5_e2" label="Quick Print" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
+              <button id="mfc_aux_f5_e3" label="Print Preview" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
+              <button id="mfc_aux_f5_e4" label="Print Setup" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+          <separator id="mfc_aux_f6" />
+          <splitButton id="mfc_aux_f7" label="Export Diagram" keytip="E" tag="ID_EXPORT">
+            <button id="mfc_aux_f7_action" label="Export Diagram" tag="ID_EXPORT" onAction="MfcCommand" />
+            <menu id="mfc_aux_f7_menu" label="Export Diagram">
+              <button id="mfc_aux_f7_e1" label="Enhanced Metafile" size="large" tag="ID_EXPORT_EMF" onAction="MfcCommand" />
+              <button id="mfc_aux_f7_e2" label="HTML File" size="large" tag="ID_EXPORT_HTML" onAction="MfcCommand" />
+              <button id="mfc_aux_f7_e3" label="C++ Files" size="large" tag="ID_EXPORT_CPP" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+          <separator id="mfc_aux_f8" />
+          <button id="mfc_aux_f9" label="Close" tag="ID_FILE_CLOSE" onAction="MfcCommand" />
+          <button id="mfc_aux_f10" label="Exit" tag="ID_APP_EXIT" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_aux_qat" label="Quick Access">
+          <splitButton id="mfc_aux_q1" label="New" tag="ID_FILE_NEW" imageMso="FileNew" visible="true">
+            <button id="mfc_aux_q1_action" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+            <menu id="mfc_aux_q1_menu" label="New">
+              <button id="mfc_aux_q1_e1" label="Dialog" tag="ID_FILE_NEW_DIALOG" onAction="MfcCommand" />
+              <button id="mfc_aux_q1_e2" label="Flowchart Diagram" tag="ID_FILE_NEW_FLOWCHART" onAction="MfcCommand" />
+              <button id="mfc_aux_q1_e3" label="Network Diagram" tag="ID_FILE_NEW_NET" onAction="MfcCommand" />
+              <button id="mfc_aux_q1_e4" label="UML Diagram" tag="ID_FILE_NEW_UML" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+          <button id="mfc_aux_q2" label="Undo" keytip="Z" tag="ID_EDIT_UNDO" onAction="MfcCommand" imageMso="Undo" visible="true" />
+          <button id="mfc_aux_q3" label="Redo" keytip="Y" tag="ID_EDIT_REDO" onAction="MfcCommand" imageMso="Redo" visible="true" />
+          <button id="mfc_aux_q4" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" visible="true" />
+          <button id="mfc_aux_q5" label="Save" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" visible="true" />
+          <button id="mfc_aux_q6" label="Quick Print" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" visible="true" />
+        </group>
+        <group id="mfc_aux_tabs" label="Tab commands">
+          <menu id="mfc_aux_t1" label="Style" keytip="S">
+            <button id="mfc_aux_t1_e1" label="Office 2007 (Blue Style)" tag="ID_VIEW_APPLOOK_OFF_2007_BLUE" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e2" label="Office 2007 (Black Style)" tag="ID_VIEW_APPLOOK_OFF_2007_BLACK" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e3" label="Office 2007 (Silver Style)" tag="ID_VIEW_APPLOOK_OFF_2007_SILVER" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e4" label="Office 2007 (Aqua Style)" tag="ID_VIEW_APPLOOK_OFF_2007_AQUA" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e5" label="Office 2003" tag="ID_VIEW_APPLOOK_OFF_2003" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e6" label="Office XP" tag="ID_VIEW_APPLOOK_OFF_XP" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e7" label="Visual Studio 2008" tag="ID_VIEW_APPLOOK_VS_2008" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e8" label="Visual Studio 2005" tag="ID_VIEW_APPLOOK_VS_2005" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e9" label="Windows 7" tag="ID_VIEW_APPLOOK_WINDOWS_7" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e10" label="Windows XP" tag="ID_VIEW_APPLOOK_WIN_XP" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e11" label="Windows 2000" tag="ID_VIEW_APPLOOK_WIN_2000" onAction="MfcCommand" />
+          </menu>
+          <button id="mfc_aux_t2" label="ID_APP_ABOUT" keytip="A" tag="ID_APP_ABOUT" onAction="MfcCommand" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

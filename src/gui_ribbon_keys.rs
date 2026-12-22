@@ -93,12 +93,16 @@ pub(super) fn focus_tab(tx: &mut Tx, o: &Owner, id: &str) {
     tx.focus(k.clone(), true);
     tx.scroll_into_view(k);
 }
-fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx) {
+fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: bool) {
     match h.route {
         Route::Tab => {
             if activate(s, o, &h.id, None) {
                 if let Some(t) = s.ribbon_ui.tips.as_mut() {
-                    t.scope = Scope::Commands;
+                    t.scope = if body_present {
+                        Scope::Commands
+                    } else {
+                        Scope::Tabs
+                    };
                     t.prefix.clear();
                 }
                 focus_tab(tx, o, &h.id);
@@ -110,13 +114,28 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx) {
         }
         Route::Menu => {
             toggle_menu(s, o, &h.id);
-            if let Some(p) = s.ribbon_ui.popup.as_mut() {
+            if let Some(p) = s
+                .ribbon_ui
+                .popup
+                .as_mut()
+                .filter(|p| p.owner.same(o) && p.id == h.id)
+            {
+                // A mnemonic may refer to a real control outside the horizontal viewport.
+                // Reveal its anchor instead of opening a detached popup at the viewport edge.
+                tx.scroll_into_view(o.key("command", &h.id));
                 p.keytips = true;
             }
         }
     }
 }
-fn try_tip(s: &mut WindowState, o: &Owner, h: &[Hint], ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn try_tip(
+    s: &mut WindowState,
+    o: &Owner,
+    h: &[Hint],
+    ev: &KeyEvent,
+    tx: &mut Tx,
+    body_present: bool,
+) -> bool {
     let Some(t) = s.ribbon_ui.tips.as_mut().filter(|t| t.owner.same(o)) else {
         return false;
     };
@@ -143,7 +162,7 @@ fn try_tip(s: &mut WindowState, o: &Owner, h: &[Hint], ev: &KeyEvent, tx: &mut T
     }
     match resolve(h, &t.prefix, ev) {
         Hit::Found(i) => {
-            follow(s, o, &h[i], tx);
+            follow(s, o, &h[i], tx, body_present);
             true
         }
         Hit::Prefix(p) => {
@@ -160,7 +179,7 @@ fn try_tip(s: &mut WindowState, o: &Owner, h: &[Hint], ev: &KeyEvent, tx: &mut T
     }
 }
 pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
-    if !m.effectively_enabled(&c.id) {
+    if !m.effectively_enabled(&c.id) || !menu::has_entries(m, c) {
         return;
     }
     if t == Tier::Collapsed {
@@ -170,7 +189,9 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
     for cmd in visible(m, &c.children).filter(|child| child.enabled) {
         match cmd.kind {
             Kind::Button | Kind::ToggleButton => p.push(hint(cmd, Route::Command)),
-            Kind::Menu | Kind::DropDown => p.push(hint(cmd, Route::Menu)),
+            Kind::Menu | Kind::DropDown if menu::has_entries(m, cmd) => {
+                p.push(hint(cmd, Route::Menu))
+            }
             Kind::SplitButton => {
                 for part in visible(m, &cmd.children).filter(|n| n.enabled) {
                     let route = if part.kind == Kind::Menu {
@@ -178,9 +199,12 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
                     } else {
                         Route::Command
                     };
+                    if route == Route::Menu && !menu::has_entries(m, part) {
+                        continue;
+                    }
                     let mut h = hint(part, route);
-                    if route == Route::Menu && !cmd.keytip.is_empty() {
-                        h.tip = cmd.keytip.to_uppercase()
+                    if route == Route::Menu && part.inferred_keytip && !cmd.inferred_keytip {
+                        h.tip = cmd.keytip.to_uppercase();
                     }
                     p.push(h)
                 }
@@ -195,7 +219,15 @@ pub(super) fn bind_keys(
     tabs: Vec<Hint>,
     commands: Vec<Hint>,
     active: Option<String>,
+    body_present: bool,
 ) -> El {
+    // Build tab keys once for this view. In particular ordinary editor input must
+    // not allocate one encoded widget key per tab before discovering it is irrelevant.
+    let tab_position: std::collections::HashMap<String, usize> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (o.key("tab", &t.id), i))
+        .collect();
     let tabs = std::rc::Rc::new(tabs);
     let tabs2 = tabs.clone();
     let owner = o.clone();
@@ -247,7 +279,7 @@ pub(super) fn bind_keys(
                 .unwrap_or(&tabs[0]);
             focus_tab(tx, &owner, &tgt.id);
             if matches!(ev.key, Key::Text(_)) {
-                let _ = try_tip(s, &owner, &tabs, ev, tx);
+                let _ = try_tip(s, &owner, &tabs, ev, tx, body_present);
             }
             true
         })
@@ -258,19 +290,18 @@ pub(super) fn bind_keys(
                 } else {
                     &commands[..]
                 };
-                if try_tip(s, &o, h, ev, tx) {
+                if try_tip(s, &o, h, ev, tx, body_present) {
                     return true;
                 }
             }
-            let Some(i) = tabs2
-                .iter()
-                .position(|t| tx.focused() == Some(&o.key("tab", &t.id)))
-            else {
-                return false;
-            };
-            if ev.mods != Default::default() {
+            if ev.mods != Default::default()
+                || !matches!(ev.key, Key::Left | Key::Right | Key::Home | Key::End)
+            {
                 return false;
             }
+            let Some(&i) = tx.focused().and_then(|key| tab_position.get(key)) else {
+                return false;
+            };
             let j = match ev.key {
                 Key::Left => (i + tabs2.len() - 1) % tabs2.len(),
                 Key::Right => (i + 1) % tabs2.len(),

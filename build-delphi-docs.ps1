@@ -66,10 +66,11 @@ $required = [ordered] @{
     RuneRibbonFmx = @('TRuneRibbonLayout', 'ConfigureRuneRibbon', 'IsRuneRibbonLayout', 'ValidateRuneRibbonLeaf')
     RuneRibbon = @(
         'TRuneRibbonItem', 'TRuneRibbonItems', 'TRuneRibbonIds', 'TRuneRibbonCallbacks', 'TRuneRibbonControl',
+        'TRuneRibbonIconKind', 'TRuneRibbonIcon', 'TRuneRibbonSize', 'Font', 'Svg', 'ButtonSize',
         'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
         'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
-        'SetPressed', 'SelectItem', 'SetItems', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnResolve'
+        'SetPressed', 'SelectItem', 'SetItems', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnResolve'
     )
     RuneIdentity = @('RuneIdKey')
     RuneErrors = @(

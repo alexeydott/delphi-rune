@@ -1,0 +1,247 @@
+<?xml version='1.0' encoding='utf-8'?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="mfc_c1" label="Buttons" keytip="B">
+        <group id="mfc_c1_p1" label="Large Buttons">
+          <button id="mfc_c1_p1_e1" label="Button" size="large" tag="32855" onAction="MfcCommand" />
+          <menu id="mfc_c1_p1_e2" label="Menu Button" size="large" tag="32857">
+            <button id="mfc_c1_p1_e2_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+            <button id="mfc_c1_p1_e2_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+            <button id="mfc_c1_p1_e2_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+            <menuSeparator id="mfc_c1_p1_e2_e4" />
+            <menu id="mfc_c1_p1_e2_e5" label="Popup">
+              <button id="mfc_c1_p1_e2_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+              <button id="mfc_c1_p1_e2_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+              <button id="mfc_c1_p1_e2_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+            </menu>
+          </menu>
+          <splitButton id="mfc_c1_p1_e3" label="Split Button" size="large" tag="32858">
+            <button id="mfc_c1_p1_e3_action" label="Split Button" tag="32858" onAction="MfcCommand" />
+            <menu id="mfc_c1_p1_e3_menu" label="Split Button">
+              <button id="mfc_c1_p1_e3_e1" label="Item 1" tag="32870" onAction="MfcCommand" />
+              <button id="mfc_c1_p1_e3_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+              <button id="mfc_c1_p1_e3_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+              <menuSeparator id="mfc_c1_p1_e3_e4" />
+              <menu id="mfc_c1_p1_e3_e5" label="Popup">
+                <button id="mfc_c1_p1_e3_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+                <button id="mfc_c1_p1_e3_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+                <button id="mfc_c1_p1_e3_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+              </menu>
+            </menu>
+          </splitButton>
+        </group>
+        <group id="mfc_c1_p2" label="Small">
+          <button id="mfc_c1_p2_e1" label="Button" tag="32859" onAction="MfcCommand" />
+          <menu id="mfc_c1_p2_e2" label="Menu Button" tag="32860">
+            <button id="mfc_c1_p2_e2_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+            <button id="mfc_c1_p2_e2_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+            <button id="mfc_c1_p2_e2_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+            <menuSeparator id="mfc_c1_p2_e2_e4" />
+            <menu id="mfc_c1_p2_e2_e5" label="Popup">
+              <button id="mfc_c1_p2_e2_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+              <button id="mfc_c1_p2_e2_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+              <button id="mfc_c1_p2_e2_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+            </menu>
+          </menu>
+          <splitButton id="mfc_c1_p2_e3" label="Split Button" size="large" tag="32861">
+            <button id="mfc_c1_p2_e3_action" label="Split Button" tag="32861" onAction="MfcCommand" />
+            <menu id="mfc_c1_p2_e3_menu" label="Split Button">
+              <button id="mfc_c1_p2_e3_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+              <button id="mfc_c1_p2_e3_e2" label="Item 2" tag="32871" onAction="MfcCommand" />
+              <button id="mfc_c1_p2_e3_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+              <menuSeparator id="mfc_c1_p2_e3_e4" />
+              <menu id="mfc_c1_p2_e3_e5" label="Popup">
+                <button id="mfc_c1_p2_e3_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+                <button id="mfc_c1_p2_e3_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+                <button id="mfc_c1_p2_e3_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+              </menu>
+            </menu>
+          </splitButton>
+        </group>
+        <group id="mfc_c1_p3" label="Check Boxes">
+          <toggleButton id="mfc_c1_p3_e1" label="Check Box 1" tag="32862" onAction="MfcCommand" />
+          <toggleButton id="mfc_c1_p3_e2" label="Check Box 2" tag="32854" onAction="MfcCommand" />
+          <toggleButton id="mfc_c1_p3_e3" label="Check Box 3" tag="32863" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c2" label="Palette Buttons" keytip="P">
+        <group id="mfc_c2_p1" label="Standard" />
+        <group id="mfc_c2_p2" label="Extended">
+          <menu id="mfc_c2_p2_e3" label="Groups &amp; Subitems" tag="32885">
+            <button id="mfc_c2_p2_e3_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+            <button id="mfc_c2_p2_e3_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+            <button id="mfc_c2_p2_e3_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+          </menu>
+        </group>
+      </tab>
+      <tab id="mfc_c3" label="Color Buttons" keytip="C">
+        <group id="mfc_c3_p1" label="Large" />
+        <group id="mfc_c3_p2" label="Small" />
+        <group id="mfc_c3_p3" label="Small with Indicator" />
+        <group id="mfc_c3_p4" label="Embedded" />
+      </tab>
+      <tab id="mfc_c4" label="Groups" keytip="G">
+        <group id="mfc_c4_p1" label="From Toolbar">
+          <button id="mfc_c4_p1_e1_e1" label="57600" tag="57600" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e1_e2" label="57601" tag="57601" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e1_e3" label="57603" tag="57603" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e2_e1" label="57635" tag="57635" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e2_e2" label="57634" tag="57634" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e2_e3" label="57637" tag="57637" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e3_e1" label="57607" tag="57607" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e4_e1" label="57664" tag="57664" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c4_p2" label="Manual">
+          <button id="mfc_c4_p2_e1_e1" label="32886" tag="32886" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e1_e2" label="32887" tag="32887" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e1_e4" label="32889" tag="32889" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e1_e5" label="32890" tag="32890" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e2_e1" label="32891" tag="32891" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e2_e2" label="32894" tag="32894" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e2_e3" label="32895" tag="32895" onAction="MfcCommand" />
+          <button id="mfc_c4_p2_e2_e4" label="32896" tag="32896" onAction="MfcCommand" />
+          <menu id="mfc_c4_p2_e3_e1" label="32897" tag="32897">
+            <button id="mfc_c4_p2_e3_e1_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+            <button id="mfc_c4_p2_e3_e1_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+            <button id="mfc_c4_p2_e3_e1_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+            <menuSeparator id="mfc_c4_p2_e3_e1_e4" />
+            <menu id="mfc_c4_p2_e3_e1_e5" label="Popup">
+              <button id="mfc_c4_p2_e3_e1_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+              <button id="mfc_c4_p2_e3_e1_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+              <button id="mfc_c4_p2_e3_e1_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+            </menu>
+          </menu>
+          <splitButton id="mfc_c4_p2_e3_e2" label="32898" tag="32898">
+            <button id="mfc_c4_p2_e3_e2_action" label="32898" tag="32898" onAction="MfcCommand" />
+            <menu id="mfc_c4_p2_e3_e2_menu" label="32898">
+              <button id="mfc_c4_p2_e3_e2_e1" label="Item 1" tag="32864" onAction="MfcCommand" />
+              <button id="mfc_c4_p2_e3_e2_e2" label="Item 2" tag="32865" onAction="MfcCommand" />
+              <button id="mfc_c4_p2_e3_e2_e3" label="Item 3" tag="32866" onAction="MfcCommand" />
+              <menuSeparator id="mfc_c4_p2_e3_e2_e4" />
+              <menu id="mfc_c4_p2_e3_e2_e5" label="Popup">
+                <button id="mfc_c4_p2_e3_e2_e5_e1" label="Item 4" tag="32867" onAction="MfcCommand" />
+                <button id="mfc_c4_p2_e3_e2_e5_e2" label="Item 5" tag="32868" onAction="MfcCommand" />
+                <button id="mfc_c4_p2_e3_e2_e5_e3" label="Item 6" tag="32869" onAction="MfcCommand" />
+              </menu>
+            </menu>
+          </splitButton>
+        </group>
+      </tab>
+      <tab id="mfc_c5" label="Edit and Combo" keytip="E">
+        <group id="mfc_c5_p1" label="Standard">
+          <dropDown id="mfc_c5_p1_e3" label="32911" tag="32911" onAction="MfcCommand">
+            <item id="mfc_c5_p1_e3_i1" label="Combo Box" />
+            <item id="mfc_c5_p1_e3_i2" label="Item 1" />
+            <item id="mfc_c5_p1_e3_i3" label="Item 2" />
+            <item id="mfc_c5_p1_e3_i4" label="Item 3" />
+            <item id="mfc_c5_p1_e3_i5" label="Item 4" />
+            <item id="mfc_c5_p1_e3_i6" label="Item 5" />
+            <item id="mfc_c5_p1_e3_i7" label="Item 6" />
+            <item id="mfc_c5_p1_e3_i8" label="Item 7" />
+            <item id="mfc_c5_p1_e3_i9" label="Item 8" />
+            <item id="mfc_c5_p1_e3_i10" label="Item 9" />
+            <item id="mfc_c5_p1_e3_i11" label="Item 10" />
+            <item id="mfc_c5_p1_e3_i12" label="Item 11" />
+            <item id="mfc_c5_p1_e3_i13" label="Item 12" />
+            <item id="mfc_c5_p1_e3_i14" label="Item 13" />
+            <item id="mfc_c5_p1_e3_i15" label="Item 14" />
+            <item id="mfc_c5_p1_e3_i16" label="Item 15" />
+            <item id="mfc_c5_p1_e3_i17" label="Item 16" />
+            <item id="mfc_c5_p1_e3_i18" label="Item 17" />
+            <item id="mfc_c5_p1_e3_i19" label="Item 18" />
+            <item id="mfc_c5_p1_e3_i20" label="Item 19" />
+            <item id="mfc_c5_p1_e3_i21" label="Item 20" />
+          </dropDown>
+        </group>
+        <group id="mfc_c5_p2" label="With Icons and Labels">
+          <dropDown id="mfc_c5_p2_e3" label="Label:" tag="32915" onAction="MfcCommand">
+            <item id="mfc_c5_p2_e3_i1" label="Combo Box" />
+            <item id="mfc_c5_p2_e3_i2" label="Item 1" />
+            <item id="mfc_c5_p2_e3_i3" label="Item 2" />
+            <item id="mfc_c5_p2_e3_i4" label="Item 3" />
+            <item id="mfc_c5_p2_e3_i5" label="Item 4" />
+            <item id="mfc_c5_p2_e3_i6" label="Item 5" />
+            <item id="mfc_c5_p2_e3_i7" label="Item 6" />
+            <item id="mfc_c5_p2_e3_i8" label="Item 7" />
+            <item id="mfc_c5_p2_e3_i9" label="Item 8" />
+            <item id="mfc_c5_p2_e3_i10" label="Item 9" />
+            <item id="mfc_c5_p2_e3_i11" label="Item 10" />
+            <item id="mfc_c5_p2_e3_i12" label="Item 11" />
+            <item id="mfc_c5_p2_e3_i13" label="Item 12" />
+            <item id="mfc_c5_p2_e3_i14" label="Item 13" />
+            <item id="mfc_c5_p2_e3_i15" label="Item 14" />
+            <item id="mfc_c5_p2_e3_i16" label="Item 15" />
+            <item id="mfc_c5_p2_e3_i17" label="Item 16" />
+            <item id="mfc_c5_p2_e3_i18" label="Item 17" />
+            <item id="mfc_c5_p2_e3_i19" label="Item 18" />
+            <item id="mfc_c5_p2_e3_i20" label="Item 19" />
+            <item id="mfc_c5_p2_e3_i21" label="Item 20" />
+          </dropDown>
+        </group>
+        <group id="mfc_c5_p3" label="Font">
+          <dropDown id="mfc_c5_p3_e1" label="32916" tag="32916" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c6" label="Other" keytip="O">
+        <group id="mfc_c6_p1" label="Undo" />
+        <group id="mfc_c6_p2" label="Label">
+          <button id="mfc_c6_p2_e1" label="Label 1" enabled="false" />
+          <button id="mfc_c6_p2_e2" label="Label 2" enabled="false" />
+          <button id="mfc_c6_p2_e3" label="Label 3" enabled="false" />
+          <separator id="mfc_c6_p2_e4" />
+          <button id="mfc_c6_p2_e5" label="This is a multi-line label" enabled="false" />
+        </group>
+        <group id="mfc_c6_p3" label="Hyperlink" />
+        <group id="mfc_c6_p4" label="Sliders">
+          <button id="mfc_c6_p4_e1" label="Simple Slider:" enabled="false" />
+          <separator id="mfc_c6_p4_e3" />
+          <button id="mfc_c6_p4_e4" label="Slider with Buttons:" enabled="false" />
+        </group>
+        <group id="mfc_c6_p5" label="Progress Bars">
+          <button id="mfc_c6_p5_e1" label="Simple Progress:" enabled="false" />
+          <button id="mfc_c6_p5_e3" label="Show Progress 1" tag="32926" onAction="MfcCommand" />
+          <separator id="mfc_c6_p5_e4" />
+          <button id="mfc_c6_p5_e5" label="Infinite Progress:" enabled="false" />
+          <button id="mfc_c6_p5_e7" label="Show Progress 2" tag="32928" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_aux" label="Application">
+        <group id="mfc_aux_file" label="File">
+          <button id="mfc_aux_f1" label="New" tag="57600" onAction="MfcCommand" />
+          <button id="mfc_aux_f2" label="Open..." tag="57601" onAction="MfcCommand" />
+          <button id="mfc_aux_f3" label="Save" tag="57603" onAction="MfcCommand" />
+          <button id="mfc_aux_f4" label="Save As..." tag="57604" onAction="MfcCommand" />
+          <splitButton id="mfc_aux_f5" label="Print" keytip="P" tag="57607">
+            <button id="mfc_aux_f5_action" label="Print" tag="57607" onAction="MfcCommand" />
+            <menu id="mfc_aux_f5_menu" label="Print">
+              <button id="mfc_aux_f5_e1" label="Preview and print the document" enabled="false" />
+              <button id="mfc_aux_f5_e2" label="Print" tag="57607" onAction="MfcCommand" />
+              <button id="mfc_aux_f5_e3" label="Quick Print" tag="57608" onAction="MfcCommand" />
+              <button id="mfc_aux_f5_e4" label="Print Preview" tag="57609" onAction="MfcCommand" />
+            </menu>
+          </splitButton>
+          <button id="mfc_aux_f6" label="Options" tag="32847" onAction="MfcCommand" />
+          <button id="mfc_aux_f7" label="Exit" tag="57665" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_aux_qat" label="Quick Access">
+          <button id="mfc_aux_q1" label="New" tag="57600" onAction="MfcCommand" visible="true" />
+          <button id="mfc_aux_q2" label="Open..." tag="57601" onAction="MfcCommand" visible="false" />
+          <button id="mfc_aux_q3" label="Save" tag="57603" onAction="MfcCommand" visible="false" />
+          <button id="mfc_aux_q4" label="Save As..." tag="57604" onAction="MfcCommand" visible="true" />
+          <button id="mfc_aux_q5" label="Quick Print" tag="57608" onAction="MfcCommand" visible="true" />
+          <button id="mfc_aux_q6" label="Print Preview" tag="57609" onAction="MfcCommand" visible="false" />
+        </group>
+        <group id="mfc_aux_tabs" label="Tab commands">
+          <menu id="mfc_aux_t1" label="Style" keytip="S">
+            <button id="mfc_aux_t1_e1" label="Blue Theme" tag="32838" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e2" label="Black Theme" tag="32839" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e3" label="Silver Theme" tag="32840" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e4" label="Aqua Theme" tag="32841" onAction="MfcCommand" />
+          </menu>
+          <button id="mfc_aux_t2" label="About" keytip="A" tag="57664" onAction="MfcCommand" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

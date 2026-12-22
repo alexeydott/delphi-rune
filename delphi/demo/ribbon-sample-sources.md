@@ -1,0 +1,38 @@
+# Ribbon gallery sources
+
+The four `ribbon-sample-{inspection,publication,drafting,records}.xml` documents
+are original examples authored for this project: inspection/ROI, document editing,
+CAD drafting, and records/query workflows. Their Delphi handlers demonstrate
+state changes, dynamic data, locking and visibility, not the underlying domain
+applications. A fifth authored `ribbon-sample-icons.xml` is a private-font and inline SVG icon studio.
+
+The `ribbon-sample-mfc-*.mfcribbon-ms` files are byte-exact public MFC Ribbon
+resources, with their respective original license notices alongside. The
+corresponding `.xml` files are deterministic adaptations to the supported
+Rune RibbonX dialect; `.json` reports identify projections and unsupported
+controls and resource metadata. They are interface examples, not ports of the
+original application logic or original artwork. The project does not build or
+execute any foreign C++ code. A clicked command is logged locally in the gallery.
+
+| Key | Exact upstream source | License | Original SHA-256 |
+| --- | --- | --- | --- |
+| mfc-fbx | [FbxModelViewer](https://github.com/sygh-JP/FbxModelViewer/blob/9d48415323a968d69fadb6fe1812a8093ab41701/FbxModelMonitor/res/ribbon1.mfcribbon-ms) | [MIT](https://github.com/sygh-JP/FbxModelViewer/blob/9d48415323a968d69fadb6fe1812a8093ab41701/LICENSE.txt) | `bf3c28aad96dee0fcd6294a18464193f9e8dde3b03dd93775e24d397e0751c30` |
+| mfc-bim | [BIM Viewer tutorial](https://github.com/techsoft3d/bim_viewer_tutorial/blob/5f1226f6cbb2d9007510d29a28553b2527e41ec7/res/ribbon.mfcribbon-ms) | [MIT](https://github.com/techsoft3d/bim_viewer_tutorial/blob/5f1226f6cbb2d9007510d29a28553b2527e41ec7/LICENSE) | `bb5ce4fff1ad12bbb4874f7e9940b279104b9c65239a58ea82db9e4fd06aa787` |
+| mfc-tulip | [Tulip](https://github.com/pmachapman/Tulip/blob/439373b12322fc40005839f8ee848384483cc010/res/ribbon.mfcribbon-ms) | [Unlicense](https://github.com/pmachapman/Tulip/blob/439373b12322fc40005839f8ee848384483cc010/LICENSE.md) | `c18b30bbd5702b51c53696a8f3ba3d0fa7bdbdfe098948afdcd673845a9cf195` |
+| mfc-gadgets | [Microsoft RibbonGadgets](https://github.com/microsoft/VCSamples/blob/9e1d4475555b76a17a3568369867f1d7b6cc6126/VC2010Samples/MFC/Visual%20C%2B%2B%202008%20Feature%20Pack/RibbonGadgets/res/RibbonGadgets.mfcribbon-ms) | [MIT](https://github.com/microsoft/VCSamples/blob/9e1d4475555b76a17a3568369867f1d7b6cc6126/license.txt) | `3ce5f324a1335e35ec070b24d4a072c89d4a07ef90c4ce2c7183c8f08eee0c93` |
+
+The linked MFC-roilib example has no verified redistribution license and is
+not included in the repository or distributable samples. It was tested locally
+using the same converter; a user can obtain their own copy and convert it.
+
+Reproduce an adaptation locally with Python 3 (no external packages):
+
+```powershell
+python tools/mfc_ribbon_to_ribbonx.py delphi/demo/ribbon-sample-mfc-fbx.mfcribbon-ms -o Fbx.converted.xml --report Fbx.report.json --show-contexts
+build/win64/RuneRibbonGallery.exe --xml Fbx.converted.xml
+```
+
+Notes: MFC resource IDs and sprite indices are not Office imageMso identifiers;
+no resources or third-party bitmaps are included. A small exact command-NAME whitelist (ordinary Copy, Paste, Undo, Redo, New, Open, Save and Print commands) receives semantically matching local Rune symbols, never a guessed sprite index. Numeric or project-specific IDs keep their text labels. The gallery conversions use `--show-contexts` to expose normally contextual tabs for inspection; default conversions leave contextual tabs hidden for the Delphi owner to show. Contextual tabs, QAT and
+application-menu projections are not claims of native MFC behavior. Consult
+per-file conversion reports for losses and the supported subset.

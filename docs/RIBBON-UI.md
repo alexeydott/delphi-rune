@@ -133,7 +133,92 @@ getters `getLabel`, `getVisible`, `getEnabled`, `getPressed`, `getItemCount`,
 and-revision-checked owner transaction. It is not a render callback.
 
 Programmatic patches do not simulate user command invocation or forcing focus
-and popup state. Reimport XML to replace structural layout, including XML `size` (normal/large). The application
+and popup state. Reimport XML to replace structural layout; command size itself can be patched without reimport. The application
 can use its own command methods for programmatic execution, with owner state
 published through the ribbon controller. The live UI owns transient menu and
 keyboard navigation. This avoids reentrant renderer calls and feedback loops.
+
+## Interactive gallery and existing MFC resources
+
+`RuneRibbonGallery.exe` (Windows) / `rune-ribbon-gallery` (Linux/FPC) opens a
+sample selector and keeps the ordinary Delphi-owned notes editor and event
+history while switching ribbon documents. Select `inspection`, `publication`,
+`drafting` or `records`, or switch to one of the adapted real MFC resources.
+Use `--sample <key>` to select a sample at launch, `--xml <absolute-or-relative-file>`
+to inspect another local RibbonX document, and `--samples-dir <dir>` to select
+an alternate set of the sample files. The gallery logs commands; it never
+invokes arbitrary method names embedded in foreign XML.
+
+The shared renderer uses a compact tab row, grouped mixed-size commands,
+small commands in columns of stacked rows and large commands with icon above
+label. Group titles and separators show command relationships. As space gets
+tight, layouts become compact and groups can collapse into menus; the remaining
+strip can scroll. Rune draws and handles all the widgets. The recommended
+Ribbon leaf height is approximately 132 DIP. See [Microsoft Ribbon design
+principles](https://learn.microsoft.com/en-us/windows/win32/uxguide/cmd-ribbons)
+for the native UI pattern; this is a Rune rendering of the concept, not a
+Win32/MFC control.
+
+MFC Ribbon Designer `*.mfcribbon-ms` uses an `AFX_RIBBON` document, not the
+Office `customUI` RibbonX namespace. Convert it explicitly using the Python
+standard-library utility in this repository:
+
+```powershell
+python tools/mfc_ribbon_to_ribbonx.py input.mfcribbon-ms -o converted.xml --report converted.json
+build/win64/RuneRibbonGallery.exe --xml converted.xml
+```
+
+The converter works on local files. It does not resolve external entities,
+load MFC DLLs or graphics resources, run external software, or fabricate an
+application's dynamic choices. Command occurrence IDs are unique, while `tag`
+retains the original MFC command name or numeric ID and `onAction` is the
+literal `MfcCommand` metadata. Use `--show-contexts` for an exploratory gallery that exposes contextual tabs. Without it, contextual tabs are hidden until the Delphi owner enables their visibility. The JSON report records unmapped controls,
+contextual/menu/QAT approximations and resource references; it can also contain
+an initial owner-state patch for properties not expressible in XML. A host may
+choose to apply that patch explicitly; the generic gallery does not automatically
+apply reports. The source and derived examples, attribution and notices can
+be found in [the gallery source directory](../delphi/demo/ribbon-sample-sources.md), or in a built package at `ribbon-samples/ribbon-sample-sources.md`.
+
+## Command icons and sizes (Rune extension)
+
+A command may use one visual source: an existing `imageMso` symbolic name, a
+registered private or explicitly available installed font with `imageFont` and `imageGlyph`, or inline SVG XML
+in `imageSvg` (escape XML quotes and angle brackets in the Ribbon document).
+For example:
+
+```xml
+<button id="save" label="Save" imageMso="FileSave" size="large"/>
+<button id="sign" label="Railway crossing" imageFont="RuSignsFont Hybrid" imageGlyph="&#xE000;" size="normal"/>
+<button id="pin" label="Pin" imageSvg="&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;8&quot; fill=&quot;#53BAC8&quot;/&gt;&lt;/svg&gt;" size="small"/>
+```
+
+For a portable private font, register its bytes and exact family with `rune_bridge_register_font_v1`
+before loading font icons and before the process renders its first window/PNG.
+Private fonts do not get installed or searched by filename. For system icon
+fonts, use the exact available family name and glyph; Rune checks the resolved glyph and rejects silent fallback. Windows can use
+[Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font)
+or [Segoe MDL2 Assets](https://learn.microsoft.com/en-us/windows/uwp/style/segoe-ui-symbol-font)
+when present, without bundling or installing Microsoft fonts. Linux does not
+provide a universal equivalent; desktop icon themes (e.g. Adwaita/Breeze)
+can supply local SVG assets explicitly read by the host or a portable private
+icon font. The renderer uses Rune text shaping for the validated glyph; SVG
+icons use a safe self-contained geometry/gradient/clip subset, validated and decoded once before publishing a model, with finite
+source/pixel limits and no filesystem or network resource resolution. Size is
+an authored preference: large commands use an icon above a caption, normal
+commands use a small icon plus label, and small commands can be compact icon-only
+when their icon is identifiable. Narrow windows may adapt further. A label and
+accessible command identity remain available independently of visual size.
+
+The owner can patch the same command without rebuilding the surrounding tree:
+
+```json
+{"controls":[{"id":"sign","size":"large","icon":{"kind":"font","family":"RuSignsFont Hybrid","glyph":"\ue00d"}}]}
+```
+
+or use `{"id":"pin","icon":{"kind":"svg","svg":"<svg ...>...</svg>"}}`.
+`icon:null` removes an icon, and `image_mso` remains the backward-compatible
+symbolic icon property. The two sources are mutually exclusive. Invalid icons or
+sizes leave the batch unchanged. In a real application use the typed Delphi
+controller; the `Icon Studio` sample includes an owner-driven visual change.
+
+An optional system-font-only example (not auto-imported and not required for Linux/CI) is shipped as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx`. On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.

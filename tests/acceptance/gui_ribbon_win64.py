@@ -42,7 +42,7 @@ def main():
                          evidence, ["--trace", str(trace)]) as demo:
                 demo.start()
                 ng.await_observed("painted ribbon", demo.visible_frame, 10)
-                demo.save_frame("01-home")
+                demo.stable_frame((0, 0, 918, 132), "01-home")
                 assert not trace_rows(trace), "owner XML/refresh echoed events"
 
                 def expect(action, ident, **wanted):
@@ -62,18 +62,18 @@ def main():
                     checks.append(row)
                     return row
 
-                # The wide current layout has Save, Read only, Format, More.
-                expect(lambda: demo.click(125, 75), "editing", pressed=1, save_enabled=0)
-                demo.save_frame("02-read-only")
+                # Large Save occupies the first column; three compact commands stack beside it.
+                expect(lambda: demo.click(115, 44), "editing", pressed=1, save_enabled=0)
+                demo.stable_frame((0, 0, 918, 132), "02-read-only")
                 before = len(trace_rows(trace))
-                demo.click(35, 75)
+                demo.click(35, 70)
                 time.sleep(.25)
                 assert len(trace_rows(trace)) == before, "disabled Save must not emit"
-                expect(lambda: demo.click(125, 75), "editing", pressed=0, save_enabled=1)
-                expect(lambda: demo.click(35, 75), "save", callback="SaveDocument")
+                expect(lambda: demo.click(115, 44), "editing", pressed=0, save_enabled=1)
+                expect(lambda: demo.click(35, 70), "save", callback="SaveDocument")
 
                 # Real keyboard menu traversal against the dynamic dropdown.
-                demo.click(215, 75)
+                demo.click(115, 70)
                 time.sleep(.25)
                 demo.save_frame("03-format-menu")
                 demo.key(0x24)  # Home
@@ -81,25 +81,35 @@ def main():
                 demo.key(0x28)
                 expect(lambda: demo.key(0x0D), "format", callback="PickFormat", item="html")
 
-                demo.click(292, 75)
+                demo.click(115, 96)
                 time.sleep(.25)
                 demo.save_frame("04-more-menu")
                 demo.key(0x24)
                 expect(lambda: demo.key(0x0D), "rename", save_renamed=1)
-                demo.save_frame("05-renamed")
+                demo.stable_frame((0, 0, 918, 132), "05-renamed")
                 expect(lambda: demo.click(80, 16), "view", active="view")
-                demo.save_frame("06-view")
-                expect(lambda: demo.click(165, 75), "showextra", export_visible=0)
-                demo.save_frame("07-hidden-group")
-                expect(lambda: demo.click(165, 75), "showextra", export_visible=1)
-                expect(lambda: demo.click(50, 75), "back", active="home")
+                demo.stable_frame((0, 0, 918, 132), "06-view")
+                expect(lambda: demo.click(165, 44), "showextra", export_visible=0)
+                demo.stable_frame((0, 0, 918, 132), "07-hidden-group")
+                expect(lambda: demo.click(165, 44), "showextra", export_visible=1)
+                # A genuine split: primary executes export; arrow opens without
+                # executing it; the menu item emits only export_copy.
+                expect(lambda: demo.click(272, 64), "export", callback="Export")
+                before = len(trace_rows(trace))
+                demo.click(272, 98)
+                time.sleep(.25)
+                assert len(trace_rows(trace)) == before, "split arrow must not invoke primary"
+                demo.save_frame("07b-export-choices")
+                demo.key(0x24)
+                expect(lambda: demo.key(0x0D), "export_copy", callback="ExportCopy")
+                expect(lambda: demo.click(50, 44), "back", active="home")
 
                 demo.resize(320, 490)
                 time.sleep(.45)
-                demo.save_frame("08-narrow")
+                demo.stable_frame((0, 0, 318, 132), "08-narrow")
                 demo.resize(920, 490)
                 time.sleep(.45)
-                demo.save_frame("09-restored")
+                demo.stable_frame((0, 0, 918, 132), "09-restored")
                 demo.close()
         finally:
             if ctx:

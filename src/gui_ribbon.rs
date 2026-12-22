@@ -7,6 +7,9 @@ use rune::{el, icon, text, Color, Cursor, El, Icon, Key, KeyEvent, Tx};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+#[path = "gui_ribbon_layout.rs"]
+mod layout;
+use layout::*;
 #[path = "gui_ribbon_keys.rs"]
 mod keys;
 use keys::*;
@@ -79,6 +82,7 @@ fn find_active<'a>(n: &'a UiNode, id: &str) -> Option<&'a UiNode> {
 }
 #[derive(Clone)]
 struct Popup {
+    pub(super) session: std::rc::Rc<()>,
     owner: Owner,
     id: String,
     path: Vec<String>,
@@ -103,6 +107,18 @@ pub(super) struct Local {
     tips: Option<Tips>,
 }
 impl Local {
+    fn retire_surface(&mut self, owner: &Owner, keep_tabs: bool) {
+        if self
+            .tips
+            .as_ref()
+            .is_some_and(|t| t.owner.same(owner) && (!keep_tabs || t.scope == Scope::Commands))
+        {
+            self.tips = None;
+        }
+        if self.popup.as_ref().is_some_and(|p| p.owner.same(owner)) {
+            self.popup = None;
+        }
+    }
     pub(super) fn prune(&mut self, root: &UiNode, reset: bool) {
         if reset {
             *self = Self::default();
@@ -117,9 +133,21 @@ impl Local {
             self.tips = None;
         }
         if let Some(p) = &mut self.popup {
-            if let Some(m) = doc(&p.owner).filter(|m| m.can_activate(&p.id)) {
-                p.path
-                    .truncate(p.path.iter().take_while(|id| m.can_activate(id)).count());
+            if let Some(m) = doc(&p.owner).filter(|m| {
+                m.can_activate(&p.id)
+                    && m.controls
+                        .get(&p.id)
+                        .is_some_and(|c| menu::has_entries(m, c))
+            }) {
+                p.path.truncate(
+                    p.path
+                        .iter()
+                        .take_while(|id| {
+                            m.can_activate(id)
+                                && m.controls.get(*id).is_some_and(|c| menu::has_entries(m, c))
+                        })
+                        .count(),
+                );
             } else {
                 self.popup = None;
             }
@@ -138,10 +166,11 @@ fn activate(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bo
     matches!(code, Ok(()) | Err(crate::NO_CALLBACK))
 }
 fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
-    if !o
-        .doc(s)
-        .is_some_and(|m| o.revision == m.revision && m.can_activate(id))
-    {
+    if !o.doc(s).is_some_and(|m| {
+        o.revision == m.revision
+            && m.can_activate(id)
+            && m.controls.get(id).is_some_and(|c| menu::has_entries(m, c))
+    }) {
         return;
     }
     let same = s
@@ -150,6 +179,7 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
         .as_ref()
         .is_some_and(|p| p.owner.same(o) && p.id == id);
     s.ribbon_ui.popup = (!same).then(|| Popup {
+        session: std::rc::Rc::new(()),
         owner: o.clone(),
         id: id.to_owned(),
         path: Vec::new(),
@@ -168,46 +198,21 @@ fn title(c: &Control) -> &str {
 }
 const FG: u32 = 0xf3f6fa;
 const PANEL: u32 = 0x202936;
-const BTN: u32 = 0x344459;
-const SEL: u32 = 0x315eab;
+const TAB_PANEL: u32 = 0x192331;
+const EDGE: u32 = 0x425062;
+const FIELD: u32 = 0x253241;
+const MUTED: u32 = 0xb9c6d6;
+const FOCUS: u32 = 0x81b6ff;
+const ICON: u32 = 0xb9d8fa;
+const HOVER: u32 = 0x374b61;
+const PRESS: u32 = 0x405e7a;
+const SELECT: u32 = 0x304d6c;
 fn ink() -> Color {
     Color::srgb(FG)
 }
-static PASTE: Icon = Icon {
-    name: "ribbon-paste",
-    view: 24.,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5H5v16h14V5h-3"/><rect x="8" y="2" width="8" height="5" rx="1"/></g>"#,
-};
-static BOLD: Icon = Icon {
-    name: "ribbon-bold",
-    view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="2.8" d="M6 4h7a4 4 0 0 1 0 8H6z M6 12h8a4 4 0 0 1 0 8H6z"/>"#,
-};
-static SAVE: Icon = Icon {
-    name: "ribbon-save",
-    view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" d="M3 3h13l5 5v13H3z M7 3v6h9V3 M7 21v-8h10v8"/>"#,
-};
-static PICTURE: Icon = Icon {
-    name: "ribbon-picture",
-    view: 24.,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 18 5-6 4 4 4-6 6 8"/></g>"#,
-};
-static GENERIC: Icon = Icon {
-    name: "ribbon-command",
-    view: 24.,
-    body: r#"<rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>"#,
-};
-fn glyph(c: &Control) -> Option<&'static Icon> {
-    c.image_mso.as_deref().map(|name| match name {
-        "Paste" => &PASTE,
-        "Copy" => &rune_kit_core::glyphs::COPY,
-        "Bold" => &BOLD,
-        "FileSave" => &SAVE,
-        "PictureInsertFromFile" => &PICTURE,
-        _ => &GENERIC,
-    })
-}
+#[path = "gui_ribbon_icons.rs"]
+mod icons;
+use icons::{command_symbol, glyph, has_icon, identifiable, symbol_source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tier {
@@ -229,81 +234,16 @@ fn visible<'a>(m: &'a Model, ids: &'a [String]) -> impl Iterator<Item = &'a Cont
     ids.iter()
         .filter_map(|id| m.controls.get(id))
         .map(AsRef::as_ref)
-        .filter(|c| c.visible)
+        .filter(|c| {
+            c.visible
+                && (c.kind != Kind::SplitButton
+                    || c.children
+                        .iter()
+                        .any(|id| m.controls.get(id).is_some_and(|part| part.visible)))
+        })
 }
 fn separator(c: &Control) -> bool {
     matches!(c.kind, Kind::Separator | Kind::MenuSeparator)
-}
-fn label_width(c: &Control) -> f32 {
-    (title(c).chars().take(35).count() as f32 * 8. + 20.).clamp(48., 250.)
-}
-fn ctrl_width(c: &Control, t: Tier) -> f32 {
-    if separator(c) {
-        return 6.;
-    }
-    let arrow = match c.kind {
-        Kind::SplitButton => 27.,
-        Kind::DropDown | Kind::Menu => 17.,
-        _ => 0.,
-    };
-    let label = label_width(c);
-    (match t {
-        Tier::Full => {
-            label
-                + if glyph(c).is_some() && c.size != "large" {
-                    23.
-                } else {
-                    0.
-                }
-        }
-        Tier::Compact => label.min(90.),
-        Tier::Icons => 32.,
-        Tier::Collapsed => label.clamp(45., 95.),
-    }) + arrow
-}
-fn gw(m: &Model, c: &Control, t: Tier) -> f32 {
-    if t == Tier::Collapsed {
-        return label_width(c).clamp(56., 115.);
-    }
-    let body = visible(m, &c.children)
-        .map(|child| ctrl_width(child, t) + 3.)
-        .sum::<f32>()
-        + 5.;
-    body.max(label_width(c).min(100.))
-}
-// Select actual group-width breakpoints, not a window-wide average: a narrow
-// group should not collapse just because its neighbour contains a dozen controls.
-fn layout<'a>(m: &'a Model, tab: &'a Control, w: f32, h: f32) -> Vec<(&'a Control, Tier, f32)> {
-    let source = if h < 35. { Tier::Collapsed } else { Tier::Full };
-    let mut groups = visible(m, &tab.children)
-        .map(|g| (g, source, gw(m, g, source)))
-        .collect::<Vec<_>>();
-    let mut needed = groups.iter().map(|g| g.2 + 4.).sum::<f32>();
-    for _ in 0..3 {
-        for (c, t, span) in groups.iter_mut().rev() {
-            if needed <= w {
-                break;
-            }
-            let mut next = t.next();
-            let mut v = gw(m, c, next);
-            while v > *span && next != Tier::Collapsed {
-                next = next.next();
-                v = gw(m, c, next);
-            }
-            if v <= *span {
-                needed -= *span - v;
-                *span = v;
-                *t = next;
-            }
-        }
-    }
-    groups
-}
-fn label(t: &str, size: f32) -> El {
-    text(t)
-        .font(rune::TextStyle::new(size, 400.))
-        .color(ink())
-        .truncate()
 }
 fn tip_badge(id: &str, w: f32) -> El {
     el().absolute(1., 1.)
@@ -323,7 +263,7 @@ struct Paint<'a> {
     o: Owner,
     enabled: bool,
     tips: Option<&'a Tips>,
-    hints: &'a [Hint],
+    badges: std::collections::HashMap<&'a str, &'a str>,
 }
 impl Paint<'_> {
     fn button(
@@ -332,167 +272,372 @@ impl Paint<'_> {
         key: &str,
         w: f32,
         h: f32,
-        t: Tier,
+        face: Face,
         scope: Scope,
         enabled: bool,
     ) -> El {
-        let disp = if c.kind == Kind::DropDown {
-            c.selected_index
-                .and_then(|i| c.items.get(i))
-                .map(|i| i.label.as_str())
-                .unwrap_or_else(|| title(c))
-        } else {
-            title(c)
-        };
+        use rune_kit_core::glyphs as gl;
         let checked = c.kind == Kind::ToggleButton && c.pressed;
         let active = c.kind == Kind::Tab && self.m.active_tab.as_deref() == Some(c.id.as_str());
+        let open = self
+            .s
+            .ribbon_ui
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.owner.same(&self.o) && p.id == c.id);
+        let list_field = c.kind == Kind::DropDown && face == Face::Normal;
+        let menu = matches!(c.kind, Kind::DropDown | Kind::Menu | Kind::Group);
+        let value_label;
+        let caption = if c.kind == Kind::DropDown && current_label(c) != title(c) {
+            value_label = format!("{}: {}", title(c), current_label(c));
+            value_label.as_str()
+        } else {
+            current_label(c)
+        };
         let mut b = el()
             .key(key)
             .size(w, h)
-            .clip_rounded(4.)
-            .radius(4.)
-            .fill(Color::srgb(if active || checked { SEL } else { BTN }))
+            .clip_rounded(2.)
+            .radius(2.)
+            .fill(if checked || open {
+                Color::srgb(SELECT)
+            } else if list_field {
+                Color::srgb(FIELD)
+            } else {
+                Color::TRANSPARENT
+            })
             .role(if c.kind == Kind::Tab { "tab" } else { "button" })
             .label(title(c))
             .focusable(enabled)
             .disabled(!enabled)
-            .focus_ring(2., 0., Color::srgb(0x8cbeff));
-        if t == Tier::Icons || t == Tier::Compact {
-            b = b.help(title(c));
+            .focus_ring(2., 0., Color::srgb(FOCUS));
+        // Only reveal a tool tip when it adds information. Rune uses the real
+        // shaped label (not a character-width estimate) to decide truncation.
+        b = if matches!(face, Face::Arrow | Face::Icon)
+            || (list_field && current_label(c) != title(c))
+        {
+            b.help(caption)
+        } else {
+            b.help_when_descendant_truncated("caption", caption, None)
+        };
+        // The title is the control name. Its selected value is authored separately,
+        // not folded into the name or lost when the visible text is shortened.
+        if c.kind == Kind::DropDown {
+            if let Some(item) = c.selected_index.and_then(|i| c.items.get(i)) {
+                b = b.a11y_value(&item.label);
+            }
         }
-        if c.kind == Kind::ToggleButton {
-            b = b.checked(c.pressed);
+        if list_field {
+            b = b.border(1., Color::srgb(EDGE));
         }
         if c.kind == Kind::Tab {
             b = b.a11y_selected(active).focus_selected(active);
+        }
+        if c.kind == Kind::ToggleButton {
+            b = b.checked(c.pressed);
         }
         if !self.enabled {
             b = b.inert()
         } else if !enabled {
             b = b.inert().opacity(0.52)
-        }
-        if enabled {
-            b = b.cursor(Cursor::Pointer).press_on_return();
-        }
-        let is_menu = matches!(c.kind, Kind::DropDown | Kind::Menu | Kind::Group);
-        let arrow = if is_menu { 13. } else { 0. };
-        let available = (w - arrow).max(0.);
-        let pic = glyph(c);
-        if t == Tier::Icons {
-            let pict = pic
-                .map(|i| icon(i, 17.).color(ink()))
-                .unwrap_or_else(|| label(&disp.chars().take(2).collect::<String>(), 13.));
-            b = b.child(
-                el().absolute(0., 0.)
-                    .size(available, h)
-                    .center()
-                    .child(pict),
-            );
-        } else if let Some(i) = pic.filter(|_| t == Tier::Full) {
-            let large = c.size == "large" && h >= 38.;
-            let (ix, iy, sz, tx, ty, tw, th) = if large {
-                (
-                    (available - 22.) / 2.,
-                    1.,
-                    22.,
-                    1.,
-                    h / 2.,
-                    available - 2.,
-                    h / 2.,
-                )
-            } else {
-                (4., (h - 17.) / 2., 17., 23., 0., available - 24., h)
-            };
-            b = b
-                .child(icon(i, sz).color(ink()).absolute(ix.max(0.), iy.max(0.)))
-                .child(
-                    el().absolute(tx, ty)
-                        .size(tw.max(0.), th)
-                        .center()
-                        .child(label(disp, 12.).w(tw.max(0.))),
-                );
         } else {
-            b = b.child(
-                el().absolute(0., 0.)
-                    .size(available, h)
-                    .center()
-                    .child(label(disp, 12.).w((available - 6.).max(0.))),
-            );
+            b = b
+                .cursor(Cursor::Pointer)
+                .press_on_return()
+                .hover_fill(Color::srgb(HOVER))
+                .press_fill(Color::srgb(PRESS));
         }
-        if is_menu {
-            b = b.child(
-                icon(&rune_kit_core::glyphs::CHEVRON_DOWN, 12.)
-                    .color(ink())
-                    .absolute(available, (h - 12.).max(0.) / 2.),
-            )
+        let fg = if (checked || open) && enabled {
+            Color::srgb(0xe4f0ff)
+        } else {
+            ink()
+        };
+        let text_box = |msg: &str,
+                        x: f32,
+                        y: f32,
+                        ww: f32,
+                        hh: f32,
+                        align: rune::Align,
+                        size: f32,
+                        wt: f32,
+                        color: Color| {
+            text(msg)
+                .key("caption")
+                .font(rune::TextStyle::new(size, wt))
+                .color(color)
+                .truncate()
+                .align(align)
+                .align_y(rune::Align::Center)
+                .absolute(x.max(0.), y.max(0.))
+                .size(ww.max(0.), hh.max(0.))
+        };
+        let center = rune::Align::Center;
+        let icon_box = |g: &'static Icon, sz: f32, cx: f32, cy: f32, color: Color| {
+            icon(g, sz)
+                .color(color)
+                .absolute((cx - sz / 2.).max(0.), (cy - sz / 2.).max(0.))
+        };
+        let arrow =
+            |cx: f32, cy: f32| icon_box(&gl::CHEVRON_DOWN, 12., cx, cy, Color::srgb(0xc8d4e4));
+        let display = if face == Face::Tab { title(c) } else { caption };
+        match face {
+            Face::Tab => {
+                b = b.child(text_box(
+                    display,
+                    2.,
+                    0.,
+                    w - 4.,
+                    h - 2.,
+                    center,
+                    13.,
+                    if active { 600. } else { 400. },
+                    fg,
+                ));
+                if active {
+                    b = b.child(
+                        el().absolute(7., (h - 2.).max(0.))
+                            .size((w - 14.).max(1.), 2.)
+                            .fill(Color::srgb(FOCUS)),
+                    );
+                }
+            }
+            Face::Arrow => {
+                b = b.child(arrow(w / 2., h / 2.));
+            }
+            Face::Large | Face::Collapsed => {
+                let roomy = h >= 43.;
+                let label_h = 19.;
+                let icon_area = (h - label_h).max(0.);
+                // The split arrow already has its own bounds. Size from the real
+                // space above this label, not a threshold for the entire button.
+                let free_icon_space = icon_area.min(w - 6.);
+                let sz = if free_icon_space >= 32. {
+                    32.
+                } else if free_icon_space >= 24. {
+                    24.
+                } else {
+                    16.
+                };
+                if roomy {
+                    let source = symbol_source(self.m, c);
+                    let symbol =
+                        command_symbol(source, sz, Color::srgb(ICON)).unwrap_or_else(|| {
+                            let fallback = match c.kind {
+                                Kind::Group => &gl::FOLDER,
+                                Kind::Menu | Kind::DropDown => &gl::FOLDER_OPEN,
+                                Kind::ToggleButton if checked => &gl::CHECK,
+                                _ => &gl::FILE,
+                            };
+                            icon(fallback, sz).color(Color::srgb(ICON))
+                        });
+                    b = b.child(
+                        symbol
+                            .absolute((w - sz).max(0.) / 2., (icon_area - sz).max(0.) / 2.)
+                            .key(self.o.key("large-symbol", &c.id)),
+                    );
+                    let ar = if menu { 13. } else { 0. };
+                    b = b.child(text_box(
+                        display,
+                        3.,
+                        h - label_h,
+                        w - 6. - ar,
+                        label_h,
+                        center,
+                        12.,
+                        400.,
+                        fg,
+                    ));
+                    if menu {
+                        b = b.child(arrow(w - 8., h - label_h / 2.));
+                    }
+                } else {
+                    let ar = if menu { 13. } else { 0. };
+                    b = b.child(text_box(
+                        display,
+                        3.,
+                        0.,
+                        w - 6. - ar,
+                        h,
+                        center,
+                        12.,
+                        400.,
+                        fg,
+                    ));
+                    if menu {
+                        b = b.child(arrow(w - 8., h / 2.));
+                    }
+                }
+            }
+            Face::Icon => {
+                let src = symbol_source(self.m, c);
+                if let Some(pic) = command_symbol(src, 16., Color::srgb(ICON)) {
+                    let iw = if menu { w - 14. } else { w };
+                    b = b.child(
+                        pic.absolute((iw - 16.).max(0.) / 2., (h - 16.).max(0.) / 2.)
+                            .key(self.o.key("small-symbol", &c.id)),
+                    );
+                }
+                if menu {
+                    b = b.child(arrow(w - 7., h / 2.));
+                }
+            }
+            Face::Normal => {
+                let mut x = 6.;
+                if let Some(pic) = command_symbol(symbol_source(self.m, c), 16., Color::srgb(ICON))
+                {
+                    b = b.child(
+                        pic.absolute(x, (h - 16.).max(0.) / 2.)
+                            .key(self.o.key("normal-symbol", &c.id)),
+                    );
+                    x += 21.;
+                } else if c.kind == Kind::ToggleButton {
+                    let mark = if checked {
+                        Color::srgb(0x9ccbff)
+                    } else {
+                        Color::srgb(0x8998aa)
+                    };
+                    let mut box_el = el()
+                        .absolute(x, (h - 13.).max(0.) / 2.)
+                        .size(13., 13.)
+                        .radius(2.)
+                        .border(1., mark);
+                    if checked {
+                        box_el = box_el
+                            .fill(Color::srgb(0x386abd))
+                            .child(icon(&gl::CHECK_SMALL, 12.).color(Color::WHITE));
+                    }
+                    b = b.child(box_el);
+                    x += 18.;
+                }
+                let ar = if menu { 15. } else { 0. };
+                b = b.child(text_box(
+                    display,
+                    x,
+                    0.,
+                    w - x - ar - 4.,
+                    h,
+                    rune::Align::Start,
+                    12.,
+                    400.,
+                    fg,
+                ));
+                if menu {
+                    b = b.child(arrow(w - 9., h / 2.));
+                }
+            }
         }
-        if let Some(mode) = self.tips.filter(|t| t.scope == scope) {
-            if let Some(hint) = self
-                .hints
-                .iter()
-                .find(|h| h.id == c.id && h.tip.starts_with(&mode.prefix))
-            {
-                b = b.child(tip_badge(&hint.tip, w));
+        if self.tips.is_some_and(|mode| mode.scope == scope) {
+            if let Some(code) = self.badges.get(c.id.as_str()) {
+                b = b.child(tip_badge(code, w));
             }
         }
         b
     }
-    fn cmd(&self, c: &Control, w: f32, h: f32, t: Tier, layers: &mut Vec<El>) -> El {
+    fn cmd(&self, c: &Control, w: f32, h: f32, face: Face, layers: &mut Vec<El>) -> El {
         let en = self.enabled && self.m.effectively_enabled(&c.id);
-        let key = self.o.key("command", &c.id);
         if separator(c) {
             return el().size(w, h).child(
-                el().absolute(w / 2., 3.)
-                    .size(1., (h - 6.).max(0.))
-                    .fill(Color::srgb(0x657185)),
+                el().absolute((w / 2.).floor(), 2.)
+                    .size(1., (h - 4.).max(0.))
+                    .fill(Color::srgb(EDGE)),
             );
         }
         if c.kind == Kind::SplitButton {
-            let mut out = el().size(w, h).role("group").label(title(c));
-            let kids = visible(self.m, &c.children).collect::<Vec<_>>();
-            let primary = kids
-                .iter()
+            let mut out = el()
+                .key(self.o.key("split", &c.id))
+                .size(w, h)
+                .role("group")
+                .label(title(c));
+            let primary = visible(self.m, &c.children)
                 .find(|k| matches!(k.kind, Kind::Button | Kind::ToggleButton));
-            let dropdown = kids.iter().find(|k| k.kind == Kind::Menu);
-            let arrow = if dropdown.is_some() && primary.is_some() {
-                w.min(25.)
-            } else if dropdown.is_some() {
-                w
-            } else {
-                0.
-            };
-            if let Some(p) = primary {
-                out = out.child(self.cmd(p, (w - arrow).max(0.), h, t, layers));
+            let drop = visible(self.m, &c.children).find(|k| k.kind == Kind::Menu);
+            // Owner visibility can remove either half. A lone menu is a real
+            // named drop button, not a large anonymous arrow; a lone primary is
+            // a regular command. Preserve the surviving control's key/focus.
+            match (primary, drop) {
+                (None, Some(menu)) => {
+                    return self.cmd(
+                        menu,
+                        w,
+                        h,
+                        if face == Face::Icon {
+                            Face::Normal
+                        } else {
+                            face
+                        },
+                        layers,
+                    )
+                }
+                (Some(p), None) => return self.cmd(p, w, h, face, layers),
+                (None, None) => return el().size(0., 0.),
+                _ => {}
             }
-            if let Some(m) = dropdown {
+            let vertical = face == Face::Large && h >= 64.;
+            let (mut pw, mut ph, mut ax, mut ay, mut aw, mut ah) = (w, h, 0., 0., w, h);
+            if primary.is_some() && drop.is_some() {
+                if vertical {
+                    ah = h.min(22.);
+                    ph = h - ah;
+                    ay = ph;
+                } else {
+                    aw = w.min(24.);
+                    pw = w - aw;
+                    ax = pw;
+                }
+            }
+            if let Some(primary) = primary {
+                out = out.child(self.cmd(primary, pw, ph, face, layers).absolute(0., 0.));
+            }
+            if let Some(m) = drop {
+                let en = en && m.enabled;
                 let btn = self.button(
                     m,
                     &self.o.key("command", &m.id),
-                    arrow,
-                    h,
-                    Tier::Icons,
+                    aw,
+                    ah,
+                    Face::Arrow,
                     Scope::Commands,
-                    en && m.enabled,
+                    en,
                 );
-                out = out.child(
-                    menu::trigger(self, m, btn, arrow, h, en && m.enabled, layers)
-                        .absolute(w - arrow, 0.),
-                );
+                let btn = if primary.is_none() {
+                    btn
+                } else if vertical {
+                    btn.child(
+                        el().absolute(4., 0.)
+                            .size((aw - 8.).max(0.), 1.)
+                            .fill(Color::srgb(EDGE)),
+                    )
+                } else {
+                    btn.child(
+                        el().absolute(0., 3.)
+                            .size(1., (ah - 6.).max(0.))
+                            .fill(Color::srgb(EDGE)),
+                    )
+                };
+                out = out.child(menu::trigger(self, m, btn, aw, ah, en, layers).absolute(ax, ay));
             }
             return out;
         }
-        let b = self.button(c, &key, w, h, t, Scope::Commands, en);
+        let b = self.button(
+            c,
+            &self.o.key("command", &c.id),
+            w,
+            h,
+            face,
+            Scope::Commands,
+            en,
+        );
         if matches!(c.kind, Kind::Menu | Kind::DropDown | Kind::Group) {
             return menu::trigger(self, c, b, w, h, en, layers);
         }
         if !en {
             return b;
         }
-        let o = self.o.clone();
+        let owner = self.o.clone();
         let id = c.id.clone();
         b.on_press(move |s: &mut WindowState, _: &mut Tx| {
             s.ribbon_ui.tips = None;
-            activate(s, &o, &id, None);
+            activate(s, &owner, &id, None);
         })
     }
 }
@@ -509,26 +654,40 @@ pub(super) fn control(
     };
     let (w, h) = n.rect.size();
     let o = Owner::new(&n.model.name, s.snapshot.stamp, m);
-    let header_span = (visible(m, &m.tabs)
-        .map(|t| label_width(t) + 3.)
-        .sum::<f32>()
-        - 3.)
-        .max(0.);
-    let header_over = header_span > w;
-    let tabs_h = ((h * 0.32).clamp(22., 32.) + if header_over { 10. } else { 0. }).min(h);
-    let header_hit = (tabs_h - if header_over { 10. } else { 0. }).max(1.);
+    let tab_iter = || visible(m, &m.tabs);
+    let header_span = 4. + tab_iter().map(tab_width).sum::<f32>();
+    // Use the identical Kit strip as scroll_chrome. At microscopic heights
+    // prefer an operable tab row with wheel/arrow navigation to overlapping
+    // a scrollbar on top of a button. No global Alt/F10 binding without tabs.
+    let strip = rune_kit_core::ScrollBarStyle::windows(&s.nav.kit)
+        .horizontal()
+        .strip();
+    let header_scroll = header_span > w && h >= 22. + strip;
+    let header_hit = (h - if header_scroll { strip } else { 0. }).clamp(0., TABS);
+    if w < 24. || header_hit < 22. {
+        return frame.role("toolbar").label("Ribbon").inert();
+    }
+    let tabs_h = header_hit + if header_scroll { strip } else { 0. };
     let body_h = (h - tabs_h).max(0.);
     let tab = m.active_tab.as_ref().and_then(|id| m.controls.get(id));
-    let groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, body_h));
-    let body_span = (groups.iter().map(|g| g.2 + 4.).sum::<f32>() - 4.).max(0.);
-    let body_hit = (body_h - if body_span > w { 10. } else { 0. }).max(0.);
-    let mut tab_hints = visible(m, &m.tabs)
+    let mut deck = Deck::from_body(body_h);
+    let mut groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck));
+    if extent(&groups) > w {
+        deck = Deck::from_body((body_h - strip).max(0.));
+        groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck));
+    }
+    let body_span = extent(&groups);
+    let body_hit = (body_h - if body_span > w { strip } else { 0. }).max(0.);
+    let body_present = body_hit >= 26.;
+    let mut tab_hints = tab_iter()
         .filter(|c| c.enabled)
         .map(|c| hint(c, Route::Tab))
         .collect::<Vec<_>>();
     let mut command_hints = Vec::new();
-    for (g, t, _) in &groups {
-        group_hints(&mut command_hints, m, g, *t);
+    if body_present {
+        for (g, t, _) in &groups {
+            group_hints(&mut command_hints, m, g, *t);
+        }
     }
     disambiguate(&mut tab_hints);
     disambiguate(&mut command_hints);
@@ -544,17 +703,33 @@ pub(super) fn control(
         o: o.clone(),
         enabled,
         tips,
-        hints: shown,
+        badges: if let Some(tips) = tips {
+            shown
+                .iter()
+                .filter(|h| h.tip.starts_with(&tips.prefix))
+                .map(|h| (h.id.as_str(), h.tip.as_str()))
+                .collect()
+        } else {
+            Default::default()
+        },
     };
-    let mut x = 0.;
-    let mut headers = el().role("tablist").label("Ribbon tabs");
-    for tab in visible(m, &m.tabs) {
-        let tw = label_width(tab);
+    let mut x = 2.;
+    let mut headers = el()
+        .role("tablist")
+        .label("Ribbon tabs")
+        .fill(Color::srgb(TAB_PANEL))
+        .child(
+            el().absolute(0., (header_hit - 1.).max(0.))
+                .size(w.max(header_span), 1.)
+                .fill(Color::srgb(EDGE)),
+        );
+    for tab in tab_iter() {
+        let tw = tab_width(tab);
         let k = o.key("tab", &tab.id);
         let owner = o.clone();
         let id = tab.id.clone();
         let en = enabled && tab.enabled;
-        let mut b = p.button(tab, &k, tw, header_hit, Tier::Compact, Scope::Tabs, en);
+        let mut b = p.button(tab, &k, tw, header_hit, Face::Tab, Scope::Tabs, en);
         if en {
             b = b.on_press(move |s: &mut WindowState, _: &mut Tx| {
                 s.ribbon_ui.tips = None;
@@ -563,9 +738,9 @@ pub(super) fn control(
             });
         }
         headers = headers.child(b.absolute(x, 0.));
-        x += tw + 3.;
+        x += tw;
     }
-    let viewport = |key: String, body: El, extent: f32, hh: f32, yy: f32| {
+    let viewport = |key: String, body: El, span: f32, hh: f32, yy: f32, show_chrome: bool| {
         let sc = el()
             .key(key)
             .absolute(0., yy)
@@ -573,64 +748,133 @@ pub(super) fn control(
             .scroll_x()
             .scroll_x_wheel(true)
             .clip_rounded(0.)
-            .child(body.size(extent.max(w), hh).min_w(extent.max(w)));
-        if extent > w {
+            .child(body.size(span.max(w), hh).min_w(span.max(w)));
+        if show_chrome {
             super::view::scroll_chrome(sc, Some("x"), &s.nav.kit, enabled)
         } else {
             sc
         }
     };
+    let head_owner = o.clone();
     let mut frame = frame
         .role("toolbar")
         .label("Ribbon")
         .clip_rounded(0.)
         .fill(Color::srgb(PANEL))
-        .child(viewport(
-            o.key("header", ""),
-            headers,
-            header_span,
-            tabs_h,
-            0.,
-        ));
-    if body_h > 0. {
+        .child(
+            viewport(
+                o.key("header", ""),
+                headers,
+                header_span,
+                tabs_h,
+                0.,
+                header_scroll,
+            )
+            .key(o.key("mounted-header", ""))
+            .on_unmount(move |s: &mut WindowState, _: &mut Tx| {
+                s.ribbon_ui.retire_surface(&head_owner, false);
+            }),
+        );
+    if body_present {
         let mut body = el();
         let mut gx = 0.;
+        if groups.is_empty() && body_hit >= 20. {
+            let empty = if tab.is_none() {
+                "No available tabs"
+            } else {
+                "No command groups"
+            };
+            body = body.child(
+                text(empty)
+                    .role("note")
+                    .font(rune::TextStyle::new(12., 400.))
+                    .color(Color::srgb(MUTED))
+                    .absolute(9., 3.)
+                    .size((w - 18.).max(0.), 22.)
+                    .align_y(rune::Align::Center)
+                    .truncate(),
+            );
+        }
         for (g, t, gw) in groups {
+            let cap_y = TOP + deck.height + 1.;
+            let max_group_h = if deck.rows == 0 {
+                body_hit
+            } else {
+                cap_y + CAPTION
+            };
+            let gh = body_hit.min(max_group_h).max(0.);
             if t == Tier::Collapsed {
                 body = body.child(
-                    p.cmd(g, gw, (body_hit - 3.).max(1.), t, layers)
-                        .absolute(gx, 2.),
+                    p.cmd(
+                        g,
+                        (gw - 3.).max(1.),
+                        (gh - 4.).max(1.),
+                        Face::Collapsed,
+                        layers,
+                    )
+                    .absolute(gx + 1., 2.),
                 );
             } else {
-                let gh = (body_hit - 2.).max(1.);
-                let cap = 15f32.min(gh * 0.36);
-                let ch = (gh - cap - 3.).max(1.);
                 let mut group = el()
-                    .absolute(gx, 1.)
+                    .key(o.key("group", &g.id))
+                    .absolute(gx, 0.)
                     .size(gw, gh)
-                    .clip_rounded(2.)
+                    .clip_rounded(0.)
                     .role("group")
                     .label(title(g));
-                let mut xx = 1.;
-                for c in visible(m, &g.children) {
-                    let cw = ctrl_width(c, t);
-                    group = group.child(p.cmd(c, cw, ch, t, layers).absolute(xx, 1.));
-                    xx += cw + 3.;
-                }
+                // Consume exactly the measured plan, including separators and partially filled columns.
+                pack(m, g, t, deck, |slot| {
+                    group.push_child(
+                        p.cmd(slot.c, slot.w, slot.h, slot.face, layers)
+                            .absolute(slot.x, slot.y),
+                    );
+                });
+                let caption_h = (gh - cap_y).clamp(0., CAPTION);
                 group = group.child(
-                    el().absolute(0., gh - cap)
-                        .size(gw, cap)
-                        .center()
-                        .child(label(title(g), 11.).w(gw)),
+                    text(title(g))
+                        .key(o.key("caption", &g.id))
+                        .font(rune::TextStyle::new(11., 400.))
+                        .color(Color::srgb(MUTED))
+                        .truncate()
+                        .align(rune::Align::Center)
+                        .align_y(rune::Align::Center)
+                        .absolute(2., cap_y)
+                        .size((gw - 4.).max(0.), caption_h),
                 );
                 body = body.child(group);
             }
-            gx += gw + 4.;
+            body = body.child(
+                el().absolute((gx + gw - 1.).max(0.), TOP + 2.)
+                    .size(1., (gh - TOP - 7.).max(0.))
+                    .fill(Color::srgb(EDGE)),
+            );
+            gx += gw + GROUP_GAP;
         }
-        frame = frame.child(viewport(o.key("body", ""), body, body_span, body_h, tabs_h));
+        let body_owner = o.clone();
+        frame = frame.child(
+            viewport(
+                o.key("body", ""),
+                body,
+                body_span,
+                body_h,
+                tabs_h,
+                body_span > w,
+            )
+            .key(o.key("mounted-body", ""))
+            .on_unmount(move |s: &mut WindowState, _: &mut Tx| {
+                s.ribbon_ui.retire_surface(&body_owner, true);
+            }),
+        );
     }
     if enabled {
-        bind_keys(frame, o, tab_hints, command_hints, m.active_tab.clone())
+        bind_keys(
+            frame,
+            o,
+            tab_hints,
+            command_hints,
+            m.active_tab.clone(),
+            body_present,
+        )
     } else {
         frame.inert().disabled(true)
     }

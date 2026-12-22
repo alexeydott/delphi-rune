@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contour Desk / CAD drafting. Original RibbonX for the Rune/Delphi gallery. -->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="drafting_home" label="Drawing" keytip="D" onAction="SelectPage">
+        <group id="drafting_draft_plane" label="Active plane" keytip="AP">
+          <splitButton id="drafting_plane_split" label="Place sheet" keytip="V" size="large">
+            <button id="drafting_apply" label="Place sheet" keytip="A" tag="sheet.place" imageMso="Copy" onAction="ApplyPrimary"/>
+            <menu id="drafting_plane_menu" label="Placement" keytip="V">
+              <button id="drafting_place_aligned" label="Along datum" keytip="D" tag="sheet.datum" onAction="RunCommand"/>
+              <button id="drafting_place_center" label="At origin" keytip="O" tag="sheet.origin" onAction="RunCommand"/>
+              <menu id="drafting_defaults" label="Drawing defaults" keytip="T">
+                <button id="drafting_reset" label="Reset drawing desk" keytip="R" tag="session.reset" onAction="ResetSample"/>
+              </menu>
+            </menu>
+          </splitButton>
+          <dropDown id="drafting_preset" label="Working view" keytip="W" tag="view.preset" onAction="SelectPreset" getItemCount="PresetCount" getItemLabel="PresetLabel" getSelectedItemIndex="SelectedPreset"/>
+        </group>
+        <group id="drafting_protection" label="Drawing aids" keytip="DA">
+          <toggleButton id="drafting_lock" label="Lock geometry" keytip="L" tag="geometry.lock" onAction="SetLocked"/>
+          <toggleButton id="drafting_details" label="Show guides" keytip="G" tag="view.guides" pressed="true" onAction="ShowDetails"/>
+        </group>
+        <group id="drafting_detail_group" label="Guides" keytip="GU" getVisible="DetailsVisible">
+          <toggleButton id="drafting_axes" label="Axes" keytip="X" tag="guides.axes" pressed="true" onAction="SetOption"/>
+          <dropDown id="drafting_grid" label="Grid spacing" keytip="S" tag="guides.pitch" onAction="ChooseOption">
+            <item id="drafting_grid_fine" label="1 mm"/>
+            <item id="drafting_grid_medium" label="5 mm"/>
+            <item id="drafting_grid_coarse" label="25 mm"/>
+          </dropDown>
+        </group>
+      </tab>
+      <tab id="drafting_shape" label="Construct" keytip="C" onAction="SelectPage">
+        <group id="drafting_primitives" label="Primitives" keytip="PR">
+          <menu id="drafting_line_menu" label="Path" keytip="P">
+            <button id="drafting_line" label="Line" keytip="L" tag="path.line" onAction="RunCommand"/>
+            <button id="drafting_arc" label="Tangent arc" keytip="A" tag="path.arc" onAction="RunCommand"/>
+            <button id="drafting_polyline" label="Polyline" keytip="P" tag="path.polyline" onAction="RunCommand"/>
+          </menu>
+          <button id="drafting_offset" label="Offset loop" keytip="O" tag="path.offset" onAction="RunCommand" size="large" imageMso="ZoomToSelection"/>
+        </group>
+        <group id="drafting_constraints" label="Constraints" keytip="CS">
+          <toggleButton id="drafting_orthogonal" label="Orthogonal" keytip="H" tag="snap.ortho" onAction="SetOption"/>
+          <toggleButton id="drafting_intersect" label="Intersections" keytip="I" tag="snap.intersection" pressed="true" onAction="SetOption"/>
+          <dropDown id="drafting_angle" label="Angle step" keytip="A" tag="snap.angle" onAction="ChooseOption">
+            <item id="drafting_angle_a15" label="15°"/>
+            <item id="drafting_angle_a30" label="30°"/>
+            <item id="drafting_angle_a45" label="45°"/>
+            <item id="drafting_angle_a90" label="90°"/>
+          </dropDown>
+        </group>
+      </tab>
+      <tab id="drafting_layers" label="Layers" keytip="L" onAction="SelectPage">
+        <group id="drafting_layer_stack" label="Layer stack" keytip="LS">
+          <button id="drafting_duplicate_layer" label="Duplicate layer" keytip="D" tag="layers.duplicate" imageMso="Copy" onAction="RunCommand" size="large"/>
+          <button id="drafting_isolate_layer" label="Isolate current" keytip="I" tag="layers.isolate" onAction="RunCommand"/>
+          <button id="drafting_restore_stack" label="Restore stack" keytip="R" tag="layers.restore" onAction="RunCommand"/>
+        </group>
+        <group id="drafting_properties" label="Display" keytip="DS">
+          <dropDown id="drafting_weight" label="Line weight" keytip="W" tag="layer.weight" onAction="ChooseOption">
+            <item id="drafting_weight_hair" label="0.13 mm"/>
+            <item id="drafting_weight_normal" label="0.35 mm"/>
+            <item id="drafting_weight_heavy" label="0.70 mm"/>
+          </dropDown>
+          <toggleButton id="drafting_ghost" label="Ghost others" keytip="G" tag="layer.ghost" onAction="SetOption"/>
+        </group>
+      </tab>
+      <tab id="drafting_plot" label="Plot" keytip="P" onAction="SelectPage">
+        <group id="drafting_viewport" label="Viewport" keytip="VP">
+          <dropDown id="drafting_scale" label="Scale" keytip="S" tag="plot.scale" onAction="ChooseOption">
+            <item id="drafting_scale_detail" label="1 : 5"/>
+            <item id="drafting_scale_room" label="1 : 50"/>
+            <item id="drafting_scale_site" label="1 : 500"/>
+          </dropDown>
+          <toggleButton id="drafting_fit" label="Fit extents" keytip="F" tag="plot.fit" pressed="true" onAction="SetOption"/>
+        </group>
+        <group id="drafting_paper" label="On paper" keytip="PP">
+          <menu id="drafting_plot_menu" label="Sheet marks" keytip="M">
+            <toggleButton id="drafting_crop" label="Crop marks" keytip="C" tag="sheet.crop" pressed="true" onAction="SetOption"/>
+            <toggleButton id="drafting_register" label="Registration" keytip="R" tag="sheet.register" onAction="SetOption"/>
+            <menuSeparator id="drafting_marks_sep"/>
+            <button id="drafting_legend" label="Build legend" keytip="L" tag="sheet.legend" onAction="RunCommand"/>
+          </menu>
+          <button id="drafting_plot_preview" label="Plot preview" keytip="P" tag="sheet.preview" onAction="RunCommand" size="large" imageMso="FilePrintPreview"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

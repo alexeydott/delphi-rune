@@ -10,6 +10,11 @@ use serde_json::{json, Value};
 
 use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE, STALE, UNKNOWN_CONTROL};
 
+#[path = "ribbon_icon.rs"]
+mod icon;
+pub(crate) use icon::RibbonIcon;
+use icon::{IconAssets, IconInput};
+
 pub(crate) const MAX_XML_BYTES: usize = 1024 * 1024;
 const MAX_CONTROLS: usize = 4096;
 const MAX_ITEMS: usize = 4096;
@@ -99,8 +104,9 @@ pub(crate) struct RibbonControl {
     pub(crate) tag: String,
     pub(crate) keytip: String,
     #[serde(skip)]
-    inferred_keytip: bool,
+    pub(crate) inferred_keytip: bool,
     pub(crate) image_mso: Option<String>,
+    pub(crate) icon: Option<RibbonIcon>,
     pub(crate) size: String,
     pub(crate) visible: bool,
     pub(crate) enabled: bool,
@@ -254,6 +260,9 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
         | "getEnabled" => true,
         "idMso" => kind == Tab,
         "imageMso" => !matches!(kind, Separator | MenuSeparator),
+        "imageFont" | "imageGlyph" | "imageSvg" => {
+            matches!(kind, Button | ToggleButton | Menu | SplitButton | DropDown)
+        }
         "size" => matches!(kind, Button | ToggleButton | Menu | SplitButton),
         "onAction" => kind.is_action() || kind == Tab,
         "pressed" | "getPressed" => kind == ToggleButton,
@@ -268,6 +277,7 @@ struct Builder<'a> {
     ids: HashSet<String>,
     item_count: usize,
     anon: usize,
+    assets: IconAssets,
 }
 
 impl Builder<'_> {
@@ -330,6 +340,8 @@ impl Builder<'_> {
         let label = node.attribute("label").unwrap_or(&id);
         let tag = node.attribute("tag").unwrap_or("");
         let image = node.attribute("imageMso");
+        let custom = IconInput::xml(node)?;
+        checked(image.is_none() || custom.is_none(), INVALID_SCHEMA)?;
         let size = node.attribute("size").unwrap_or("normal");
         let keytip = match node.attribute("keytip") {
             Some(k) => {
@@ -343,7 +355,7 @@ impl Builder<'_> {
             text_ok(label, MAX_LABEL)
                 && text_ok(tag, MAX_LABEL)
                 && image.is_none_or(key_ok)
-                && matches!(size, "normal" | "large"),
+                && matches!(size, "small" | "normal" | "large"),
             INVALID_SCHEMA,
         )?;
         let callback = |name| -> Result<Option<String>, Code> {
@@ -361,6 +373,9 @@ impl Builder<'_> {
             keytip,
             inferred_keytip: node.attribute("keytip").is_none(),
             image_mso: image.map(str::to_owned),
+            icon: custom
+                .map(|icon| self.assets.prepare(icon, None))
+                .transpose()?,
             size: size.into(),
             visible: parse_bool(node.attribute("visible"), true)?,
             enabled: parse_bool(node.attribute("enabled"), true)?,
@@ -444,6 +459,10 @@ struct ControlPatch {
     #[serde(default, deserialize_with = "present")]
     image_mso: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
+    icon: Option<Option<IconInput>>,
+    #[serde(default, deserialize_with = "present")]
+    size: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     pressed: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     items: Option<Vec<RibbonItem>>,
@@ -454,7 +473,14 @@ struct ControlPatch {
 }
 
 impl ControlPatch {
-    fn apply(self, c: &mut RibbonControl) -> Result<(), Code> {
+    fn changes_icon(&self) -> bool {
+        self.icon.is_some() || self.image_mso.is_some()
+    }
+    fn apply(self, c: &mut RibbonControl, assets: &mut IconAssets) -> Result<(), Code> {
+        checked(
+            self.icon.is_none() || self.image_mso.is_none(),
+            INVALID_SCHEMA,
+        )?;
         checked(
             self.selected_index.is_none() || self.selected_id.is_none(),
             INVALID_SCHEMA,
@@ -489,6 +515,22 @@ impl ControlPatch {
                 INVALID_SCHEMA,
             )?;
             c.image_mso = v;
+            c.icon = None;
+        }
+        if let Some(new_icon) = self.icon {
+            checked(allowed_attr(c.kind, "imageSvg"), INVALID_SCHEMA)?;
+            c.icon = new_icon
+                .map(|v| assets.prepare(v, c.icon.as_ref()))
+                .transpose()?;
+            c.image_mso = None;
+        }
+        if let Some(size) = self.size {
+            checked(
+                allowed_attr(c.kind, "size")
+                    && matches!(size.as_str(), "small" | "normal" | "large"),
+                INVALID_SCHEMA,
+            )?;
+            c.size = size;
         }
         if let Some(v) = self.pressed {
             checked(c.kind == RibbonKind::ToggleButton, INVALID_SCHEMA)?;
@@ -568,6 +610,7 @@ impl RibbonModel {
             ids: HashSet::new(),
             item_count: 0,
             anon: 0,
+            assets: IconAssets::default(),
         };
         let mut tabs = Vec::new();
         for n in tabs_node.children().filter(Node::is_element) {
@@ -637,6 +680,26 @@ impl RibbonModel {
             STALE,
         )?;
         checked(p.controls.len() <= MAX_CONTROLS, OUT_OF_RANGE)?;
+        let mut assets = IconAssets::default();
+        // Pre-account only unaffected icons. Swapping icons and clearing one to make
+        // room for another must be atomic, independent of the order of the batch.
+        if p.controls.iter().any(ControlPatch::changes_icon) {
+            let replaced: HashSet<_> = p
+                .controls
+                .iter()
+                .filter(|v| v.changes_icon())
+                .map(|v| v.id.as_str())
+                .collect();
+            for c in self
+                .controls
+                .values()
+                .filter(|c| !replaced.contains(c.id.as_str()))
+            {
+                if let Some(RibbonIcon::Svg { svg, .. }) = &c.icon {
+                    assets.reserve_svg(svg.len())?;
+                }
+            }
+        }
         let mut next = self.clone();
         let mut seen = HashSet::new();
         let mut changed = false;
@@ -647,7 +710,7 @@ impl RibbonModel {
             let before = self.controls.get(&id).ok_or(UNKNOWN_CONTROL)?;
             let mut c = (**before).clone();
             let items = update.items.is_some();
-            update.apply(&mut c)?;
+            update.apply(&mut c, &mut assets)?;
             if **before != c {
                 Arc::make_mut(&mut next.controls).insert(id, Arc::new(c));
                 changed_items |= items;

@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="mfc_c1" label="Operators" keytip="O">
+        <group id="mfc_c1_p1" label="Navigation">
+          <button id="mfc_c1_p1_e1" label="Orbit" keytip="O" tag="ID_OPERATORS_ORBIT" onAction="MfcCommand" />
+          <button id="mfc_c1_p1_e2" label="Pan" keytip="M" tag="ID_OPERATORS_PAN" onAction="MfcCommand" />
+          <button id="mfc_c1_p1_e3" label="Zoom Area" keytip="Z" tag="ID_OPERATORS_ZOOM_AREA" onAction="MfcCommand" />
+          <button id="mfc_c1_p1_e4" label="Fly" keytip="F" tag="ID_OPERATORS_FLY" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c1_p2" label="Panel 2">
+          <button id="mfc_c1_p2_e1" label="Home" size="large" tag="ID_OPERATORS_HOME" onAction="MfcCommand" />
+          <button id="mfc_c1_p2_e2" label="Zoom Fit" keytip="F" tag="ID_OPERATORS_ZOOM_FIT" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c1_p3" label="Selection">
+          <button id="mfc_c1_p3_e1" label="Selection Level" enabled="false" />
+          <dropDown id="mfc_c1_p3_e2" label="ID_COMBO_SEL_LEVEL" tag="ID_COMBO_SEL_LEVEL" onAction="MfcCommand" />
+          <button id="mfc_c1_p3_e3" label="Point" keytip="P" tag="ID_OPERATORS_SELECT_POINT" onAction="MfcCommand" />
+          <button id="mfc_c1_p3_e4" label="Area" keytip="A" tag="ID_OPERATORS_SELECT_AREA" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c1_p4" label="Browsers">
+          <button id="mfc_c1_p4_e1" label="Segment Browser" tag="ID_OPERATOR_SEGMENT_BROWSER" onAction="MfcCommand" />
+          <button id="mfc_c1_p4_e2" label="Model Browser" tag="ID_OPERATOR_MODEL_BROWSER" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c2" label="Modes" keytip="M">
+        <group id="mfc_c2_p1" label="Modes">
+          <button id="mfc_c2_p1_e1" label="Simple Shadow" keytip="S" tag="ID_MODES_SIMPLE_SHADOW" onAction="MfcCommand" />
+          <button id="mfc_c2_p1_e2" label="Frame Rate" keytip="F" tag="ID_MODES_FRAME_RATE" onAction="MfcCommand" />
+          <button id="mfc_c2_p1_e3" label="Smooth" keytip="M" tag="ID_MODES_SMOOTH" onAction="MfcCommand" />
+          <button id="mfc_c2_p1_e4" label="Hidden Line" keytip="H" tag="ID_MODES_HIDDEN_LINE" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c3" label="User Code" keytip="U">
+        <group id="mfc_c3_p1" label="User Code">
+          <button id="mfc_c3_p1_e1" label="User Code 1" keytip="1" tag="ID_USER_CODE_1" onAction="MfcCommand" />
+          <button id="mfc_c3_p1_e2" label="User Code 2" keytip="2" tag="ID_USER_CODE_2" onAction="MfcCommand" />
+          <button id="mfc_c3_p1_e3" label="User Code 3" keytip="3" tag="ID_USER_CODE_3" onAction="MfcCommand" />
+          <button id="mfc_c3_p1_e4" label="User Code 4" keytip="4" tag="ID_USER_CODE_4" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c3_p2" label="IFC">
+          <dropDown id="mfc_c3_p2_e1" label="Select Floor" tag="ID_COMBO_FLOOR" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p2_e2" label="Component Properties" tag="ID_CHECK_COMP_PROPS" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p2_e3" label="Component Quantites" tag="ID_CHK_COMPONENT_QUANTITIES" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p2_e4" label="Show Plan View" tag="ID_CHECK_PLAN" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p2_e5" label="Show Preview View" tag="ID_CHECK_PREVIEW" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_aux" label="Application">
+        <group id="mfc_aux_file" label="File">
+          <button id="mfc_aux_f1" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+          <button id="mfc_aux_f2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
+          <button id="mfc_aux_f3" label="Save As" tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
+          <button id="mfc_aux_f4" label="Exit" tag="ID_APP_EXIT" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_aux_qat" label="Quick Access">
+          <button id="mfc_aux_q1" label="New" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" visible="true" />
+          <button id="mfc_aux_q2" label="Open..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" visible="true" />
+        </group>
+        <group id="mfc_aux_tabs" label="Tab commands">
+          <menu id="mfc_aux_t1" label="Style" keytip="S">
+            <button id="mfc_aux_t1_e1" label="Office 2007 (Blue Style)" tag="ID_VIEW_APPLOOK_OFF_2007_BLUE" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e2" label="Office 2007 (Black Style)" tag="ID_VIEW_APPLOOK_OFF_2007_BLACK" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e3" label="Office 2007 (Silver Style)" tag="ID_VIEW_APPLOOK_OFF_2007_SILVER" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e4" label="Office 2007 (Aqua Style)" tag="ID_VIEW_APPLOOK_OFF_2007_AQUA" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e5" label="Windows 7" tag="ID_VIEW_APPLOOK_WINDOWS_7" onAction="MfcCommand" />
+          </menu>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>
