@@ -1,24 +1,25 @@
 //! Pure Rune controls and listeners. No scene descriptors or retained bridge model.
 use crate::{
+    appearance::{self, Palette, GLYPH_PAPER},
     catalog::{Catalog, FAMILY},
     meter::Meter,
 };
 use rune::{
-    edit_access, el, text, text_input, Align, Color, Cursor, Cx, El, Family, InputBudget, TextEdit,
-    TextStyle, Tx,
+    edit_access, el, text, text_input, Align, Color, ColorScheme, Cursor, Cx, El, Family,
+    InputBudget, TextEdit, TextStyle, Tx,
 };
 use rune_kit_core::{Kit, ScrollBar, ScrollBarStyle};
 use std::rc::Rc;
 
-pub const INK: u32 = 0x17202f;
-const MUTED: u32 = 0x425370;
-const BACK: u32 = 0xf2f4f8;
+pub const INK: u32 = appearance::GLYPH_INK;
 pub struct Ui {
     pub catalog: Catalog,
     pub input: TextEdit,
     pub filter: TextEdit,
     pt: i32,
-    kit: Kit,
+    scheme: ColorScheme,
+    light_kit: Kit,
+    dark_kit: Kit,
     pub meter: Rc<Meter>,
 }
 impl Ui {
@@ -28,7 +29,9 @@ impl Ui {
             input: TextEdit::new("1.1"),
             filter: TextEdit::new(""),
             pt: 64,
-            kit: Kit::neutral(true),
+            scheme: ColorScheme::System,
+            light_kit: Kit::neutral(false),
+            dark_kit: Kit::neutral(true),
             meter,
         }
     }
@@ -64,14 +67,20 @@ pub fn label(
     sign: Option<bool>,
 ) -> El {
     let [x, y, w, h] = r;
-    el().key(k.into())
+    let mut surface = el().key(k.into());
+    // COLR glyphs carry authored colors and monochrome outlines need contrast.
+    // Paint only the glyph label's bounds (never the whole strip or card).
+    if sign.is_some() {
+        surface = surface.fill(Color::srgb(GLYPH_PAPER));
+    }
+    surface
         .absolute(x, y)
         .size(w, h)
         .clip_rounded(0.)
         .center_y()
         .child(caption(v, w, size, ink, sign))
 }
-fn input(s: &Ui, name: &'static str, filter: bool, r: [f32; 4]) -> El {
+fn input(s: &Ui, p: Palette, name: &'static str, filter: bool, r: [f32; 4]) -> El {
     let [x, y, w, h] = r;
     let field = text_input(if filter { &s.filter } else { &s.input }, style(16., None))
         .key("field")
@@ -82,15 +91,15 @@ fn input(s: &Ui, name: &'static str, filter: bool, r: [f32; 4]) -> El {
         .align_y(Align::Center)
         .radius(6.)
         .fill(Color::srgba(0))
-        .color(Color::srgb(INK))
-        .caret(Color::srgb(INK), Color::srgb(0x356aa3))
+        .color(Color::srgb(p.ink))
+        .caret(Color::srgb(p.ink), Color::srgb(p.selection))
         .label(if filter {
             "Фильтр по коду"
         } else {
             "Коды знаков"
         })
-        .border(1., Color::srgb(0x42526d))
-        .focus_ring(2., 0., Color::srgb(0x8cbeff))
+        .border(1., Color::srgb(p.edge))
+        .focus_ring(2., 0., Color::srgb(p.focus))
         .focusable(true)
         .input_budget(InputBudget::utf16_user(512))
         .on_edit(edit_access(move |s: &mut Ui| {
@@ -103,31 +112,70 @@ fn input(s: &Ui, name: &'static str, filter: bool, r: [f32; 4]) -> El {
     el().key(name)
         .absolute(x, y)
         .size(w, h)
-        .fill(Color::srgb(0xe9eef7))
+        .fill(Color::srgb(p.field))
         .clip_rounded(6.)
         .child(field)
 }
-fn button(k: &'static str, v: &'static str, x: f32, inc: i32) -> El {
-    el().key(k)
-        .absolute(x, 96.)
-        .size(44., 34.)
+fn button_surface(k: &'static str, v: &'static str, r: [f32; 4], p: Palette, enabled: bool) -> El {
+    let [x, y, w, h] = r;
+    let base = el()
+        .key(k)
+        .absolute(x, y)
+        .size(w, h)
         .radius(6.)
-        .fill(Color::srgb(0x315eab))
+        .fill(Color::srgb(p.button))
         .clip_rounded(6.)
         .center()
         .role("button")
         .label(v)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
-        .press_on_return()
-        .focus_ring(2., 0., Color::srgb(0x8cbeff))
-        .hover_brightness(1.1)
-        .press_brightness(0.9)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .opacity(if enabled { 1. } else { 0.55 })
+        .child(caption(v, w - 8., 15., p.button_ink, None).align(Align::Center));
+    if enabled {
+        base.cursor(Cursor::Pointer)
+            .press_on_return()
+            .focus_ring(2., 0., Color::srgb(p.focus))
+            .hover_fill(Color::srgb(p.hover))
+            .press_fill(Color::srgb(p.press))
+    } else {
+        base
+    }
+}
+
+fn resize_button(k: &'static str, v: &'static str, x: f32, inc: i32, p: Palette) -> El {
+    button_surface(k, v, [x, 96., 44., 34.], p, true)
         .on_press(move |s: &mut Ui| s.pt = (s.pt + inc).clamp(16, 256))
-        .child(caption(v, 28., 15., 0xffffff, None).align(Align::Center))
+}
+
+fn theme_button(
+    s: &Ui,
+    p: Palette,
+    k: &'static str,
+    v: &'static str,
+    x: f32,
+    w: f32,
+    choice: ColorScheme,
+) -> El {
+    let enabled = s.scheme != choice;
+    let b = button_surface(k, v, [x, 10., w, 30.], p, enabled);
+    if !enabled {
+        return b;
+    }
+    // Pointer-based appearance changes do not blur an editor. The existing TextEdit,
+    // undo stack and all scroll/virtual row keys stay untouched, as does the OS.
+    b.preserve_focus_on_press(true)
+        .on_press(move |s: &mut Ui, tx: &mut Tx| {
+            if s.scheme != choice {
+                s.scheme = choice;
+                tx.set_color_scheme(choice);
+            }
+        })
 }
 fn strip(
     s: &Ui,
+    p: Palette,
+    kit: &Kit,
     key: &'static str,
     x: f32,
     w: f32,
@@ -161,19 +209,21 @@ fn strip(
     el().key(key)
         .absolute(x, 132.)
         .size(w, h)
-        .fill(Color::srgb(BACK))
+        .fill(Color::srgb(p.window))
         .scroll_x()
         .scroll_x_wheel(true)
         .clip_rounded(0.)
         .child(body)
         .scroll_bar_styled(
-            ScrollBarStyle::windows(&s.kit)
+            ScrollBarStyle::windows(kit)
                 .inside()
                 .always_visible()
                 .horizontal(),
         )
 }
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    let (p, dark) = appearance::colors(s.scheme, cx.env().system_dark);
+    let kit = if dark { &s.dark_kit } else { &s.light_kit };
     let (width, height) = cx.window_size(); // logical client DIPs, font sizes use the same coordinate system.
     let delta = width - 1040.;
     let scale = width / 1040.;
@@ -191,23 +241,50 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let mut root = el()
         .w_full()
         .h_full()
-        .fill(Color::srgb(BACK))
+        .fill(Color::srgb(p.window))
         .clip_rounded(0.);
     for item in [
         label(
             "Title",
             "Дорожные знаки · RuSignsFont",
-            [20., 8., 680., 38.],
+            [20., 8., (width - 262.).max(1.), 38.],
             26.,
-            INK,
+            p.ink,
             None,
+        ),
+        theme_button(
+            s,
+            p,
+            "ThemeSystem",
+            "System",
+            width - 230.,
+            72.,
+            ColorScheme::System,
+        ),
+        theme_button(
+            s,
+            p,
+            "ThemeLight",
+            "Light",
+            width - 152.,
+            64.,
+            ColorScheme::Light,
+        ),
+        theme_button(
+            s,
+            p,
+            "ThemeDark",
+            "Dark",
+            width - 82.,
+            62.,
+            ColorScheme::Dark,
         ),
         label(
             "FamilyLabel",
             "RuSignsFont Hybrid · 332 знака · локальный TrueType, без установки",
             [20., 45., 970., 24.],
             14.,
-            MUTED,
+            p.muted,
             None,
         ),
         label(
@@ -215,7 +292,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             "Коды знаков (через пробел)",
             [20., 74., 340., 20.],
             13.,
-            MUTED,
+            p.muted,
             None,
         ),
         label(
@@ -223,24 +300,25 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             "Фильтр по коду",
             [680. + delta, 74., 162., 20.],
             13.,
-            MUTED,
+            p.muted,
             None,
         ),
         input(
             s,
+            p,
             "CodeEdit",
             false,
             [20., 96., (644. + delta).max(1.), 34.],
         ),
-        input(s, "FilterEdit", true, [680. + delta, 96., 155., 34.]),
-        button("SizeDown", "−", 850. + delta, -8),
-        button("SizeUp", "+", 903. + delta, 8),
+        input(s, p, "FilterEdit", true, [680. + delta, 96., 155., 34.]),
+        resize_button("SizeDown", "−", 850. + delta, -8, p),
+        resize_button("SizeUp", "+", 903. + delta, 8, p),
         label(
             "SizeLabel",
             format!("{} px", s.pt),
             [958. + delta, 96., 70., 34.],
             16.,
-            INK,
+            p.ink,
             None,
         ),
         label(
@@ -248,7 +326,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             format!("Показано {} из 332", ids.len()),
             [848. + delta, 72., 187., 24.],
             14.,
-            MUTED,
+            p.muted,
             None,
         ),
         label(
@@ -256,7 +334,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             "GSUB",
             [20. * scale, 136., 54. * scale, 22.],
             12.,
-            MUTED,
+            p.muted,
             None,
         ),
         label(
@@ -264,11 +342,13 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             "PUA",
             [510. * scale, 136., 44. * scale, 22.],
             12.,
-            MUTED,
+            p.muted,
             None,
         ),
         strip(
             s,
+            p,
+            kit,
             "RawScroll",
             76. * scale,
             410. * scale,
@@ -279,6 +359,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         ),
         strip(
             s,
+            p,
+            kit,
             "DirectScroll",
             556. * scale,
             410. * scale,
@@ -299,7 +381,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             },
             [20., 134. + ph, width - 40., 28.],
             14.,
-            0xad2d43,
+            p.error,
             None,
         ),
     ] {
@@ -325,20 +407,20 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 6. + (pos / cols) as f32 * (ch + 6.),
             )
             .size(cw, ch)
-            .fill(Color::srgb(0xffffff))
+            .fill(Color::srgb(p.row))
             .role("button")
             .label(format!("Знак {raw}"))
             .focusable(true)
             .press_on_return()
             .cursor(Cursor::Pointer)
-            .focus_ring(2., 0., Color::srgb(0x315eab))
+            .focus_ring(2., 0., Color::srgb(p.focus))
             .on_press(move |ui: &mut Ui, tx: &mut Tx| ui.choose(&selected, tx))
             .child(label(
                 "code",
                 &raw,
                 [8., 2., half - 8., 20.],
                 13.,
-                INK,
+                p.ink,
                 None,
             ))
             .child(label(
@@ -346,7 +428,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 format!("U+{:04X}", e.pua),
                 [half, 2., half - 4., 20.],
                 11.,
-                MUTED,
+                p.muted,
                 None,
             ))
             .child(label(
@@ -370,7 +452,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 "лига",
                 [8., ch - 20., half - 8., 16.],
                 10.,
-                MUTED,
+                p.muted,
                 None,
             ))
             .child(label(
@@ -378,17 +460,17 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 "PUA",
                 [half, ch - 20., half - 4., 16.],
                 10.,
-                MUTED,
+                p.muted,
                 None,
             ));
         doc = doc.child(tile);
     }
-    let sb = ScrollBarStyle::windows(&s.kit).inside().always_visible();
+    let sb = ScrollBarStyle::windows(kit).inside().always_visible();
     root.child(
         el().key("SignGrid")
             .absolute(16., top)
             .size(vw, vh)
-            .fill(Color::srgb(0xe2e7ee))
+            .fill(Color::srgb(p.panel))
             .scroll_xy()
             .clip_rounded(0.)
             .child(doc)

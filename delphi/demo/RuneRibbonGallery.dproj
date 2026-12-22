@@ -22,6 +22,7 @@
     <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
   </PropertyGroup>
   <ItemGroup>
+    <DCCReference Include="RuneDemoAppearance.pas" />
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="..\RuneRibbon.pas" />
     <DCCReference Include="..\RuneBridge.pas" />

@@ -11,12 +11,12 @@ uses
   System.SysUtils, System.Classes, Winapi.Windows,
 {$ENDIF}
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)} RuneFpcFloatEnv, {$ENDIF}
-  RuneBridge, RuneRibbon, RuneErrors;
+  RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance;
 
 const
   MarkerSvg = '<svg xmlns=''http://www.w3.org/2000/svg'' width=''24'' height=''24'' viewBox=''0 0 24 24''>'+
     '<path fill=''#22B8CF'' d=''M12 1L23 12L12 23L1 12Z''/></svg>';
-  Tree = '{"kind":"form","name":"Document","w":920,"h":490,"fmx_layout":true,"children":['+
+  Tree = '{"kind":"form","name":"Document","w":920,"h":490,"fmx_layout":true,"children":[@buttons@'+
     '{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":920,"h":132},'+
     '{"kind":"label","name":"Status","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":166,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},'+
     '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":224,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
@@ -97,6 +97,7 @@ begin
   // Errors stay on the caller's side of the ABI; never unwind a Pascal exception into Rust.
   try
     try
+      if HandleDemoTheme(D.Host,EventText(Name),EventText(Kind)) then Exit;
       if D.Ribbon<>nil then
         D.Ribbon.HandleEvent(EventText(Name),EventText(Kind),EventText(Payload));
     except on E:Exception do if D.Failure='' then D.Failure:=string(E.Message) end;
@@ -122,9 +123,12 @@ begin
 end;
 
 procedure TDemo.Initialize;
+var U:UTF8String;
 begin
   if not RuneBridgeSupportsRibbon then CheckRune('document ribbon',RUNE_RIBBON_UNAVAILABLE);
-  CheckRune('document tree',rune_bridge_load_tree(Host,Tree));
+  U:=UTF8Encode(WithDemoThemes(Tree,22,282,False));
+  CheckRune('document tree',rune_bridge_load_tree(Host,PAnsiChar(U)));
+  SyncDemoThemeButtons(Host);
   Ribbon.LoadXml(Xml); Ribbon.Refresh;
 end;
 
@@ -249,6 +253,16 @@ var S, T: TRuneRibbonSnapshot; Items: TRuneRibbonItems; Pipe: TReadOnlyPipe; U,P
 begin
   Initialize;
   S:=Ribbon.ReadState;
+  BeforeEdit:=ReadRuneEditJson(Host,'Editor');
+  CheckRune('appearance dark',rune_bridge_emit_test_event(Host,'ThemeDark','press','{}'));
+  Require(GetRuneTheme(Host).Requested=rtmDark,'Dark not applied');
+  CheckRune('appearance light',rune_bridge_emit_test_event(Host,'ThemeLight','press','{}'));
+  Require(GetRuneTheme(Host).Requested=rtmLight,'Light not applied');
+  CheckRune('appearance system',rune_bridge_emit_test_event(Host,'ThemeSystem','press','{}'));
+  T:=Ribbon.ReadState;
+  Require((GetRuneTheme(Host).Requested=rtmSystem) and (S.Generation=T.Generation) and
+    (S.Revision=T.Revision) and (ActionCount=0) and (ReadRuneEditJson(Host,'Editor')=BeforeEdit),
+    'Appearance changed the ribbon, editor or owner callbacks');
   Require((S.ActiveTab='home') and (Length(S.Tabs)=2),'tab order or selection incorrect');
   C:=S.Control('format');
   Require((S.Control('export_copy').Icon.Kind=rikSvg) and (S.Control('export_copy').ButtonSize=rrsSmall),

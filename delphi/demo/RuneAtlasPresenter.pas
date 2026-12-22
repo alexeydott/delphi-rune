@@ -55,7 +55,7 @@ implementation
 uses System.IOUtils, System.JSON, System.Types, System.Classes, System.StrUtils,
   Winapi.Windows, Winapi.CommDlg, RuneErrors, FmxToRuneJson,
   FMX.Types, FMX.Forms, FMX.TabControl, RuneControlsView, RuneInputGallery, RuneDataShowcase,
-  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation;
+  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance;
 
 const
   Keys: array [0 .. 5] of string = ('alpine', 'dunes', 'tidal', 'midnight', 'mesa', 'polar');
@@ -173,8 +173,9 @@ begin
   FHost := rune_host_create(@RuneEventTrampoline, FDispatch);
   if FHost = nil then
     raise ERuneBridgeError.CreateStatus('create atlas host', RUNE_RUNTIME_ERROR);
-  Tree := UTF8String(SerializeFormToRuneJson(FView, True));
+  Tree := UTF8Encode(AtlasAppearanceTree(SerializeFormToRuneJson(FView, True)));
   CheckRune('load atlas design', rune_bridge_load_tree(FHost, PAnsiChar(Tree)));
+  SyncDemoThemeButtons(FHost);
   // Seed the last published values from the accepted designer snapshot.
   FApplyEnabled := FView.btnApply.Enabled;
   FRevertEnabled := FView.btnRevert.Enabled;
@@ -244,6 +245,7 @@ var
 begin
   for Id in Ids do
     Button(Id);
+  for Id in DemoThemeIds do Button(Id);
   Field('edtPath');
   Field('edtTitle');
   Field('edtCaption');
@@ -694,6 +696,7 @@ var
   I: Integer;
   Dest: UTF8String;
 begin
+  if HandleDemoTheme(FHost,Id,'press') then Exit;
   if Id = 'btnNew' then
   begin
     if not PermitDiscard then

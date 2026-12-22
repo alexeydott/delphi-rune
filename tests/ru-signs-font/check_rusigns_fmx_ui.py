@@ -70,7 +70,10 @@ async def run(a):
                     pt=pack_pt(round(x*sx),round(y*sy));w.post(hwnd,0x200,0,pt);w.post(hwnd,0x201,1,pt);w.post(hwnd,0x202,0,pt)
                 # Compare the native window's screenshot (not generic images): both exact same raster.
                 def section(im,x,y,width,height):return im.crop((x,y,x+width,y+height))
-                border=main.getpixel((90,96));ok(max(abs(v-ref) for v,ref in zip(border,(66,82,109)))<=4,'Edit outline matches the shared Rune border #42526D: '+str(border))
+                window=main.getpixel((4,4));ok(window in ((247,248,251),(21,26,34)),'Theme is a known Light/Dark palette')
+                border=main.getpixel((90,96));edge=(129,144,163) if window==(247,248,251) else (101,118,139)
+                ok(max(abs(v-ref) for v,ref in zip(border,edge))<=4,'Edit outline matches the shared theme edge: '+str(border))
+                row_color=(255,255,255) if window==(247,248,251) else (38,53,74)
                 raw0=section(main,76,132,410,111);direct0=section(main,556,132,410,111)
                 ok(same(raw0,direct0) and chrom(raw0)>50,'GSUB and private-use previews match, contain real coloured pixels')
                 c1=section(main,32,315,65,112);c2=section(main,103,315,65,112)
@@ -78,7 +81,7 @@ async def run(a):
                 def columns(im):
                     line=im.crop((0,293,im.width,294));n=0;counts=[]
                     for px in line.get_flattened_data():
-                        if px==(255,255,255):n+=1
+                        if px==row_color:n+=1
                         else:
                             if n>80:counts.append(n)
                             n=0

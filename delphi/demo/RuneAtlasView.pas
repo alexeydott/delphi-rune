@@ -4,6 +4,11 @@ uses System.Classes, FMX.Types, FMX.Controls, FMX.Forms, FMX.Layouts, FMX.StdCtr
 type
   /// <summary>Designer-authored hidden blueprint for the native Rune Field Atlas window.</summary>
   TAtlasForm = class(TForm)
+    AppearanceBar: TLayout;
+    AppearanceCaption: TLabel;
+    ThemeSystem: TButton;
+    ThemeLight: TButton;
+    ThemeDark: TButton;
     TopNav: TRectangle;
     btnTabAtlas: TButton;
     btnTabControls: TButton;

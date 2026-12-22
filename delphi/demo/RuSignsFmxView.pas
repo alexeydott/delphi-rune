@@ -3,7 +3,7 @@
 interface
 
 uses System.Classes,System.SysUtils,System.Types,System.UITypes,System.Generics.Collections,
-  FMX.Types,FMX.Forms,FMX.Controls,FMX.Graphics,FMX.StdCtrls,FMX.Edit,FMX.Layouts,RuneSignCatalog;
+  FMX.Types,FMX.Forms,FMX.Controls,FMX.Graphics,FMX.StdCtrls,FMX.Edit,FMX.Layouts,RuneSignCatalog,System.Messaging,RuSignsFmxAppearance;
 
 type
   /// <summary>Windows FMX specimen with a searchable, keyboard-accessible two-glyph gallery and independently scrollable GSUB and PUA previews.</summary>
@@ -14,12 +14,19 @@ type
     FUiFamily:string;
     FCodes,FFilter:TEdit;
     FDown,FUp:TButton;
+    FThemeButtons:array[TSignThemeMode] of TButton;
+    FMode:TSignThemeMode;FDark,FSubscribed:Boolean;FColors:TSignColors;
+    FSubscription:TMessageSubscriptionId;
     FTitle,FFamily,FCodeLabel,FFilterLabel,FErrors,FSizeText,FCount,FRawTitle,FDirectTitle:TLabel;
     FView:TScrollBox;FRaw,FDirect:THorzScrollBox;FGrid,FRawRun,FDirectRun:TControl;
     FCodesValid:TArray<string>;FIndices:TArray<Integer>;
     FSelection,FColumns,FCellW,FCellH,FSize,FGlyphH,FPreviewH,FPreviewEm:Integer;
     FBusy:Boolean;
     FTimer:TTimer;FRecent:TQueue<Int64>;FTotal:UInt64;FWithinPaint,FSawPaint:Boolean;
+    procedure ApplyAppearance(Mode:TSignThemeMode);
+    procedure ThemeClicked(Sender:TObject);
+    procedure ThemeChanged(const Sender:TObject;const M:TMessage);
+    procedure ScrollStyled(Sender:TObject);
     function LabelControl(const Id,Text:string;Size:Single;Color:TAlphaColor):TLabel;
     function Field(const Id:string):TEdit;
     function StepButton(const Id,Text:string;Delta:Integer):TButton;
@@ -51,11 +58,10 @@ type
 
 implementation
 
-uses System.Math,System.Diagnostics,FMX.Objects,FMX.Ani,RuSignsFmxDrawing;
+uses System.Math,System.Diagnostics,FMX.Objects,FMX.Ani,FMX.Platform,RuSignsFmxDrawing;
 
 const
-  Ink=$FF17202F;Muted=$FF425370;Paper=$FFFFFFFF;Surface=$FFF2F4F8;
-  GridSurface=$FFE2E7EE;EditSurface=$FFE9EEF7;Blue=$FF315EAB;Problem=$FFAD2D43;
+
   DesignWidth=1040; DesignHeight=730;MaxInput=512;
 
 type
@@ -109,6 +115,9 @@ begin
   Result.TextSettings.FontColor:=Color;Result.TextSettings.VertAlign:=TTextAlign.Center;Result.HitTest:=False;
 end;
 
+function ThemeKey(Dark:Boolean):string;
+begin if Dark then Result:='dark' else Result:='light' end;
+
 procedure TRuSignsFmxForm.StyleControls;
 var B:TStyleBook;Root,Content:TLayout;Back:TRectangle;Txt:TText;
   procedure Basic(const Key:string;Col:TAlphaColor);
@@ -117,68 +126,148 @@ var B:TStyleBook;Root,Content:TLayout;Back:TRectangle;Txt:TText;
     Back:=TRectangle.Create(Root);Back.Parent:=Root;Back.HitTest:=False;Back.Align:=TAlignLayout.Contents;
     Back.Fill.Color:=Col;Back.Stroke.Kind:=TBrushKind.None;Back.XRadius:=5;Back.YRadius:=5;
   end;
+  procedure AddStyles(Dark:Boolean);
+  var P:TSignColors;S:string;Thumb:TThumb;Track:TTrack;
+    procedure AddTrack(const Name:string;Orientation:TOrientation);
+    begin
+      Track:=TTrack.Create(Root);Track.StyleName:=Name;Track.Orientation:=Orientation;
+      Track.Parent:=Root;Track.Align:=TAlignLayout.Contents;Track.CanFocus:=False;
+      Track.StyleLookup:='rusignsscrolltrack'+S;
+    end;
+  begin
+    P:=SignColors(Dark);S:=ThemeKey(Dark);
+    Basic('rusignscodeedit'+S,P.Field);Back.Stroke.Kind:=TBrushKind.Solid;Back.Stroke.Color:=P.Edge;
+    Content:=TLayout.Create(Root);Content.StyleName:='content';Content.Parent:=Root;Content.Align:=TAlignLayout.Client;
+    Content.Margins.Rect:=RectF(9,1,7,1);Content.HitTest:=False;Content.ClipChildren:=True;
+    Basic('rusignsstepbutton'+S,P.Button);
+    Txt:=TText.Create(Root);Txt.Parent:=Root;Txt.StyleName:='text';Txt.Align:=TAlignLayout.Contents;
+    Txt.HitTest:=False;Txt.Color:=P.ButtonInk;Txt.TextSettings.Font.Family:=FUiFamily;Txt.TextSettings.Font.Size:=15;
+
+    // Real TScrollBar/TTrack/TThumb keep ordinary drag, on-change and keyboard semantics.
+    Basic('rusignsscrollthumb'+S,P.Edge);
+    Basic('rusignsscrolltrack'+S,P.Track);Back.StyleName:='track';Back.XRadius:=0;Back.YRadius:=0;
+    Thumb:=TThumb.Create(Root);Thumb.StyleName:='thumb';Thumb.Parent:=Root;
+    Thumb.StyleLookup:='rusignsscrollthumb'+S;Thumb.CanFocus:=False;
+    Basic('rusignsscrollbar'+S,P.Track);
+    AddTrack('htrack',TOrientation.Horizontal);AddTrack('vtrack',TOrientation.Vertical);
+  end;
 begin
   B:=TStyleBook.Create(Self);
-  Basic('rusignscodeedit',EditSurface);Back.Stroke.Kind:=TBrushKind.Solid;Back.Stroke.Color:=$FF42526D;
-  Content:=TLayout.Create(Root);Content.StyleName:='content';Content.Parent:=Root;Content.Align:=TAlignLayout.Client;
-  Content.Margins.Rect:=RectF(9,1,7,1);Content.HitTest:=False;Content.ClipChildren:=True;
-  Basic('rusignsstepbutton',Blue);
-  Txt:=TText.Create(Root);Txt.Parent:=Root;Txt.StyleName:='text';Txt.Align:=TAlignLayout.Contents;
-  Txt.HitTest:=False;Txt.Color:=Paper;Txt.TextSettings.Font.Family:=FUiFamily;Txt.TextSettings.Font.Size:=15;
-  StyleBook:=B;
+  AddStyles(False);AddStyles(True);StyleBook:=B;
+end;
+
+procedure TRuSignsFmxForm.ScrollStyled(Sender:TObject);
+var Box:TCustomScrollBox;Bar:TScrollBar;
+  procedure Style(const Id:string);
+  begin
+    if Box.FindStyleResource<TScrollBar>(Id,Bar) then
+      Bar.StyleLookup:='rusignsscrollbar'+ThemeKey(FDark);
+  end;
+begin
+  if not (Sender is TCustomScrollBox) then Exit;
+  Box:=TCustomScrollBox(Sender);
+  Style('hscrollbar');Style('vscrollbar');Style('hsmallscrollbar');Style('vsmallscrollbar');
+end;
+
+procedure TRuSignsFmxForm.ThemeChanged(const Sender:TObject;const M:TMessage);
+begin if (not FBusy) and (FMode=stmSystem) then ApplyAppearance(stmSystem) end;
+
+procedure TRuSignsFmxForm.ThemeClicked(Sender:TObject);
+begin
+  if not (Sender is TButton) then Exit;
+  ApplyAppearance(TSignThemeMode(TButton(Sender).Tag));
+end;
+
+procedure TRuSignsFmxForm.ApplyAppearance(Mode:TSignThemeMode);
+var NewDark:Boolean;M:TSignThemeMode;Suffix:string;
+  procedure EditStyle(E:TEdit);
+  var SavedStart,SavedLength,Caret:Integer;
+  begin
+    // A style replacement can recreate the presentation. Keep selection direction/caret and text.
+    SavedStart:=E.SelStart;SavedLength:=E.SelLength;Caret:=E.CaretPosition;
+    E.StyleLookup:='rusignscodeedit'+Suffix;E.TextSettings.FontColor:=FColors.Ink;
+    E.CaretPosition:=Caret;E.SelStart:=SavedStart;E.SelLength:=SavedLength;
+  end;
+  procedure ButtonStyle(B:TButton);
+  begin B.StyleLookup:='rusignsstepbutton'+Suffix;B.TextSettings.FontColor:=FColors.ButtonInk end;
+begin
+  NewDark:=SignIsDark(Mode);FMode:=Mode;
+  for M:=Low(M) to High(M) do FThemeButtons[M].Enabled:=M<>Mode;
+  if NewDark=FDark then Exit;
+  FDark:=NewDark;FColors:=SignColors(FDark);Suffix:=ThemeKey(FDark);
+  Fill.Color:=FColors.Window;
+  FTitle.TextSettings.FontColor:=FColors.Ink;FSizeText.TextSettings.FontColor:=FColors.Ink;
+  FFamily.TextSettings.FontColor:=FColors.Muted;FCodeLabel.TextSettings.FontColor:=FColors.Muted;
+  FFilterLabel.TextSettings.FontColor:=FColors.Muted;FCount.TextSettings.FontColor:=FColors.Muted;
+  FRawTitle.TextSettings.FontColor:=FColors.Muted;FDirectTitle.TextSettings.FontColor:=FColors.Muted;
+  FErrors.TextSettings.FontColor:=FColors.Error;
+  EditStyle(FCodes);EditStyle(FFilter);ButtonStyle(FDown);ButtonStyle(FUp);
+  for M:=Low(M) to High(M) do ButtonStyle(FThemeButtons[M]);
+  ScrollStyled(FView);ScrollStyled(FRaw);ScrollStyled(FDirect);
+  FGrid.Repaint;FRawRun.Repaint;FDirectRun.Repaint;
 end;
 
 function TRuSignsFmxForm.Field(const Id:string):TEdit;
 begin
-  Result:=TEdit.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.StyleLookup:='rusignscodeedit';
+  Result:=TEdit.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.StyleLookup:='rusignscodeedit'+ThemeKey(FDark);
   Result.MaxLength:=MaxInput;Result.StyledSettings:=[];Result.TextSettings.Font.Family:=FUiFamily;
-  Result.TextSettings.Font.Size:=16;Result.TextSettings.FontColor:=Ink;Result.TextSettings.VertAlign:=TTextAlign.Center;
+  Result.TextSettings.Font.Size:=16;Result.TextSettings.FontColor:=FColors.Ink;Result.TextSettings.VertAlign:=TTextAlign.Center;
 end;
 function TRuSignsFmxForm.StepButton(const Id,Text:string;Delta:Integer):TButton;
 begin
-  Result:=TButton.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.StyleLookup:='rusignsstepbutton';Result.Text:=Text;
+  Result:=TButton.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.StyleLookup:='rusignsstepbutton'+ThemeKey(FDark);Result.Text:=Text;
   Result.StyledSettings:=[];Result.TextSettings.Font.Family:=FUiFamily;Result.TextSettings.Font.Size:=15;
-  Result.TextSettings.FontColor:=Paper;Result.Tag:=Delta;Result.OnClick:=SizeChanged;Result.CanFocus:=True;
+  Result.TextSettings.FontColor:=FColors.ButtonInk;Result.Tag:=Delta;Result.OnClick:=SizeChanged;Result.CanFocus:=True;
   if Delta<0 then Result.Hint:='Уменьшить знаки' else Result.Hint:='Увеличить знаки';Result.ShowHint:=True;
 end;
 
 constructor TRuSignsFmxForm.CreateSpecimen(AOwner:TComponent;ACatalog:TRuneSignCatalog;const UiFamily:string);
+var Mode:TSignThemeMode;
   function SignObject(Container:TFmxObject;const Id:string;Part:TPart):TSignSurface;
   begin
     Result:=TSignSurface.Create(Self);Result.Name:=Id;Result.Host:=Self;Result.Part:=Part;Result.Parent:=Container;
     Result.HitTest:=True;Result.CanFocus:=True;Result.TabStop:=True;
   end;
   function Strip(const Id:string):THorzScrollBox;
-  begin Result:=THorzScrollBox.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.ClipChildren:=True;Result.ShowScrollBars:=True;Result.OnViewportPositionChange:=ViewChanged end;
+  begin Result:=THorzScrollBox.Create(Self);Result.Name:=Id;Result.Parent:=Self;Result.ClipChildren:=True;Result.ShowScrollBars:=True;Result.OnViewportPositionChange:=ViewChanged;Result.OnApplyStyleLookup:=ScrollStyled end;
 begin
   inherited CreateNew(AOwner);FBusy:=True;FCatalog:=ACatalog;FUiFamily:=UiFamily;FSelection:=-1;FSize:=64;
+  FMode:=stmSystem;FDark:=SignIsDark(FMode);FColors:=SignColors(FDark);
   Name:='RuSignsFmx';Caption:='Road Signs - FMX';Position:=TFormPosition.ScreenCenter;
-  Fill.Kind:=TBrushKind.Solid;Fill.Color:=Surface;
+  Fill.Kind:=TBrushKind.Solid;Fill.Color:=FColors.Window;
   ClientWidth:=DesignWidth;ClientHeight:=DesignHeight;Constraints.MinWidth:=550;Constraints.MinHeight:=360;
   StyleControls;
-  FTitle:=LabelControl('Heading','Дорожные знаки · RuSignsFont',26,Ink);
-  FFamily:=LabelControl('FontStatus',Format('%s · %d знака · локальный TrueType, без установки',[FCatalog.Family,FCatalog.Count]),14,Muted);
-  FCodeLabel:=LabelControl('CodeLabel','Коды знаков (через пробел)',13,Muted);
-  FFilterLabel:=LabelControl('FilterLabel','Фильтр по коду',13,Muted);
+  FTitle:=LabelControl('Heading','Дорожные знаки · RuSignsFont',26,FColors.Ink);
+  FFamily:=LabelControl('FontStatus',Format('%s · %d знака · локальный TrueType, без установки',[FCatalog.Family,FCatalog.Count]),14,FColors.Muted);
+  FCodeLabel:=LabelControl('CodeLabel','Коды знаков (через пробел)',13,FColors.Muted);
+  FFilterLabel:=LabelControl('FilterLabel','Фильтр по коду',13,FColors.Muted);
   FCodes:=Field('CodeInput');FCodes.Text:='1.1';FCodes.OnChangeTracking:=TextChanged;
   FFilter:=Field('CodeFilter');FFilter.OnChangeTracking:=FilterChanged;
   FDown:=StepButton('SizeDown','−',-8);FUp:=StepButton('SizeUp','+',8);
-  FSizeText:=LabelControl('SizeLabel','64 px',16,Ink);FCount:=LabelControl('ShownCount','',14,Muted);
-  FRawTitle:=LabelControl('RawTitle','GSUB',12,Muted);FDirectTitle:=LabelControl('DirectTitle','PUA',12,Muted);
+  for Mode:=Low(Mode) to High(Mode) do begin
+    FThemeButtons[Mode]:=StepButton('Theme'+SignThemeNames[Mode],SignThemeNames[Mode],0);
+    FThemeButtons[Mode].TextSettings.Font.Size:=13;FThemeButtons[Mode].Tag:=Ord(Mode);
+    FThemeButtons[Mode].OnClick:=ThemeClicked;FThemeButtons[Mode].ShowHint:=False;
+    FThemeButtons[Mode].Enabled:=Mode<>FMode;
+  end;
+  FSizeText:=LabelControl('SizeLabel','64 px',16,FColors.Ink);FCount:=LabelControl('ShownCount','',14,FColors.Muted);
+  FRawTitle:=LabelControl('RawTitle','GSUB',12,FColors.Muted);FDirectTitle:=LabelControl('DirectTitle','PUA',12,FColors.Muted);
   FRaw:=Strip('RawScroll');FDirect:=Strip('DirectScroll');
   FRawRun:=SignObject(FRaw,'LigaturePreview',ptRaw);FDirectRun:=SignObject(FDirect,'PuaPreview',ptDirect);
-  FErrors:=LabelControl('Validation','',14,Problem);FErrors.ShowHint:=True;FErrors.HitTest:=True;
+  FErrors:=LabelControl('Validation','',14,FColors.Error);FErrors.ShowHint:=True;FErrors.HitTest:=True;
   FView:=TScrollBox.Create(Self);FView.Name:='GridViewport';FView.Parent:=Self;FView.ClipChildren:=True;
-  FView.OnViewportPositionChange:=ViewChanged;FView.ShowScrollBars:=True;
+  FView.OnViewportPositionChange:=ViewChanged;FView.ShowScrollBars:=True;FView.OnApplyStyleLookup:=ScrollStyled;
   FGrid:=SignObject(FView,'SignGrid',ptGrid);
   FRecent:=TQueue<Int64>.Create;FTimer:=TTimer.Create(Self);FTimer.Enabled:=False;FTimer.Interval:=250;
   FTimer.OnTimer:=PublishFrames;
+  FSubscription:=TMessageManager.DefaultManager.SubscribeToMessage(TSystemAppearanceChangedMessage,ThemeChanged);FSubscribed:=True;
   FBusy:=False;OnResize:=Relayout;Relayout(Self);FilterChanged(Self);TextChanged(Self);FTimer.Enabled:=True;
 end;
 
 destructor TRuSignsFmxForm.Destroy;
 begin
-  FBusy:=True;if FTimer<>nil then FTimer.Enabled:=False;FreeAndNil(FRecent);inherited
+  FBusy:=True;if FSubscribed then TMessageManager.DefaultManager.Unsubscribe(TSystemAppearanceChangedMessage,FSubscription);
+  if FTimer<>nil then FTimer.Enabled:=False;FreeAndNil(FRecent);inherited
 end;
 
 procedure TRuSignsFmxForm.TextChanged(Sender:TObject);
@@ -231,7 +320,8 @@ var W,H,TabY,Anchor:Single;
 begin
   if FBusy or (FGrid=nil) then Exit;
   W:=ClientWidth;H:=ClientHeight;Anchor:=W-DesignWidth;
-  FTitle.SetBounds(20,8,W-40,38);FFamily.SetBounds(20,45,W-40,24);FCodeLabel.SetBounds(20,74,Min(340.0,Max(60.0,644+Anchor)),20);
+  FThemeButtons[stmSystem].SetBounds(W-230,10,72,30);FThemeButtons[stmLight].SetBounds(W-152,10,64,30);
+  FThemeButtons[stmDark].SetBounds(W-82,10,62,30);FTitle.SetBounds(20,8,Max(0.0,W-262),38);FFamily.SetBounds(20,45,W-40,24);FCodeLabel.SetBounds(20,74,Min(340.0,Max(60.0,644+Anchor)),20);
   FCodes.SetBounds(20,96,Max(60,644+Anchor),34);FFilterLabel.SetBounds(680+Anchor,74,162,20);
   FFilter.SetBounds(680+Anchor,96,155,34);FDown.SetBounds(850+Anchor,96,44,34);FUp.SetBounds(903+Anchor,96,44,34);
   FSizeText.SetBounds(958+Anchor,96,72,34);FCount.SetBounds(848+Anchor,72,188,24);
@@ -284,11 +374,12 @@ var Box:THorzScrollBox;Run:TControl;I,Start,Stop,Advance:Integer;S:string;
 begin
   if Direct then begin Box:=FDirect;Run:=FDirectRun end else begin Box:=FRaw;Run:=FRawRun end;
   if (Run=nil) or (FPreviewEm<=0) then Exit;
-  ACanvas.Fill.Kind:=TBrushKind.Solid;ACanvas.Fill.Color:=Surface;ACanvas.FillRect(Run.LocalRect,1);
+  ACanvas.Fill.Kind:=TBrushKind.Solid;ACanvas.Fill.Color:=FColors.Window;ACanvas.FillRect(Run.LocalRect,1);
   Advance:=FPreviewEm+FPreviewEm div 2;Start:=Max(0,Floor(Box.ViewportPosition.X/Advance));
   Stop:=Min(High(FCodesValid),Ceil((Box.ViewportPosition.X+Box.Width)/Advance));
   for I:=Start to Stop do begin
     S:=FCodesValid[I];if Direct then S:=FCatalog.PuaText(S);
+    ACanvas.Fill.Color:=SignGlyphPaper;ACanvas.FillRect(RectF(I*Advance,0,I*Advance+FPreviewEm+1,FPreviewH),1);
     PaintSign(ACanvas,RectF(I*Advance,0,I*Advance+FPreviewEm+1,FPreviewH),FCatalog.Family,S,FPreviewEm,False,TTextAlign.Leading);
   end;
 end;
@@ -302,18 +393,19 @@ var Id,First,Last,X,Y,Half:Integer;E:TRuneSignEntry;B:TRectF;
   end;
 begin
   if (FCellH<=0) or (FColumns<=0) then Exit;
-  ACanvas.Fill.Kind:=TBrushKind.Solid;ACanvas.Fill.Color:=GridSurface;ACanvas.FillRect(FGrid.LocalRect,1);
+  ACanvas.Fill.Kind:=TBrushKind.Solid;ACanvas.Fill.Color:=FColors.Panel;ACanvas.FillRect(FGrid.LocalRect,1);
   First:=Max(0,Floor((FView.ViewportPosition.Y-6)/(FCellH+6))-1)*FColumns;
   Last:=Min(High(FIndices),(Ceil((FView.ViewportPosition.Y+FView.Height+4)/(FCellH+6))+1)*FColumns-1);
   Half:=FCellW div 2;
   for Id:=First to Last do begin
     E:=FCatalog[FIndices[Id]];X:=8+(Id mod FColumns)*(FCellW+6);Y:=6+(Id div FColumns)*(FCellH+6);
-    B:=RectF(X,Y,X+FCellW,Y+FCellH);ACanvas.Fill.Color:=Paper;ACanvas.FillRect(B,1);
-    if Id=FSelection then begin ACanvas.Stroke.Kind:=TBrushKind.Solid;ACanvas.Stroke.Color:=Blue;ACanvas.Stroke.Thickness:=1;ACanvas.DrawRect(B,1) end;
-    DrawText(E.Code,8,2,Half-8,20,13,Ink);DrawText('U+'+IntToHex(E.Codepoint,4),Half,2,Half-4,20,11,Muted);
+    B:=RectF(X,Y,X+FCellW,Y+FCellH);ACanvas.Fill.Color:=FColors.Row;ACanvas.FillRect(B,1);
+    if Id=FSelection then begin ACanvas.Stroke.Kind:=TBrushKind.Solid;ACanvas.Stroke.Color:=FColors.Focus;ACanvas.Stroke.Thickness:=1;ACanvas.DrawRect(B,1) end;
+    DrawText(E.Code,8,2,Half-8,20,13,FColors.Ink);DrawText('U+'+IntToHex(E.Codepoint,4),Half,2,Half-4,20,11,FColors.Muted);
+    ACanvas.Fill.Color:=SignGlyphPaper;ACanvas.FillRect(RectF(X+8,Y+23,X+FCellW-4,Y+23+FGlyphH),1);
     PaintSign(ACanvas,RectF(X+8,Y+23,X+Half,Y+23+FGlyphH),FCatalog.Family,E.Code,FSize,False,TTextAlign.Leading);
     PaintSign(ACanvas,RectF(X+Half,Y+23,X+FCellW-4,Y+23+FGlyphH),FCatalog.Family,FCatalog.PuaText(E.Code),FSize,False,TTextAlign.Leading);
-    DrawText('лига',8,FCellH-20,Half-8,16,10,Muted);DrawText('PUA',Half,FCellH-20,Half-4,16,10,Muted);
+    DrawText('лига',8,FCellH-20,Half-8,16,10,FColors.Muted);DrawText('PUA',Half,FCellH-20,Half-4,16,10,FColors.Muted);
   end;
 end;
 

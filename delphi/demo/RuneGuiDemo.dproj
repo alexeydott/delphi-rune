@@ -21,6 +21,8 @@
     <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
   </PropertyGroup>
   <ItemGroup>
+    <DCCReference Include="RuneAtlasAppearance.pas" />
+    <DCCReference Include="RuneDemoAppearance.pas" />
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="RuneAtlasView.pas">
       <Form>AtlasForm</Form>

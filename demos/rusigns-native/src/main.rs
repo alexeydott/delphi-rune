@@ -1,4 +1,5 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+mod appearance;
 mod catalog;
 mod meter;
 mod oracle;

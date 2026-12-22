@@ -24,6 +24,8 @@ CPU is the default. Choose exactly one of `--cpu`, `--auto` (CPU-first with oppo
 
 ## Controls
 
+**System / Light / Dark** at the top right changes only this window. System follows the Windows appearance; an explicit choice updates the catalog, scrollbar and native window chrome without rebuilding either editor or clearing the filter, scroll positions or selected glyph. The active choice is disabled. User-interface text uses Inter, while RuSigns glyphs keep their authored outlines/colors on small fixed white plates, including in Dark. No font or system theme is installed or modified.
+
 Type exact dotted codes separated by whitespace. Each accepted code is sent to Rune text shaping **literally** with OpenType `liga` enabled; the parallel reference sends its PUA character with `liga` disabled. Invalid tokens are reported separately and do not leave a stale valid preview. Each strip scrolls independently. Filter by code substring, click a gallery card to select its exact code, and use minus/plus to change the requested sign size. The gallery wraps on resize. Its scroll reaches the final sign. The compact preview caps its glyph size at 80 DIP; the gallery honors the 16–256 DIP setting. Ordinary UI uses packaged **Inter**; sign glyphs use **RuSignsFont Hybrid**. The font snapshot and all canonical code bindings are verified before process-local registration.
 
 ## Verification and title

@@ -1,10 +1,10 @@
-﻿program RuneFpcDemo;
+program RuneFpcDemo;
 
 {$mode delphiunicode}
 {$codepage utf8}
 
 uses
-  cthreads, cwstring, SysUtils, Classes, Math, fpjson, jsonparser, RuneBridge, RuneErrors;
+  cthreads, cwstring, SysUtils, Classes, Math, fpjson, jsonparser, RuneBridge, RuneErrors, RuneTheme, RuneDemoAppearance;
 
 const
   DemoWidth = 760;
@@ -14,20 +14,20 @@ const
   // Direct JSON: this sample uses neither FireMonkey nor Lazarus.
   Blueprint =
     '{"name":"Notebook","kind":"form","w":760,"h":440,"children":[' +
-    '{"name":"Header","kind":"rect","align":"top","x":18,"y":18,"w":724,"h":62,"radius":9,"fill":"#234865FF","children":[' +
+    '{"name":"Header","kind":"rect","align":"top","x":18,"y":18,"w":724,"h":62,"radius":9,"fill":"@tab","children":[@buttons@' +
     '{"name":"Title","kind":"label","x":16,"y":9,"w":400,"h":30,"font_size":23,"text":"Pascal notebook"},' +
     '{"name":"Subtitle","kind":"label","x":16,"y":38,"w":420,"h":17,"font_size":12,"text":"Free Pascal data / Rune Linux UI"}]},' +
     '{"name":"Workspace","kind":"layout","align":"client","x":18,"y":93,"w":724,"h":282,"children":[' +
-    '{"name":"Editor","kind":"rect","align":"left","x":0,"y":0,"w":250,"h":282,"radius":8,"fill":"#24354AFF","children":[' +
+    '{"name":"Editor","kind":"rect","align":"left","x":0,"y":0,"w":250,"h":282,"radius":8,"fill":"@panel","children":[' +
     '{"name":"EditorTitle","kind":"label","x":16,"y":12,"w":175,"h":25,"font_size":18,"text":"New note"},' +
     '{"name":"Draft","kind":"edit","x":16,"y":57,"w":218,"h":35,"placeholder":"Type a short note"},' +
     '{"name":"Save","kind":"button","x":16,"y":107,"w":65,"h":33,"text":"Save"},' +
     '{"name":"New","kind":"button","x":89,"y":107,"w":63,"h":33,"text":"New"},' +
     '{"name":"Delete","kind":"button","x":160,"y":107,"w":74,"h":33,"enabled":false,"text":"Delete"}]},' +
-    '{"name":"Directory","kind":"rect","align":"client","x":262,"y":0,"w":462,"h":282,"radius":8,"fill":"#24354AFF","children":[' +
+    '{"name":"Directory","kind":"rect","align":"client","x":262,"y":0,"w":462,"h":282,"radius":8,"fill":"@panel","children":[' +
     '{"name":"ListTitle","kind":"label","x":14,"y":10,"w":110,"h":25,"font_size":18,"text":"Notes"},' +
     '{"name":"Notes","kind":"list","x":14,"y":45,"w":434,"h":224,"item_height":42,"anchors":{"left":true,"right":true,"top":true,"bottom":true}}]}]},' +
-    '{"name":"Footer","kind":"rect","align":"bottom","x":18,"y":387,"w":724,"h":35,"radius":6,"fill":"#223148FF","children":[' +
+    '{"name":"Footer","kind":"rect","align":"bottom","x":18,"y":387,"w":724,"h":35,"radius":6,"fill":"@tab","children":[' +
     '{"name":"Status","kind":"label","x":12,"y":4,"w":700,"h":26,"anchors":{"left":true,"right":true,"top":true},"text":"Ready"}]}]}';
 
 type
@@ -60,7 +60,7 @@ type
     procedure CheckCallback;
     procedure WriteReport(const FileName: UnicodeString);
   public
-    constructor Create;
+    constructor Create(Mode:TRuneThemeMode);
     destructor Destroy; override;
     procedure RunHeadless(const FileName: UnicodeString);
     procedure RunGui(const ReportFile: UnicodeString);
@@ -102,9 +102,9 @@ begin
   end;
 end;
 
-constructor TNotebook.Create;
+constructor TNotebook.Create(Mode:TRuneThemeMode);
 begin
-  inherited;
+  inherited Create;
   FOwner := GetCurrentThreadID;
   FSelected := -1;
   FNextId := 1;
@@ -112,6 +112,7 @@ begin
   AddInitial('Second note');
   FHost := rune_host_create(@NotebookCallback, Self);
   if FHost = nil then raise ERuneBridgeError.CreateStatus('create notebook host', RUNE_RUNTIME_ERROR);
+  SetRuneTheme(FHost,Mode);
   Bind;
 end;
 
@@ -124,8 +125,9 @@ end;
 procedure TNotebook.Bind;
 var Json: UTF8String;
 begin
-  Json := UTF8String(Blueprint);
+  Json := UTF8Encode(WithDemoThemes(Blueprint,490,15,True));
   CheckRune('load notebook view', rune_bridge_load_tree(FHost, PAnsiChar(Json)));
+  SyncDemoThemeButtons(FHost);
   UpdateRows;
   SetStatus('Type a note. Save adds it; select a row to edit it.');
 end;
@@ -279,6 +281,7 @@ begin
     raise ERuneDispatchError.Create('Callback did not run on the Free Pascal owning thread');
   ControlId := UTF8Decode(Id);
   EventKind := UTF8Decode(Kind);
+  if HandleDemoTheme(FHost,ControlId,EventKind) then Exit;
   if (ControlId = 'Draft') and (EventKind = 'change') then
   begin
     Event := GetJSON(Payload);
@@ -320,6 +323,7 @@ begin
   try
     Rows := TJSONArray.Create;
     Obj.Add('notes', Rows);
+    Obj.Add('theme',UTF8Encode(DemoThemeCaptions[GetRuneTheme(FHost).Requested]));
     for I := 0 to High(FNotes) do
     begin
       Row := TJSONObject.Create;
@@ -390,29 +394,25 @@ begin
 end;
 
 procedure Run;
-var
-  Book: TNotebook;
-  Gui: Boolean;
-  OutFile: UnicodeString;
+const Usage='rune-fpc-demo [--png FILE | --gui [--report FILE]] [--theme system|light|dark]';
+var Book:TNotebook;Gui,HasTheme,HasPng,HasReport:Boolean;Mode:TRuneThemeMode;
+    OutFile:UnicodeString;I:Integer;Arg:UnicodeString;
 begin
-  Gui := False;
-  OutFile := 'fpc-preview.png';
-  if ParamCount <> 0 then
-  begin
-    if ParamStr(1) = '--gui' then
-    begin
-      Gui := True;
-      OutFile := '';
-      if (ParamCount = 3) and (ParamStr(2) = '--report') then
-        OutFile := UTF8Decode(UTF8String(ParamStr(3)))
-      else if ParamCount <> 1 then
-        raise EArgumentException.Create('Usage: rune-fpc-demo --gui [--report FILE]');
-    end
-    else if (ParamCount = 2) and (ParamStr(1) = '--png') then
-      OutFile := UTF8Decode(UTF8String(ParamStr(2)))
-    else raise EArgumentException.Create('Usage: rune-fpc-demo [--png FILE | --gui [--report FILE]]');
+  Mode:=rtmSystem;Gui:=False;HasTheme:=False;HasPng:=False;HasReport:=False;OutFile:='';I:=1;
+  if (ParamCount=1) and (ParamStr(1)='--help') then begin Writeln(Usage);Exit end;
+  while I<=ParamCount do begin
+    Arg:=UTF8Decode(UTF8String(ParamStr(I)));Inc(I);
+    if (Arg='--theme') and not HasTheme and (I<=ParamCount) then begin
+      Mode:=ParseDemoTheme(UTF8Decode(UTF8String(ParamStr(I))));HasTheme:=True;Inc(I);
+    end else if (Arg='--gui') and not Gui then Gui:=True
+    else if ((Arg='--png') or (Arg='--report')) and (not HasPng) and (not HasReport) and (I<=ParamCount) then begin
+      HasPng:=Arg='--png';HasReport:=Arg='--report';OutFile:=UTF8Decode(UTF8String(ParamStr(I)));Inc(I);
+      if OutFile='' then raise EArgumentException.Create(Usage);
+    end else raise EArgumentException.Create(Usage);
   end;
-  Book := TNotebook.Create;
+  if (Gui and HasPng) or (HasReport and not Gui) then raise EArgumentException.Create(Usage);
+  if not Gui and not HasPng then OutFile:='fpc-preview.png';
+  Book:=TNotebook.Create(Mode);
   try
     if Gui then Book.RunGui(OutFile)
     else Book.RunHeadless(OutFile);

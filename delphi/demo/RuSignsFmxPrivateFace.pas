@@ -87,7 +87,7 @@ begin
   if Start>=Stop then Exit;
   H:=Max(1,Ceil(Bounds.Height*K)); L:=MakeLayout(Text,Em,Bounds.Width,Bounds.Height,Align);
   Props:=D2D1RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96*K,96*K);
-  Ink:=D2D1ColorF(32/255,43/255,56/255,1);
+  Ink:=D2D1ColorF(23/255,32/255,47/255,1);
   while Start<Stop-0.01 do begin
     TileW:=Min(Stop-Start,1024/K); W:=Max(1,Ceil(TileW*K));
     OleCheck(TCustomBitmapCodecWIC.ImagingFactory.CreateBitmap(W,H,@GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,Wic));
