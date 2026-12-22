@@ -75,6 +75,19 @@ def main():
                         if v:n+=1
                         elif n:r.append(n);n=0
                     return sum(v>=80*scale for v in r)
+                # Exercise the real per-window selector rather than depending on the
+                # test workstation's OS theme. The older wrap oracle expects white rows.
+                sys_frame=snap('00-system',lambda im:twins(im) and colors(box(im,76,132,65,86))>10)
+                def backdrop(im):return im.getpixel((round(11*scale),round(44*scale)))
+                def glyph(im):return box(im,77,133,61,97)
+                sys_bg=backdrop(sys_frame)
+                check(sys_bg in ((21,26,34),(247,248,251)),f'unknown System backdrop: {sys_bg}')
+                d.click(987,25);dark=snap('00-dark',lambda im:backdrop(im)==(21,26,34))
+                d.click(920,25);light=snap('00-light',lambda im:backdrop(im)==(247,248,251))
+                check(same(glyph(dark),glyph(light)) and colors(glyph(light))>10,'semantic theme recolored the private sign glyph')
+                d.click(847,25);snap('00-restored-system',lambda im:backdrop(im)==sys_bg)
+                d.click(920,25);snap('00-explicit-light',lambda im:backdrop(im)==(247,248,251))
+                passed('native System/Light/Dark select on real window, private glyph pixels survive; restored OS palette')
                 initial=snap('01-start',lambda im:twins(im) and colors(box(im,76,132,66,100))>10 and cols(im)==6)
                 d.click(230,337);picked=snap('02-picked',lambda im:twins(im) and not same(box(im,76,132,66,100),box(initial,76,132,66,100)))
                 passed('click on sign selects its literal code and changes both previews')
