@@ -134,7 +134,12 @@ mod compare_live;
 #[path = "gui_animation_bench.rs"]
 mod animation_bench;
 
+#[cfg(test)]
+#[path="theme_contract_tests.rs"]
+mod theme_contract_tests;
+
 struct WindowState {
+    theme:crate::theme::WindowTheme,
     #[cfg(all(feature = "bench-telemetry", windows))]
     trace: Option<Rc<bench::Trace>>,
     #[cfg(all(feature = "bench-telemetry", windows))]
@@ -332,7 +337,8 @@ fn setup(state: &mut WindowState, waker: Waker) {
 }
 
 fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
-    let changed = state.flush_edits();
+    let theme_changed = state.theme.poll(tx);
+    let changed = state.flush_edits() || theme_changed;
     #[cfg(feature = "render-stress")]
     if let Some(stress) = &state.stress {
         stress.apply_grid(&state.client, state.snapshot.stamp, tx);
@@ -369,7 +375,18 @@ impl WindowState {
         snapshot: ViewSnapshot,
         close_query: Option<CloseQuery>,
     ) -> Self {
+        let theme = crate::theme::WindowTheme::new(client.theme_state());
+        Self::with_theme(client, snapshot, close_query, theme)
+    }
+
+    fn with_theme(
+        client: GuiClient,
+        snapshot: ViewSnapshot,
+        close_query: Option<CloseQuery>,
+        theme: crate::theme::WindowTheme,
+    ) -> Self {
         let mut state = WindowState {
+            theme,
             #[cfg(all(feature = "bench-telemetry", windows))]
             trace: None,
             #[cfg(all(feature = "bench-telemetry", windows))]
@@ -400,18 +417,26 @@ impl WindowState {
 }
 
 /// Paint the real Rune widget tree without opening a native window, polling a host or emitting events.
+#[cfg(test)]
 pub(crate) fn preview_widgets(tree: &UiNode, w: u32, h: u32) -> std::io::Result<Vec<u8>> {
+    preview_widgets_themed(tree,w,h,true)
+}
+pub(crate) fn preview_widgets_themed(tree: &UiNode, w: u32, h: u32,dark:bool) -> std::io::Result<Vec<u8>> {
     let snap = ViewSnapshot {
         stamp: Default::default(),
         tree: tree.clone(),
         overlays: Default::default(),
     };
-    let state = WindowState::from_snapshot(GuiClient::render_only(), snap, None);
+    // A snapshot already has its effective palette. Do not query the desktop or
+    // construct two extra widget kits just to throw them away before this frame.
+    let state = WindowState::with_theme(
+        GuiClient::render_only(), snap, None, crate::theme::WindowTheme::preview(dark),
+    );
     let rt = rune::Runtime::new(
         state,
         view::preview_view,
         (w as f32, h as f32),
-        rune::Env::new(true, 1.0),
+        rune::Env::new(dark, 1.0),
     );
     crate::rune_renderer::paint_runtime(rt, w, h)
 }
@@ -529,6 +554,7 @@ pub(crate) fn run_window_with_options(
     // Rune's default fast quit calls process exit. The caller needs to regain
     // control after the native window closes. In CPU-only mode no GPU startup is required.
     rune::orderly_exit();
+    let initial_mode = state.theme.mode();
     let mut application = app.with_state(state);
     if close_query.is_some() {
         application.on_close_request = Some(|s, _tx| {
@@ -589,6 +615,7 @@ pub(crate) fn run_window_with_options(
     let application = if let Some(live)=live_compare { live.observe(application) } else { application };
     let result = application
         .args([])
+        .color_scheme(initial_mode.scheme())
         .cpu_first(start_policy)
         .tab_visits_controls(true)
         .try_run()

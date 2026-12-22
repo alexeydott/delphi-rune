@@ -84,7 +84,7 @@ def prepare(work, source):
         shutil.copy2(ROOT / rel, dest)
     patch_cfg = stage / "rune-patch.toml"
     lines = ['[patch."https://github.com/anomalyco/rune"]']
-    for name in ("rune", "rune-kit-core", "rune-svg"):
+    for name in ("rune", "rune-host", "rune-kit-core", "rune-svg"):
         path = (upstream / "crates" / name).as_posix()
         lines.append(f'{name} = {{ path = {json.dumps(path)} }}')
     patch_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -206,6 +206,7 @@ def check_fpc(lib, work):
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
+                         ("rune-theme-demo", "delphi/demo/RuneThemeDemo.dpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
@@ -215,6 +216,7 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
 

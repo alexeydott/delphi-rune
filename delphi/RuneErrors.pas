@@ -45,6 +45,9 @@ type
   /// <summary>The selected bridge does not provide in-place layout updates for existing controls.</summary>
   ERuneLayoutUnavailableError = class(ERuneBridgeError);
 
+  /// <summary>The selected library is missing all or part of the optional theme v1 API.</summary>
+  ERuneThemeUnavailableError = class(ERuneBridgeError);
+
   /// <summary>A Ribbon import, state update, or action failed. Operation and Status preserve the failed call.</summary>
   ERuneRibbonError = class(ERuneBridgeError);
   /// <summary>The loaded DLL does not implement all three v1 Ribbon entry points.</summary>

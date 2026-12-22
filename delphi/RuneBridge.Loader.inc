@@ -375,7 +375,8 @@ end;
 
 function IsOptionalBridgeSymbol(S:TBridgeSymbol):Boolean;
 begin
-  Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1];
+  Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1,
+    rbThemeSetV1, rbThemeGetV1];
 end;
 
 function NativeBridgeExport(AModule: TBridgeModule; AName: PAnsiChar): Pointer;
@@ -522,6 +523,12 @@ begin
       Resolved[rbRibbonLoadV1] := nil;
       Resolved[rbRibbonPatchV1] := nil;
       Resolved[rbRibbonGetV1] := nil;
+    end;
+    // A partially available theme API must not mutate unobservable state.
+    if (Resolved[rbThemeSetV1] = nil) or (Resolved[rbThemeGetV1] = nil) then
+    begin
+      Resolved[rbThemeSetV1] := nil;
+      Resolved[rbThemeGetV1] := nil;
     end;
     // Publication is one locked transaction. No bridge function runs while the lock is held.
     BridgeFile := Candidate;

@@ -1,0 +1,262 @@
+//! Per-host appearance and semantic colors shared by native windows and PNG exports.
+//! No process-wide scheme, OS preference, widget data or view epoch is mutated.
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum Mode {
+    System = 0,
+    Light = 1,
+    Dark = 2,
+}
+impl Mode {
+    pub(crate) fn from_wire(v: u32) -> Result<Self, crate::Code> {
+        match v {
+            0 => Ok(Self::System),
+            1 => Ok(Self::Light),
+            2 => Ok(Self::Dark),
+            _ => Err(crate::OUT_OF_RANGE),
+        }
+    }
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn scheme(self) -> rune::ColorScheme {
+        match self {
+            Self::System => rune::ColorScheme::System,
+            Self::Light => rune::ColorScheme::Light,
+            Self::Dark => rune::ColorScheme::Dark,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Info {
+    pub requested: Mode,
+    pub dark: bool,
+    pub source: u32,
+}
+
+// Bits 0..1: requested mode. Bits 2..3: last known native preference
+// (0 unknown, 1 light, 2 dark). Coupled fields are read as one snapshot.
+#[derive(Debug, Default)]
+pub(crate) struct ThemeState {
+    bits: AtomicU8,
+}
+impl ThemeState {
+    pub(crate) fn set(&self, mode: Mode) -> bool {
+        self.bits
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+                let new = (v & !3) | mode as u8;
+                (v != new).then_some(new)
+            })
+            .is_ok()
+    }
+    pub(crate) fn observe(&self, os_dark: Option<bool>) {
+        let v = match os_dark {
+            Some(true) => 2 << 2,
+            Some(false) => 1 << 2,
+            None => 0,
+        };
+        let _ = self
+            .bits
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+                let next = (bits & 3) | v;
+                (bits != next).then_some(next)
+            });
+    }
+    pub(crate) fn info(&self) -> Info {
+        let v = self.bits.load(Ordering::Acquire);
+        match v & 3 {
+            1 => Info {
+                requested: Mode::Light,
+                dark: false,
+                source: 0,
+            },
+            2 => Info {
+                requested: Mode::Dark,
+                dark: true,
+                source: 0,
+            },
+            _ => Info {
+                requested: Mode::System,
+                dark: (v >> 2) != 1,
+                source: if (v >> 2) == 0 { 2 } else { 1 },
+            },
+        }
+    }
+    /// Detached queries use the exact preference reader used by this pinned Rune.
+    /// No registry writes, process-global appearance overrides or window creation.
+    pub(crate) fn query(&self) -> Info {
+        if self.info().requested == Mode::System {
+            #[cfg(windows)]
+            {
+                // A plain reread can consume the cache transition before Windows
+                // broadcasts WM_SETTINGCHANGE, leaving an already-open window
+                // asleep. Use Rune's notification-aware refresh: it wakes live
+                // windows only if the actual native preference has changed.
+                rune_host::platform::preferences::on_windows_setting_change();
+                self.observe(rune_host::platform::preferences::dark());
+            }
+            #[cfg(target_os = "linux")]
+            self.observe(rune_host::platform::preferences::dark());
+        }
+        self.info()
+    }
+}
+/// Packed sRGB role values, never applied on top of caller-owned image/vector pixels.
+/// The Kit widgets take the same effective preference and preserve native semantic states.
+pub(crate) struct Palette {
+    pub window: u32,
+    pub panel: u32,
+    pub tab: u32,
+    pub field: u32,
+    pub edge: u32,
+    pub ink: u32,
+    pub muted: u32,
+    pub focus: u32,
+    pub icon: u32,
+    pub hover: u32,
+    pub press: u32,
+    pub selected: u32,
+    pub selected_ink: u32,
+    pub button: u32,
+    pub button_ink: u32,
+    pub button_hover: u32,
+    pub button_press: u32,
+    pub accent: u32,
+    pub check: u32,
+    pub track: u32,
+    pub row: u32,
+    pub row_alt: u32,
+    pub error: u32,
+    pub keytip: u32,
+    pub keytip_ink: u32,
+    pub disabled_ink: u32,
+}
+pub(crate) const DARK: Palette = Palette {
+    window: 0x151a22,
+    panel: 0x202936,
+    tab: 0x192331,
+    field: 0x253241,
+    edge: 0x65768b,
+    ink: 0xf3f6fa,
+    muted: 0xb9c6d6,
+    focus: 0x81b6ff,
+    icon: 0xb9d8fa,
+    hover: 0x374b61,
+    press: 0x405e7a,
+    selected: 0x304d6c,
+    selected_ink: 0xe4f0ff,
+    button: 0x315eab,
+    button_ink: 0xffffff,
+    button_hover: 0x3c70bf,
+    button_press: 0x294e90,
+    accent: 0x8cbeff,
+    check: 0x69d1b3,
+    track: 0x324359,
+    row: 0x26354a,
+    row_alt: 0x202d40,
+    error: 0xfa8590,
+    keytip: 0xf9cb72,
+    keytip_ink: 0x162030,
+    disabled_ink: 0x9caab5,
+};
+pub(crate) const LIGHT: Palette = Palette {
+    window: 0xf7f8fb,
+    panel: 0xf0f3f8,
+    tab: 0xe7edf5,
+    field: 0xffffff,
+    edge: 0x8190a3,
+    ink: 0x172b42,
+    muted: 0x475c73,
+    focus: 0x155696,
+    icon: 0x264f7c,
+    hover: 0xd9e6f4,
+    press: 0xc2d7ef,
+    selected: 0xd1e4fa,
+    selected_ink: 0x102c4a,
+    button: 0x22599c,
+    button_ink: 0xffffff,
+    button_hover: 0x184d87,
+    button_press: 0x153e6e,
+    accent: 0x1b5b95,
+    check: 0x127460,
+    track: 0xc8d4e4,
+    row: 0xffffff,
+    row_alt: 0xeaf0f6,
+    error: 0xb32137,
+    keytip: 0xffe399,
+    keytip_ink: 0x382a0c,
+    disabled_ink: 0x657383,
+};
+pub(crate) fn palette(dark: bool) -> &'static Palette {
+    if dark {
+        &DARK
+    } else {
+        &LIGHT
+    }
+}
+
+// Multiple hosts can live on a single thread, and the Kit contains Rc. Keep both
+// palettes in the view, not process global; changing appearance never rebuilds editors.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) struct WindowTheme {
+    state: Arc<ThemeState>,
+    mode: Mode,
+    dark: std::cell::Cell<bool>,
+    light_kit: rune_kit_core::Kit,
+    dark_kit: rune_kit_core::Kit,
+}
+#[cfg(any(windows, target_os = "linux"))]
+impl WindowTheme {
+    pub(crate) fn new(state: Arc<ThemeState>) -> Self {
+        let info = state.query();
+        Self {
+            state,
+            mode: info.requested,
+            dark: std::cell::Cell::new(info.dark),
+            light_kit: rune_kit_core::Kit::neutral(false),
+            dark_kit: rune_kit_core::Kit::neutral(true),
+        }
+    }
+    pub(crate) fn preview(dark: bool) -> Self {
+        let s = Arc::new(ThemeState::default());
+        s.set(if dark { Mode::Dark } else { Mode::Light });
+        Self::new(s)
+    }
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
+    }
+    pub(crate) fn poll(&mut self, tx: &mut rune::Tx) -> bool {
+        let next = self.state.info().requested;
+        if self.mode == next {
+            return false;
+        }
+        self.mode = next;
+        tx.set_color_scheme(next.scheme());
+        true
+    }
+    pub(crate) fn begin(&self, _system_dark: bool) {
+        // Reading Cx::env() subscribes this view to the runtime's native theme changes.
+        // Its bool alone does not distinguish an observed preference from an
+        // unsupported compositor. The pinned preference reader is cached by Rune.
+        if self.state.info().requested == Mode::System {
+            self.apply_native(rune_host::platform::preferences::dark());
+        } else {
+            self.dark.set(self.state.info().dark);
+        }
+    }
+    pub(crate) fn apply_native(&self, os: Option<bool>) {
+        self.state.observe(os);
+        self.dark.set(self.state.info().dark);
+    }
+    pub(crate) fn palette(&self) -> &'static Palette {
+        palette(self.dark.get())
+    }
+    pub(crate) fn kit(&self) -> &rune_kit_core::Kit {
+        if self.dark.get() {
+            &self.dark_kit
+        } else {
+            &self.light_kit
+        }
+    }
+}

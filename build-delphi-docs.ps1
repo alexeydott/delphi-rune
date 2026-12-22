@@ -32,7 +32,7 @@ $output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'))) {
+    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'),(Join-Path $demo 'RuneThemeDemo.dpr'))) {
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
 } finally {
@@ -46,6 +46,7 @@ $required = [ordered] @{
         'TRuneEventCallback', 'TRuneCloseQuery', 'TRuneAnimationPhase', 'TRuneAnimationState', 'TRuneAnimation',
         'Supported', 'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
         'RUNE_ANIMATION_UNAVAILABLE', 'RUNE_FILL_UNAVAILABLE', 'RuneBridgeSupportsFill', 'RUNE_LAYOUT_UNAVAILABLE', 'RuneBridgeSupportsLayout',
+        'RuneBridgeSupportsTheme', 'RUNE_THEME_UNAVAILABLE', 'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
         'RuneBridgeSupportsRibbon', 'RUNE_RIBBON_UNAVAILABLE', 'rune_bridge_ribbon_load_v1',
         'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1', 'ReadRuneRibbonJson',
         'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
@@ -63,6 +64,7 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
+    RuneTheme = @('TRuneThemeMode', 'TRuneEffectiveTheme', 'TRuneThemeSource', 'TRuneThemeState', 'SetRuneTheme', 'GetRuneTheme')
     RuneRibbonFmx = @('TRuneRibbonLayout', 'ConfigureRuneRibbon', 'IsRuneRibbonLayout', 'ValidateRuneRibbonLeaf')
     RuneRibbon = @(
         'TRuneRibbonItem', 'TRuneRibbonItems', 'TRuneRibbonIds', 'TRuneRibbonCallbacks', 'TRuneRibbonControl',
@@ -74,7 +76,7 @@ $required = [ordered] @{
     )
     RuneIdentity = @('RuneIdKey')
     RuneErrors = @(
-        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
+        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneThemeUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
         'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
         'ERuneSerializationError', 'ERuneDispatchError', 'CreateStatus', 'Operation',
         'Status', 'CreateEvent', 'CreateCause', 'ControlName', 'EventKind', 'CauseClass',

@@ -4,14 +4,13 @@ use crate::{extended_inputs::Input, UiNode};
 use rune::El;
 use rune_kit_core::{
     ColorInputState, ColorPicker, Combobox, ComboboxOption, ComboboxState, DateField,
-    DateFieldState, Hsv, Kit, NumberField, NumberFieldState, RadioGroup, RadioItem, RangeHandle,
+    DateFieldState, Hsv, NumberField, NumberFieldState, RadioGroup, RadioItem, RangeHandle,
     RangeSlider, Slider, Switch, TextArea,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) struct Inputs {
-    kit: Kit,
     tokens: BTreeMap<String, u64>,
     dates: BTreeMap<String, DateFieldState>,
     numbers: BTreeMap<String, NumberFieldState>,
@@ -22,7 +21,6 @@ pub(super) struct Inputs {
 impl Default for Inputs {
     fn default() -> Self {
         Self {
-            kit: Kit::neutral(true),
             tokens: BTreeMap::new(),
             dates: BTreeMap::new(),
             numbers: BTreeMap::new(),
@@ -120,7 +118,7 @@ pub(super) fn memo(
         .read_only(!enabled || n.read_only)
         .disabled(!enabled)
         .on_edit_opt(move |s: &mut WindowState| s.fields.get_mut(&name).map(|w| &mut w.editor))
-        .build(&s.inputs.kit)
+        .build(s.theme.kit())
 }
 pub(super) fn build(
     s: &WindowState,
@@ -129,7 +127,7 @@ pub(super) fn build(
     enabled: bool,
     layers: &mut Vec<El>,
 ) -> El {
-    let k = &s.inputs.kit;
+    let k = s.theme.kit();
     let key = super::view::node_key(s.snapshot.stamp, &n.name) + "-input";
     let name = n.name.clone();
     let label = n

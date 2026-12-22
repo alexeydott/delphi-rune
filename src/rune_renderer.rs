@@ -2,17 +2,12 @@
 //! No window, GPU or installed FMX style is required.
 #[path = "input_preview.rs"]
 mod input_preview;
-use crate::UiNode;
+use crate::{theme::{palette,Palette},UiNode};
 use rune::render::cpu_boot::{attach_text, CpuPainter, Scene, Target};
 use rune::{el, text, Color, Cx, El, Env, Runtime, TextStyle};
 use std::io::{self, Write};
 use std::path::Path;
 
-const BACKDROP: u32 = 0x151a22;
-const PANEL: u32 = 0x202838;
-const INK: u32 = 0xe9eff8;
-const MUTED: u32 = 0xa2b2c7;
-const HILITE: u32 = 0x2362ba;
 
 /// Parse snapshot colors to packed 0xRRGGBBAA without opacity/rounding loss.
 /// A six-digit RGB assignment and its eight-digit opaque spelling are equivalent.
@@ -29,46 +24,46 @@ pub(crate) fn color_or(s:Option<&str>, fallback:Color)->Color{
     s.and_then(packed_rgba).map(Color::srgba).unwrap_or(fallback)
 }
 
-pub(crate) fn check_mark(checked: bool, h: f32) -> El {
+pub(crate) fn check_mark(checked: bool, h: f32,t:&Palette) -> El {
     let s = 18.0_f32.min(h);
     let frame = el()
         .absolute(1.0, (h - s) * 0.5)
         .size(s, s)
         .radius(3.0)
-        .border(1.0, Color::srgb(0x788da9))
-        .fill(Color::srgb(0x1b2535));
+        .border(1.0, Color::srgb(t.edge))
+        .fill(Color::srgb(t.field));
     if checked {
         frame.child(
             el().absolute(s * 0.23, s * 0.23)
                 .size(s * 0.54, s * 0.54)
                 .radius(2.0)
-                .fill(Color::srgb(0x69d1b3)),
+                .fill(Color::srgb(t.check)),
         )
     } else {
         frame
     }
 }
-pub(crate) fn progress(frame: El, w: f32, h: f32, value: f32) -> El {
+pub(crate) fn progress(frame: El, w: f32, h: f32, value: f32,t:&Palette) -> El {
     frame
         .role("progressbar")
-        .fill(Color::srgb(0x324359))
+        .fill(Color::srgb(t.track))
         .clip_rounded(h * 0.5)
         .child(
             el().absolute(0.0, 0.0)
                 .size(w * value, h)
-                .fill(Color::srgb(0x62c8aa)),
+                .fill(Color::srgb(t.check)),
         )
 }
-fn caption(s: &str, x: f32, y: f32, w: f32, size: f32, color: u32) -> El {
+fn caption(s: &str, x: f32, y: f32, w: f32, size: f32, color: Color) -> El {
     text(s.to_owned())
         .absolute(x, y)
         .w(w.max(0.0))
         .font(TextStyle::new(size, 400.0))
-        .color(Color::srgb(color))
+        .color(color)
         .truncate()
 }
 
-fn list_content(mut view: El, node: &UiNode, w: f32, h: f32) -> El {
+fn list_content(mut view: El, node: &UiNode, w: f32, h: f32,t:&Palette) -> El {
     let horizontal = node.axis.as_deref() == Some("x");
     let step = node
         .item_height
@@ -101,11 +96,11 @@ fn list_content(mut view: El, node: &UiNode, w: f32, h: f32) -> El {
         let selected =
             item.selected || node.selected_index.and_then(|s| usize::try_from(s).ok()) == Some(i);
         let bg = if selected {
-            HILITE
+            t.selected
         } else if i % 2 == 0 {
-            0x2b3545
+            t.row
         } else {
-            0x253040
+            t.row_alt
         };
         let mut row = el()
             .absolute(x, y)
@@ -124,10 +119,10 @@ fn list_content(mut view: El, node: &UiNode, w: f32, h: f32) -> El {
             },
             rw - 12.0,
             if two { 13.0 } else { 14.0 },
-            INK,
+            color_or(node.text_color.as_deref(),Color::srgb(if selected{t.selected_ink}else{t.ink})),
         ));
         if two {
-            row = row.child(caption(&item.detail, 6.0, rh * 0.5, rw - 12.0, 11.0, MUTED));
+            row = row.child(caption(&item.detail, 6.0, rh * 0.5, rw - 12.0, 11.0, Color::srgb(t.muted)));
         }
         view = view.child(row);
     }
@@ -145,6 +140,7 @@ pub(crate) fn snapshot_control(
     kit: &rune_kit_core::Kit,
     widget: &WidgetPreview<'_>,
 ) -> Option<El> {
+    let t=palette(kit.dark);
     let [x, y, w, h] = bounds;
     if !node.visible || w <= 0.0 || h <= 0.0 {
         return None;
@@ -154,7 +150,7 @@ pub(crate) fn snapshot_control(
     }
     let kind = node.kind.as_str();
     let opacity =
-        node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) * if node.enabled { 1.0 } else { 0.6 };
+        node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) * if inherited && !node.enabled { 0.55 } else { 1.0 };
     let radius = node
         .radius
         .unwrap_or(if matches!(kind, "button" | "edit") {
@@ -164,11 +160,11 @@ pub(crate) fn snapshot_control(
         })
         .clamp(0.0, w.min(h) / 2.0);
     let def = match kind {
-        "form" => Color::srgb(BACKDROP),
-        "rect" => Color::srgb(0x2e384c),
-        "button" => Color::srgb(0x315dba),
-        "edit" => Color::srgb(0x222d3e),
-        "scroll" | "list" => Color::srgb(PANEL),
+        "form" => Color::srgb(palette(kit.dark).window),
+        "rect" => Color::srgb(t.panel),
+        "button" => Color::srgb(t.button),
+        "edit" => Color::srgb(t.field),
+        "scroll" | "list" => Color::srgb(t.panel),
         _ => Color::srgba(0), // labels and FMX layout containers are transparent.
     };
     let [x, y] = crate::event_graphics::destination(node, x, y);
@@ -196,7 +192,7 @@ pub(crate) fn snapshot_control(
                 .absolute(6., 4.)
                 .w((w - 12.).max(0.))
                 .font(TextStyle::new(14., 400.))
-                .color(Color::srgb(INK)),
+                .color(color_or(node.text_color.as_deref(),Color::srgb(t.ink))),
         );
     } else if matches!(kind, "label" | "button" | "edit") {
         let s = node.display_text();
@@ -213,26 +209,26 @@ pub(crate) fn snapshot_control(
             ((h - node.font_size.map_or(18.,|s|s.min(h)*1.25)) / 2.0).max(0.0),
             w - 2.0 * inset,
             node.font_size.unwrap_or(14.),
-            if placeholder { MUTED } else { INK },
+            if placeholder { Color::srgb(t.muted) } else { color_or(node.text_color.as_deref(), Color::srgb(if kind=="button" && node.fill.is_none(){ t.button_ink }else{ t.ink })) },
         ).font(crate::fonts::style(node,node.font_size.unwrap_or(14.))));
         if kind == "edit" && node.edit_state().is_some_and(|s| s.error.is_some()) {
-            node_el = node_el.border(1.0, Color::srgb(0xec6972));
+            node_el = node_el.border(1.0, Color::srgb(t.error));
         }
     }
     node_el = crate::event_graphics::paint(node, node_el, w, h);
     if kind == "progress" {
-        node_el = progress(node_el, w, h, node.value);
+        node_el = progress(node_el, w, h, node.value,t);
     }
     if kind == "checkbox" {
         node_el = node_el
-            .child(check_mark(node.value == 1.0, h))
+            .child(check_mark(node.value == 1.0, h,t))
             .child(caption(
                 node.display_text(),
                 29.0,
                 ((h - 18.0) * 0.5).max(0.0),
                 w - 29.0,
                 14.0,
-                INK,
+                color_or(node.text_color.as_deref(), Color::srgb(t.ink)),
             ));
     }
     if kind == "image" {
@@ -245,7 +241,7 @@ pub(crate) fn snapshot_control(
         );
     }
     if kind == "list" {
-        node_el = list_content(node_el, node, w, h);
+        node_el = list_content(node_el, node, w, h,t);
     }
     let (sx, sy) = if kind == "scroll" {
         (node.scroll_x, node.scroll_y)
@@ -291,7 +287,7 @@ pub(crate) fn snapshot_body(
     );
     let shell = el()
         .size(width, height)
-        .fill(Color::srgb(BACKDROP))
+        .fill(Color::srgb(palette(kit.dark).window))
         .clip_rounded(0.0);
     match snapshot_control(root, [root.x, root.y, w, h], true, kit, widget) {
         Some(content) => shell.child(content),
@@ -305,7 +301,7 @@ fn preview_input_tree(node: &UiNode) -> bool {
         && (node.input.is_some() || node.multiline || node.kind == "ribbon" || node.children.iter().any(preview_input_tree))
 }
 
-fn pixels(tree: &UiNode, w: u32, h: u32) -> io::Result<Vec<u8>> {
+fn pixels(tree: &UiNode, w: u32, h: u32,dark:bool) -> io::Result<Vec<u8>> {
     if !crate::valid_size(w, h) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -314,20 +310,20 @@ fn pixels(tree: &UiNode, w: u32, h: u32) -> io::Result<Vec<u8>> {
     }
     #[cfg(any(windows, target_os = "linux"))]
     if crate::data_nav::uses_widgets(tree) || preview_input_tree(tree) {
-        return crate::gui::preview_widgets(tree, w, h);
+        return crate::gui::preview_widgets_themed(tree, w, h,dark);
     }
     let size = (w as f32, h as f32);
     let rt = Runtime::new(
         Snapshot {
             root: tree.clone(),
-            kit: rune_kit_core::Kit::neutral(true),
+            kit: rune_kit_core::Kit::neutral(dark),
             preview_combo: Default::default(),
             w: size.0,
             h: size.1,
         },
         view,
         size,
-        Env::new(true, 1.0),
+        Env::new(dark, 1.0),
     );
     paint_runtime(rt, w, h)
 }
@@ -366,6 +362,10 @@ pub fn render_tree_to_png_file(
     height: u32,
     path: &str,
 ) -> io::Result<()> {
+    // The Rust convenience API has no host. Keep its historical, deterministic dark preview.
+    render_tree_to_png_themed(tree,width,height,path,true)
+}
+pub(crate) fn render_tree_to_png_themed(tree:Option<&UiNode>,width:u32,height:u32,path:&str,dark:bool)->io::Result<()> {
     let tree = tree.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no tree loaded"))?;
     crate::fonts::seal();
     // Every control in a PNG samples the same instant, including the widget preview path.
@@ -377,7 +377,7 @@ pub fn render_tree_to_png_file(
     } else {
         tree
     };
-    let pixels = pixels(tree, width, height)?;
+    let pixels = pixels(tree, width, height,dark)?;
     let dest = Path::new(path);
     let parent = dest
         .parent()

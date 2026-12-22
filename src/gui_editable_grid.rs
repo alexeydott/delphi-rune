@@ -153,8 +153,8 @@ pub(super) fn control(
                 apply(s, stamp, &edit, Action::EditCells { edits });
             }
         })
-        .build(s, &s.nav.kit);
-    let hh = EditableGridStyle::from_kit(&s.nav.kit)
+        .build(s, s.theme.kit());
+    let hh = EditableGridStyle::from_kit(s.theme.kit())
         .header_height
         .min(viewport_h);
     let stack = col()

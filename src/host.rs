@@ -164,6 +164,7 @@ type WindowWaker = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 struct Queue {
+    theme: Arc<crate::theme::ThemeState>,
     pending: Mutex<Pending>,
     ready: Condvar,
     #[cfg(any(windows, target_os = "linux"))]
@@ -296,6 +297,16 @@ pub struct RuneHost {
 }
 
 impl RuneHost {
+    pub(crate) fn set_theme(&self,mode:crate::theme::Mode) {
+        if self.queue.theme.set(mode) {
+            #[cfg(any(windows,target_os="linux"))]
+            self.queue.wake_ui();
+        }
+    }
+    pub(crate) fn theme_info(&self)->crate::theme::Info {
+        self.queue.theme.query()
+    }
+
     pub(crate) fn start(
         callback: Option<EventCallback>,
         user_data: *mut c_void,
@@ -520,6 +531,9 @@ impl PointerEventKind {
 
 #[cfg(any(windows, target_os = "linux"))]
 impl GuiClient {
+    pub(crate) fn theme_state(&self)->Arc<crate::theme::ThemeState> {
+        self.0.upgrade().map(|endpoint|endpoint.queue.theme.clone()).unwrap_or_default()
+    }
     pub(crate) fn input_change(
         &self,
         stamp: ViewStamp,

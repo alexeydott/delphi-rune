@@ -261,9 +261,28 @@ pub(super) fn bind(element: El, node: &UiNode, stamp: ViewStamp, enabled: bool) 
                     tx,
                 );
             });
-        // The lean Rune dependency enables its real non-hit-tested preview painter.
+        // The stock label snapshots the current colors at drag start. Keep its
+        // public label metadata, but let Rune rebuild a visual-only pill on view
+        // commits (including a per-window theme change), not on pointer moves.
         if !node.display_text().is_empty() {
-            element = element.drag_preview_label(node.display_text().to_owned());
+            let label = node.display_text().to_owned();
+            element = element
+                .drag_preview_label(label.clone())
+                .drag_preview_opacity(0.95)
+                .drag_preview(move |s: &WindowState| {
+                    let t = s.theme.palette();
+                    rune::el()
+                        .fill(rune::Color::srgb(t.panel))
+                        .border(1., rune::Color::srgb(t.edge))
+                        .radius(6.)
+                        .px(10.)
+                        .py(5.)
+                        .child(
+                            rune::text(label.as_str())
+                                .font(rune::TextStyle::new(13., 500.).lh(18.))
+                                .color(rune::Color::srgb(t.ink)),
+                        )
+                });
         }
     }
     if let Some(group) = &node.drop_group {
@@ -357,6 +376,7 @@ mod tests {
         spec.poll = Some(super::super::poll);
         let mut rt = spec
             .with_state(WindowState {
+                theme: crate::theme::WindowTheme::preview(true),
                 #[cfg(all(feature = "bench-telemetry", windows))]
                 trace: None,
                 #[cfg(all(feature = "bench-telemetry", windows))]

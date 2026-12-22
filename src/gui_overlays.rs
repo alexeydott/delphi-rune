@@ -4,7 +4,7 @@ use crate::overlay_model::{target, Kind, Open};
 use crate::UiNode;
 use rune::{row, Cx, El, Tx};
 use rune_kit_core::{
-    Button, Dialog, Kit, Menu, MenuItem, Popover, Toast, ToastRegion, Tooltip, TooltipAppearance,
+    Button, Dialog, Menu, MenuItem, Popover, Toast, ToastRegion, Tooltip, TooltipAppearance,
 };
 use std::time::{Duration, Instant};
 
@@ -158,7 +158,7 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
     if slots.popup.is_none() && slots.toast.is_none() {
         return;
     }
-    let k = Kit::neutral(true);
+    let k = s.theme.kit();
     let stamp = s.snapshot.stamp;
     let (w, _) = cx.window_size();
     for open in [slots.toast.as_ref(), slots.popup.as_ref()]
@@ -180,7 +180,7 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                 .anchor_key(anchor)
                 .label(&spec.body)
                 .on_escape(move |s: &mut WindowState, _| close(s))
-                .build_overlay(&k, layer),
+                .build_overlay(k, layer),
             Kind::ContextMenu => {
                 let mut m = Menu::new(&id)
                     .open(true)
@@ -204,7 +204,7 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                         move |s: &mut WindowState| finish(s, stamp, &data, Some(&choice), "action"),
                     ));
                 }
-                m.build_overlay(&k, layer);
+                m.build_overlay(k, layer);
             }
             Kind::Popover => {
                 let mut p = Popover::new(&id)
@@ -223,12 +223,12 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                             .on_press(move |s: &mut WindowState, _tx: &mut Tx| {
                                 finish(s, stamp, &data, Some(&choice), "action")
                             })
-                            .build(&k)
+                            .build(k)
                             .press_on_return()
                             .key(format!("{id}:action:{}", action.id)),
                     );
                 }
-                p.build_overlay(&k, layer);
+                p.build_overlay(k, layer);
             }
             Kind::Modal => {
                 let mut d = Dialog::new(&id, &spec.title)
@@ -253,14 +253,14 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                                 .on_press(move |s: &mut WindowState, _tx: &mut Tx| {
                                     finish(s, stamp, &data, Some(&choice), "action")
                                 })
-                                .build(&k)
+                                .build(k)
                                 .press_on_return()
                                 .key(format!("{id}:action:{}", action.id)),
                         );
                     }
                     d = d.footer(bar);
                 }
-                d.build(&k, layer);
+                d.build(k, layer);
             }
             Kind::Toast => {
                 let mut t = Toast::new(&id, &spec.title)
@@ -271,7 +271,7 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                     let data = open.clone();
                     let choice = action.id.clone();
                     t = t.action(
-                        &k,
+                        k,
                         &action.label,
                         true,
                         move |s: &mut WindowState, _tx: &mut Tx| {
@@ -282,8 +282,8 @@ pub(super) fn append_layers(s: &WindowState, cx: &mut Cx<WindowState>, layer: &m
                 layer.push(
                     ToastRegion::new()
                         .pin(None, None, Some(12.), Some(12.))
-                        .toast(t.build(&k))
-                        .build(&k),
+                        .toast(t.build(k))
+                        .build(k),
                 );
             }
         }

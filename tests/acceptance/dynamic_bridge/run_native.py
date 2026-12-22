@@ -65,7 +65,7 @@ def run(cmd, *, cwd=here, env=None, ok=True, timeout=60):
     if ok and p.returncode: raise RuntimeError(f'{cmd[0]} returned {p.returncode}\n{out[-2700:]}')
     return out, p.returncode
 def source_input_hashes():
-    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Forwards.inc')}
+    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Forwards.inc')}
 def ensure(a, reason):
     if not a: raise AssertionError(str(reason))
 def hardlink_or_copy(src,dest):
@@ -158,13 +158,13 @@ def prepare():
              '/out:'+str(legacy),'/implib:'+str(fx/'baseline.lib'),obj])
     else:
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',legacy,spec])
-    # Exporting just load is still not a Ribbon-capable library. Its raw stub
-    # must never be reached through any wrapper.
+    # Neither a standalone Ribbon load nor a theme setter constitutes a complete optional group.
+    # None of their symbol-only stubs may be reached through any wrapper.
     partial=base/'ribbon-partial'/libname
     partial.parent.mkdir(exist_ok=True)
     spec=fx/'ribbon_partial.c'
     spec.write_text('\n'.join(f'{decl} int {name}(void) {{return 0;}}' for name in
-                              required+['rune_bridge_ribbon_load_v1']),encoding='ascii')
+                              required+['rune_bridge_ribbon_load_v1','rune_bridge_set_theme_v1']),encoding='ascii')
     if w:
         obj=fx/'ribbon_partial.obj'
         run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
@@ -172,6 +172,29 @@ def prepare():
              '/out:'+str(partial),'/implib:'+str(fx/'ribbon_partial.lib'),obj])
     else:
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',partial,spec])
+    # Complement the setter-only fixture with a getter-only library and a callable
+    # pair that reports internally contradictory metadata. Only these explicitly
+    # typed ABI functions are invoked; the other required names remain inert.
+    for flavor in ('getter-only','bad-theme'):
+        folder=base/flavor; folder.mkdir(exist_ok=True)
+        dst=folder/libname; c=fx/(flavor+'.c')
+        rest=[n for n in required if n not in ('rune_host_create','rune_host_destroy')]
+        body=[f'{decl} int {n}(void) {{return 0;}}' for n in rest]
+        body+=['static unsigned token;',
+               f'{decl} void *rune_host_create(void *cb, void *owner) {{return &token;}}',
+               f'{decl} void rune_host_destroy(void *host) {{}}',
+               f'{decl} int rune_bridge_get_theme_v1(void *host,unsigned *r,unsigned *e,unsigned *s) '
+               '{if (!host || !r || !e || !s) return -1; *r=1; *e=2; *s=0; return 0;}']
+        if flavor=='bad-theme':
+            body+=[f'{decl} int rune_bridge_set_theme_v1(void *host,unsigned request) {{return 0;}}']
+        c.write_text(chr(10).join(body),encoding='ascii')
+        if w:
+            obj=fx/(flavor+'.obj')
+            run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),c])
+            run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64',
+                 '/out:'+str(dst),'/implib:'+str(fx/(flavor+'.lib')),obj])
+        else:
+            run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',dst,c])
     build_info['source_inputs_before']=source_input_hashes()
     build_info['library']=str(args.lib); build_info['source_sha256']=digest(args.lib)
     build_info['utc']=datetime.now(timezone.utc).isoformat(); build_info['core']=str(args.core)
@@ -258,6 +281,20 @@ def suite():
                  *([library] if application is None else []),app=application)
         ensure(v.get('ribbon_supported')==('0' if legacy else '1') and
                v.get('ribbon_status')==('-12' if legacy else '0'),v)
+    def theme(library, legacy, application=None):
+        v=invoke('theme-legacy' if legacy else 'theme-current',
+                 *([library] if application is None else []),app=application)
+        ensure(v.get('theme_supported')==('0' if legacy else '1') and
+               v.get('theme_status')==('-13' if legacy else '0'),v)
+        return v
+    test('missing theme pair reports typed unavailability',lambda:theme(base/'baseline-only'/libname,True))
+    test('partial theme pair does not dispatch its setter',lambda:theme(base/'ribbon-partial'/libname,True))
+    test('partial theme pair does not dispatch its getter',lambda:theme(base/'getter-only'/libname,True))
+    def bad_theme():
+        v=invoke('theme-malformed',base/'bad-theme'/libname); ensure(v.get('protocol_error')=='1',v); return v
+    test('typed theme client rejects a contradictory native snapshot',bad_theme)
+    test('current theme snapshot and explicit policy: dynamic',lambda:theme(good,False))
+    test('current theme snapshot and explicit policy: static',lambda:theme(good,False,base/'static'/exe))
     test('missing Ribbon group reports typed unavailability',lambda:ribbon(base/'baseline-only'/libname,True))
     test('partial Ribbon group cannot dispatch a write',lambda:ribbon(base/'ribbon-partial'/libname,True))
     test('current Ribbon load/patch/get: dynamic',lambda:ribbon(good,False))

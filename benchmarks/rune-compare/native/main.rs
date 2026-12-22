@@ -402,7 +402,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let file = path.as_ref().map(File::create_new).transpose()?;
     let clock = if file.is_some() { Some(Clock::new()?) } else { None };
     let t = if file.is_some() { Trace::new() } else { Trace::disabled() };
-    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view);
+    // Fixed benchmark scene and chrome: never mix desktop-dependent visual baselines.
+    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view)
+        .color_scheme(rune::ColorScheme::Dark);
     let mut scene=Scene::new(t.clone(), profile);
     let live=if file.is_none() { Some(live::Live::new(TITLE.into(),load)) } else { None };
     scene.live=live.clone();

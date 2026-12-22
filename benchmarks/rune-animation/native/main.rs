@@ -589,7 +589,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         due: None,
         pending_start: args.load.then_some(Origin::Auto),
     };
-    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view);
+    // Fixed benchmark scene and chrome: never mix desktop-dependent visual baselines.
+    let mut spec = AppSpec::without_init(TITLE, (960., 600.), view)
+        .color_scheme(rune::ColorScheme::Dark);
     spec.poll = Some(|scene, _, tx| {
         scene.poll(tx);
         false

@@ -13,12 +13,6 @@ use rune_kit_core::{Kit, ScrollBar, ScrollBarStyle};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-const BACKDROP: u32 = 0x141b27;
-const PANEL: u32 = 0x202c3e;
-const INK: u32 = 0xe9eff8;
-const MUTED: u32 = 0xa2b2c7;
-const FOCUS: u32 = 0x8cbeff;
-const SELECTED: u32 = 0x275cad;
 
 fn encode_key(target: &mut String, s: &str) {
     // Rune's explicit focus/scroll API also treats slash as a key-path separator.
@@ -89,6 +83,7 @@ fn base_rect(
     inherited: bool,
 ) -> (El, f32, Color) {
     let (w, h) = rect.size();
+    let t = state.theme.palette();
     let kind = node.kind.as_str();
     let radius = node
         .radius
@@ -99,11 +94,11 @@ fn base_rect(
         })
         .clamp(0.0, w.min(h) * 0.5);
     let fallback_fill = Color::srgb(match kind {
-        "form" => BACKDROP,
-        "rect" => PANEL,
-        "button" => 0x315eab,
-        "edit" => 0x1b2535,
-        "list" | "scroll" => PANEL,
+        "form" => t.window,
+        "rect" => t.panel,
+        "button" => t.button,
+        "edit" => t.field,
+        "list" | "scroll" => t.panel,
         _ => 0,
     });
     let fallback_fill = if matches!(
@@ -115,7 +110,7 @@ fn base_rect(
         fallback_fill
     };
     let fill = color_or(node.fill.as_deref(), fallback_fill);
-    let ink = color_or(node.text_color.as_deref(), Color::srgb(INK));
+    let ink = color_or(node.text_color.as_deref(), Color::srgb(if kind == "button" && node.fill.is_none() { t.button_ink } else { t.ink }));
     // The disabled ancestor dims this entire subtree once.
     let opacity = node.opacity.unwrap_or(1.0)
         * if inherited && !node.enabled {
@@ -150,6 +145,7 @@ fn base_rect(
 }
 
 fn edit_ui(state: &WindowState, node: &UiNode, enabled: bool, radius: f32, ink: Color) -> El {
+    let t = state.theme.palette();
     let Some(field) = state.fields.get(&node.name) else {
         return el();
     };
@@ -174,14 +170,14 @@ fn edit_ui(state: &WindowState, node: &UiNode, enabled: bool, radius: f32, ink: 
     .radius(radius)
     .fill(Color::srgba(0))
     .color(ink)
-    .caret(Color::srgb(INK), Color::srgb(SELECTED))
-    .placeholder(placeholder.to_owned(), Color::srgb(MUTED))
+    .caret(Color::srgb(t.ink), Color::srgb(t.selected))
+    .placeholder(placeholder.to_owned(), Color::srgb(t.muted))
     .label(accessible_name)
     .border(
         1.0,
-        Color::srgb(if error.is_some() { 0xf37482 } else { 0x42526d }),
+        Color::srgb(if error.is_some() { t.error } else { t.edge }),
     )
-    .focus_ring(2.0, 0.0, Color::srgb(FOCUS))
+    .focus_ring(2.0, 0.0, Color::srgb(t.focus))
     .invalid(error.is_some())
     .disabled(!enabled)
     .read_only(!enabled || node.read_only)
@@ -245,6 +241,7 @@ impl ListNavigation {
 }
 
 fn list_row(
+    t: &'static crate::theme::Palette,
     node: &UiNode,
     item: &ListItemNode,
     i: usize,
@@ -255,13 +252,13 @@ fn list_row(
     let selected =
         item.selected || node.selected_index.and_then(|ix| usize::try_from(ix).ok()) == Some(i);
     let fill = if selected {
-        SELECTED
+        t.selected
     } else if i.is_multiple_of(2) {
-        0x26354a
+        t.row
     } else {
-        0x202d40
+        t.row_alt
     };
-    let ink = color_or(node.text_color.as_deref(), Color::srgb(INK));
+    let ink = color_or(node.text_color.as_deref(), Color::srgb(if selected {t.selected_ink}else{t.ink}));
     let font = node.font_size.unwrap_or(15.0);
     let mut row = el()
         .key(item_key(stamp, &node.name, &item.key))
@@ -280,7 +277,7 @@ fn list_row(
         row = row
             .child(primary.absolute(10.0, (h - font - 17.0).max(0.0) * 0.45))
             .child(
-                caption(&item.detail, 11.0, Color::srgb(MUTED), w - 20.0)
+                caption(&item.detail, 11.0, Color::srgb(t.muted), w - 20.0)
                     .absolute(10.0, (h * 0.52).min(h - 11.0)),
             )
             .description(item.detail.clone());
@@ -291,6 +288,7 @@ fn list_row(
 }
 
 fn list_ui(
+    t: &'static crate::theme::Palette,
     frame: El,
     node: &UiNode,
     stamp: ViewStamp,
@@ -339,7 +337,7 @@ fn list_ui(
     });
     let mut focus_ix = 0usize;
     for (i, item) in node.items.iter().enumerate() {
-        let mut row = list_row(node, item, i, stamp, row_size);
+        let mut row = list_row(t, node, item, i, stamp, row_size);
         let active = enabled && item.enabled;
         row = row.disabled(!active).focusable(active);
         if active {
@@ -350,9 +348,9 @@ fn list_ui(
             focus_ix += 1;
             row = row
                 .cursor(Cursor::Pointer)
-                .focus_ring(2.0, 0.0, Color::srgb(FOCUS))
-                .hover_brightness(1.14)
-                .press_brightness(0.9)
+                .focus_ring(2.0, 0.0, Color::srgb(t.focus))
+                .hover_fill(Color::srgb(t.hover))
+                .press_fill(Color::srgb(t.press))
                 .on_press(move |s: &mut WindowState| {
                     s.select(stamp, &id, i, &key);
                 })
@@ -430,7 +428,7 @@ fn stress_scroll(
             caption(
                 &format!("Row {row:03} / Rune retained surface"),
                 15.0,
-                Color::srgb(INK),
+                Color::srgb(state.theme.palette().ink),
                 paint_w - 18.0,
             )
             .absolute(12.0, y),
@@ -460,7 +458,7 @@ fn stress_scroll(
             }
         })
         .child(body);
-    scroll_chrome(viewport, Some("y"), &state.nav.kit, enabled)
+    scroll_chrome(viewport, Some("y"), state.theme.kit(), enabled)
 }
 
 pub(super) fn control(
@@ -469,6 +467,7 @@ pub(super) fn control(
     inherited: bool,
     layers: &mut Vec<El>,
 ) -> Option<El> {
+    let t = state.theme.palette();
     let node = placed.model;
     let rect = placed.rect;
     if !node.visible || rect.w <= 0.0 || rect.h <= 0.0 {
@@ -545,7 +544,7 @@ pub(super) fn control(
                 let name = node.name.clone();
                 out = out
                     .cursor(Cursor::Pointer)
-                    .focus_ring(2.0, 0.0, Color::srgb(FOCUS))
+                    .focus_ring(2.0, 0.0, Color::srgb(t.focus))
                     .press_on_return()
                     .on_press(move |s: &mut WindowState, tx: &mut rune::Tx| {
                         s.press(stamp, &name, tx)
@@ -553,7 +552,8 @@ pub(super) fn control(
                 // A gallery can keep click, pointer cursor and keyboard focus
                 // without scheduling a brightness animation on every crossed card.
                 if node.button_feedback.unwrap_or(true) {
-                    out = out.hover_brightness(1.1).press_brightness(0.9);
+                    out = if node.fill.is_some() { out.hover_brightness(1.1).press_brightness(0.9) }
+                        else { out.hover_fill(Color::srgb(t.button_hover)).press_fill(Color::srgb(t.button_press)) };
                 }
             }
         }
@@ -601,14 +601,14 @@ pub(super) fn control(
                 .checked(checked)
                 .focusable(enabled)
                 .disabled(!enabled)
-                .child(crate::rune_renderer::check_mark(checked, rect.h))
+                .child(crate::rune_renderer::check_mark(checked, rect.h,t))
                 .child(
                     caption(node.display_text(), font, ink, rect.w - 29.0)
                         .absolute(29.0, (rect.h - font * 1.25).max(0.0) * 0.5),
                 );
             if enabled {
                 out = out
-                    .focus_ring(2.0, 0.0, Color::srgb(FOCUS))
+                    .focus_ring(2.0, 0.0, Color::srgb(t.focus))
                     .press_on_return()
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut WindowState| {
@@ -618,8 +618,8 @@ pub(super) fn control(
                     });
             }
         }
-        "progress" => out = crate::rune_renderer::progress(out, rect.w, rect.h, node.value),
-        "list" => out = list_ui(out, node, stamp, enabled, radius, rect.size()),
+        "progress" => out = crate::rune_renderer::progress(out, rect.w, rect.h, node.value,t),
+        "list" => out = list_ui(t,out, node, stamp, enabled, radius, rect.size()),
         "scroll" => {
             #[cfg(feature = "render-stress")]
             if node.name == crate::stress_fixture::SCROLL {
@@ -653,7 +653,7 @@ pub(super) fn control(
             .clip_rounded(radius)
             .child(body);
             let viewport = super::pointer::bind(out, node, stamp, enabled);
-            return Some(scroll_chrome(viewport, node.axis.as_deref(), &state.nav.kit, enabled));
+            return Some(scroll_chrome(viewport, node.axis.as_deref(), state.theme.kit(), enabled));
         }
         "form" => out = out.clip_rounded(radius),
         _ => {}
@@ -667,10 +667,12 @@ pub(super) fn control(
     }
     let out = super::pointer::bind(out, node, stamp, enabled);
     let out = super::overlays::bind(out, node, stamp, enabled);
-    Some(if kind == "list" { scroll_chrome(out, node.axis.as_deref(), &state.nav.kit, enabled) } else { out })
+    Some(if kind == "list" { scroll_chrome(out, node.axis.as_deref(), state.theme.kit(), enabled) } else { out })
 }
 
 pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
+    state.theme.begin(cx.env().system_dark);
+    let t = state.theme.palette();
     #[cfg(all(feature = "bench-telemetry", windows))]
     if let Some(trace) = &state.trace { trace.note_view(state); }
     #[cfg(feature = "render-stress")]
@@ -701,7 +703,7 @@ pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     let shell = el()
         .w_full()
         .h_full()
-        .fill(Color::srgb(BACKDROP))
+        .fill(Color::srgb(t.window))
         .clip_rounded(0.0);
     let mut layers = Vec::new();
     let body = match control(state, computed, true, &mut layers) {
@@ -726,7 +728,7 @@ pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
                 .child(caption(
                     &format!("{backend}  В·  {details}"),
                     14.,
-                    Color::srgb(INK),
+                    Color::srgb(t.ink),
                     (cx.window_size().0 - 28.).max(0.),
                 )),
         )
@@ -780,7 +782,7 @@ fn preview_child(
         node.model,
         [x, y, w, h],
         inherited,
-        &state.nav.kit,
+        state.theme.kit(),
         &|n, b, enabled| preview_widget(state, n, b, enabled),
     )
 }
@@ -791,7 +793,7 @@ pub(super) fn preview_view(state: &WindowState, cx: &mut Cx<WindowState>) -> El 
         &state.snapshot.tree,
         w,
         h,
-        &state.nav.kit,
+        state.theme.kit(),
         &|n, b, enabled| preview_widget(state, n, b, enabled),
     );
     rune_kit_core::root(body, Vec::new())

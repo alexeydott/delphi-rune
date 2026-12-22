@@ -51,6 +51,7 @@ try {
         $safePath=$runePath.Replace('\','/')
         $cfgText=@('[patch."https://github.com/anomalyco/rune"]',
             ('rune = {{ path = "{0}/crates/rune" }}' -f $safePath),
+            ('rune-host = {{ path = "{0}/crates/rune-host" }}' -f $safePath),
             ('rune-kit-core = {{ path = "{0}/crates/rune-kit-core" }}' -f $safePath))
         [IO.File]::WriteAllLines($cfg,$cfgText,[Text.UTF8Encoding]::new($false))
         $cargoConfig=@('--config',$cfg)

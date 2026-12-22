@@ -7,7 +7,7 @@ program RuneCompareBridge;
 uses System.SysUtils, System.JSON, System.IOUtils, Winapi.Windows, FMX.Forms, FMX.Platform.Win,
   RuneDemoRenderMode in 'RuneDemoRenderMode.pas',
   RuneCompareScene in 'RuneCompareScene.pas', RuneCompareTrace in 'RuneCompareTrace.pas',
-  System.Classes, FmxToRuneJson, RuneBridge, RuneEventDispatch;
+  System.Classes, FmxToRuneJson, RuneBridge, RuneTheme, RuneEventDispatch;
 
 type
   /// <summary>Ordinary public bridge API only. No private renderer or stress-scene entry points.</summary>
@@ -128,6 +128,10 @@ begin
           if H=nil then raise EInvalidOpException.Create('rune_host_create failed');
           try
             Z:=CompareClock;T.Stage('host_create',C,Z);
+            // Theme must not vary with the desktop during reproducible pixel/FPS runs.
+            C:=CompareClock;
+            if RuneBridgeSupportsTheme then SetRuneTheme(H,rtmDark);
+            Z:=CompareClock;T.Stage('theme_policy',C,Z);
             P:=TProjector.Create(H,Form);
             try
               Form.Publisher:=P.Push;Form.TilePublisher:=P.PushTiles;
