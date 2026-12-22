@@ -92,6 +92,14 @@ class GUI:
             self.d.key(VK_BACK)
         self.d.text(value)
 
+    def await_draft(self,label,before,wanted):
+        def read():
+            row=self.control(("Edit",),label)
+            v=row["value"]
+            require(v in (before,wanted),f"{label} draft changed to an unexpected value: {v!r}")
+            return row if v==wanted else None
+        return ng.await_observed(f"{label} draft to update to {wanted!r}",read,5)
+
     def mark(self):
         return len(trace(self.path))
 
@@ -164,6 +172,21 @@ def gadgets(g,rec):
     search_name="Search "+GADGET_CHOICE
     search=g.control(("ComboBox",),search_name)
     require(search["runtime_id"]!=choice["runtime_id"],"popup filter is not distinct from its owning edit")
+    # A closed/reopened picker must not inherit a canceled empty search
+    # or emit an owner change. This also covers the real session-fenced path.
+    g.d.text("No fixture result")
+    require(g.control(("ComboBox",),search_name)["value"]=="No fixture result",
+            "the first local search did not receive normal typing")
+    require(not any(r["name"].startswith("Item ") and r["role"]=="ControlType.ListItem"
+                    and not r["offscreen"] for r in g.rows()),"empty search left selectable stale options")
+    g.d.key(VK_ESCAPE)
+    ng.await_observed("Escape closed the old native picker",
+                      lambda: not any(r["name"]==search_name and not r["offscreen"] for r in g.rows()),5)
+    g.quiet(at)
+    g.click(g.control(("ComboBox",),GADGET_CHOICE))
+    require(g.control(("ComboBox",),search_name)["value"]=="","new picker reused the previous canceled query")
+    rec["search_cancel_reopen"]=True
+
     # HasKeyboardFocus describes the real input desktop. This desktop is
     # intentionally never activated. The actual unclicked filter receives the
     # characters and changes its visible/UIA value instead of the owner field.
@@ -206,6 +229,32 @@ def readonly_fbx(g,rec):
     g.capture("02-readonly-japanese")
 
 
+def wait_native_badges(g,tab_scope):
+    w,_=g.d.logical_size()
+    y,h=(90,28) if tab_scope else (118,99)
+    px,py=g.d.physical(0,y)
+    pw,ph=g.d.physical(w-2,h)
+    inks={bytes.fromhex("f9cb72"),bytes.fromhex("ffe399")}  # public Dark and Light KeyTip fixtures
+    def badges():
+        frame=g.d.visible_frame()
+        if frame is None:
+            return False
+        pixels=frame.region(px,py,pw,ph)
+        return sum(pixels[i:i+3] in inks for i in range(0,len(pixels),3))>=32
+    ng.await_observed("real Ribbon KeyTip badges in "+("the tab strip" if tab_scope else "the command group"),badges,5)
+
+
+def begin_collapsed_mnemonic(g):
+    g.d.key(VK_F10)
+    wait_native_badges(g,tab_scope=True)
+    at=g.mark()
+    g.d.key(ord("H"))
+    g.await_event(at,"home","ribbon_select_tab")
+    wait_native_badges(g,tab_scope=False)
+    g.d.key(ord("G"))
+    return g.control(("Edit",),"Source editor")
+
+
 def delivery(g,rec,mirror=False):
     edit=g.control(("Edit",),"Source editor")
     at=g.mark()
@@ -233,23 +282,21 @@ def delivery(g,rec,mirror=False):
                 f"same click lost, double-fired or predated a valid blur commit: {delivered!r}")
         rec["blur_then_save"]=[changed,saved]
     g.d.resize(340,500)
-    g.capture("03-responsive-before-collapsed-popup")
+    w,_=g.d.logical_size()
+    g.d.stable_frame((0,90,w-2,132),"03-responsive-before-collapsed-popup")
     names=[r.get("name") for r in g.rows() if r["role"]=="ControlType.Edit" and not r["offscreen"]]
     require("Source editor" not in names,"narrow case must exercise an actually collapsed editor group")
-    g.d.key(VK_F10)
-    for code in ("h","g"):
-        time.sleep(.12)
-        g.d.key(ord(code.upper()))
-    field=g.control(("Edit",),"Source editor")
+    field=begin_collapsed_mnemonic(g)
+    require(field["enabled"] and field["value"]==word,"armed menu altered the first native draft")
     at=g.mark()
-    # Press a real virtual key, rather than a direct WM_CHAR for KeyTip
-    # activation. The owned Win32 loop performs normal key translation.
+    # Press real virtual keys, rather than directly sending WM_CHAR for
+    # KeyTips. Let the OS translate E before queuing the extra test text.
+    g.d.key(VK_BACK)  # empty KeyTip prefix is not a request to edit the first field
     g.d.key(ord("E"))
+    time.sleep(.15)
     g.d.key(VK_END)
     g.d.text("X")
-    draft=g.control(("Edit",),"Source editor")
-    require(field["enabled"] and draft["value"]==word+"X",
-            f"collapsed KeyTip selected the wrong target or became part of the draft: {draft['value']!r}")
+    g.await_draft("Source editor",word,word+"X")
     g.quiet(at)
     g.d.key(VK_RETURN)
     rec["collapsed_keytip_edit"]=g.checked_commit(at,"source",text=word+"X",item_id=None)
@@ -259,23 +306,25 @@ def delivery(g,rec,mirror=False):
     g.d.key(VK_TAB)
     g.d.key(VK_END)
     g.d.text("T")
-    require(g.control(("Edit",),"Mirror editor")["value"]=="OriginalT"
-            and g.control(("Edit",),"Source editor")["value"]==word+"X",
-            "Tab did not enter the next enabled native field without leaving its popup")
+    g.await_draft("Mirror editor","Original","OriginalT")
+    require(g.control(("Edit",),"Source editor")["value"]==word+"X",
+            "Tab also mutated the originating field")
     g.d.key(VK_ESCAPE)
-    require(g.control(("Edit",),"Mirror editor")["value"]=="Original",
-            "Escape did not restore the next field's uncommitted draft")
+    g.await_draft("Mirror editor","OriginalT","Original")
     g.quiet(at)
     rec["collapsed_tab_and_cancel"]=True
 
     def collapsed_keytip(key):
         g.d.key(VK_ESCAPE)
         g.d.resize(1080,500)
+        w,_=g.d.logical_size()
+        g.d.stable_frame((0,90,w-2,132),"rearm-wide-"+key)
         g.d.resize(340,500)
-        g.d.key(VK_F10)
-        for code in ("h","g",key):
-            time.sleep(.12)
-            g.d.key(ord(code.upper()))
+        w,_=g.d.logical_size()
+        g.d.stable_frame((0,90,w-2,132),"rearm-narrow-"+key)
+        begin_collapsed_mnemonic(g)
+        g.d.key(ord(key.upper()))
+        time.sleep(.15)
     collapsed_keytip("n")
     g.control(("Spinner",),"Narrow number")
     at=g.mark()
@@ -292,15 +341,73 @@ def delivery(g,rec,mirror=False):
     opts=ng.await_observed("two optimistically identical labels in the narrow popup",twin_options,5)
     g.click(opts[1])
     rec["collapsed_same_label_choice"]=g.checked_commit(at,"paired",text="Twin",item_id="two",selected_index=1)
+    g.capture("05-keyboard-collapsed-choice")
+    # The independent resize case deliberately tests the same committed picker
+    # state via pointer, without making fresh window geometry depend on this
+    # keyboard-adoption sequence.
+
+
+def restore_and_save(g,rec,source_text):
     g.d.key(VK_ESCAPE)
+    reflow_started=time.monotonic()
     g.d.resize(1080,500)
-    g.capture("05-responsive-restored")
-    visible=g.control(("Edit",),"Source editor")
-    require(visible["enabled"],"expanding did not restore the real Editor")
+    # A stable title corner is not a stable ribbon: Rune animates reflow
+    # and UIA can still expose the previous X during the transition. Observe
+    # the actual control band, then verify both rows in one physical tree.
+    w,_=g.d.logical_size()
+    g.d.stable_frame((0,90,w-2,132),"05-responsive-restored")
+    def wide_layout():
+        rows=[r for r in g.rows() if r["box"] and not r["offscreen"]]
+        def seek(role,name):
+            found=[r for r in rows if r["role"]=="ControlType."+role and r["name"]==name]
+            require(len(found)<=1,f"stale duplicate after native reflow: {name}")
+            return next(iter(found),None)
+        group,edit,save=(seek("Group","Editors"),seek("Edit","Source editor"),seek("Button","Save snapshot"))
+        if not (group and edit and save):
+            return None
+        gx,_,gw,_=group["box"]
+        bx,_,_,_=save["box"]
+        rec["restored_geometry_px"]={"editor_group":group["box"],"save":save["box"],
+                                     "client":list(g.d.client()),
+                                     "elapsed_ms":round((time.monotonic()-reflow_started)*1000)}
+        if bx < gx+gw-1:  # no hit test against a stale overlapping rectangle
+            return None
+        require(edit["enabled"] and edit["value"]==source_text and save["enabled"],
+                "expanding did not restore the real Editor, its draft or the Save command")
+        require(not any(r["name"] in ("Search Pair choices","Pair choices") and
+                        r["role"]=="ControlType.Window" for r in rows),
+                "old nested picker still owns hit testing after reflow")
+        return save
+    save=ng.await_observed("restored Save outside the Editors group after actual reflow",wide_layout,5)
     at=g.mark()
-    g.click(g.control(("Button",),"Save snapshot"))
-    g.await_event(at,"save","ribbon_action")
-    require(not events(g.path,at,"source","ribbon_change"),"old popup continued to publish after resize")
+    rec["restored_save_click_dip"]=g.xy(save)
+    g.d.click(*rec["restored_save_click_dip"])  # one click, not a recovery retry
+    rec["restored_save"]=g.await_event(at,"save","ribbon_action")
+    time.sleep(.15)
+    require([(e["id"],e["event"]) for e in events(g.path,at) if e["event"] in ("ribbon_change","ribbon_action")]
+            ==[("save","ribbon_action")],"wide click did not publish exactly one Save without an old popup event")
+
+
+def resize_controls(g,rec):
+    # Independent same-layout probe: one real collapsed popup and one
+    # selection, with no keyboard-focus reacquisition prerequisite.
+    initial_save=g.control(("Button",),"Save snapshot")
+    initial_group=g.control(("Group",),"Editors")
+    rec["initial_rects"]={"group":initial_group["box"],"save":initial_save["box"]}
+    g.d.resize(340,500)
+    w,_=g.d.logical_size()
+    g.d.stable_frame((0,90,w-2,132),"01-narrow-mouse-path")
+    g.click(g.control(("Button",),"Editors"))
+    g.click(g.control(("ComboBox",),"Pair choices"))
+    def twins():
+        matches=[r for r in g.rows() if r["name"]=="Twin" and r["role"]=="ControlType.ListItem"
+                 and not r["offscreen"] and r["box"]]
+        return sorted(matches,key=lambda r:r["box"][1]) if len(matches)==2 else None
+    options=ng.await_observed("real two-item dropdown within the mouse-opened collapsed group",twins,5)
+    at=g.mark()
+    g.click(options[1])
+    rec["pre_reflow_selection"]=g.checked_commit(at,"paired",text="Twin",item_id="two",selected_index=1)
+    restore_and_save(g,rec,"Seed")
 
 
 def state_controls(g,rec):
@@ -366,7 +473,7 @@ def main():
     parser.add_argument("--bridge-sha256",required=True)
     parser.add_argument("--expect-dpi",type=int)
     parser.add_argument("--private-font",type=Path,default=Path(__file__).resolve().parents[1]/"ru-signs-font"/"RuSignsFont-Regular.ttf")
-    cases=("gadgets","readonly","author","mirror","states")
+    cases=("gadgets","readonly","author","mirror","states","resize")
     parser.add_argument("--cases",nargs="+",choices=cases,default=list(cases))
     a=parser.parse_args()
     exe,lib=a.gallery.resolve(strict=True),a.bridge.resolve(strict=True)
@@ -412,6 +519,7 @@ def main():
                             if case=="gadgets": gadgets(runner,record)
                             elif case=="readonly": readonly_fbx(runner,record)
                             elif case=="states": state_controls(runner,record)
+                            elif case=="resize": resize_controls(runner,record)
                             else: delivery(runner,record,mirror=case=="mirror")
                             demo.close()
                         record["trace_sha256"]=digest(path)
