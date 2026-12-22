@@ -4,7 +4,7 @@ The four `ribbon-sample-{inspection,publication,drafting,records}.xml` documents
 are original examples authored for this project: inspection/ROI, document editing,
 CAD drafting, and records/query workflows. Their Delphi handlers demonstrate
 state changes, dynamic data, locking and visibility, not the underlying domain
-applications. A fifth authored `ribbon-sample-icons.xml` is a private-font and inline SVG icon studio.
+applications. A fifth authored `ribbon-sample-icons.xml` is a private-font and inline SVG icon studio. The sixth, `ribbon-sample-surfaces.xml`, is an original studio proof example: its three inline SVG tiles and one 32 x 24 RGBA PNG were drawn for this project. The undo entries and recent-document titles are fictional. No MFC bitmap or third-party artwork is included in this sample.
 
 The `ribbon-sample-mfc-*.mfcribbon-ms` files are byte-exact public MFC Ribbon
 resources, with their respective original license notices alongside. The

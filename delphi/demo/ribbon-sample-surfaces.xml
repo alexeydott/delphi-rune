@@ -1,0 +1,71 @@
+<?xml version='1.0' encoding='utf-8'?>
+<customUI>
+  <!-- Studio surfaces: original project artwork and fictional, in-memory demo document. No file references or system profile data. -->
+  <ribbon>
+    <commands>
+      <button id="surface_save" label="Save preview" imageMso="FileSave" onAction="ReportDemoSave" tag="demo-only" />
+    </commands>
+    <qat id="surface_quick" label="Studio Quick Access" position="above" onAction="OnQuickAccess">
+      <item id="surface_pin_save" ref="surface_save" />
+      <item id="surface_pin_show" ref="surface_show_picture" pinned="false" />
+      <item id="surface_pin_notes" ref="surface_notes" pinned="false" />
+    </qat>
+    <tabs>
+      <tab id="surface_home" label="Studio" keytip="S">
+        <group id="surface_appearance" label="Appearance" keytip="A">
+          <colorPalette id="surface_ink" label="Ink" keytip="C" onAction="ChooseStudioInk" onPreview="PreviewStudioInk" columns="3" itemWidth="36" itemHeight="28" menuResize="both" defaultCommand="true" selectedId="surface_ocean" automaticLabel="Automatic ink" automaticColor="#344957" automaticTooltip="Use the document ink" noneLabel="No ink" noneTooltip="Keep this element unpainted" otherLabel="Use studio ink #8E3B63">
+            <itemGroup id="surface_warm" label="Warm">
+              <item id="surface_sun" label="Sun" color="#F6BC62" />
+              <item id="surface_coral" label="Coral" color="#E37159" />
+              <item id="surface_plum" label="Plum" color="#7A385D" />
+            </itemGroup>
+            <itemGroup id="surface_cool" label="Cool">
+              <item id="surface_ocean" label="Ocean" color="#346B83" />
+              <item id="surface_mint" label="Mint" color="#8FC8B7" />
+              <item id="surface_paper" label="Paper white" color="#FFFFFF" />
+            </itemGroup>
+          </colorPalette>
+          <gallery id="surface_styles" label="Cover styles" keytip="G" onAction="ChooseCoverStyle" onPreview="PreviewCoverStyle" selectedId="surface_vector" inline="true" columns="2" itemWidth="82" itemHeight="57" menuResize="both">
+            <itemGroup id="surface_gallery_geometry" label="Shapes">
+              <item id="surface_vector" label="Crossing peaks" tag="original-svg" imageSvg="&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 24'&gt;&lt;path fill='#245c79' d='M1 22 11 4 22 22Z'/&gt;&lt;path fill='#ed7556' d='M11 22 21 3 31 22Z'/&gt;&lt;path fill='#f8c56d' d='M11 22 16 13 22 22Z'/&gt;&lt;/svg&gt;" />
+              <item id="surface_orbit" label="Orbit" tag="original-svg" imageSvg="&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 24'&gt;&lt;circle cx='16' cy='12' r='11' fill='#345369'/&gt;&lt;circle cx='16' cy='12' r='7' fill='#8fd5c4'/&gt;&lt;circle cx='19' cy='9' r='4' fill='#f8c56d'/&gt;&lt;/svg&gt;" />
+            </itemGroup>
+            <itemGroup id="surface_gallery_print" label="Print">
+              <item id="surface_raster" label="Woven check" tag="original-rgba-png" imagePng="89504e470d0a1a0a0000000d49484452000000200000001808060000009b53ff34000000ab4944415478dabd96cb0980301044d3909578b70d4f1662399e2cc912220103cbe6b726995998930bf330cfa073df9cf7e5659675cf46eff5ec3fc7e69d1e0640288e2916a3006479487c4e01d0e5721f0e902ba700948a1300b46cf2bc73fb8e251b05a0261b1ca0251b0cc02a1b04a0556e0260c956fc0c59b24d01a8bd7238c0a86c43003364eb06b0940f01b064fb750f20643303a064330120652b02c441cba693fc15eb2b9505f002af61443071a8811f0000000049454e44ae426082" />
+              <item id="surface_bars" label="Press bars" tag="original-svg" imageSvg="&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 24'&gt;&lt;path fill='#8d4263' d='M2 3H8V21H2Z'/&gt;&lt;path fill='#e7a14c' d='M11 7H17V21H11Z'/&gt;&lt;path fill='#346c78' d='M20 1H26V21H20Z'/&gt;&lt;/svg&gt;" />
+            </itemGroup>
+          </gallery>
+        </group>
+        <group id="surface_history" label="Edit history" keytip="H">
+          <undoList id="surface_undo" label="Undo edits" keytip="U" onAction="UndoStudioEdits" onPreview="PreviewStudioHistory" defaultCommand="true">
+            <item id="surface_move" label="Move proof 24 px" />
+            <item id="surface_rename" label="Rename to Cover proof" />
+            <item id="surface_create" label="Create artboard" />
+          </undoList>
+          <label id="surface_document" label="Cover proof at (24, 12)" />
+        </group>
+        <group id="surface_tools" label="Workspace" keytip="W">
+          <button id="surface_show_picture" label="Show picture tools" keytip="P" onAction="TogglePictureTools" />
+        </group>
+      </tab>
+      <contextGroup id="surface_picture_tools" label="Picture tools" visible="false" accent="#9470A9">
+        <tab id="surface_picture" label="Picture" keytip="K">
+          <group id="surface_composition" label="Picture tools" keytip="T">
+            <button id="surface_crop" label="Crop preview" onAction="ReportCrop" />
+            <button id="surface_hide_picture" label="Close picture tools" keytip="X" onAction="TogglePictureTools" />
+          </group>
+        </tab>
+      </contextGroup>
+    </tabs>
+    <backstage id="surface_file" label="File" keytip="F" onAction="OnFileView">
+      <page id="surface_info" label="About this proof">
+        <label id="surface_note" label="Studio proof is a fictional document. No file is written." />
+        <button id="surface_notes" label="Show proof notes" onAction="ReportProofNotes" />
+      </page>
+      <page id="surface_recent" label="Recent proofs" recent="true" recentLabel="Example documents" recentWidth="340" onAction="ReportDemoRecent">
+        <item id="surface_recent_a" label="Coastal cover proof" tag="demo-cover" />
+        <item id="surface_recent_b" label="Winter textile proof" tag="demo-textile" />
+      </page>
+    </backstage>
+  </ribbon>
+</customUI>

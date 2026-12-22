@@ -7,7 +7,7 @@ Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
 
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
-For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`).
+For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
 
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
 Normal GUI examples expose real **System / Light / Dark** controls: the Atlas footer,

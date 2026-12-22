@@ -19,8 +19,8 @@ $names=@('RuneGuiDemo.exe','RuneHeadlessDemo.exe','RuneRenderStress.exe','RuneRe
 if(@(Get-Process -Name ($names|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_)}) -ErrorAction SilentlyContinue).Count){
     throw 'Close the Rune demo applications before installation.'
 }
-$requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDITORS-PASCAL.md','docs/THEMES.md')
-foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
+$requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDITORS-PASCAL.md','docs/RIBBON-SURFACES.md','docs/RIBBON-COMMANDS-PASCAL.md','docs/RIBBON-MFC-RESOURCES.md','docs/THEMES.md')
+foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-surfaces.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
     if(-not(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Stage missing $name"}
 }
 foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','MfcRibbonToRibbonX')){

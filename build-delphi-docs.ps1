@@ -70,11 +70,15 @@ $required = [ordered] @{
         'TRuneRibbonItem', 'TRuneRibbonItems', 'TRuneRibbonIds', 'TRuneRibbonCallbacks', 'TRuneRibbonControl',
         'TRuneRibbonIconKind', 'TRuneRibbonIcon', 'TRuneRibbonSize', 'Font', 'Svg', 'ButtonSize',
         'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEventPhase', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
+        'TRuneRibbonVersion','TRuneRibbonEditorKind','SetEditorText','SetEditorWidth','SetMaxLength','SetComboEditable','SetFontFamily','SetSpinRange','UpdateAt',
+        'TRuneRibbonColor','TRuneRibbonOptionalColor','TRuneRibbonCollectionEntry','TRuneRibbonCollectionDelta','TRuneRibbonQat','TRuneRibbonBackstage','TRuneRibbonModelDelta',
+        'ApplyModelAt','UpdateCollection','SetNoColor','SetQuickAccessPinned','NavigateBackstage','SetContextVisible','TryControl','Png',
         'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
         'SetPressed', 'SelectItem', 'SetItems', 'SetValue', 'SetSliderRange', 'SetProgressRange', 'SetIndeterminate', 'SetZoomButtons', 'SetHref', 'SetTooltip', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnPreview', 'OnChange', 'OnResolve'
     )
     RuneMfcRibbonImport = @('TMfcRibbonResult','EMfcRibbonError','ConvertMfcRibbonBytes','ConvertMfcRibbonText','ConvertMfcRibbonStream')
+    RuneMfcRibbonAssets = @('TMfcRibbonAssetUse','TMfcRibbonAssetRequest','TMfcRibbonAsset','TMfcRibbonAssets','TMfcRibbonAssetResolver','TMfcRibbonAssetBudget','MfcResourceKeyValid','MfcTileKeyValid','MfcPngHex')
     RuneMfcRibbonFiles = @('ConvertMfcRibbonFile')
     RuneIdentity = @('RuneIdKey','RuneControlKey')
     RuneErrors = @(
@@ -142,8 +146,9 @@ foreach ($unit in $required.Keys) {
     foreach ($symbol in $required[$unit]) {
         # DCC64 omits devnotes for dynamic-array aliases, even with source summaries.
         # Check both the actual exported array type and the corresponding source XML-doc.
-        if ($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls')) {
-            $pas = [IO.File]::ReadAllText((Join-Path $delphi 'RuneRibbon.pas'))
+        if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls')) -or
+            ($unit -eq 'RuneMfcRibbonAssets' -and $symbol -eq 'TMfcRibbonAssets')) {
+            $pas = [IO.File]::ReadAllText((Join-Path $delphi ($unit+'.pas')))
             $pattern = '(?m)^\s*/// <summary>[^<]+</summary>\r?\n\s*'+[regex]::Escape($symbol)+' = array of '
             if ($null -eq $xml.SelectSingleNode("/namespace/array[@name='$symbol']") -or $pas -notmatch $pattern) {
                 throw "Missing documented array alias $unit.$symbol."
