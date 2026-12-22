@@ -176,3 +176,7 @@ fn slider_fifo_phases_and_inert_links_preserve_owner_authority() {
     assert_eq!(client.ribbon_slider(stamp,"MainRibbon",g,r+2,"s",0,true),Err(STALE));
     assert_eq!(sink.events.len(),3);
 }
+
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "ribbon_editors_fifo_tests.rs"]
+mod editor_fifo;

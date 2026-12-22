@@ -17,6 +17,10 @@ use icon::{IconAssets, IconInput};
 #[path = "ribbon_values.rs"]
 mod values;
 pub(crate) use values::Values;
+#[path = "ribbon_editors.rs"]
+mod editors;
+pub(crate) use editors::RibbonEdit;
+pub(crate) use editors::FontCatalog;
 
 pub(crate) const MAX_XML_BYTES: usize = 1024 * 1024;
 const MAX_CONTROLS: usize = 4096;
@@ -45,6 +49,10 @@ pub(crate) enum RibbonKind {
     Slider,
     Progress,
     Hyperlink,
+    EditBox,
+    ComboBox,
+    SpinBox,
+    FontComboBox,
 }
 
 impl RibbonKind {
@@ -64,6 +72,10 @@ impl RibbonKind {
             "slider" => Slider,
             "progress" => Progress,
             "hyperlink" => Hyperlink,
+            "editBox" => EditBox,
+            "comboBox" => ComboBox,
+            "spinBox" => SpinBox,
+            "fontComboBox" => FontComboBox,
             _ => return None,
         })
     }
@@ -74,7 +86,7 @@ impl RibbonKind {
             Tab => other == Group,
             Group => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink
+                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox
             ),
             Menu => matches!(
                 other,
@@ -149,6 +161,10 @@ pub(crate) struct RibbonModel {
     pub(crate) revision: u64,
     pub(crate) active_tab: Option<String>,
     pub(crate) tabs: Vec<String>,
+    #[serde(flatten)]
+    pub(crate) fonts: FontCatalog,
+    #[serde(skip)]
+    text_bytes: usize,
     #[serde(serialize_with = "serialize_controls")]
     pub(crate) controls: Arc<ControlMap>,
 }
@@ -275,9 +291,13 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
         | "getEnabled" => true,
         "idMso" => kind == Tab,
         "keytip" => !kind.passive(),
-        "imageMso" => !matches!(kind, Separator | MenuSeparator | Label | Slider | Progress | Hyperlink),
-        "min" | "max" | "value" | "getValue" => matches!(kind, Slider | Progress),
-        "step" | "zoomButtons" | "onPreview" => kind == Slider,
+        "imageMso" => !kind.is_editor() && !matches!(kind, Separator | MenuSeparator | Label | Slider | Progress | Hyperlink),
+        "min" | "max" | "value" | "getValue" => matches!(kind, Slider | Progress | SpinBox),
+        "step" => matches!(kind, Slider | SpinBox),
+        "zoomButtons" | "onPreview" => kind == Slider,
+        "width" | "onChange" => kind.is_editor(),
+        "maxLength" | "text" | "getText" => kind.is_text_editor(),
+        "editable" | "selectedId" => kind == ComboBox,
         "indeterminate" | "getIndeterminate" => kind == Progress,
         "href" => kind == Hyperlink,
         "imageFont" | "imageGlyph" | "imageSvg" => {
@@ -286,7 +306,7 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
         "size" => matches!(kind, Button | ToggleButton | Menu | SplitButton),
         "onAction" => kind.is_action() || kind == Tab,
         "pressed" | "getPressed" => kind == ToggleButton,
-        "getItemCount" | "getItemLabel" | "getSelectedItemIndex" => kind == DropDown,
+        "getItemCount" | "getItemLabel" | "getSelectedItemIndex" => matches!(kind, DropDown | ComboBox),
         _ => false,
     }
 }
@@ -414,7 +434,7 @@ impl Builder<'_> {
             values: Values::from_xml(kind, node)?,
         };
         for child in node.children().filter(Node::is_element) {
-            if kind == RibbonKind::DropDown && child.tag_name().name() == "item" {
+            if matches!(kind, RibbonKind::DropDown | RibbonKind::ComboBox) && child.tag_name().name() == "item" {
                 c.items.push(self.item(child)?);
             } else {
                 c.children
@@ -432,13 +452,18 @@ impl Builder<'_> {
                 INVALID_SCHEMA,
             )?;
         }
-        if kind == RibbonKind::DropDown {
+        if matches!(kind, RibbonKind::DropDown | RibbonKind::ComboBox) {
             checked(
                 c.get_item_count.is_some() == c.get_item_label.is_some()
                     && (c.items.is_empty() || c.get_item_count.is_none()),
                 INVALID_SCHEMA,
             )?;
-            c.selected_index = c.items.iter().position(|i| i.visible && i.enabled);
+            if kind == RibbonKind::DropDown {
+                c.selected_index = c.items.iter().position(|i| i.visible && i.enabled);
+            } else if let Some(key) = node.attribute("selectedId") {
+                let idx = c.items.iter().position(|i| i.id == key).ok_or(UNKNOWN_CONTROL)?;
+                c.set_combo_choice(Some(idx))?;
+            }
         }
         self.controls.insert(id.clone(), Arc::new(c));
         Ok(id)
@@ -468,6 +493,14 @@ struct Patch {
 #[serde(deny_unknown_fields)]
 struct ControlPatch {
     id: String,
+    #[serde(default, deserialize_with = "present")]
+    text: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    max_length: Option<usize>,
+    #[serde(default, deserialize_with = "present")]
+    width: Option<u16>,
+    #[serde(default, deserialize_with = "present")]
+    editable: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     min: Option<i32>,
     #[serde(default, deserialize_with = "present")]
@@ -514,7 +547,14 @@ impl ControlPatch {
     fn changes_icon(&self) -> bool {
         self.icon.is_some() || self.image_mso.is_some()
     }
-    fn apply(self, c: &mut RibbonControl, assets: &mut IconAssets) -> Result<(), Code> {
+    fn apply(self, c: &mut RibbonControl, assets: &mut IconAssets, fonts: &FontCatalog) -> Result<(), Code> {
+        let was_bound = c.selected_index.is_some();
+        let selection_specified = self.selected_index.is_some() || self.selected_id.is_some();
+        let explicit_text = self.text.is_some();
+        // An unavailable imported spelling may survive unrelated patches. An explicit
+        // text assignment, even of the same spelling, must resolve on this machine.
+        let allow_missing_font = !explicit_text;
+        let items_changed = self.items.is_some();
         checked(
             self.icon.is_none() || self.image_mso.is_none(),
             INVALID_SCHEMA,
@@ -576,7 +616,7 @@ impl ControlPatch {
             c.pressed = v;
         }
         if self.items.is_some() || self.selected_id.is_some() || self.selected_index.is_some() {
-            checked(c.kind == RibbonKind::DropDown, INVALID_SCHEMA)?;
+            checked(matches!(c.kind, RibbonKind::DropDown | RibbonKind::ComboBox), INVALID_SCHEMA)?;
         }
         if let Some(items) = self.items {
             checked(items.len() <= MAX_ITEMS, OUT_OF_RANGE)?;
@@ -614,12 +654,16 @@ impl ControlPatch {
             }
             c.selected_index = index;
         }
-        Ok(())
+        c.finish_editor_patch(fonts, was_bound, selection_specified, explicit_text, items_changed, allow_missing_font)
     }
 }
 
 impl RibbonModel {
     pub(crate) fn parse(xml: &str) -> Result<Self, Code> {
+        Self::parse_with_fonts(xml, crate::fonts::ribbon_families)
+    }
+
+    fn parse_with_fonts(xml: &str, catalogue: impl FnOnce() -> Result<FontCatalog, Code>) -> Result<Self, Code> {
         checked(xml.len() <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         check_prolog(xml)?;
         let doc = Document::parse_with_options(
@@ -660,7 +704,20 @@ impl RibbonModel {
             .iter()
             .find(|t| b.controls[*t].visible && b.controls[*t].enabled)
             .cloned();
+        // The local catalogue is captured only when needed and is shared by every
+        // Font Combo. Import is portable: preserve a missing authored family explicitly.
+        let fonts = if b.controls.values().any(|c| c.kind == RibbonKind::FontComboBox) {
+            catalogue()?
+        } else { FontCatalog::default() };
+        for ctl in b.controls.values_mut().filter(|c| c.kind == RibbonKind::FontComboBox) {
+            let c = Arc::make_mut(ctl);
+            c.finish_editor_patch(&fonts, false, false, false, false, true)?;
+        }
+        let text_bytes = b.controls.values().map(|c| c.text.as_ref().map_or(0, String::len)).sum();
+        checked(text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         Ok(Self {
+            fonts,
+            text_bytes,
             generation: 0,
             revision: 1,
             active_tab,
@@ -749,13 +806,15 @@ impl RibbonModel {
             let before = self.controls.get(&id).ok_or(UNKNOWN_CONTROL)?;
             let mut c = (**before).clone();
             let items = update.items.is_some();
-            update.apply(&mut c, &mut assets)?;
+            update.apply(&mut c, &mut assets, &self.fonts)?;
             if **before != c {
+                next.text_bytes = next.text_bytes - before.text.as_ref().map_or(0, String::len) + c.text.as_ref().map_or(0, String::len);
                 Arc::make_mut(&mut next.controls).insert(id, Arc::new(c));
                 changed_items |= items;
                 changed = true;
             }
         }
+        checked(next.text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         if changed_items {
             let mut ids = HashSet::new();
             let mut count = 0;

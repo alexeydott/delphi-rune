@@ -3,6 +3,8 @@ use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Values {
+    #[serde(flatten)]
+    pub(crate) editor: super::editors::Editor,
     pub(crate) min: Option<i32>,
     pub(crate) max: Option<i32>,
     pub(crate) step: Option<i32>,
@@ -33,6 +35,7 @@ impl Values {
             Ok(v.map(str::to_owned))
         };
         let mut v = Self {
+            editor: super::editors::Editor::from_xml(kind, node)?,
             href: node.attribute("href").map(str::to_owned),
             tooltip: node.attribute("tooltip").map(str::to_owned),
             on_preview: callback("onPreview")?,
@@ -40,14 +43,14 @@ impl Values {
             get_indeterminate: callback("getIndeterminate")?,
             ..Default::default()
         };
-        if matches!(kind, RibbonKind::Slider | RibbonKind::Progress) {
+        if matches!(kind, RibbonKind::Slider | RibbonKind::Progress | RibbonKind::SpinBox) {
             let min = xml_int(node, "min", 0)?;
             v.min = Some(min);
             v.max = Some(xml_int(node, "max", 100)?);
             v.value = Some(xml_int(node, "value", min)?);
-            if kind == RibbonKind::Slider {
+            if matches!(kind, RibbonKind::Slider | RibbonKind::SpinBox) {
                 v.step = Some(xml_int(node, "step", 1)?);
-                v.zoom_buttons = parse_bool(node.attribute("zoomButtons"), false)?;
+                if kind == RibbonKind::Slider { v.zoom_buttons = parse_bool(node.attribute("zoomButtons"), false)?; }
             } else {
                 v.indeterminate = parse_bool(node.attribute("indeterminate"), false)?;
             }
@@ -69,14 +72,14 @@ impl Values {
                 INVALID_SCHEMA,
             )?;
         }
-        if matches!(kind, RibbonKind::Slider | RibbonKind::Progress) {
+        if matches!(kind, RibbonKind::Slider | RibbonKind::Progress | RibbonKind::SpinBox) {
             let (lo, hi, val) = (
                 self.min.ok_or(INVALID_SCHEMA)?,
                 self.max.ok_or(INVALID_SCHEMA)?,
                 self.value.ok_or(INVALID_SCHEMA)?,
             );
             checked(lo < hi && (lo..=hi).contains(&val), OUT_OF_RANGE)?;
-            if kind == RibbonKind::Slider {
+            if matches!(kind, RibbonKind::Slider | RibbonKind::SpinBox) {
                 let step = i64::from(self.step.ok_or(INVALID_SCHEMA)?);
                 checked(
                     step > 0 && (val == hi || (i64::from(val) - i64::from(lo)) % step == 0),
@@ -88,13 +91,14 @@ impl Values {
     }
 
     pub(super) fn apply(&mut self, kind: RibbonKind, p: &ControlPatch) -> Result<(), Code> {
-        let range = matches!(kind, RibbonKind::Slider | RibbonKind::Progress);
+        self.editor.apply(kind, p)?;
+        let range = matches!(kind, RibbonKind::Slider | RibbonKind::Progress | RibbonKind::SpinBox);
         checked(
             range || (p.min.is_none() && p.max.is_none() && p.value.is_none()),
             INVALID_SCHEMA,
         )?;
         checked(
-            kind == RibbonKind::Slider || (p.step.is_none() && p.zoom_buttons.is_none()),
+            (matches!(kind, RibbonKind::Slider | RibbonKind::SpinBox) || p.step.is_none()) && (kind == RibbonKind::Slider || p.zoom_buttons.is_none()),
             INVALID_SCHEMA,
         )?;
         checked(
@@ -164,7 +168,7 @@ impl RibbonControl {
         (lo + next * step).min(hi) as i32
     }
     fn slider_bounds(&self) -> (i64, i64, i64) {
-        debug_assert_eq!(self.kind, RibbonKind::Slider);
+        debug_assert!(matches!(self.kind, RibbonKind::Slider | RibbonKind::SpinBox));
         (
             i64::from(self.min.expect("validated slider min")),
             i64::from(self.max.expect("validated slider max")),

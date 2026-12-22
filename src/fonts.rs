@@ -122,6 +122,20 @@ pub(super) unsafe fn register(p: *const u8, len: usize, expected: &str) -> Resul
     Ok(())
 }
 
+/// Native family names and bridge-owned private registrations. No font files are loaded,
+/// installed, or supplied by the markup; this bounded catalogue is sampled once per import.
+pub(crate) fn ribbon_families() -> Result<crate::ribbon::FontCatalog, Code> {
+    let private: Vec<_> = FONTS.lock().map_err(|_| crate::HOST_ERROR)?.faces.iter()
+        .map(|f| (f.canonical.clone(), true)).collect();
+    if rune::text::system_fonts_enabled() {
+        let installed = rune::text::installed_families();
+        crate::ribbon::FontCatalog::from_names(private.into_iter()
+            .chain(installed.iter().map(|family| (family.name().to_owned(), false))))
+    } else {
+        crate::ribbon::FontCatalog::from_names(private)
+    }
+}
+
 /// Per-transaction font verifier. No shaper, OS-font source, or retained layout
 /// is kept in a snapshot. A private registration is matched by its exact bytes;
 /// an explicitly named installed family is matched by its actual shaped OpenType

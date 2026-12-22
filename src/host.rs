@@ -582,7 +582,7 @@ impl GuiClient {
             } else { "ribbon_action" };
             let published = (new.revision != old.revision).then_some(new);
             Ok(Some((published, name, event)))
-        })
+        }).map(|_| ())
     }
 
     /// Preview is transient; commit publishes a changed value once, before notifying the owner.
@@ -594,17 +594,30 @@ impl GuiClient {
         self.ribbon_gesture(stamp, target, generation, revision, move |old| {
             let name = if commit { "ribbon_change" } else { "ribbon_preview" };
             Ok(old.slider_input(&id, value, commit)?.map(|(new, event)| (new, name, event)))
+        }).map(|_| ())
+    }
+
+    /// Return the exact revision *published by this gesture*, never an unconstrained
+    /// reread after a reentrant Delphi callback. An adjacent click can therefore use
+    /// this single CAS advance, while a later owner change/reload remains fenced.
+    pub(crate) fn ribbon_edit(
+        &self, stamp: ViewStamp, target: &str, generation: u64, revision: u64,
+        id: &str, edit: crate::ribbon::RibbonEdit,
+    ) -> Result<u64, Code> {
+        let id = id.to_owned();
+        self.ribbon_gesture(stamp, target, generation, revision, move |old| {
+            Ok(old.editor_commit(&id, edit)?.map(|(new, event)| (Some(new), "ribbon_change", event)))
         })
     }
 
     /// Revalidate the active tree, modal state and owner revision inside the FIFO.
     /// No Delphi callback is invoked while the worker holds that state.
-    fn ribbon_gesture<F>(&self, stamp: ViewStamp, target: &str, generation: u64, revision: u64, action: F) -> Result<(), Code>
+    fn ribbon_gesture<F>(&self, stamp: ViewStamp, target: &str, generation: u64, revision: u64, action: F) -> Result<u64, Code>
     where F: FnOnce(&crate::ribbon::RibbonModel) -> Result<Option<(Option<crate::ribbon::RibbonModel>, &'static str, serde_json::Value)>, Code> + Send + 'static {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let target = target.to_owned();
         let worker_target = target.clone();
-        let dispatch = endpoint.queue.run(move |s| {
+        let (committed, dispatch) = endpoint.queue.run(move |s| {
             s.mutate_if(false, |s| {
                 s.check_epoch(stamp)?;
                 // Flushing an edit can synchronously call Delphi, which can
@@ -618,17 +631,16 @@ impl GuiClient {
                 }
                 let old = s.ribbon_model(&worker_target, true)?;
                 if old.generation != generation || old.revision != revision { return Err(STALE); }
-                let Some((new, kind, event)) = action(&old)? else { return Ok((None, false)); };
+                let Some((new, kind, event)) = action(&old)? else { return Ok(((old.revision, None), false)); };
                 let payload = serde_json::to_string(&event).map_err(|_| HOST_ERROR)?;
                 let changed = new.is_some();
+                let committed = new.as_ref().map_or(old.revision, |v| v.revision);
                 if let Some(new) = new { s.node(&worker_target, true)?.ribbon = Some(Arc::new(new)); }
-                Ok((Some((kind, payload)), changed))
+                Ok(((committed, Some((kind, payload))), changed))
             })
         })?;
-        match dispatch {
-            Some((kind, payload)) => endpoint.events.emit(&target, kind, &payload),
-            None => Ok(()),
-        }
+        if let Some((kind,payload)) = dispatch { endpoint.events.emit(&target, kind, &payload)?; }
+        Ok(committed)
     }
 
     pub(crate) fn data_nav(
