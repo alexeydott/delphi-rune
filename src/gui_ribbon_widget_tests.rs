@@ -158,6 +158,76 @@ fn real_slider_keyboard_zoom_buttons_last_short_interval_and_disable() {
 }
 
 #[test]
+fn zoom_at_an_endpoint_and_on_a_disabled_slider_share_one_dim_and_never_dispatch() {
+    use super::super::theme_contract_tests::{advance, live_frame};
+    use crate::theme::Mode;
+
+    test_app(675., |rt, host, _, events| {
+        let o = install(rt, host);
+        rune::render::cpu_boot::attach_text(&mut rt.text.atlas);
+        // Keep this test about retained disabled rendering, not hover/press transitions.
+        let settle = |rt: &mut rune::Runtime<WindowState>| {
+            rt.pointer_move(695., 380.);
+            advance(rt);
+            live_frame(rt, 700, 400)
+        };
+        for mode in [Mode::Light, Mode::Dark] {
+            host.set_theme(mode);
+            frames(rt);
+            for (endpoint, key_kind) in [(-11, "decrease"), (0, "increase")] {
+                let key = o.key(key_kind, "range");
+                patch(
+                    rt,
+                    host,
+                    r#"{"controls":[{"id":"range","value":-7,"enabled":true}]}"#,
+                );
+                let [x, y, w, h] = rect(rt, &key);
+                let roi = [
+                    x.ceil() as usize,
+                    y.ceil() as usize,
+                    (x + w).floor() as usize - x.ceil() as usize,
+                    (y + h).floor() as usize - y.ceil() as usize,
+                ];
+                let available = settle(rt);
+                let patch_value =
+                    format!(r#"{{"controls":[{{"id":"range","value":{endpoint}}}]}}"#);
+                patch(rt, host, &patch_value);
+                let at_limit = settle(rt);
+                assert!(
+                    available.diff(&at_limit, roi) >= 3,
+                    "the endpoint is not visibly disabled: {mode:?}, {key_kind}"
+                );
+                let count = events.borrow().len();
+                click(rt, &key);
+                assert_eq!(
+                    events.borrow().len(),
+                    count,
+                    "clamped zoom emitted a callback"
+                );
+                patch(
+                    rt,
+                    host,
+                    r#"{"controls":[{"id":"range","value":-7,"enabled":false}]}"#,
+                );
+                let all_off = settle(rt);
+                assert_eq!(
+                    at_limit.diff(&all_off, roi),
+                    0,
+                    "the same disabled glyph must be dimmed once, not twice: {mode:?}, {key_kind}"
+                );
+                click(rt, &key);
+                assert_eq!(value(rt, &o), -7);
+                assert_eq!(
+                    events.borrow().len(),
+                    count,
+                    "disabled zoom emitted a callback"
+                );
+            }
+        }
+    });
+}
+
+#[test]
 fn page_keys_commit_ten_actual_ticks_and_preserve_short_last_step_across_int32() {
     test_app(675., |rt, host, _, events| {
         let o = install(rt, host);

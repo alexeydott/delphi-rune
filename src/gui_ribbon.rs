@@ -667,9 +667,7 @@ pub(super) fn control(
     layers: &mut Vec<El>,
 ) -> El {
     let t = s.theme.palette();
-    // Even an unbound or temporarily tiny mount is a Ribbon surface. The generic
-    // unknown-kind fallback is black; it must not leak through in Light mode.
-    let frame = frame.fill(t.authored(n.model.fill.as_deref(), Color::srgb(t.panel)));
+    // The common frame is already a Ribbon surface, including when unbound or tiny.
     let Some(m) = n.model.ribbon.as_deref() else {
         return frame;
     };

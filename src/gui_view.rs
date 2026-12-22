@@ -92,23 +92,7 @@ fn base_rect(
             0.0
         })
         .clamp(0.0, w.min(h) * 0.5);
-    let fallback_fill = Color::srgb(match kind {
-        "form" => t.window,
-        "rect" => t.panel,
-        "button" => t.button,
-        "edit" => t.field,
-        "list" | "scroll" => t.panel,
-        _ => 0,
-    });
-    let fallback_fill = if matches!(
-        kind,
-        "layout" | "label" | "image" | "checkbox" | "canvas" | "svg"
-    ) {
-        Color::srgba(0)
-    } else {
-        fallback_fill
-    };
-    let fill = t.authored(node.fill.as_deref(), fallback_fill);
+    let fill = t.frame_fill(kind, node.fill.as_deref());
     let ink = t.authored(node.text_color.as_deref(), Color::srgb(if kind == "button" && node.fill.is_none() { t.button_ink } else { t.ink }));
     // The disabled ancestor dims this entire subtree once.
     let opacity = node.opacity.unwrap_or(1.0)
@@ -557,7 +541,7 @@ pub(super) fn control(
             }
         }
         "input" => {
-            out = out.fill(Color::srgba(0)).child(super::inputs::build(
+            out = out.child(super::inputs::build(
                 state,
                 node,
                 rect.size(),

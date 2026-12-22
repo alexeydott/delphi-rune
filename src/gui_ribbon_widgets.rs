@@ -320,7 +320,12 @@ fn slider(p: &Paint<'_>, c: &Control, w: f32, h: f32, gate: Option<menu::Gate>) 
                     .press_fill(Color::srgb(p.palette.press))
                     .on_press(move |s: &mut WindowState, _: &mut Tx| t.step(s, dir));
             } else {
-                b = b.inert().opacity(0.55);
+                b = b.inert();
+                // Only an individually clamped endpoint owns this dim. A disabled
+                // slider or ancestor already dims the complete row exactly once.
+                if en {
+                    b = b.opacity(0.55);
+                }
             }
             row = row.child(b);
         }

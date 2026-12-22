@@ -166,6 +166,21 @@ impl Palette {
         })
     }
 
+    /// Common backing for an authored node in both window and PNG renderers.
+    /// A Kit wrapper has no brush of its own: any space its child leaves empty
+    /// reveals the authored parent. Opaque defaults are opt-in surfaces.
+    pub(crate) fn frame_fill(&self, kind: &str, authored: Option<&str>) -> rune::Color {
+        use rune::Color;
+        let fallback = match kind {
+            "form" => Color::srgb(self.window),
+            "rect" | "list" | "scroll" | "ribbon" => Color::srgb(self.panel),
+            "button" => Color::srgb(self.button),
+            "edit" => Color::srgb(self.field),
+            _ => Color::srgba(0),
+        };
+        self.authored(authored, fallback)
+    }
+
     pub(crate) fn authored(&self, value: Option<&str>, fallback: rune::Color) -> rune::Color {
         match value.and_then(|s| self.role(s)) {
             Some(rgb) => rune::Color::srgb(rgb),

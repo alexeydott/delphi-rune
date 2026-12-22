@@ -689,6 +689,116 @@ pub(super) fn live_frame(rt: &mut rune::Runtime<WindowState>, w: u32, h: u32) ->
     }
 }
 
+/// The empty part of a Kit control is not a request for a black rectangle.
+/// Use an authored matte and real public PNG output to distinguish an omitted
+/// brush from opaque black, transparent black, a translucent fill and a role.
+#[test]
+fn theme_container_frames_inherit_the_matte_and_preserve_explicit_fills() {
+    const KINDS: [&str; 8] = [
+        "tabs",
+        "tree",
+        "table",
+        "split",
+        "disclosure",
+        "input",
+        "layout",
+        "rect",
+    ];
+    let host = Host::new(None);
+    let mut children = Vec::new();
+    for (row, kind) in KINDS.iter().copied().enumerate() {
+        for (col, fill) in [
+            None,
+            Some("#000000"),
+            Some("#00000000"),
+            Some("#3070b080"),
+            Some("@field"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("{kind}{col}");
+            let page = format!("{id}Page");
+            let mut n = json!({"name":id,"kind":kind,"x":col*155,"y":20+row*100,"w":150,"h":96});
+            match kind {
+                "tabs" => {
+                    n["data_nav"] = json!({"active":"a","tab_header":{"position":"top","height":25},
+                        "entries":[{"key":"a","label":"A","page":page}]});
+                    n["children"] =
+                        json!([{"name":page,"kind":"layout","x":0,"y":25,"w":150,"h":71}]);
+                }
+                "tree" => {
+                    n["data_nav"] = json!({"entries":[{"key":"a","label":"Item"}],"active":"a"})
+                }
+                "table" => {
+                    n["data_nav"] = json!({"columns":[{"key":"c","label":"Title","width":80}],
+                    "rows":[{"key":"r","cells":["Value"]}]})
+                }
+                "split" => {
+                    n["data_nav"] = json!({"ratio":0.5,"title":"Panes"});
+                    n["children"] = json!([{"name":format!("{id}L"),"kind":"layout"},
+                        {"name":format!("{id}R"),"kind":"layout"}]);
+                }
+                "disclosure" => n["data_nav"] = json!({"open":true,"title":"Details"}),
+                "input" => {
+                    n["input"] = json!({"type":"slider","value":3,"step":1,"min":0,"max":10})
+                }
+                _ => {}
+            }
+            if let Some(fill) = fill {
+                n["fill"] = json!(fill);
+            }
+            children.push(n);
+        }
+    }
+    host.load(
+        json!({"name":"Matte","kind":"form","w":775,"h":825,"fill":"#ee63ad","children":children}),
+    );
+    let unpack = |rgb: u32| [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    let matte = [0xee, 0x63, 0xad];
+    for (mode, palette) in [(LIGHT, &crate::theme::LIGHT), (DARK, &crate::theme::DARK)] {
+        assert_eq!(host.set(mode), OK);
+        let f = host.frame(775, 825);
+        let sample = |row: usize, col: usize| f.rgb(col * 155 + 46, 20 + row * 100 + 80);
+        // Same painter, explicit authored fill on an ordinary layout: use this
+        // as the alpha-compositing oracle rather than guessing a blending space.
+        let alpha = sample(6, 3);
+        assert!(alpha != matte && alpha != [0x30, 0x70, 0xb0] && alpha != [0, 0, 0]);
+        for (row, kind) in KINDS.iter().enumerate() {
+            let defaults = if *kind == "rect" {
+                unpack(palette.panel)
+            } else {
+                matte
+            };
+            assert_eq!(
+                sample(row, 0),
+                defaults,
+                "omitted fill: {kind}, theme {mode}"
+            );
+            assert_eq!(
+                sample(row, 1),
+                [0, 0, 0],
+                "opaque black: {kind}, theme {mode}"
+            );
+            assert_eq!(
+                sample(row, 2),
+                matte,
+                "transparent black: {kind}, theme {mode}"
+            );
+            assert_eq!(
+                sample(row, 3),
+                alpha,
+                "translucent brush: {kind}, theme {mode}"
+            );
+            assert_eq!(
+                sample(row, 4),
+                unpack(palette.field),
+                "authored semantic brush: {kind}, theme {mode}"
+            );
+        }
+    }
+}
+
 #[test]
 fn theme_live_user_focus_hover_press_errors_undo_scroll_and_disabled_hit_tests() {
     let _lock = crate::host::WINDOW_TEST_LOCK

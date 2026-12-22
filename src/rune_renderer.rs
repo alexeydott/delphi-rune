@@ -159,20 +159,12 @@ pub(crate) fn snapshot_control(
             0.0
         })
         .clamp(0.0, w.min(h) / 2.0);
-    let def = match kind {
-        "form" => Color::srgb(palette(kit.dark).window),
-        "rect" => Color::srgb(t.panel),
-        "button" => Color::srgb(t.button),
-        "edit" => Color::srgb(t.field),
-        "scroll" | "list" => Color::srgb(t.panel),
-        _ => Color::srgba(0), // labels and FMX layout containers are transparent.
-    };
     let [x, y] = crate::event_graphics::destination(node, x, y);
     let mut node_el = el()
         .absolute(x, y)
         .size(w, h)
         .radius(radius)
-        .fill(t.authored(node.fill.as_deref(), def))
+        .fill(t.frame_fill(kind, node.fill.as_deref()))
         .opacity(
             opacity
                 * crate::animation::opacity_factor(node, crate::animation::visual_position(node)),
