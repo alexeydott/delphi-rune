@@ -10,6 +10,7 @@ uses
 {$ELSE}
   System.SysUtils, System.Classes, Winapi.Windows,
 {$ENDIF}
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)} RuneFpcFloatEnv, {$ENDIF}
   RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance;
 
 const
@@ -354,7 +355,9 @@ begin
 end;
 
 var D: TDemo; IsTest: Boolean;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:TRuneFpcFloatEnvironment;{$ENDIF}
 begin
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:=EnterRuneFpcFloatEnvironment; try{$ENDIF}
   IsTest:=ParamStr(1)='--selftest';
   try
     D:=TDemo.Create;
@@ -375,4 +378,5 @@ begin
       ExitCode:=1
     end
   end;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}finally LeaveRuneFpcFloatEnvironment(SavedFloat) end;{$ENDIF}
 end.

@@ -447,11 +447,33 @@ see [Loading the native bridge](#loading-the-native-bridge) for precedence. Run
 `./build/linux-x64/rune-fpc-demo --png /path/to/preview.png`
 to render to another location without a display.
 
-FPC applications using the raw bridge should bracket create, window calls
-and destroy on the owning thread with `EnterRuneFpcFloatScope` and
-`LeaveRuneFpcFloatScope` in a `try/finally`, as `RuneFpcDemo.lpr` does.
-This gives the native renderer the nontrapping floating-point mode it
-expects and restores the Pascal caller's previous exception mask afterward.
+On Linux x86-64, wrap the whole FPC host lifetime, including callbacks,
+the blocking window call and destruction, on its owning thread. For a new
+application use `RuneFpcFloatEnv`:
+
+```pascal
+var Saved: TRuneFpcFloatEnvironment;
+begin
+  Saved := EnterRuneFpcFloatEnvironment;
+  try
+    RunApplication;  // create the host, process the window, destroy the host
+  finally
+    LeaveRuneFpcFloatEnvironment(Saved);
+  end;
+end;
+```
+
+This selects nontrapping round-to-nearest arithmetic **only on that thread**
+and restores its original x87 environment and complete MXCSR, including
+sticky flags, individual exception masks, rounding, DAZ and FTZ, even on an
+exception. Use a fresh variable for each nested entry; leaving twice, out of
+order or on a different thread raises `ERuneFloatEnvironmentError` without
+changing the current hardware state. This helper is specific to Linux x86-64.
+The older `RuneBridge.EnterRuneFpcFloatScope` / `LeaveRuneFpcFloatScope`
+remain available on FPC/Linux for compatibility: they save the trap mask,
+**not** the prior sticky flags. An XML import or `--selftest` succeeding is
+not a live-window check: the regression opens both Ribbon programs on a
+private X server, clicks a real command and closes each normally.
 
 On Linux x86-64, decoding an inline SVG (including a Ribbon icon) now
 isolates just the numeric rasterizer on whichever thread runs it. It restores

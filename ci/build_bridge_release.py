@@ -207,6 +207,7 @@ def check_fpc(lib, work):
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo.dpr"),
+                         ("rune-fpc-full-fenv", "tests/acceptance/RuneFpcFloatEnvTests.lpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo.dpr"),
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery.dpr"),
                          ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
@@ -224,6 +225,12 @@ def check_fpc(lib, work):
     # and session bus, never the CI runner's or a developer's real desktop.
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxThemePortal.py",
         lib, cwd=stage, env=env)
+    # An exception-mask-only smoke can pass even though a real FPC window exits
+    # before the first click. Exercise the calling-thread flags and both XIDs.
+    run(stage / "rune-fpc-full-fenv", cwd=stage, env=env)
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonFloatGui.py",
+        stage / "rune-ribbon-gallery", stage / "rune-ribbon-demo", lib,
+        ROOT / "delphi" / "demo", cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
     probe = stage / "linux-svg-fenv"
