@@ -172,6 +172,8 @@ pub(crate) fn decode_svg(xml: &str, logical: f32, remaining: u64) -> Result<crat
     b.max_sub_svg_count = 0;
     b.max_sub_svg_depth = 0;
     b.max_css_match_work = 100_000;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let _fp = crate::svg_float::Scope::enter();
     let px = (logical * 2.).ceil().clamp(1., 1024.) as u32;
     let (w, h, _, v) =
         rune_svg::render_svg_rgba(xml.as_bytes(), px, &options).map_err(|_| INVALID_SCHEMA)?;

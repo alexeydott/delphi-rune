@@ -215,6 +215,12 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
+    # distinguished by FPC's portable GetExceptionMask alone.
+    probe = stage / "linux-svg-fenv"
+    run("cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+        ROOT / "tests" / "acceptance" / "LinuxSvgFenv.c", "-o", probe, "-ldl", "-lm")
+    run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo", "--selftest", cwd=stage, env=env)
 

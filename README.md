@@ -428,6 +428,12 @@ and destroy on the owning thread with `EnterRuneFpcFloatScope` and
 This gives the native renderer the nontrapping floating-point mode it
 expects and restores the Pascal caller's previous exception mask afterward.
 
+On Linux x86-64, decoding an inline SVG (including a Ribbon icon) now
+isolates just the numeric rasterizer on whichever thread runs it. It restores
+that thread's x87 status/control and MXCSR, including rounding and pre-existing
+sticky flags, on success or error. This narrow guarantee does not change the
+FP mode inside Delphi/FPC callbacks or promise protection for other renderers.
+
 `--gui` needs a running Wayland or X11 display (for a normal WSL graphical
 session, use WSLg). Headless rendering requires no display. The Windows FMX
 designer, Delphi-specific RTTI dispatch, and Win32 Autopilot are not part of
