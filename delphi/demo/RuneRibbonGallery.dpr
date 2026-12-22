@@ -10,6 +10,7 @@ uses
 {$ELSE}
   Winapi.Windows, System.SysUtils, System.Classes, System.JSON,
 {$ENDIF}
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)} RuneFpcFloatEnv, {$ENDIF}
   RuneBridge, RuneRibbon, RuneErrors;
 
 const
@@ -587,7 +588,9 @@ begin
   if DirectoryExists(Sub) or not FileExists(PathIn(Base,Prefix+Keys[0]+'.xml')) then Result:=Sub else Result:=Base;
 end;
 var G:TGallery; Dir,Initial,Extra,Arg,Value,TracePath,FontFile:string; I:Integer; Testing,GotDir,GotSample,Help,PrintEvents:Boolean;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:TRuneFpcFloatEnvironment;{$ENDIF}
 begin
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}SavedFloat:=EnterRuneFpcFloatEnvironment; try{$ENDIF}
   Testing:=False; Help:=False; GotDir:=False; GotSample:=False; PrintEvents:=False;
   try
     Dir:=DefaultDir; Initial:=Keys[0]; Extra:=''; TracePath:=''; FontFile:=''; I:=1;
@@ -625,4 +628,5 @@ begin
 {$ENDIF}
     ExitCode:=1;
   end end;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}finally LeaveRuneFpcFloatEnvironment(SavedFloat) end;{$ENDIF}
 end.
