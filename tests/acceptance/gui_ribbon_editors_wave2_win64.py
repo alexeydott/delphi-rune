@@ -29,7 +29,7 @@ GADGET_CHOICE="mfc_c5_p1_e3"
 GADGET_FONT="mfc_c5_p3_e1"
 PRIVATE_FONT="RuSignsFont Hybrid"
 TTF_SHA="236e577ab7b9719dca38c3309dfb4b94a1e1be1ba99f360d32c73032432bbf12"
-VK_BACK,VK_RETURN,VK_ESCAPE,VK_F10,VK_END,VK_DOWN=8,13,27,121,35,40
+VK_BACK,VK_TAB,VK_RETURN,VK_ESCAPE,VK_F10,VK_END,VK_DOWN=8,9,13,27,121,35,40
 AUTHOR_XML=r'''<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
 <ribbon><tabs><tab id="home" label="Input" keytip="H">
  <group id="fields" label="Editors" keytip="G">
@@ -254,6 +254,19 @@ def delivery(g,rec,mirror=False):
     g.d.key(VK_RETURN)
     rec["collapsed_keytip_edit"]=g.checked_commit(at,"source",text=word+"X",item_id=None)
     g.capture("04-responsive-collapsed-editor")
+
+    at=g.mark()
+    g.d.key(VK_TAB)
+    g.d.key(VK_END)
+    g.d.text("T")
+    require(g.control(("Edit",),"Mirror editor")["value"]=="OriginalT"
+            and g.control(("Edit",),"Source editor")["value"]==word+"X",
+            "Tab did not enter the next enabled native field without leaving its popup")
+    g.d.key(VK_ESCAPE)
+    require(g.control(("Edit",),"Mirror editor")["value"]=="Original",
+            "Escape did not restore the next field's uncommitted draft")
+    g.quiet(at)
+    rec["collapsed_tab_and_cancel"]=True
 
     def collapsed_keytip(key):
         g.d.key(VK_ESCAPE)
