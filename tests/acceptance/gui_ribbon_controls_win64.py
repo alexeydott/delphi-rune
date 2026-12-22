@@ -31,6 +31,7 @@ LINK=OTHER+"_p3_e3"
 PROGRESS=OTHER+"_p5_e2"
 BUSY=OTHER+"_p5_e6"
 VK_ESCAPE,VK_RETURN,VK_HOME,VK_END,VK_RIGHT=0x1b,0x0d,0x24,0x23,0x27
+VK_PRIOR,VK_NEXT=0x21,0x22
 
 
 def ps_quote(s):
@@ -190,6 +191,39 @@ def progress_roi(demo,bar):
     return dict(client_pixels=roi, samples=hashes, observed_pixel_motion=len(set(hashes))>1)
 
 
+def gallery_appearance(desktop,demo,out,trace_path):
+    """Use the actual integrated Delphi buttons; do not inject theme FFI state."""
+    first=len(trace(trace_path))
+    modes=("System","Dark","Light")
+    def current(tag):
+        rows=ui_observation(desktop,demo,out,"theme-"+tag)
+        return {name:choose(rows,name,("Button",)) for name in modes}
+    rows=current("initial")
+    start=[name for name,control in rows.items() if not control["enabled"]]
+    require(start==["System"],f"real policy selector initial state should be System: {start!r}")
+    x,y=demo.physical(0,90)
+    w,h=demo.physical(demo.logical_size()[0]-2,132)
+    region=(0,90,demo.logical_size()[0]-2,132)
+    afterward={}
+    for i,theme in enumerate(("Dark","Light","Dark","System"),1):
+        require(rows[theme]["enabled"] and rows[theme]["focusable"],
+                f"cannot reach the actual {theme} policy control")
+        click_row(demo,rows[theme])
+        frame=demo.stable_frame(region,f"theme-{i}-{theme.lower()}")
+        snapshot=frame.region(x,y,w,h)
+        rows=current(f"{i}-{theme.lower()}")
+        require([name for name,control in rows.items() if not control["enabled"]]==[theme],
+                f"real owner did not change the selected {theme} policy")
+        afterward[i]=snapshot
+    changed=sum(afterward[1][off:off+3]!=afterward[2][off:off+3]
+                for off in range(0,len(afterward[1]),3))
+    require(changed>w*h//10,"Gallery theme buttons do not repaint the real value-controls Ribbon band")
+    require(afterward[1]==afterward[3],"restored Gallery Dark differs at the same UI geometry")
+    require(not events(trace_path,first),"appearance buttons echoed a Ribbon command or changed its tab")
+    return dict(control_band_pixels_changed=changed,actual_native_buttons=True,
+                policies=("System","Dark","Light","Dark","System"),owner_echo=0)
+
+
 def client_area_animation_allowed():
     # The same read-only SPI used by Rune's Windows reduced-motion preference.
     # No desktop state mutation. Lack of a result is not proof of motion policy.
@@ -297,8 +331,12 @@ def run(opt):
                 demo.stable_frame(static_box(demo),"01-other-wide")
 
                 rows=ui_observation(desktop,demo,out,"wide")
-                label=choose(rows,"Label 1",("Text",))
-                require(not label["focusable"],"passive Label became keyboard focusable")
+                passive=[choose(rows,name,("Text",))
+                         for name in ("Label 1","Label 2","Label 3","This is a multi-line label")]
+                require(all(not label["focusable"] for label in passive),
+                        "passive Label became keyboard focusable")
+                label=passive[0]
+                result["actual_passive_accessible_labels"]=[r["name"] for r in passive]
                 sliders=sorted((r for r in rows if r["visible"] and r["type"]=="Slider"),
                                key=lambda r:(round(r["rect"][0]),round(r["rect"][1])))
                 require(len(sliders)==2 and all(r["focusable"] and r["enabled"] for r in sliders),
@@ -343,8 +381,9 @@ def run(opt):
                 result["accepted_drag"]=accepted
 
                 # A captured slider retains keyboard focus on its real HWND:
-                # actual native End/Home reach exact boundaries; Right leaves min.
-                for code,wanted,name in ((VK_END,100,"End"),(VK_HOME,0,"Home"),(VK_RIGHT,1,"Right")):
+                # End/Home reach exact boundaries; PageUp/Down differ from one tick.
+                for code,wanted,name in ((VK_END,100,"End"),(VK_HOME,0,"Home"),(VK_RIGHT,1,"Right"),
+                                         (VK_PRIOR,11,"PageUp"),(VK_NEXT,1,"PageDown")):
                     first=len(trace(trace_path)); demo.key(code)
                     row=commit(trace_path,first,NORMAL)
                     require(row["value"]==wanted,f"{name} produced {row['value']}, expected {wanted}")
@@ -391,6 +430,8 @@ def run(opt):
                     require(not events(trace_path,first,ident,"ribbon_change"),"progress owner update echoed as user input")
                     result[f"progress/{ident}"]=changed
                 demo.stable_frame(static_box(demo),"02-other-wide-after")
+                if opt.require_theme_buttons:
+                    result["native_gallery_appearance"]=gallery_appearance(desktop,demo,out,trace_path)
                 demo.resize(520,510)
                 demo.stable_frame(static_box(demo),"03-other-narrow")
                 crowded=ui_observation(desktop,demo,out,"narrow")
@@ -462,4 +503,6 @@ if __name__=="__main__":
     p.add_argument("--exe-sha256",required=True)
     p.add_argument("--bridge-sha256",required=True)
     p.add_argument("--expect-dpi",type=int)
+    p.add_argument("--require-theme-buttons",action="store_true",
+                   help="require the merged Gallery's real System/Light/Dark controls")
     run(p.parse_args())
