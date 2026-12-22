@@ -1,6 +1,14 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
+    // Make same-version staged checkouts distinct to Cargo. The input identity
+    // stays in Cargo's OUT_DIR and is never part of DLL release metadata.
+    println!("cargo:rerun-if-env-changed=RUNE_BRIDGE_BUILD_INPUT_ID");
+    if let Ok(identity) = env::var("RUNE_BRIDGE_BUILD_INPUT_ID") {
+        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
+        fs::write(out.join("rune-bridge-build-input"), identity)
+            .expect("write Cargo provenance receipt");
+    }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

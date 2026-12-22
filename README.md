@@ -87,6 +87,17 @@ console demo, then runs the demo twice with fresh output files. Look in
 The DLL and EXE must stay together when running the demo. Keep the included
 `licenses` notices with any copy you redistribute.
 
+The canonical Win64 build needs Python 3.10+ and never installs a DLL by looking
+up a shared Cargo filename. It compiles the staged bridge and native stress EXE
+into private final outputs, while reusing the dependency cache. It verifies
+Cargo's package, source, features and fresh link, freezes both files, and checks
+the actual bridge ABI and hashes before copying them. The staging identity is a
+build-cache input only; it is not embedded in VERSIONINFO. To exercise the
+same-name checkout collision without rebuilding Rune, run
+`python -B tests/acceptance/test_cargo_artifact_provenance.py --tmp-dir .tmp --cargo`
+after setting `CARGO_HOME` and `RUSTUP_HOME` to the project-local toolchain paths
+above (use an existing project-local temporary directory).
+
 The Win64 Rust DLL links the Visual C++ runtime statically. The package does
 not need a separate Visual C++ Redistributable on Windows 10/11; Windows
 system and Universal CRT components are still required. The build rejects both

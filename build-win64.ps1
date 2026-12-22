@@ -85,6 +85,25 @@ function Assert-Win64Gui([string] $Path) {
     }
 }
 
+# Copy the frozen bytes to a sibling first; a hash mismatch or locked binary
+# leaves the previous file intact. The complete package uses its own rollback.
+function Copy-VerifiedNativeLeaf([string]$Source,[string]$Destination,[string]$Sha256) {
+    $pending = $Destination + '.' + [Guid]::NewGuid().ToString('N') + '.pending'
+    try {
+        [IO.File]::Copy($Source,$pending,$false)
+        if ((Get-FileHash -LiteralPath $pending).Hash -ne $Sha256) {
+            throw "Verified Rust artifact changed before installation: $Source"
+        }
+        if ([IO.File]::Exists($Destination)) {
+            [IO.File]::Replace($pending,$Destination,[System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($pending,$Destination)
+        }
+    } finally {
+        if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
+    }
+}
+
 if ($prebuilt) { Assert-RuneDelphiManifest $prebuilt }
 if ($prebuiltGui) { Assert-Win64Gui $prebuiltGui; Assert-RuneDelphiManifest $prebuiltGui }
 
@@ -113,8 +132,17 @@ try {
     Assert-RuneRegistryLock (Join-Path $root 'Cargo.lock') (Join-Path $stage 'Cargo.lock')
     & rustup run $toolchain cargo @cargoConfig test --locked --target $target --manifest-path $manifest --features $features
     Assert-ExitCode 'Rust tests' $LASTEXITCODE
-    & rustup run $toolchain cargo @cargoConfig build --locked --release --target $target --manifest-path $manifest --features $features --lib --bin RuneRenderStress
-    Assert-ExitCode 'Rust DLL and native stress build' $LASTEXITCODE
+    # Only dependencies use the shared cache. The builder verifies the staged
+    # manifest, primary build-script receipt, exact rustc leaves and feature set.
+    $receiptJson=& python -B (Join-Path $root 'ci\cargo_win64_artifacts.py') --manifest $manifest --config (Join-Path $stage 'rune-patch.toml') --shared-build-dir $targetDir --toolchain $toolchain
+    Assert-ExitCode 'Build and freeze canonical Rust leaves' $LASTEXITCODE
+    $receipt=$receiptJson | ConvertFrom-Json
+    $dll=$receipt.leaves.rune_bridge.path
+    $stress=$receipt.leaves.RuneRenderStress.path
+    Assert-RuneBridgeVersion $root $dll
+    & $runtimeCheck -Path @($dll,$stress)
+    & python -B (Join-Path $tests 'verify_ribbon_controls_wave1.py') --bridge $dll --bridge-sha256 $receipt.leaves.rune_bridge.sha256
+    Assert-ExitCode 'Canonical Rust candidate ABI and input hash' $LASTEXITCODE
 
     [void] [IO.Directory]::CreateDirectory($out)
     $dcu = Join-Path $targetDir 'demo-dcc\headless'
@@ -127,11 +155,9 @@ try {
     } else {
         Invoke-RuneDelphiWin64Build $DelphiRoot $project $out $dcu
     }
-    $dll = Join-Path $targetDir "$target\release\rune_bridge.dll"
-    Assert-RuneBridgeVersion $root $dll
-    & $runtimeCheck -Path @($dll, $exe,(Join-Path $targetDir "$target\release\RuneRenderStress.exe"))
-    Copy-Item -LiteralPath (Join-Path $targetDir "$target\release\RuneRenderStress.exe") -Destination (Join-Path $out 'RuneRenderStressRust.exe') -Force
-    Copy-Item -LiteralPath $dll -Destination (Join-Path $out 'rune_bridge.dll') -Force
+    & $runtimeCheck -Path $exe
+    Copy-VerifiedNativeLeaf $stress (Join-Path $out 'RuneRenderStressRust.exe') $receipt.leaves.RuneRenderStress.sha256
+    Copy-VerifiedNativeLeaf $dll (Join-Path $out 'rune_bridge.dll') $receipt.leaves.rune_bridge.sha256
     # Verify this build, not a copy supplied by the caller's PATH or bridge override.
     $env:RUNE_BRIDGE_LIB_PATH = Join-Path $out 'rune_bridge.dll'
     $licenses = Join-Path $out 'licenses'
@@ -198,8 +224,6 @@ try {
         Write-Output "Win64 GUI demo: $guiPath"
     }
     if ($Robustness) {
-        & python -B (Join-Path $tests 'verify_ribbon_controls_wave1.py') --bridge $env:RUNE_BRIDGE_LIB_PATH
-        Assert-ExitCode 'Typed Ribbon ABI acceptance' $LASTEXITCODE
         $testOut = Join-Path $targetDir 'delphi-robustness'
         [void] [IO.Directory]::CreateDirectory($testOut)
         Invoke-RuneDelphiWin64Build $DelphiRoot $robustProject $testOut $testOut
