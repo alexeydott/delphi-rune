@@ -7,6 +7,9 @@ use rune_kit_core::{Menu, MenuEntry, MenuItem};
 use std::rc::Rc;
 
 #[cfg(test)]
+#[path = "gui_ribbon_edit_menu_tests.rs"]
+mod edit_menu_tests;
+#[cfg(test)]
 #[path = "gui_ribbon_menu_guard_tests.rs"]
 mod guard_tests;
 
@@ -46,6 +49,13 @@ impl Gate {
     pub(super) fn current(&self, local: &Local) -> bool {
         local.popup.as_ref().is_some_and(|p| self.at(p))
     }
+    /// Two callbacks own the exact same mounted editor only on the same
+    /// gesture and the same logical level (not merely the same level depth).
+    pub(super) fn same_scope(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.session, &other.session)
+            && self.root == other.root
+            && self.parents == other.parents
+    }
     fn child(&self, id: &str) -> Self {
         let mut path = self.parents.to_vec();
         path.push(id.to_owned());
@@ -82,35 +92,55 @@ impl Gate {
         local.popup = None;
         true
     }
-    fn select(&self, s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bool {
+    fn eligible(&self, m: &Model, id: &str, item: Option<usize>) -> bool {
         let parent = self
             .parents
             .last()
             .map(String::as_str)
             .unwrap_or(&self.root);
-        // Keep the new popup and the new model untouched on stale callbacks.
-        if !o.doc(s).is_some_and(|m| {
-            m.revision == o.revision
-                && m.can_activate(id)
-                && m.controls.get(id).is_some_and(|c| match item {
-                    Some(i) => {
-                        c.id == parent
-                            && c.kind == Kind::DropDown
-                            && c.items.get(i).is_some_and(|v| v.visible && v.enabled)
-                    }
-                    None => {
-                        c.parent.as_deref() == Some(parent)
-                            && matches!(
-                                c.kind,
-                                Kind::Button | Kind::ToggleButton | Kind::Hyperlink | Kind::Tab
-                            )
-                    }
-                })
-        }) || !self.dismiss(&mut s.ribbon_ui)
+        m.can_activate(id)
+            && m.controls.get(id).is_some_and(|c| match item {
+                Some(i) => {
+                    c.id == parent
+                        && c.kind == Kind::DropDown
+                        && c.items.get(i).is_some_and(|v| v.visible && v.enabled)
+                }
+                None => {
+                    c.parent.as_deref() == Some(parent)
+                        && matches!(
+                            c.kind,
+                            Kind::Button | Kind::ToggleButton | Kind::Hyperlink | Kind::Tab
+                        )
+                }
+            })
+    }
+    fn select(&self, s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bool {
+        // A stale row may not even flush a new editor. Check session, structural
+        // parent and item eligibility before doing any work with the active draft.
+        if blocked_by_app_overlay(&s.snapshot)
+            || !self.current(&s.ribbon_ui)
+            || !o.doc(s).is_some_and(|m| self.eligible(m, id, item))
         {
             return false;
         }
-        activate(s, o, id, item)
+        s.flush_edits();
+        if s.shutdown.get().is_some() || !self.current(&s.ribbon_ui) {
+            return false;
+        }
+        // Finish a dirty sibling *while its own gate still exists*. The callback
+        // may reopen the group, reimport the Ribbon, or disable this command.
+        let Some(revision) = edit_widgets::action_revision(s, o, id) else {
+            return false;
+        };
+        if !o
+            .doc(s)
+            .is_some_and(|m| m.revision == revision && self.eligible(m, id, item))
+            || blocked_by_app_overlay(&s.snapshot)
+            || !self.dismiss(&mut s.ribbon_ui)
+        {
+            return false;
+        }
+        activate_at(s, o, id, item, revision)
     }
 }
 fn same_session(before: Option<&Rc<()>>, now: Option<&Popup>) -> bool {
@@ -120,7 +150,21 @@ fn same_session(before: Option<&Rc<()>>, now: Option<&Popup>) -> bool {
         _ => false,
     }
 }
-fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
+// Rune protects a focused native TextEdit from bubbling access keys, but a
+// composite can place focus on a non-text spin/combo button. Ribbon's own
+// capture-phase KeyTips also see native fields. In mixed levels use one
+// focus-aware route; pure command menus retain their standard behavior.
+fn contains_editor(m: &Model, c: &Control) -> bool {
+    visible(m, &c.children).any(|n| n.kind.is_editor())
+}
+fn item(
+    p: &Paint<'_>,
+    c: &Control,
+    gate: &Gate,
+    code: &str,
+    native_mnemonics: bool,
+    input_layers: &mut Vec<El>,
+) -> MenuEntry {
     let owner = &p.o;
     let key = owner.key("entry", &c.id);
     let doc = p.m;
@@ -155,7 +199,10 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
             entry = entry.badge(code);
         }
         let mut chars = code.chars();
-        if let Some(ch) = chars.next().filter(|_| chars.next().is_none()) {
+        if let Some(ch) = chars
+            .next()
+            .filter(|_| native_mnemonics && chars.next().is_none())
+        {
             entry = entry.access_key(ch);
         }
     }
@@ -180,6 +227,24 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
             }
             MenuEntry::Custom(row)
         }
+        Kind::EditBox | Kind::ComboBox | Kind::SpinBox | Kind::FontComboBox => {
+            // The body is a real Rune field, not a clickable title. Its own
+            // listbox (if opened) is painted *above* the enclosing menu.
+            let w = f32::from(c.width.unwrap_or(120))
+                .min(286.)
+                .min((p.window_width - 20.).max(1.));
+            let mut field = edit_widgets::element(p, c, w, 26., Some(gate.clone()), input_layers);
+            if !code.is_empty()
+                && p.s
+                    .ribbon_ui
+                    .popup
+                    .as_ref()
+                    .is_some_and(|v| gate.at(v) && v.keytips)
+            {
+                field = field.child(tip_badge(code, w, p.palette).inert().a11y_hidden());
+            }
+            MenuEntry::Custom(field)
+        }
         Kind::Separator | Kind::MenuSeparator => MenuEntry::Separator,
         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton => {
             let id = c.id.clone();
@@ -191,7 +256,7 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
                     .is_some_and(|pop| gate.at(pop) && pop.path.get(depth) == Some(&id));
             // Build rows on the open path, not through every sibling subtree.
             let kids = if open {
-                entries(p, c, &gate.child(&id))
+                entries(p, c, &gate.child(&id), input_layers)
             } else {
                 Vec::new()
             };
@@ -235,9 +300,10 @@ fn item(p: &Paint<'_>, c: &Control, gate: &Gate, code: &str) -> MenuEntry {
         }
     }
 }
-fn entries(p: &Paint<'_>, c: &Control, gate: &Gate) -> Vec<MenuEntry> {
+fn entries(p: &Paint<'_>, c: &Control, gate: &Gate, input_layers: &mut Vec<El>) -> Vec<MenuEntry> {
     let hints = level_hints(p.m, c);
     if c.kind != Kind::DropDown {
+        let native_mnemonics = !contains_editor(p.m, c);
         let codes: std::collections::BTreeMap<_, _> = hints
             .iter()
             .map(|h| (h.id.as_str(), h.tip.as_str()))
@@ -249,6 +315,8 @@ fn entries(p: &Paint<'_>, c: &Control, gate: &Gate) -> Vec<MenuEntry> {
                     child,
                     gate,
                     codes.get(child.id.as_str()).copied().unwrap_or(""),
+                    native_mnemonics,
+                    input_layers,
                 )
             })
             .collect();
@@ -315,8 +383,8 @@ pub(super) fn trigger(
         .open(gate.is_some())
         .standard()
         .focus_return(owner.key("command", &id))
-        .min_width(125.)
-        .max_width(310.)
+        .min_width(125.0_f32.min((p.window_width - 12.).max(1.)))
+        .max_width(310.0_f32.min((p.window_width - 12.).max(1.)))
         .on_toggle(move |s: &mut WindowState| {
             if same_session(was.as_ref(), s.ribbon_ui.popup.as_ref()) {
                 toggle_menu(s, &on_toggle, &id);
@@ -327,8 +395,9 @@ pub(super) fn trigger(
                 g.dismiss(&mut s.ribbon_ui);
             }
         });
+    let mut input_layers = Vec::new();
     if let Some(g) = &gate {
-        for entry in entries(p, c, g) {
+        for entry in entries(p, c, g, &mut input_layers) {
             menu = match entry {
                 MenuEntry::Item(row) => menu.item(*row),
                 MenuEntry::Separator => menu.separator(),
@@ -339,7 +408,15 @@ pub(super) fn trigger(
     }
     let at = layers.len();
     let trigger = menu.build(p.s.theme.kit(), layers).size(w, h);
-    if let Some(g) = gate.as_ref().filter(|_| before.is_some_and(|p| p.keytips)) {
+    if let Some(g) = gate.as_ref().filter(|_| {
+        before.is_some_and(|pop| {
+            pop.keytips
+                || p.m
+                    .controls
+                    .get(pop.path.last().unwrap_or(&pop.id))
+                    .is_some_and(|c| contains_editor(p.m, c))
+        })
+    }) {
         for surface in &mut layers[at..] {
             let o = owner.clone();
             let g = g.clone();
@@ -348,6 +425,10 @@ pub(super) fn trigger(
             );
         }
     }
+    // Build the parent menu before appending editable Combo/Font layers. They
+    // are sibling portals in Rune: reversing the order lets the outer modal
+    // shield eat clicks intended for the inner list.
+    layers.append(&mut input_layers);
     trigger.on_unmount(move |s: &mut WindowState, tx: &mut Tx| {
         if gate.as_ref().is_some_and(|g| g.dismiss(&mut s.ribbon_ui)) {
             if let Some(tab) = owner.doc(s).and_then(|m| m.active_tab.clone()) {
@@ -375,6 +456,7 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
                 !separator(child)
                     && !matches!(child.kind, Kind::Label | Kind::Progress)
                     && child.enabled
+                    && (!child.kind.is_editor() || edit_widgets::focusable(child))
                     && (!is_menu(child) || has_entries(m, child))
             })
             .map(|child| {
@@ -385,7 +467,7 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
                         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton
                     ) {
                         Route::Menu
-                    } else if child.kind == Kind::Slider {
+                    } else if child.kind == Kind::Slider || child.kind.is_editor() {
                         Route::Focus
                     } else {
                         Route::Command
@@ -397,13 +479,100 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
     disambiguate(&mut hints);
     hints
 }
+// A Kit Menu is deliberately one roving Tab stop for ordinary commands. A
+// collapsed Ribbon group additionally hosts independent native form fields.
+// Walk its direct, actually interactive rows on a plain Tab only. Never route
+// letters, composition, or a child Combobox popup's own search/list keys here.
+fn mixed_tab(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key != Key::Tab
+        || ev.mods.ctrl
+        || ev.mods.alt
+        || ev.mods.cmd
+        || ev.mods.logo
+        || tx.key_modifier_state().alt_graph()
+        || tx.key_modifier_state().hyper()
+        || tx.key_modifier_state().xkb_meta()
+    {
+        return false;
+    }
+    let Some(focused) = tx.focused().and_then(|k| k.rsplit('/').next()) else {
+        return false;
+    };
+    let Some(pop) = s.ribbon_ui.popup.as_ref().filter(|p| gate.at(p)) else {
+        return false;
+    };
+    let level = pop.path.last().unwrap_or(&pop.id);
+    let Some(doc) = o.doc(s).filter(|m| m.revision == o.revision) else {
+        return false;
+    };
+    let Some(parent) = doc.controls.get(level) else {
+        return false;
+    };
+    if !contains_editor(doc, parent) {
+        return false;
+    }
+    let mut keys = Vec::new();
+    let mut at = None;
+    for c in visible(doc, &parent.children).filter(|c| c.enabled) {
+        let part = if c.kind.is_editor() {
+            if !edit_widgets::focusable(c) {
+                continue;
+            }
+            "command"
+        } else if c.kind == Kind::Slider {
+            "command"
+        } else if matches!(
+            c.kind,
+            Kind::Button | Kind::ToggleButton | Kind::Hyperlink | Kind::Tab
+        ) || is_menu(c) && has_entries(doc, c)
+        {
+            "entry"
+        } else {
+            continue;
+        };
+        let key = o.key(part, &c.id);
+        if key == focused {
+            at = Some(keys.len())
+        }
+        keys.push((c.id.clone(), key));
+    }
+    let Some(at) = at else { return false };
+    if keys.len() < 2 {
+        return false;
+    }
+    let next = if ev.mods.shift {
+        (at + keys.len() - 1) % keys.len()
+    } else {
+        (at + 1) % keys.len()
+    };
+    let (to, key) = &keys[next];
+    // Commit or cancel a field while its originating level still exists. Do
+    // not focus a reused ID after an owner callback has changed the document.
+    if let Some(rv) = edit_widgets::action_revision(s, o, to) {
+        if gate.current(&s.ribbon_ui)
+            && !blocked_by_app_overlay(&s.snapshot)
+            && o.doc(s)
+                .is_some_and(|m| m.revision == rv && m.can_activate(to))
+        {
+            // The target is already mounted. Do not retain a future focus request
+            // if the owner hides or replaces the row before the next presentation.
+            tx.focus(key.clone(), true);
+            tx.scroll_into_view(key.clone());
+        }
+    }
+    true
+}
 fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(pop) = s
-        .ribbon_ui
-        .popup
-        .as_ref()
-        .filter(|p| gate.at(p) && p.keytips)
-    else {
+    if edit_widgets::has_composition(s) {
+        return false;
+    }
+    if mixed_tab(s, o, gate, ev, tx) {
+        return true;
+    }
+    if edit_widgets::is_editor_focus(s, tx) {
+        return false;
+    }
+    let Some(pop) = s.ribbon_ui.popup.as_ref().filter(|p| gate.at(p)) else {
         return false;
     };
     let container = pop.path.last().unwrap_or(&pop.id);
@@ -413,12 +582,40 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
     let Some(c) = doc.controls.get(container) else {
         return false;
     };
+    let explicit = pop.keytips;
+    // In a mixed mouse-open menu preserve ordinary single-key activation while
+    // navigation owns the keys. Do not start a half-entered multikey KeyTip or
+    // consume modified text, auto-repeat, or a TextEdit's native input.
+    if !explicit
+        && (!contains_editor(doc, c)
+            || ev.mods.ctrl
+            || ev.mods.cmd
+            || ev.mods.alt
+            || ev.mods.logo
+            || tx.key_modifier_state().alt_graph()
+            || tx.key_modifier_state().hyper()
+            || tx.key_modifier_state().xkb_meta()
+            || tx.key_repeat()
+            || !matches!(&ev.key, Key::Text(letter) if letter.chars().count() == 1))
+    {
+        return false;
+    }
     let h = level_hints(doc, c);
     if ev.key == Key::Backspace && !pop.prefix.is_empty() {
         s.ribbon_ui.popup.as_mut().unwrap().prefix.pop();
         return true;
     }
-    match resolve(&h, &pop.prefix, ev) {
+    let matched = if explicit {
+        resolve(&h, &pop.prefix, ev)
+    } else if let Key::Text(letter) = &ev.key {
+        let ch = letter.to_uppercase();
+        h.iter()
+            .position(|v| v.tip == ch && v.tip.chars().count() == 1)
+            .map_or(Hit::No, Hit::Found)
+    } else {
+        Hit::No
+    };
+    match matched {
         Hit::Found(i) => {
             let chosen = &h[i];
             let id = chosen.id.clone();
