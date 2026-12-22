@@ -4,6 +4,7 @@ use crate::ribbon::RibbonEdit;
 use rune::{edit_access_opt, text_input, Align, TextEdit, TextStyle};
 use rune_kit_core::{Combobox, ComboboxOption, ComboboxState};
 use std::collections::HashMap;
+use std::rc::Rc;
 #[derive(Clone)]
 struct Address {
     o: Owner,
@@ -172,6 +173,14 @@ impl Address {
         to.model(s)?;
         Some(to)
     }
+    // Menu generations fence outer containers, but opening the same inner Kit picker
+    // twice does not change the document revision or its retained search TextEdit.
+    fn picker_is_current(&self, s: &WindowState, session: &Rc<()>) -> bool {
+        self.model(s).is_some()
+            && self.get(s).is_some_and(|slot| {
+                slot.combo.is_open() && Rc::ptr_eq(&slot.picker_session, session)
+            })
+    }
     fn step(&self, s: &mut WindowState, n: i32) {
         let Some(active) = self.sibling_gesture(s) else {
             return;
@@ -262,6 +271,7 @@ impl Address {
                 }
                 if let Some(d) = self.ensure(s) {
                     if !d.combo.is_open() {
+                        d.begin_picker_session();
                         d.combo.step(rune_kit_core::ComboboxEvent::Toggle {
                             current: current_id(&c),
                         });
@@ -295,6 +305,7 @@ struct Slot {
     base: String,
     edit: TextEdit,
     combo: ComboboxState,
+    picker_session: Rc<()>,
     error: bool,
     selected: bool,
 }
@@ -306,9 +317,13 @@ impl Slot {
             edit: TextEdit::new(&base),
             base,
             combo: Default::default(),
+            picker_session: Rc::new(()),
             error: false,
             selected: c.kind == Kind::ComboBox && c.selected_index.is_some(),
         }
+    }
+    fn begin_picker_session(&mut self) {
+        self.picker_session = Rc::new(());
     }
     fn dirty(&self) -> bool {
         self.base != self.edit.text || self.selected && self.edit.history_len().0 > 0
@@ -438,7 +453,8 @@ pub(super) fn action_revision(s: &mut WindowState, o: &Owner, id: &str) -> Optio
             return None;
         }
         let after = r.revision?;
-        return (o.doc(s)?.revision == after && (o.revision == r.o.revision || o.revision == after))
+        return (o.doc(s)?.revision == after
+            && (o.revision == r.o.revision || o.revision == after))
             .then_some(after);
     }
     Some(o.revision)
@@ -533,6 +549,16 @@ fn text_field(p: &Paint<'_>, c: &Control, a: &Address, w: f32, h: f32, en: bool)
     if en {
         let ea = a.clone();
         let ka = a.clone();
+        if let Some(gate) = a.gate.clone() {
+            let changed = a.clone();
+            field = field.on_input_change(move |s: &mut WindowState, _: &mut Tx| {
+                // A direct platform IME commit can arrive without a key event.
+                // Merely auto-focusing this field must never disarm the menu.
+                if changed.model(s).is_some() {
+                    gate.disarm_keytips(&mut s.ribbon_ui);
+                }
+            });
+        }
         field = field
             .on_edit_opt(edit_access_opt(move |s: &mut WindowState| {
                 ea.ensure(s).map(|d| &mut d.edit)
@@ -605,7 +631,12 @@ fn combo(
     layers: &mut Vec<El>,
 ) -> El {
     let t = p.palette;
-    let state = a.get(p.s).map(|d| d.combo.clone()).unwrap_or_default();
+    let slot = a.get(p.s);
+    let state = slot.map(|d| d.combo.clone()).unwrap_or_default();
+    let session = slot
+        .filter(|d| d.combo.is_open())
+        .map(|d| d.picker_session.clone());
+    let access_session = session.clone();
     let font = c.kind == Kind::FontComboBox;
     // A closed picker need not walk/clone the entire installed font catalog every frame.
     // The custom trigger paints the authoritative value, not a lookup in an option list.
@@ -686,10 +717,24 @@ fn combo(
         &state,
         &opts,
         move |s: &mut WindowState| {
-            let Some(live) = aa.sibling_gesture(s) else {
+            let live = match &access_session {
+                Some(origin) if aa.picker_is_current(s, origin) => Some(aa.clone()),
+                Some(_) => None,
+                // A retained, previously closed trigger cannot toggle an open successor.
+                None if aa.get(s).is_some_and(|d| d.combo.is_open()) => None,
+                None => aa.sibling_gesture(s),
+            };
+            let Some(live) = live else {
                 return &mut s.ribbon_ui.editors.discard;
             };
-            &mut live.ensure(s).expect("checked active Ribbon editor").combo
+            let slot = live.ensure(s).expect("checked active Ribbon editor");
+            if access_session.is_none() {
+                // Kit obtains mutable access before it toggles a closed trigger.
+                // Calling a non-opening operation on a closed machine is harmless:
+                // there is no mounted option session to invalidate.
+                slot.begin_picker_session();
+            }
+            &mut slot.combo
         },
     )
     .label(&name)
@@ -698,7 +743,17 @@ fn combo(
     .disabled(!allowed)
     .width(w)
     .menu_width(p.window_width.clamp(24., 300.))
+    // Guard before dismissal: the Kit default closes the machine first, even for
+    // an old row retained across Escape/reopen. An accepted owner commit closes
+    // exactly this picker in Address::publish.
+    .close_on_choose(false)
     .on_choose(move |s, id, tx| {
+        if !session
+            .as_ref()
+            .is_some_and(|origin| ca.picker_is_current(s, origin))
+        {
+            return;
+        }
         let change = if font {
             RibbonEdit::Text(id.to_owned())
         } else {

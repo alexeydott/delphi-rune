@@ -241,6 +241,22 @@ fn unavailable_font_has_a_name_value_and_explanation_and_selects_only_legal_fami
         assert!(rt.elements().iter().any(|e| e.key.as_deref()
             == Some(option("Very Long Unusable Name").as_str())
             && e.disabled));
+        let old_font = retain_native_option(rt, &option("Private Test"));
+        key(rt, Key::Escape);
+        click(rt, &o.key("command", "font"));
+        key(rt, Key::Down);
+        old_font(rt);
+        assert!(
+            events.borrow().is_empty(),
+            "previous Font Combo open cannot select into its successor"
+        );
+        assert_eq!(
+            o.doc(&rt.state).unwrap().controls["font"].text.as_deref(),
+            Some("Missing123")
+        );
+        assert!(rt.elements().iter().any(|e| !e.exiting
+            && !e.inert
+            && e.key.as_deref() == Some(option("Private Test").as_str())));
         click(rt, &option("Private Test"));
         let c = &o.doc(&rt.state).unwrap().controls["font"];
         assert_eq!(c.text.as_deref(), Some("Private Test"));
@@ -279,4 +295,82 @@ fn adjacent_spin_click_and_readonly_combo_preserve_both_actions_in_order() {
             ["e", "ro"]
         );
     });
+}
+
+/// Retain the mounted Rune Kit option handler, including its original inner and outer
+/// popup scopes, then replay it through the real type-erased runtime driver.
+fn retain_native_option(
+    rt: &mut rune::Runtime<WindowState>,
+    option: &str,
+) -> impl Fn(&mut rune::Runtime<WindowState>) + use<> {
+    let path = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && !e.inert && e.key.as_deref() == Some(option))
+        .expect("visible interactive Kit choice")
+        .path;
+    let tree = &rt.core().tree;
+    let old = tree
+        .node_by_id(tree.id_of_path(&path).unwrap())
+        .unwrap()
+        .handlers
+        .on_press
+        .clone()
+        .expect("native option must dispatch");
+    move |rt| {
+        use rune::runtime::AppDriver;
+        let mut tx = Tx::default();
+        let (_, mut app) = rt.split_mut();
+        old(app.states(), &mut tx);
+        frames(rt);
+    }
+}
+#[test]
+fn retained_native_option_cannot_choose_or_dismiss_a_closed_or_reopened_picker() {
+    // Capture the actual handler mounted by Rune Kit. A reference to a control or
+    // a synthetic call to ribbon_edit would not exercise the Kit close-before-select path.
+    for reopen in [true, false] {
+        test_app(800., |rt, host, _, events| {
+            let o = install(rt, host);
+            let trigger = o.key("command", "ro");
+            let option = format!("{}-option-id2", o.key("combo", "ro"));
+            click(rt, &trigger);
+            let deliver_old = retain_native_option(rt, &option);
+            key(rt, Key::Escape);
+            // The retained tree may still contain outgoing, animating rows. Inspect
+            // the active picker and its live (not exiting) row, not raw key presence.
+            let shown = |rt: &mut rune::Runtime<WindowState>| {
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && !e.inert && e.key.as_deref() == Some(option.as_str()))
+            };
+            assert!(!shown(rt), "Escape left an interactive option");
+            if reopen {
+                click(rt, &trigger);
+            }
+            assert_eq!(shown(rt), reopen);
+            events.borrow_mut().clear();
+            let before = o.doc(&rt.state).unwrap().revision;
+            deliver_old(rt);
+            assert!(
+                events.borrow().is_empty(),
+                "old inner popup delivered action (reopen={reopen})"
+            );
+            assert_eq!(o.doc(&rt.state).unwrap().revision, before);
+            assert_eq!(
+                o.doc(&rt.state).unwrap().controls["ro"].selected_index,
+                None
+            );
+            assert_eq!(shown(rt), reopen, "old option changed current popup");
+            if !reopen {
+                click(rt, &trigger);
+            }
+            click(rt, &option);
+            assert_eq!(
+                o.doc(&rt.state).unwrap().controls["ro"].selected_index,
+                Some(1)
+            );
+            assert_eq!(events.borrow().len(), 1);
+        });
+    }
 }
