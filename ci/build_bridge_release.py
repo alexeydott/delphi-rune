@@ -204,6 +204,7 @@ def check_fpc(lib, work):
     env = os.environ.copy()
     env.pop("LD_LIBRARY_PATH", None)
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
+    env["RUNE_RIBBON_TEST_FONT"] = str(ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf")
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo.dpr"),
@@ -233,6 +234,10 @@ def check_fpc(lib, work):
         stage / "rune-ribbon-gallery", stage / "rune-ribbon-demo", lib,
         ROOT / "delphi" / "demo", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonWaveGui.py",
+        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
+    # Exercise actual editing, blur/commit order, selection identity and no-echo
+    # callbacks in the packaged FPC GUI on a fresh X server, not a headless snapshot.
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonEditorGui.py",
         stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.

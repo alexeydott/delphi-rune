@@ -26,6 +26,44 @@ XML = """<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H">
 """
 
 
+def geometry(w):
+    # Derive click points from the actual three rendered field borders. Rune adds
+    # ID labels when XML has no explicit label, so a group-relative x can hit a
+    # label instead of its input. Do not rely on a system theme's color values.
+    left, top, width, height = 0, 115, 680, 66
+
+    def scan():
+        p = w.pixels(left, top, width, height, 1)
+        if len(p) != width * height:
+            return None
+
+        def spans(y):
+            off = y * width
+            out, start = [], None
+            for x in range(width):
+                pixel = p[off + x]
+                border = pixel != p[off - 2 * width + x] and pixel != p[off + 3 * width + x]
+                if border and start is None:
+                    start = x
+                if not border and start is not None:
+                    if x - start >= 54:
+                        out.append((start, x))
+                    start = None
+            return out
+
+        for y in range(2, 20):
+            first = spans(y)
+            if len(first) != 3 or min(b-a for a,b in first[:2]) < 100:
+                continue
+            for pitch in range(24, 31):
+                second = spans(y + pitch)
+                if len(second) == 2 and all(abs(a-c) <= 5 for (a,_),(c,_) in zip(first, second)):
+                    return top+y, pitch, first
+        return None
+
+    return w.wait(scan, "three actual input borders and second editor row")
+
+
 def exercise(gallery, lib, samples, scratch):
     # The scene is 1080x500 DIPs on this private 96 DPI Xvfb; 3 normal rows per group.
     # Columns below are inside the fields, not application-global screen coordinates.
@@ -41,6 +79,13 @@ def exercise(gallery, lib, samples, scratch):
     with Window(gallery, ["--samples-dir", str(samples), "--font", str(font),
                           "--xml", str(fixture), "--mirror-edit", "source", "mirror"],
                 "Ribbon Gallery - Delphi / Rune", lib, scratch) as w:
+        row, pitch, fields = geometry(w)
+        y1 = row + pitch // 2
+        y2, y3 = y1 + pitch, y1 + 2*pitch
+        source, options, spin = [a + (b-a)//3 for a,b in fields]
+        save = max(10, fields[0][0]-23)
+        sample = (fields[0][0]+2, y1-8, min(112, fields[0][1]-fields[0][0]-6), 16)
+
         def rows():
             out = []
             for line in w.trace.read_bytes().split(b"\n")[:-1]:
@@ -85,9 +130,9 @@ def exercise(gallery, lib, samples, scratch):
 
         # A visible draft proves keyboard delivery. It is not owner state until Enter.
         at = mark()
-        w.click(42, 135)
-        before = w.pixels(13, 126, 112, 16, 1)
-        type_text("alpha"); changed(before, 13, 126, 112, 16, least=28)
+        w.click(source, y1)
+        before = w.pixels(*sample, 1)
+        type_text("alpha"); changed(before, *sample, least=28)
         assert not rows()[at:], "Typing produced a premature user change"
         w.key("Return")
         first = until(at, "ribbon_change", "source")
@@ -98,17 +143,17 @@ def exercise(gallery, lib, samples, scratch):
         assert signatures(at) == [("ribbon_change", "source"), ("editor_mirror", "mirror")], rows()[at:]
 
         at = mark()
-        w.click(45, 135); w.key("End")
-        before = w.pixels(13, 126, 112, 16, 1)
-        type_text("discard"); changed(before, 13, 126, 112, 16, least=24)
-        w.key("Escape"); w.click(41, 189)
+        w.click(source, y1); w.key("End")
+        before = w.pixels(*sample, 1)
+        type_text("discard"); changed(before, *sample, least=24)
+        w.key("Escape"); w.click(save, y3)
         fence = until(at, "ribbon_action", "save")
         assert signatures(at) == [("ribbon_action", "save")] and fence["revision"] == mirror["revision"], rows()[at:]
 
         # Focus leaves a different editor via an ordinary pointer command. Exactly one
         # commit precedes its original action; the nested mirror is intentionally not invoked.
         at = mark()
-        w.click(202, 135); type_text("blur"); w.click(41, 189)
+        w.click(options, y1); type_text("blur"); w.click(save, y3)
         action = until(at, "ribbon_action", "save"); blur = until(at, "ribbon_change", "blur")
         valid_commit(blur, "blur")
         assert signatures(at) == [("ribbon_change", "blur"), ("ribbon_action", "save")], rows()[at:]
@@ -117,38 +162,38 @@ def exercise(gallery, lib, samples, scratch):
 
         # Editable combo: independently commit free text, then an actual popup item.
         at = mark()
-        w.click(202, 162); type_text("free"); w.key("Return")
+        w.click(options, y2); type_text("free"); w.key("Return")
         free = until(at, "ribbon_change", "pick"); valid_commit(free, "free")
         assert free["selected_index"] is None and free["item_id"] is None and free["snapshot_selected_id"] is None
         at = mark()
-        w.click(202, 162)
-        popup_region = (166, 184, 105, 78)
+        w.click(options, y2)
+        popup_region = (fields[1][0]-10, y2+16, 350, 110)
         old = w.pixels(*popup_region, 1)
         w.key("Down"); changed(old, *popup_region, least=55)
         type_text("beta"); w.key("Down"); w.key("Return")
         chosen = until(at, "ribbon_change", "pick"); valid_commit(chosen, "Beta")
         assert chosen["callback"] == "Pick" and chosen["item_id"] == chosen["snapshot_selected_id"] == "b"
         assert chosen["selected_index"] == chosen["snapshot_selected_index"] == 1
-        w.click(41, 189); until(at, "ribbon_action", "save")
+        w.click(save, y3); until(at, "ribbon_action", "save")
         assert signatures(at) == [("ribbon_change", "pick"), ("ribbon_action", "save")], rows()[at:]
 
         # Seed is an unavailable authored family. It must not be silently substituted,
         # and a new available private choice must retain provenance and canonical spelling.
         at = mark()
-        w.click(202, 189); select_all(); type_text("rusignsfont hybrid"); w.key("Return")
+        w.click(options, y3); select_all(); type_text("rusignsfont hybrid"); w.key("Return")
         family = until(at, "ribbon_change", "face"); valid_commit(family, "RuSignsFont Hybrid")
         assert family["callback"] == "Font" and family["font_source"] == family["snapshot_font_source"] == "private"
         at = mark()
-        w.click(202, 189); select_all(); type_text("not a registered face"); w.key("Return"); w.key("Escape")
-        w.click(41, 189); fence = until(at, "ribbon_action", "save")
+        w.click(options, y3); select_all(); type_text("not a registered face"); w.key("Return"); w.key("Escape")
+        w.click(save, y3); fence = until(at, "ribbon_action", "save")
         assert signatures(at) == [("ribbon_action", "save")] and fence["revision"] == family["revision"], rows()[at:]
 
         # A true spin-key change reports the typed integer. Unchanged Enter is a no-op.
         at = mark()
-        w.click(353, 135); w.key("Up"); amount = until(at, "ribbon_change", "spin")
+        w.click(spin, y1); w.key("Up"); amount = until(at, "ribbon_change", "spin")
         valid_commit(amount)
         assert amount["value"] == amount["snapshot_value"] == 2 and amount["text"] is None and amount["callback"] == "Amount"
-        w.key("Return"); w.click(41, 189); until(at, "ribbon_action", "save")
+        w.key("Return"); w.click(save, y3); until(at, "ribbon_action", "save")
         assert signatures(at) == [("ribbon_change", "spin"), ("ribbon_action", "save")], rows()[at:]
         w.close()
         result = {"pass": True, "actual_xid": hex(w.xid), "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
