@@ -23,6 +23,7 @@
   </PropertyGroup>
   <ItemGroup>
     <DCCReference Include="RuneDemoAppearance.pas" />
+    <DCCReference Include="RuneDemoSurfaceDocument.pas" />
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="..\RuneRibbon.pas" />
     <DCCReference Include="..\RuneBridge.pas" />

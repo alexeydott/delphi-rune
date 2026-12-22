@@ -11,7 +11,7 @@ uses
   Winapi.Windows, System.SysUtils, System.Classes, System.JSON,
 {$ENDIF}
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)} RuneFpcFloatEnv, {$ENDIF}
-  RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance;
+  RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance, RuneDemoSurfaceDocument;
 
 const
   Prefix = 'ribbon-sample-';
@@ -60,9 +60,12 @@ type
     FActions: Integer;
     FError, FFontError: string;
     FFontReady: Boolean;
+    FStudio: TStudioSurfaceDocument;
     FPrintEvents: Boolean;
     FTrace: THandleStream;
     FMirrorFrom, FMirrorTo, FContextGroup, FContextTab: string;
+    procedure UpdateStudio(const E:TRuneRibbonEvent;var S:TRuneRibbonSnapshot);
+    procedure VerifyStudio;
     procedure UpdateDiagnosticContext(const E:TRuneRibbonEvent;var S:TRuneRibbonSnapshot);
     procedure Add(const Key, Title, Theme, FileName: string; BuiltIn: Integer);
     procedure Scan(const Dir, Extra: string);
@@ -128,6 +131,7 @@ end;
 function ExtraTitle(const K:string):string;
 var I: Integer;
 begin
+  if K='surfaces' then Exit('Studio surfaces');
   if K='mfc-fbx' then Exit('FbxModelViewer');
   if K='mfc-bim' then Exit('BIM Viewer');
   if K='mfc-tulip' then Exit('Tulip');
@@ -311,6 +315,9 @@ procedure TGallery.ShowSummary(const S:TRuneRibbonSnapshot);
 var A:string;
 begin
   if S.ActiveTab<>'' then A:=S.Control(S.ActiveTab).LabelText else A:='(none)';
+  if FSamples[FCurrent].Key='surfaces' then begin
+    Put('Summary','Studio document: '+FStudio.State.Description+' | Undo: '+Number(FStudio.Count)+' | Active tab: '+Clean(A,80));Exit
+  end;
   Put('Summary',FSamples[FCurrent].Title+'  |  '+Number(Length(S.Tabs))+' tabs, '+
       Number(Length(S.Controls))+' controls  |  active tab: '+Clean(A,80));
 end;
@@ -318,6 +325,18 @@ procedure TGallery.ReportError(const S:string);
 begin
   FError:=Clean(S); UpdatePicker; Put('Status','Not applied: '+FError);
   AddHistory('Error: '+FError);
+end;
+
+procedure ValidateStudio(const S:TRuneRibbonSnapshot);
+var H,C:TRuneRibbonControl;
+begin
+  H:=S.Control('surface_undo');C:=S.Control('surface_picture');
+  Require((H.SurfaceKind=rskUndoList) and (Length(H.Collection.Entries)=3),'Studio fixture requires the three author-owned undo records');
+  Require((H.Collection.Entries[0].Id='surface_move') and (H.Collection.Entries[1].Id='surface_rename') and
+    (H.Collection.Entries[2].Id='surface_create'),'Studio undo order does not match the document');
+  Require((S.Control('surface_ink').SurfaceKind=rskColorPalette) and (S.Control('surface_document').Kind='label') and
+    (C.Parent='surface_picture_tools') and (C.Kind='tab') and (S.Control('surface_picture_tools').SurfaceKind=rskContextGroup),
+    'Invalid Studio sample surface contract');
 end;
 
 procedure PrepareBuiltIn(R:TRuneRibbon; I:Integer);
@@ -349,20 +368,26 @@ begin
     try
       Doc.Position:=0; Stage.LoadXml(Doc);
       N:=FSamples[I].BuiltIn; if N>=0 then PrepareBuiltIn(Stage,N);
-      State:=Stage.ReadState;
+      State:=Stage.ReadState;if FSamples[I].Key='surfaces' then ValidateStudio(State);
     finally Stage.Free end;
   finally rune_host_destroy(StageHost) end;
   // Do not reload the real host or recreate its controller, input models, notes or window.
   Doc.Position:=0; FRibbon.LoadXml(Doc);
   if N>=0 then FRibbon.SetItems(Keys[N]+'_preset',State.Control(Keys[N]+'_preset').Items,Keys[N]+'_preset_0');
-  State:=FRibbon.ReadState; FLoadedGeneration:=State.Generation;
+  State:=FRibbon.ReadState;
+  if FSamples[I].Key='surfaces' then begin
+    FStudio.Reset;
+    if State.Control('surface_document').LabelText<>FStudio.State.Description then begin FRibbon.SetLabel('surface_document',FStudio.State.Description);State:=FRibbon.ReadState end;
+  end;
+  FLoadedGeneration:=State.Generation;
   FCurrent:=I; FError:=''; UpdatePicker;
   // State is explicit even after a manual scroll or resize hides the selected card.
   // The secondary description lives here, never beneath the selector's horizontal thumb.
   Put('Heading',FSamples[I].Title+'  |  '+Number(I+1)+' / '+Number(Length(FSamples))+
       '  |  '+FSamples[I].Theme+'  |  Ribbon gallery');
   ShowSummary(State);
-  if FSamples[I].Key='icons' then Put('Status','Click Change icon or a size; Delphi updates the Preview command in place.')
+  if FSamples[I].Key='surfaces' then Put('Status','Choose ink or artwork, undo document edits, or show Picture Tools. File and Quick Access share real commands.')
+  else if FSamples[I].Key='icons' then Put('Status','Click Change icon or a size; Delphi updates the Preview command in place.')
   else if N>=0 then Put('Status','Delphi owns presets, locking and details. Other commands are reported below.')
     else Put('Status','Local RibbonX: commands are reported, not executed. Native toggles and selections remain interactive.');
   AddHistory('Opened: '+FSamples[I].Title);
@@ -468,6 +493,45 @@ begin
     ',"context_visible":'+Flag(C.Visible)+',"active_tab":'+JsonTextOrNull(S.ActiveTab)+',"generation":'+string(UIntToStr(S.Generation))+
     ',"source_revision":'+string(UIntToStr(E.Revision))+',"revision":'+string(UIntToStr(S.Revision))+'}');
 end;
+procedure TGallery.UpdateStudio(const E:TRuneRibbonEvent;var S:TRuneRibbonSnapshot);
+var D:TRuneRibbonModelDelta;C:TRuneRibbonControl; Next:TStudioSurfaceDocument;
+    BecomingVisible:Boolean; Operation,OldDoc:string; OldCount:Integer;
+begin
+  if (E.EventKind<>'ribbon_action') or (FSamples[FCurrent].Key<>'surfaces') then Exit;
+  D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfControls];SetLength(D.Controls,1);
+  Next:=FStudio;OldDoc:=FStudio.State.Description;OldCount:=FStudio.Count;
+  if (E.Kind='button') and (E.Callback='TogglePictureTools') and
+     ((E.Id='surface_show_picture') or (E.Id='surface_hide_picture')) then begin
+    Operation:='studio_context';BecomingVisible:=E.Id='surface_show_picture';
+    D.Controls[0].Id:='surface_picture_tools';D.Controls[0].Delta.Fields:=[rrVisible];
+    D.Controls[0].Delta.Visible:=BecomingVisible;
+    if BecomingVisible then begin Include(D.Fields,rmfActiveTab);D.ActiveTab:='surface_picture' end;
+  end else if (E.SurfaceKind=rskColorPalette) and (E.Id='surface_ink') and (E.Callback='ChooseStudioInk') and
+        (E.Phase=repRequest) and (E.SurfaceAction=rsaOtherColor) then begin
+    // An explicit choice by this author, not an OS color dialog or a general XML handler.
+    Operation:='studio_ink';D.Controls[0].Id:=E.Id;D.Controls[0].Delta.Fields:=[rrCollection];
+    D.Controls[0].Delta.Collection.Fields:=[rcfColor];
+    D.Controls[0].Delta.Collection.Data.Color:=TRuneRibbonOptionalColor.Some(TRuneRibbonColor.FromHex('#8E3B63'));
+  end else if (E.SurfaceKind=rskUndoList) and (E.Id='surface_undo') and (E.Phase=repCommit) then begin
+    C:=S.Control(E.Id);if (E.Callback='') or (C.Callbacks.OnAction<>E.Callback) then Exit;
+    Require(E.HasCount and (E.Count=Length(E.UndoIds)) and FStudio.TryUndo(C.Collection.Entries,E.UndoIds,Next),
+      'Undo request no longer matches the Studio document; nothing changed');
+    Operation:='studio_undo';SetLength(D.Controls,2);
+    D.Controls[0].Id:=E.Id;D.Controls[0].Delta.Fields:=[rrCollection];D.Controls[0].Delta.Collection.Fields:=[rcfEntries];
+    D.Controls[0].Delta.Collection.Data.Entries:=Copy(C.Collection.Entries,E.Count,Next.Count);
+    D.Controls[1].Id:='surface_document';D.Controls[1].Delta.Fields:=[rrLabel];D.Controls[1].Delta.LabelText:=Next.State.Description;
+  end else Exit;
+  // No hidden application work in the renderer. If the event is stale both the Ribbon and journal stay at the prior version.
+  FRibbon.ApplyModelAt(D,E.Version);
+  FStudio:=Next;S:=FRibbon.ReadState;
+  if FTrace<>nil then
+    TraceLine('RibbonOwner: {"event":'+Q(Operation)+',"source_id":'+Q(E.Id)+',"generation":'+string(UIntToStr(S.Generation))+
+      ',"source_revision":'+string(UIntToStr(E.Revision))+',"revision":'+string(UIntToStr(S.Revision))+
+      ',"active_tab":'+JsonTextOrNull(S.ActiveTab)+',"context_visible":'+Flag(S.Control('surface_picture_tools').Visible)+
+      ',"old_document":'+Q(OldDoc)+',"document":'+Q(FStudio.State.Description)+',"previous_undo_count":'+Number(OldCount)+
+      ',"undo_count":'+Number(FStudio.Count)+',"ink":'+JsonColor(S.Control('surface_ink').Collection.Color)+'}');
+end;
+
 procedure TGallery.UpdateGadgetProgress(const E:TRuneRibbonEvent; const S:TRuneRibbonSnapshot);
 var Target:string; I:Integer; Next,Span:Int64; C:TRuneRibbonControl; After:TRuneRibbonSnapshot;
 begin
@@ -538,7 +602,8 @@ begin
   N:=FSamples[FCurrent].BuiltIn;
   // Only these literal, shipped demo IDs have application effects; custom XML
   // cannot invoke methods, save/open a user file or choose an executable.
-  if FSamples[FCurrent].Key='icons' then begin
+  if FSamples[FCurrent].Key='surfaces' then UpdateStudio(E,S)
+  else if FSamples[FCurrent].Key='icons' then begin
     if (E.Id='icons_cycle') and (E.Callback='ChangeIcon') then begin
       D:=Default(TRuneRibbonDelta); D.Fields:=[rrIcon,rrSize];
       C:=S.Control('icons_preview');
@@ -583,6 +648,31 @@ procedure TGallery.Run(const Initial:string);
 begin
   Require(IndexOf(Initial)>=0,'Unknown --sample: '+Clean(Initial)); OpenSample(IndexOf(Initial));
   CheckRuneWindow(rune_bridge_run_window(FHost,'Ribbon Gallery - Delphi / Rune',1080,500));
+end;
+
+procedure TGallery.VerifyStudio;
+var S:TRuneRibbonSnapshot; U:UTF8String;
+  procedure Dispatch(const Id,Kind,Callback,More:string);
+  begin
+    S:=FRibbon.ReadState;U:=UTF8Encode('{"generation":'+string(UIntToStr(S.Generation))+',"revision":'+string(UIntToStr(S.Revision))+
+      ',"id":'+Q(Id)+',"kind":'+Q(Kind)+',"callback":'+Q(Callback)+More+'}');
+    CheckRune('Studio owner selftest',rune_bridge_emit_test_event(FHost,'Tools','ribbon_action',PAnsiChar(U)));
+    S:=FRibbon.ReadState;Require(FError='','Studio callback failed: '+FError);
+  end;
+begin
+  S:=FRibbon.ReadState;ValidateStudio(S);
+  Require((FStudio.Count=3) and (S.Control('surface_document').LabelText='Cover proof at (24, 12)'),'Initial Studio document mismatch');
+  Dispatch('surface_show_picture','button','TogglePictureTools','');Require(S.ActiveTab='surface_picture','Studio context did not show');
+  Dispatch('surface_hide_picture','button','TogglePictureTools','');Require(S.ActiveTab='surface_home','Studio ordinary-tab fallback');
+  Dispatch('surface_ink','colorPalette','ChooseStudioInk',',"source":"control","phase":"request","action":"other_color"');
+  Require(S.Control('surface_ink').Collection.Color.HasValue and (S.Control('surface_ink').Collection.Color.Color.Hex='#8E3B63'),'Owner color request not honored');
+  Dispatch('surface_undo','undoList',S.Control('surface_undo').Callbacks.OnAction,',"phase":"commit","count":2,"item_id":"surface_rename","undo_ids":["surface_move","surface_rename"]');
+  Require((FStudio.State.Name='Untitled') and (FStudio.State.X=0) and (FStudio.Count=1) and
+    (S.Control('surface_document').LabelText='Untitled at (0, 0)') and
+    (Length(S.Control('surface_undo').Collection.Entries)=1),'Owner undo did not change both document and history');
+  Dispatch('surface_undo','undoList',S.Control('surface_undo').Callbacks.OnAction,',"phase":"commit","action":"apply_current","count":1,"item_id":"surface_create","undo_ids":["surface_create"]');
+  Require(not FStudio.State.Present and (FStudio.Count=0) and (S.Control('surface_document').LabelText='Blank document') and
+    (Length(S.Control('surface_undo').Collection.Entries)=0),'Owner primary undo did not restore blank document');
 end;
 
 procedure TGallery.VerifyIconSample;
@@ -653,7 +743,7 @@ begin
       CheckRune('exercise owner callback',rune_bridge_emit_test_event(FHost,'Tools','ribbon_action',PAnsiChar(Bad)));
       Require((FError='') and (FActions=BeforeCount+1) and not FRibbon.ReadControl(K+'_apply').Enabled,
         'Owner lock action failed: '+FError); Inc(H);
-    end else if FSamples[I].Key='icons' then VerifyIconSample else begin
+    end else if FSamples[I].Key='icons' then VerifyIconSample else if FSamples[I].Key='surfaces' then VerifyStudio else begin
       for J:=0 to High(S.Controls) do begin
         C:=S.Controls[J]; if (C.Kind<>'button') and (C.Kind<>'toggleButton') then Continue;
         BeforeCount:=FActions;

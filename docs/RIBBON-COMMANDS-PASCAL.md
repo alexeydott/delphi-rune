@@ -63,6 +63,20 @@ the wire metadata when supplied. Missing event fields are not inferred from capt
 
 With `defaultCommand="true"` the primary part invokes the current choice (`OnAction`, `SurfaceAction=rsaApplyCurrent`, `repCommit`) while its arrow opens the list. Repeating the primary action is meaningful even if the selection has not changed. Undo requests the newest eligible prefix of one; it does not consume it. A missing current selection does not invent a default. In an owner patch select `rcfDefaultCommand` and set `Data.DefaultCommand`.
 
+### Run the supplied Studio example
+
+Open **Studio surfaces** in `RuneRibbonGallery` (or use `--sample surfaces`).
+It is a local example with [authored XML](../delphi/demo/ribbon-sample-surfaces.xml)
+and an [independent Pascal document journal](../delphi/demo/RuneDemoSurfaceDocument.pas).
+The document starts as “Cover proof” at (24, 12). Undoing Move and Rename in
+one request restores “Untitled” at the origin and leaves one real undo operation,
+Create. Delphi first validates the exact newest-first prefix against its own
+before-states, proposes a result, patches the Ribbon rows and document label with
+the event version, then publishes the new document state. Selecting Picture Tools
+reveals and activates its actual tab. “Use studio ink #8E3B63” demonstrates
+an explicit owner choice for Other, not a system dialog. The sample never opens
+recent files; arbitrary `--xml` inputs do not receive the Studio bindings.
+
 ### A guarded, atomic update
 
 For an event handler, pass the **event's version**, not a newly read version that

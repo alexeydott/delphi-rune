@@ -99,6 +99,7 @@ begin
     and (Length(S.Qat.Items)=2) and (S.Qat.PlacementIndex('pinCopy')=1) and not S.Qat.Items[1].Pinned,'QAT read');
   Check((Length(S.Commands)=1) and (S.Commands[0]='sharedSave') and S.TryControl('sharedSave',C) and (C.Callbacks.OnAction='SaveDocument')
     and not S.TryControl('quick',C),'standalone target and toolbar placement are distinct');
+  Check((C.Id='') and (C.SelectedIndex=-1) and (C.SelectedItemId=''),'TryControl miss retained phantom selection');
   Check(S.Backstage.Present and not S.Backstage.Open and (S.Backstage.ActivePage='info') and
     (Length(S.Backstage.Pages)=2) and (S.Backstage.Pages[1]='recent'),'Backstage read');
   C:=S.Control('recent');Check(C.Recent and C.HasCollection and (C.RecentWidth=240) and (C.RecentLabel='Recent documents') and

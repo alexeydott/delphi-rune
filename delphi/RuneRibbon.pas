@@ -540,7 +540,7 @@ var I: Integer;
 begin
   for I:=0 to High(Controls) do
     if Controls[I].Id=Id then begin Value:=Controls[I]; Exit(True) end;
-  Value:=Default(TRuneRibbonControl); Result:=False;
+  Value:=Default(TRuneRibbonControl); Value.SelectedIndex:=-1; Result:=False;
 end;
 
 function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
