@@ -1,0 +1,33 @@
+<customUI>
+  <ribbon>
+    <commands><button id="sharedSave" label="Save document" onAction="SaveDocument"/></commands>
+    <qat id="quick" label="Quick Access" onAction="Customize" position="above">
+      <item id="pinSave" ref="sharedSave"/>
+      <item id="pinCopy" ref="copy" pinned="false"/>
+    </qat>
+    <tabs>
+      <tab id="home" label="Home" keytip="H"><group id="tools" label="Tools">
+        <colorPalette id="ink" label="Ink" keytip="C" onAction="SetInk" onPreview="PreviewInk"
+          columns="2" itemWidth="32" itemHeight="24" menuResize="both" defaultCommand="true"
+          automaticLabel="Automatic" automaticColor="#000000" automaticTooltip="Use default"
+          noneLabel="No color" noneTooltip="Explicit pass-through" otherLabel="Other color" otherTooltip="Ask the owner" selectedId="red">
+          <itemGroup id="basic" label="Theme"><item id="red" label="Red" color="#e00000"/><item id="blue" label="Blue" color="#0044EE"/></itemGroup>
+        </colorPalette>
+        <gallery id="look" label="Style" keytip="G" onAction="ChooseStyle" onPreview="PreviewStyle" selectedId="facet">
+          <itemGroup id="presets" label="Styles"><item id="facet" label="Same" tag="first"/><item id="flat" label="Same" resourceRef="164"/></itemGroup>
+        </gallery>
+        <undoList id="undo" label="Undo" keytip="U" defaultCommand="true" onAction="UndoDocument" onPreview="PreviewUndo">
+          <item id="newest" label="Resize"/><item id="older" label="Rename"/><item id="oldest" label="Create"/>
+        </undoList>
+        <button id="copy" label="Copy" onAction="Copy"/>
+      </group></tab>
+      <contextGroup id="ctx" label="Picture" visible="false" accent="#7865ab"><tab id="format" label="Format"><group id="fmt" label="Format"><button id="crop" label="Crop" onAction="Crop"/></group></tab></contextGroup>
+    </tabs>
+    <backstage id="file" label="File" open="false" onAction="FileView">
+      <page id="info" label="Info"><button id="props" label="Properties" onAction="Details"/></page>
+      <page id="recent" label="Recent" recent="true" recentWidth="240" recentLabel="Recent documents" onAction="Recent">
+        <item id="last" label="Read me" tag="do-not-open"/>
+      </page>
+    </backstage>
+  </ribbon>
+</customUI>

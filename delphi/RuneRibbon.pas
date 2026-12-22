@@ -50,18 +50,27 @@ type
     OnChange, GetText: string;
   end;
   /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
-  TRuneRibbonIconKind = (rikNone, rikFont, rikSvg);
-  /// <summary>An exact font glyph/ligature or self-contained SVG text. No filenames or URLs are resolved through the markup.</summary>
+  TRuneRibbonIconKind = (rikNone, rikFont, rikSvg, rikPng);
+  /// <summary>An exact font glyph/ligature, self-contained SVG text, or private PNG bytes. No filenames or URLs are resolved through the markup.</summary>
   TRuneRibbonIcon = record
     Kind: TRuneRibbonIconKind;
     FontFamily, GlyphText, SvgText: string;
+    /// <summary>A private, encoded PNG file, not a filename. It is copied when crossing the ABI.</summary>
+    PngBytes: TBytes;
     /// <summary>Describe a glyph or ligature from an explicitly registered private or installed family. The renderer does not substitute a fallback face.</summary>
     class function Font(const Family, Glyph: string): TRuneRibbonIcon; static;
     /// <summary>Describe an inline, self-contained vector icon validated by the native SVG reader.</summary>
-    class function Svg(const Markup: string): TRuneRibbonIcon; static;
+    class function Svg(const Markup: string): TRuneRibbonIcon; overload; static;
+    /// <summary>Read a bounded UTF-8 SVG from the current stream position, including non-seekable streams. Never opens a resource reference.</summary>
+    class function Svg(Stream: TStream): TRuneRibbonIcon; overload; static;
+    /// <summary>Copy a caller-provided PNG byte sequence (64 KiB maximum). Native validation checks the actual image before accepting the model.</summary>
+    class function Png(const Bytes: TBytes): TRuneRibbonIcon; overload; static;
+    /// <summary>Read at most 64 KiB of private PNG bytes from the current stream position; neither seeks nor takes ownership.</summary>
+    class function Png(Stream: TStream): TRuneRibbonIcon; overload; static;
   end;
   /// <summary>Ribbon layout size of a button, toggle, menu or split button. Normal is the default.</summary>
   TRuneRibbonSize = (rrsNormal, rrsSmall, rrsLarge);
+{$I RuneRibbon.SurfaceTypes.inc}
   /// <summary>Copy of one ribbon control and its static metadata and current resolved state.</summary>
   TRuneRibbonControl = record
     Id, Parent, Kind, LabelText, Tag, Keytip, ImageMso, Size: string;
@@ -92,6 +101,17 @@ type
     Items: TRuneRibbonItems;
     Children: TRuneRibbonIds;
     Callbacks: TRuneRibbonCallbacks;
+    /// <summary>True only for a native collection (including an enabled recent-files page); an empty collection is not the same as an absent one.</summary>
+    HasCollection: Boolean;
+    /// <summary>Whether this page owns a recent-entry list and its authored width (DIP) and optional caption.</summary>
+    Recent: Boolean;
+    RecentWidth: Integer;
+    RecentLabel: string;
+    Collection: TRuneRibbonCollection;
+    /// <summary>Optional contextual group accent; its presence does not imply the group is visible or active.</summary>
+    Accent: TRuneRibbonOptionalColor;
+    /// <summary>Inspect the structural or collection kind without testing translated labels.</summary>
+    function SurfaceKind: TRuneRibbonSurfaceKind;
     /// <summary>Read the native size as a typed value; an omitted size defaults to normal.</summary>
     function ButtonSize: TRuneRibbonSize;
     /// <summary>Return the exact typed editor specialization without interpreting a caption or XML spelling.</summary>
@@ -109,16 +129,48 @@ type
     Controls: TRuneRibbonControls;
     /// <summary>A model-wide font list captured at import, not an operating-system install or a live polling API.</summary>
     FontFamilies: TRuneRibbonFontFamilies;
+    /// <summary>Declared toolbars and navigation state. Older libraries report both as absent, not a fabricated empty toolbar.</summary>
+    Qat: TRuneRibbonQat;
+    Backstage: TRuneRibbonBackstage;
+    /// <summary>Ordered context group IDs. Read each via Control; its actual tabs are its Children.</summary>
+    ContextGroups: TRuneRibbonIds;
+    /// <summary>Commands declared outside tabs, including targets referenced by the Quick Access Toolbar.</summary>
+    Commands: TRuneRibbonIds;
     /// <summary>Capture both counters for a later UpdateAt. Do not mix tokens between Ribbon controllers.</summary>
     function Version: TRuneRibbonVersion;
+    /// <summary>Find an exact case-sensitive control ID without raising. On a miss Value is cleared. Structural events may identify a surface rather than a command.</summary>
+    function TryControl(const Id: string; out Value: TRuneRibbonControl): Boolean;
     /// <summary>Find one exact, case-sensitive control ID, or raise ERuneRibbonError.</summary>
     function Control(const Id: string): TRuneRibbonControl;
   end;
-  /// <summary>Only a slider emits previews. A slider or editor commit denotes one accepted user change.</summary>
-  TRuneRibbonEventPhase = (repNone, repPreview, repCommit);
+  /// <summary>Transient preview/cancel, committed owner-visible change, an explicit request, or an ordinary legacy action.</summary>
+  TRuneRibbonEventPhase = (repNone, repPreview, repCommit, repCancel, repRequest);
   /// <summary>Copied user event. A preview contains a candidate value; the committed snapshot is unchanged.</summary>
   TRuneRibbonEvent = record
     EventKind, Id, Kind, Callback, Tag, ItemId: string;
+    /// <summary>SourceName preserves the raw protocol string; SourceId identifies a placement, not a second invocation.</summary>
+    Source: TRuneRibbonEventSource;
+    SourceName, SourceId, Action: string;
+    /// <summary>The known structural action; raw Action is always retained for future values.</summary>
+    SurfaceAction: TRuneRibbonSurfaceAction;
+
+    /// <summary>The recent entry's application tag; a QAT move's destination ID (empty means end). No action is implied.</summary>
+    ItemTag, BeforeId: string;
+    /// <summary>QAT navigation state only when supplied in this event (including Pinned=False).</summary>
+    HasPinned, Pinned, HasQatPosition: Boolean;
+    QatPosition: TRuneRibbonQatPosition;
+    /// <summary>Candidate or committed color and Automatic, as supplied by the actual event. Black and false are both valid values.</summary>
+    Color: TRuneRibbonOptionalColor;
+    HasAutomatic, Automatic: Boolean;
+    /// <summary>Explicit No Color candidate/selection. It neither implies white nor overlaps Automatic.</summary>
+    HasNoColor, NoColor: Boolean;
+    /// <summary>Exact newest-first undo prefix. Count is supplied by the event, never inferred from an application history.</summary>
+    UndoIds: TRuneRibbonIds;
+    HasCount: Boolean;
+    Count: Integer;
+    /// <summary>Backstage navigation information; HasOpen disambiguates a close from an unrelated command.</summary>
+    HasOpen, Open: Boolean;
+    ActivePage: string;
     /// <summary>Original XML callbacks as reported by a numeric event; Callback is the actual route for this occurrence.</summary>
     DeclaredAction, DeclaredPreview: string;
     /// <summary>Original onChange name, when supplied. Callback is the actual dispatch route.</summary>
@@ -140,13 +192,16 @@ type
     HasPressed, Pressed: Boolean;
     /// <summary>Zero-based selected index, or -1 when the action has no list selection.</summary>
     SelectedIndex: Integer;
+    /// <summary>Identify a compound or structural event without relying on the translated caption.</summary>
+    function SurfaceKind: TRuneRibbonSurfaceKind;
     /// <summary>Version delivered with this event; use it for an optional guarded reentrant UpdateAt.</summary>
     function Version: TRuneRibbonVersion;
   end;
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible,
     rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue,
-    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable);
+    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable,
+    rrCollection, rrAccent);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
   /// <summary>Delta for a control. Empty SelectedId clears selection. Supply rrIcon or rrImage, never both. Clearing either removes any active icon.</summary>
@@ -167,6 +222,32 @@ type
     Size: TRuneRibbonSize;
     Visible, Enabled, Pressed: Boolean;
     Items: TRuneRibbonItems;
+    /// <summary>Control-local collection changes, submitted only when rrCollection is selected.</summary>
+    Collection: TRuneRibbonCollectionDelta;
+    /// <summary>Contextual tab accent. Select rrAccent and None to clear it if the model allows it.</summary>
+    Accent: TRuneRibbonOptionalColor;
+  end;
+  /// <summary>One control delta inside a version-checked owner transaction.</summary>
+  TRuneRibbonControlUpdate = record
+    Id: string;
+    Delta: TRuneRibbonDelta;
+  end;
+  /// <summary>Ordered control changes in one native patch, not a loop of intermediate revisions.</summary>
+  TRuneRibbonControlUpdates = array of TRuneRibbonControlUpdate;
+  /// <summary>Root-level changes explicitly supplied in a transaction; zero, false and empty lists do not mean omission.</summary>
+  TRuneRibbonModelField = (rmfControls, rmfActiveTab, rmfQatItems, rmfQatPosition, rmfBackstageOpen, rmfBackstagePage, rmfQatVisible);
+  /// <summary>The explicit set of transaction fields.</summary>
+  TRuneRibbonModelFields = set of TRuneRibbonModelField;
+  /// <summary>Document-wide transaction, optionally mixing controls with a context/tab, QAT customization and Backstage navigation.</summary>
+  TRuneRibbonModelDelta = record
+    Fields: TRuneRibbonModelFields;
+    Controls: TRuneRibbonControlUpdates;
+    ActiveTab, BackstagePage: string;
+    QatItems: TRuneRibbonQatItems;
+    QatPosition: TRuneRibbonQatPosition;
+    /// <summary>Set rmfQatVisible to hide/show the toolbar without replacing its placements.</summary>
+    QatVisible: Boolean;
+    BackstageOpen: Boolean;
   end;
   /// <summary>The application handles the action after Rune commits it; reentrant reads and patches are permitted.</summary>
   TRuneRibbonAction = procedure(const Event: TRuneRibbonEvent) of object;
@@ -183,7 +264,7 @@ type
     FName: string;
     FNameUtf8: UTF8String;
     FRefreshing: Boolean;
-    FOnAction, FOnPreview, FOnChange: TRuneRibbonAction;
+    FOnAction, FOnPreview, FOnChange, FOnNavigation: TRuneRibbonAction;
     FOnResolve: TRuneRibbonProvider;
     procedure ApplyOne(const Id: string; const Delta: TRuneRibbonDelta);
     procedure ImportBytes(const Xml: UTF8String);
@@ -219,6 +300,10 @@ type
     procedure SetSvgIcon(const Id, Markup: string); overload;
     /// <summary>Read up to 64 KiB of inline SVG from the current position of a borrowed UTF-8 stream, optionally with a BOM. Does not rewind, close, or own the stream.</summary>
     procedure SetSvgIcon(const Id: string; Stream: TStream); overload;
+    /// <summary>Set a private, bounded encoded PNG. Bytes are copied; no path is opened.</summary>
+    procedure SetPngIcon(const Id: string; const Bytes: TBytes); overload;
+    /// <summary>Read a PNG from the current stream position without requiring seek or transferring ownership.</summary>
+    procedure SetPngIcon(const Id: string; Stream: TStream); overload;
     /// <summary>Remove any custom or built-in icon without changing the label, size or command identity.</summary>
     procedure ClearIcon(const Id: string);
     /// <summary>Set the size for an existing button, toggle, menu or split button without replacing its callbacks or state.</summary>
@@ -257,6 +342,34 @@ type
     procedure Update(const Id: string; const Delta: TRuneRibbonDelta);
     /// <summary>Submit an atomic typed update only if both version counters still match. A stale token raises ERuneRibbonStaleError with no mutation or echo.</summary>
     procedure UpdateAt(const Id: string; const Delta: TRuneRibbonDelta; const Expected: TRuneRibbonVersion);
+    /// <summary>Submit all selected model and control changes together; no native user event is synthesized.</summary>
+    procedure ApplyModel(const Delta: TRuneRibbonModelDelta);
+    /// <summary>Commit all changes if both counters still match; a stale token raises ERuneRibbonStaleError with no partial changes.</summary>
+    procedure ApplyModelAt(const Delta: TRuneRibbonModelDelta; const Expected: TRuneRibbonVersion);
+    /// <summary>Update a color palette, gallery, undo list or recent list in one transaction without executing commands.</summary>
+    procedure UpdateCollection(const Id: string; const Delta: TRuneRibbonCollectionDelta);
+    /// <summary>Select a collection entry by stable ID, or clear with an empty string. No command is executed.</summary>
+    procedure SelectCollectionEntry(const Id, EntryId: string);
+    /// <summary>Set or clear a palette's explicit RGB selection. The native model validates availability and kind.</summary>
+    procedure SetPaletteColor(const Id: string; const Value: TRuneRibbonOptionalColor);
+    /// <summary>Select the authored automatic color choice, or clear the automatic binding.</summary>
+    procedure SetPaletteAutomatic(const Id: string; Automatic: Boolean);
+    /// <summary>Select the authored No Color option (not white); False clears only an existing No Color selection.</summary>
+    procedure SetNoColor(const Id: string; NoColor: Boolean);
+    /// <summary>Replace a complete QAT placement order and its position atomically; IDs reference the real commands.</summary>
+    procedure SetQuickAccess(const Items: TRuneRibbonQatItems; Position: TRuneRibbonQatPosition);
+    /// <summary>Change one known placement's pinned state, preserving all other placements with a version fence.</summary>
+    procedure SetQuickAccessPinned(const PlacementId: string; Pinned: Boolean);
+    /// <summary>Move an existing placement to a zero-based final position in the full ordered QAT (including unpinned rows).</summary>
+    procedure MoveQuickAccess(const PlacementId: string; NewIndex: Integer);
+    /// <summary>Open or close Backstage without selecting a different page or opening external files.</summary>
+    procedure SetBackstageOpen(Open: Boolean);
+    /// <summary>Choose a real Backstage page and its open state in a single owner transaction.</summary>
+    procedure NavigateBackstage(const PageId: string; Open: Boolean = True);
+    /// <summary>Show/hide a contextual tab group and optionally select one tab in the very same revision.</summary>
+    procedure SetContextVisible(const GroupId: string; Visible: Boolean; const SelectTab: string = '');
+    /// <summary>Change the accent of a contextual group, not the colors of individual commands.</summary>
+    procedure SetContextAccent(const GroupId: string; const Accent: TRuneRibbonOptionalColor);
     /// <summary>Collect symbolic XML getter results from OnResolve on the calling thread, and submit one version-checked patch. Failure leaves the patch unapplied.</summary>
     procedure Refresh;
     /// <summary>Route actions/tabs to OnAction, transient slider values to OnPreview, and one accepted slider/editor change to OnChange. Editor drafts, IME composition and cancellation are not owner events.
@@ -268,6 +381,8 @@ type
     property OnPreview: TRuneRibbonAction read FOnPreview write FOnPreview;
     /// <summary>Accepted editor or slider commit, never a draft. ReadState already contains the new value.</summary>
     property OnChange: TRuneRibbonAction read FOnChange write FOnChange;
+    /// <summary>Backstage navigation and QAT customization by the user. Programmatic navigation never echoes.</summary>
+    property OnNavigation: TRuneRibbonAction read FOnNavigation write FOnNavigation;
     /// <summary>Optional synchronous resolver for XML-declared getters, used only by an explicit Refresh. Its instance must outlive the current refresh; registration changes take effect on the next call.</summary>
     property OnResolve: TRuneRibbonProvider read FOnResolve write FOnResolve;
   end;
@@ -301,7 +416,7 @@ procedure TRibbonBuilder.Append(const S: UnicodeString);
 var Needed, Cap: Integer;
 begin
   if Length(S)=0 then Exit;
-  if Length(S) > MaxInt-Used then raise ERangeError.Create('Ribbon JSON too long');
+  if Length(S)>MaxXml-Used then raise ERuneRibbonError.CreateStatus('build ribbon JSON',RUNE_BAD_RANGE,'Patch exceeds 1 MiB');
   Needed := Used+Length(S); Cap:=Length(Buffer);
   if Needed>Cap then begin
     if Cap<32 then Cap:=32;
@@ -407,6 +522,7 @@ end;
 
 function TRuneRibbonControl.SelectedItemId: string;
 begin
+  if HasCollection then Exit(Collection.SelectedId);
   if SelectedIndex=-1 then Exit('');
   if (SelectedIndex<0) or (SelectedIndex>=Length(Items)) then
     raise ERuneProtocolError.Create('Invalid ribbon selected item index');
@@ -419,12 +535,17 @@ begin Result.Generation:=Generation; Result.Revision:=Revision end;
 function TRuneRibbonEvent.Version: TRuneRibbonVersion;
 begin Result.Generation:=Generation; Result.Revision:=Revision end;
 
-function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
+function TRuneRibbonSnapshot.TryControl(const Id: string; out Value: TRuneRibbonControl): Boolean;
 var I: Integer;
 begin
-  for I := 0 to High(Controls) do if Controls[I].Id = Id then Exit(Controls[I]);
-  Bad('ribbon control',Id,RUNE_BAD_TARGET);
-  Result := Default(TRuneRibbonControl);
+  for I:=0 to High(Controls) do
+    if Controls[I].Id=Id then begin Value:=Controls[I]; Exit(True) end;
+  Value:=Default(TRuneRibbonControl); Result:=False;
+end;
+
+function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
+begin
+  if not TryControl(Id,Result) then Bad('ribbon control',Id,RUNE_BAD_TARGET);
 end;
 
 constructor TRuneRibbon.Create(AHost: PRuneHost; const NodeName: string);
@@ -627,6 +748,9 @@ begin
   for I := 0 to High(Result) do Result[I] := StrNode(TJSONArray(A).Items[I],Key,False);
 end;
 
+function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string; forward;
+{$I RuneRibbon.SurfaceWire.inc}
+
 function DecodeFontSource(const S:string; Optional:Boolean):TRuneRibbonFontSource;
 begin
   if S='private' then Exit(rfsPrivate);
@@ -700,7 +824,7 @@ begin
 end;
 
 function DecodeControl(N: TNode): TRuneRibbonControl;
-var A, Item: TNode; I: Integer; IconKind:string; Editor:TRuneRibbonEditorKind;
+var A, Item: TNode; I: Integer; Editor:TRuneRibbonEditorKind;
 begin
   Result:=Default(TRuneRibbonControl);
   Result.Id := Str(N,'id'); Result.Parent := Str(N,'parent',True);
@@ -741,14 +865,12 @@ begin
   if (Result.Kind='hyperlink') and (Result.Href='') then InvalidJson('href');
   Result.Tag := Str(N,'tag',True); Result.Keytip := Str(N,'keytip',True);
   Result.ImageMso := Str(N,'image_mso',True); Result.Size := Str(N,'size',True);
-  Result.Icon:=Default(TRuneRibbonIcon); A:=Field(N,'icon');
-  if not IsNull(A) then begin
-    IconKind:=Str(A,'kind');
-    if IconKind='font' then Result.Icon:=TRuneRibbonIcon.Font(Str(A,'family'),Str(A,'glyph'))
-    else if IconKind='svg' then Result.Icon:=TRuneRibbonIcon.Svg(Str(A,'svg'))
-    else InvalidJson('icon.kind');
-    if Result.ImageMso<>'' then InvalidJson('icon and image_mso');
-  end;
+  Result.Icon:=SurfaceIcon(Field(N,'icon'));
+  if (Result.Icon.Kind<>rikNone) and (Result.ImageMso<>'') then InvalidJson('icon and image_mso');
+  Result.HasCollection:=not IsNull(Field(N,'collection'));
+  Result.Collection:=SurfaceCollection(Field(N,'collection')); Result.Accent:=SurfaceOptColor(N,'accent');
+  Result.Recent:=OptionalFlag(N,'recent'); Result.RecentWidth:=SurfaceInt(N,'recent_width');
+  Result.RecentLabel:=Str(N,'recent_label',True);
   Result.Visible := Bool(N,'visible'); Result.Enabled := Bool(N,'enabled');
   Result.Pressed := Bool(N,'pressed'); Result.SelectedIndex := OptIndex(N,'selected_index');
   Result.Children := Ids(N,'children');
@@ -784,7 +906,7 @@ begin
   Root := Parse(S);
   try
     Result.Generation := Number(Root,'generation'); Result.Revision := Number(Root,'revision');
-    Result.FontFamilies:=DecodeFontCatalog(Root);
+    Result.FontFamilies:=DecodeFontCatalog(Root); SurfaceRoots(Root,Result);
     Result.ActiveTab := Str(Root,'active_tab',True); Result.Tabs := Ids(Root,'tabs');
     Controls := Field(Root,'controls'); if not (Controls is TJSONObject) then InvalidJson('controls');
     Obj := TJSONObject(Controls); SetLength(Result.Controls,Obj.Count);
@@ -809,6 +931,7 @@ procedure TRuneRibbon.ApplyJson(const Patch: string);
 var U: UTF8String;
 begin
   U := Encoded(Patch);
+  if (Length(U)=0) or (Length(U)>MaxXml) then Bad('patch ribbon','Expected 1..1048576 UTF-8 bytes',RUNE_BAD_RANGE);
   Checked('patch ribbon',rune_bridge_ribbon_patch_v1(FHost,PAnsiChar(FNameUtf8),PAnsiChar(U)));
 end;
 
@@ -831,14 +954,9 @@ begin
     if rrKeytip in D.Fields then Add('keytip',Quoted(D.Keytip));
     if (rrImage in D.Fields) and (rrIcon in D.Fields) then
       Bad('ribbon icon','Specify rrImage or rrIcon, not both');
-    if rrIcon in D.Fields then begin
-      case D.Icon.Kind of
-        rikNone: Add('icon','null');
-        rikFont: Add('icon','{"kind":"font","family":'+Quoted(D.Icon.FontFamily)+',"glyph":'+Quoted(D.Icon.GlyphText)+'}');
-        rikSvg: Add('icon','{"kind":"svg","svg":'+Quoted(D.Icon.SvgText)+'}');
-        else Bad('ribbon icon','Unknown custom source')
-      end;
-    end;
+    if rrIcon in D.Fields then Add('icon',SurfaceIconJson(D.Icon));
+    if rrCollection in D.Fields then Add('collection',SurfaceCollectionJson(D.Collection));
+    if rrAccent in D.Fields then Add('accent',SurfaceColorJson(D.Accent));
     if rrSize in D.Fields then case D.Size of
       rrsSmall: Add('size','"small"');
       rrsNormal: Add('size','"normal"');
@@ -921,15 +1039,16 @@ var D:TRuneRibbonDelta;
 begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Markup); ApplyOne(Id,D) end;
 
 procedure TRuneRibbon.SetSvgIcon(const Id: string; Stream:TStream);
-var U:UTF8String; S:string;
-begin
-  U:=ReadBounded(Stream,'read ribbon SVG',MaxSvg);
-  if (Length(U)>=3) and (Byte(U[1])=$EF) and (Byte(U[2])=$BB) and (Byte(U[3])=$BF) then Delete(U,1,3);
-  {$IFDEF FPC}S:=UTF8Decode(U);{$ELSE}S:=UTF8ToString(U);{$ENDIF}
-  // A lossy RTL decoder must never silently replace invalid input in the artwork.
-  if UTF8Encode(S)<>U then Bad('read ribbon SVG','Invalid UTF-8',RUNE_BAD_UTF8);
-  SetSvgIcon(Id,S);
-end;
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Stream); ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetPngIcon(const Id:string;const Bytes:TBytes);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Bytes);ApplyOne(Id,D) end;
+
+procedure TRuneRibbon.SetPngIcon(const Id:string;Stream:TStream);
+var D:TRuneRibbonDelta;
+begin D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Stream);ApplyOne(Id,D) end;
 
 procedure TRuneRibbon.ClearIcon(const Id: string);
 var D:TRuneRibbonDelta;
@@ -1049,6 +1168,7 @@ begin
   if (EventKind='ribbon_action') or (EventKind='ribbon_select_tab') then Route:=FOnAction
   else if EventKind='ribbon_preview' then Route:=FOnPreview
   else if EventKind='ribbon_change' then Route:=FOnChange
+  else if EventKind='ribbon_navigation' then Route:=FOnNavigation
   else Exit;
   Result:=True;
   if not Assigned(Route) then Exit;
@@ -1064,10 +1184,41 @@ begin
     E.DeclaredAction:=Str(N,'on_action',True); E.DeclaredPreview:=Str(N,'on_preview',True);
     E.Href:=Str(N,'href',True); E.HasValue:=SignedNumber(N,'value',E.Value);
     E.SelectedIndex:=OptIndex(N,'selected_index');
+    E.SourceName:=Str(N,'source',True);
+    if E.SourceName='control' then E.Source:=rsoControl else if E.SourceName='qat' then E.Source:=rsoQuickAccess
+    else if E.SourceName='backstage' then E.Source:=rsoBackstage else if E.SourceName<>'' then E.Source:=rsoOther;
+    E.SourceId:=Str(N,'source_id',True); E.Action:=Str(N,'action',True);
+    if E.Action='other_color' then E.SurfaceAction:=rsaOtherColor else if E.Action='pin' then E.SurfaceAction:=rsaPin
+    else if E.Action='move' then E.SurfaceAction:=rsaMove else if E.Action='position' then E.SurfaceAction:=rsaPosition
+    else if E.Action='open' then E.SurfaceAction:=rsaOpen else if E.Action='page' then E.SurfaceAction:=rsaPage
+    else if E.Action='no_color' then E.SurfaceAction:=rsaNoColor else if E.Action='apply_current' then E.SurfaceAction:=rsaApplyCurrent else if E.Action<>'' then E.SurfaceAction:=rsaUnknown;
+    E.ItemTag:=Str(N,'item_tag',True); E.BeforeId:=Str(N,'before_id',True);
+    E.Color:=SurfaceOptColor(N,'color'); E.HasAutomatic:=not IsNull(Field(N,'automatic'));
+    if E.HasAutomatic then E.Automatic:=Bool(N,'automatic');
+    E.HasNoColor:=not IsNull(Field(N,'no_color'));if E.HasNoColor then E.NoColor:=Bool(N,'no_color');
+    if E.NoColor and (E.Automatic or E.Color.HasValue or (E.ItemId<>'')) then InvalidJson('conflicting no_color selection');
+    E.HasPinned:=not IsNull(Field(N,'pinned')); if E.HasPinned then E.Pinned:=Bool(N,'pinned');
+    E.HasQatPosition:=not IsNull(Field(N,'position')); if E.HasQatPosition then begin
+      RawPhase:=Str(N,'position');if RawPhase='above' then E.QatPosition:=rqpAbove
+      else if RawPhase='below' then E.QatPosition:=rqpBelow else InvalidJson('QAT position');
+    end;
+    E.HasOpen:=not IsNull(Field(N,'open')); if E.HasOpen then E.Open:=Bool(N,'open');
+    E.ActivePage:=Str(N,'active_page',True); E.HasCount:=SignedNumber(N,'count',E.Count);
+    if not IsNull(Field(N,'undo_ids')) then E.UndoIds:=Ids(N,'undo_ids');
+    if E.HasCount and ((E.Count<0) or (E.Count<>Length(E.UndoIds))) then InvalidJson('undo prefix count');
     RawPhase:=Str(N,'phase',True);
     if EventKind='ribbon_preview' then begin
-      if (E.Kind<>'slider') or not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview');
-      E.Phase:=repPreview;
+      if E.Kind='slider' then begin
+        if not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview'); E.Phase:=repPreview;
+      end else if SurfaceKindOf(E.Kind) in [rskGallery,rskColorPalette,rskUndoList] then begin
+        if RawPhase='preview' then E.Phase:=repPreview
+        else if RawPhase='cancel' then begin
+          if (E.ItemId<>'') or E.Color.HasValue or (Length(E.UndoIds)<>0) then InvalidJson('cancelled preview');
+          E.Phase:=repCancel
+        end else InvalidJson('collection preview phase');
+        if (E.Kind='undoList') and (E.Phase=repPreview) and
+           (not E.HasCount or (E.Count=0)) then InvalidJson('undo preview prefix');
+      end else InvalidJson('preview control');
     end else if EventKind='ribbon_change' then begin
       if RawPhase<>'commit' then InvalidJson('commit phase');
       if (E.Kind='slider') or (E.Kind='spinBox') then begin
@@ -1078,11 +1229,25 @@ begin
         if E.Kind='comboBox' then begin
           if (E.SelectedIndex>=0)<>(E.ItemId<>'') then InvalidJson('combo item identity');
         end else if (E.ItemId<>'') or (E.SelectedIndex>=0) then InvalidJson('unexpected editor selection');
-      end else InvalidJson('commit control');
+      end else if E.Kind='gallery' then begin if E.ItemId='' then InvalidJson('gallery selection') end
+      else if E.Kind='colorPalette' then begin if not E.HasAutomatic then InvalidJson('palette selection') end
+      else InvalidJson('commit control');
       E.Phase:=repCommit;
+    end else if EventKind='ribbon_navigation' then begin
+      if (RawPhase<>'commit') or not (E.Source in [rsoQuickAccess,rsoBackstage]) then InvalidJson('navigation');
+      E.Phase:=repCommit;
+    end else if (EventKind='ribbon_action') and (RawPhase='request') and (E.Action='other_color') and (E.Kind='colorPalette') then
+      E.Phase:=repRequest
+    else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.SurfaceAction=rsaApplyCurrent) and
+      (E.SurfaceKind in [rskColorPalette,rskGallery]) then E.Phase:=repCommit
+    else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Kind='undoList') then begin
+      if not E.HasCount or (E.Count=0) then InvalidJson('undo prefix');
+      if E.UndoIds[E.Count-1]<>E.ItemId then InvalidJson('undo terminal entry'); E.Phase:=repCommit;
+    end else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Source=rsoBackstage) and (E.Kind='page') then begin
+      if E.ItemId='' then InvalidJson('recent item');E.Phase:=repCommit;
     end else if RawPhase<>'' then InvalidJson('phase');
     if (E.Kind='hyperlink') and (E.Href='') then InvalidJson('href');
-    E.HasPressed:=not IsNull(Field(N,'pressed')); E.Pressed:=E.HasPressed and Bool(N,'pressed');
+    E.HasPressed:=not IsNull(Field(N,'pressed')); if E.HasPressed then E.Pressed:=Bool(N,'pressed');
   finally N.Free end;
   Route(E);
 end;

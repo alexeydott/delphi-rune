@@ -260,7 +260,7 @@ begin
   FHost:=rune_host_create(@Callback,Self); Require(FHost<>nil,'Unable to create Rune host');
   CheckRune('gallery tree',rune_bridge_load_tree(FHost,PAnsiChar(U)));
   SyncDemoThemeButtons(FHost);
-  FRibbon:=TRuneRibbon.Create(FHost,'Tools'); FRibbon.OnAction:=Action; FRibbon.OnPreview:=Action; FRibbon.OnChange:=Action; UpdatePicker;
+  FRibbon:=TRuneRibbon.Create(FHost,'Tools'); FRibbon.OnAction:=Action; FRibbon.OnPreview:=Action; FRibbon.OnChange:=Action; FRibbon.OnNavigation:=Action; UpdatePicker;
 end;
 destructor TGallery.Destroy;
 begin
@@ -391,6 +391,20 @@ function JsonFontSource(Source:TRuneRibbonFontSource):string;
 begin case Source of rfsPrivate:Result:='"private"'; rfsSystem:Result:='"system"'; else Result:='null' end end;
 function JsonIntOrNull(Present:Boolean; Value:Integer):string;
 begin if Present then Result:=Number(Value) else Result:='null' end;
+function JsonBoolOrNull(Present,Value:Boolean):string;
+begin if Present then Result:=Flag(Value) else Result:='null' end;
+function JsonColor(const C:TRuneRibbonOptionalColor):string;
+begin if C.HasValue then Result:=Q(C.Color.Hex) else Result:='null' end;
+function JsonIds(const IDs:TRuneRibbonIds):string;
+var I:Integer;
+begin Result:='[';for I:=0 to High(IDs) do begin if I<>0 then Result:=Result+',';Result:=Result+Q(IDs[I]) end;Result:=Result+']' end;
+function JsonQatIds(const Qat:TRuneRibbonQat; OnlyPinned:Boolean):string;
+var I:Integer;First:Boolean;
+begin Result:='[';First:=True;for I:=0 to High(Qat.Items) do begin
+  if OnlyPinned and not Qat.Items[I].Pinned then Continue;if not First then Result:=Result+',';
+  First:=False;Result:=Result+Q(Qat.Items[I].Id) end;Result:=Result+']' end;
+function JsonPosition(Present:Boolean;P:TRuneRibbonQatPosition):string;
+begin if not Present then Exit('null');if P=rqpAbove then Result:='"above"' else Result:='"below"' end;
 procedure TGallery.TraceLine(const S:string);
 var U:UTF8String;
 begin
@@ -401,8 +415,8 @@ procedure TGallery.TraceEvent(const E:TRuneRibbonEvent; const S:TRuneRibbonSnaps
 var C:TRuneRibbonControl; Phase:string;
 begin
   if FTrace=nil then Exit;
-  C:=S.Control(E.Id);
-  case E.Phase of repPreview:Phase:='preview'; repCommit:Phase:='commit'; else Phase:='' end;
+  if not S.TryControl(E.Id,C) then C.SelectedIndex:=-1;
+  case E.Phase of repPreview:Phase:='preview';repCommit:Phase:='commit';repRequest:Phase:='request';repCancel:Phase:='cancel';else Phase:='' end;
   TraceLine('RibbonEvent: {"event":'+Q(E.EventKind)+',"id":'+Q(E.Id)+',"kind":'+Q(E.Kind)+
     ',"value":'+JsonIntOrNull(E.HasValue,E.Value)+',"phase":'+JsonTextOrNull(Phase)+
     ',"href":'+JsonTextOrNull(E.Href)+',"generation":'+string(UIntToStr(E.Generation))+
@@ -413,6 +427,16 @@ begin
     ',"snapshot_text":'+JsonPresentText(C.HasText,C.Text)+',"snapshot_selected_id":'+JsonTextOrNull(C.SelectedItemId)+
     ',"snapshot_selected_index":'+JsonIntOrNull(C.SelectedIndex>=0,C.SelectedIndex)+
     ',"snapshot_value":'+JsonIntOrNull(C.HasValue,C.Value)+
+    ',"source":'+JsonTextOrNull(E.SourceName)+',"source_id":'+JsonTextOrNull(E.SourceId)+',"action":'+JsonTextOrNull(E.Action)+
+    ',"color":'+JsonColor(E.Color)+',"automatic":'+JsonBoolOrNull(E.HasAutomatic,E.Automatic)+
+    ',"no_color":'+JsonBoolOrNull(E.HasNoColor,E.NoColor)+',"snapshot_no_color":'+JsonBoolOrNull(C.HasCollection,C.Collection.NoColor)+
+    ',"undo_ids":'+JsonIds(E.UndoIds)+',"count":'+JsonIntOrNull(E.HasCount,E.Count)+',"item_tag":'+JsonTextOrNull(E.ItemTag)+
+    ',"pinned":'+JsonBoolOrNull(E.HasPinned,E.Pinned)+',"position":'+JsonPosition(E.HasQatPosition,E.QatPosition)+',"before_id":'+JsonTextOrNull(E.BeforeId)+
+    ',"open":'+JsonBoolOrNull(E.HasOpen,E.Open)+',"active_page":'+JsonTextOrNull(E.ActivePage)+
+    ',"snapshot_color":'+JsonColor(C.Collection.Color)+',"snapshot_automatic":'+JsonBoolOrNull(C.HasCollection,C.Collection.Automatic)+
+    ',"snapshot_qat_position":'+JsonPosition(S.Qat.Present,S.Qat.Position)+',"snapshot_qat_ids":'+JsonQatIds(S.Qat,False)+
+    ',"snapshot_qat_pinned":'+JsonQatIds(S.Qat,True)+',"snapshot_backstage_open":'+JsonBoolOrNull(S.Backstage.Present,S.Backstage.Open)+
+    ',"snapshot_backstage_page":'+JsonTextOrNull(S.Backstage.ActivePage)+',"snapshot_active_tab":'+JsonTextOrNull(S.ActiveTab)+
     ',"snapshot_revision":'+string(UIntToStr(S.Revision))+'}');
 end;
 procedure TGallery.ConfigureMirror(const SourceId,TargetId:string);
@@ -450,11 +474,16 @@ procedure TGallery.Action(const E:TRuneRibbonEvent);
 var S:TRuneRibbonSnapshot; L,K:string; C:TRuneRibbonControl; N:Integer; D:TRuneRibbonDelta;
 begin
   if (FCurrent<0) or (E.Generation<>FLoadedGeneration) then Exit;
-  if E.Phase=repPreview then begin
+  if E.Phase in [repPreview,repCancel] then begin
     // Do not write to the Ribbon, churn history, or reread a large document on every
     // mouse move. Only an explicitly requested diagnostic trace takes a snapshot.
     if FTrace<>nil then begin S:=FRibbon.ReadState; TraceEvent(E,S) end;
-    Put('Status','Preview '+Clean(E.Id,75)+': '+Number(E.Value)+' (not committed)'); Exit;
+    if E.Phase=repCancel then L:='Preview cancelled'
+    else if E.HasValue then L:='Preview '+Number(E.Value)
+    else if E.Kind='undoList' then L:='Undo preview: '+Number(E.Count)
+    else if E.Color.HasValue then L:='Color preview: '+E.Color.Color.Hex
+    else L:='Preview '+Clean(E.ItemId,75);
+    Put('Status',L+' | '+Clean(E.Id,75)+' (not committed)'); Exit;
   end;
   S:=FRibbon.ReadState;
   if E.Generation<>S.Generation then Exit; // late event from a previously loaded XML
@@ -475,6 +504,10 @@ begin
   if E.Callback<>'' then L:=L+' | callback: '+Clean(E.Callback,75);
   if E.Tag<>'' then L:=L+' | '+Clean(E.Tag,64);
   if E.HasValue then L:=L+' | value='+Number(E.Value);
+  if E.SourceName<>'' then L:=L+' | from '+Clean(E.SourceName,30);
+  if E.Color.HasValue then L:=L+' | '+E.Color.Color.Hex;
+  if (Length(E.UndoIds)>0) then L:=L+' | undo requested: '+Number(E.Count);
+  if E.Action<>'' then L:=L+' | '+Clean(E.Action,40);
   if E.HasText then L:=L+' | text='+Clean(E.Text,90);
   if E.Href<>'' then L:=L+' | target (not opened): '+Clean(E.Href,70);
   if E.HasPressed then L:=L+' | pressed='+Flag(E.Pressed);
@@ -508,8 +541,9 @@ begin
       OpenSample(FCurrent); AddHistory(L+' | defaults restored'); Exit
     end;
   end;
-  C:=S.Control(E.Id); ShowSummary(S);
-  Put('Status',Clean(C.LabelText,100)+' | id: '+Clean(E.Id,80)+' | enabled='+Flag(C.Enabled)+' | visible='+Flag(C.Visible));
+  ShowSummary(S);
+  if S.TryControl(E.Id,C) then Put('Status',Clean(C.LabelText,100)+' | id: '+Clean(E.Id,80)+' | enabled='+Flag(C.Enabled)+' | visible='+Flag(C.Visible))
+  else Put('Status',Clean(L,220));
   AddHistory(L);
 end;
 procedure TGallery.Receive(const Name,Kind,Payload:string);

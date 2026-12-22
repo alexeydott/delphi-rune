@@ -1,0 +1,128 @@
+# Ribbon command surfaces from Delphi / Free Pascal
+
+Use `RuneBridge`, `RuneRibbon` and `RuneErrors` with the matching native library.
+`RuneRibbon.SurfaceTypes.inc` and `RuneRibbon.SurfaceWire.inc` belong **beside**
+`RuneRibbon.pas` in a source distribution; neither is a runtime dependency.
+No new DLL entry point is needed: the typed API uses the same XML import,
+snapshot and atomic patch functions. A library from before compound controls still
+works for its original documents; it rejects a document it does not implement.
+
+## Safe starting point
+
+Create a native host and a `TRuneRibbon` bound to a Ribbon node (or call
+`TRuneRibbon.PrepareStandalone(Host,'Tools')` first). Assign the controller's
+`OnAction`, `OnPreview`, `OnChange`, and `OnNavigation` handlers. Forward actual
+host events through `Ribbon.HandleEvent(NodeName,EventKind,Payload)` on your
+application's dispatch route; don't call handlers from names read out of XML.
+`HandleEvent` returns false for a different node or unrelated event. The
+controller **borrows** the host. Unregister/stop your native callback before
+freeing the controller, then destroy the host. Never let a Pascal exception
+cross a C callback; report it to your event loop.
+
+`Ribbon.LoadXml(XmlText)` and `Ribbon.LoadXml(Stream)` consume UTF-8 markup.
+The stream is read from its current position; it need not seek and is not freed.
+`ReadState` returns an owned snapshot: local edits to it do not change the host.
+Pascal dynamic-array assignment shares its storage; use `Copy` for snapshots
+you intend to retain and modify independently. See
+[`RuneRibbonSurfaceTests.dpr`](../tests/acceptance/RuneRibbonSurfaceTests.dpr)
+for a complete Delphi and FPC client, and
+[its XML](../tests/acceptance/RibbonSurfaceConsumer.xml) for all six surfaces.
+
+| Surface | Read | Owner writes (quiet; no echo) | Actual user event |
+|---|---|---|---|
+| Color palette | `Collection.SelectedId, Color, Automatic, NoColor`; group/row IDs and captions | `SelectCollectionEntry`, `SetPaletteColor`, `SetPaletteAutomatic`, `SetNoColor` | `OnPreview` preview/cancel if declared; `OnChange` committed choice; `OnAction` explicit Other request |
+| Gallery | `Collection.Groups, Entries, SelectedId`; row tag, visibility, enabled, local icon | Replace groups, rows and selection together with `UpdateCollection`; update columns/size/inline independently | Preview/cancel and one commit identified by stable item ID, not caption or index |
+| Undo | `Collection.Entries` in newest-first order | Replace history through `UpdateCollection` **after the document owner decides what happened** | Preview carries `UndoIds, Count`; `OnAction` commit requests exactly that prefix. Rune never undoes or removes a document action |
+| Quick Access Toolbar (QAT) | `State.Qat.Present, Visible, Position, Items`; each placement has its own `Id` and target `CommandId` | `SetQuickAccess`, `SetQuickAccessPinned`, `MoveQuickAccess` (zero-based over **all** placements), or a root batch | Invoking a pin emits one normal target action with `Source=rsoQuickAccess, SourceId=placement`. Pin/move/position emits `OnNavigation`, not another invocation |
+| Backstage | `State.Backstage.Present, Open, ActivePage, Pages` and actual page controls | `NavigateBackstage`, `SetBackstageOpen`; replace a recent page's real entries as an ordered collection | Open/page changes emit `OnNavigation`; recent action includes page ID, `ItemId, ItemTag` but never opens a file |
+| Context tabs | `State.ContextGroups`; use `Control(GroupId)` for `Visible, Accent, Children`; `State.ActiveTab` is authoritative | `SetContextVisible(GroupId,True,TabId)` reveals and selects in one revision; `SetContextAccent` independent | Normal tab notification; hiding the active context makes the model choose an available tab. Read the resulting state instead of guessing |
+
+A structural event may identify a **toolbar**, which is not an ordinary button.
+Use `State.TryControl(E.Id,C)`, `State.Qat` and `State.Backstage`, rather than calling
+`State.Control(E.Id)` unconditionally. Root `Commands` lists independently
+declared commands, including QAT targets. An event's `Callback` is the routed,
+symbolic name for that occurrence; `DeclaredAction` / `DeclaredPreview` preserve
+the wire metadata when supplied. Missing event fields are not inferred from captions.
+`SourceName` / `Action` retain the raw future-compatible names alongside typed values.
+
+### Palette: five meanings, not two
+
+* A swatch has a stable selected ID. Two labels or colors may be identical.
+* A custom RGB has `Color.HasValue=True` and no selected ID. `#000000` and
+  `#FFFFFF` are actual colors; RGB is always `#RRGGBB`, never Delphi's BGR TColor.
+* Automatic is a distinct bound choice (`Automatic=True`); its authored fallback
+  may itself be black. Check both the flag and optional color.
+* Explicit No Color is available only when declared (`noneLabel`); its commit
+  carries `NoColor=True, Color.HasValue=False, SurfaceAction=rsaNoColor`.
+* No selection has no ID, RGB, Automatic or NoColor. Use
+  `SetPaletteColor(Id,TRuneRibbonOptionalColor.None)` to clear. Setting
+  `SetNoColor(Id, False)` clears only an existing No Color selection; it does not
+  turn a white swatch into an empty selection. “Other” is an explicit **request**;
+  returned color data is independent from whether the application supplies a picker.
+  Setting an optional label to an empty string in a selected delta clears it.
+
+With `defaultCommand="true"` the primary part invokes the current choice (`OnAction`, `SurfaceAction=rsaApplyCurrent`, `repCommit`) while its arrow opens the list. Repeating the primary action is meaningful even if the selection has not changed. Undo requests the newest eligible prefix of one; it does not consume it. A missing current selection does not invent a default. In an owner patch select `rcfDefaultCommand` and set `Data.DefaultCommand`.
+
+### A guarded, atomic update
+
+For an event handler, pass the **event's version**, not a newly read version that
+would accidentally make stale work valid:
+
+```pascal
+procedure TController.ChooseStyle(const E: TRuneRibbonEvent);
+var D: TRuneRibbonModelDelta;
+begin
+  if (E.SurfaceKind <> rskGallery) or (E.Phase <> repCommit) then Exit;
+  D := Default(TRuneRibbonModelDelta);
+  D.Fields := [rmfControls, rmfQatPosition];
+  D.QatPosition := rqpBelow;
+  SetLength(D.Controls, 1);
+  D.Controls[0].Id := 'sharedSave';
+  D.Controls[0].Delta.Fields := [rrLabel];
+  D.Controls[0].Delta.LabelText := 'Save style ' + E.ItemId;
+  try
+    Ribbon.ApplyModelAt(D, E.Version);
+  except
+    on ERuneRibbonStaleError do Exit; // document changed; don't retry blindly
+  end;
+end;
+```
+
+With a matching token all fields succeed in **one** revision or all roll back.
+An identical owner patch does not advance the revision. Reordering entries/pins
+must use stable IDs; never infer identity from labels or array position.
+`OnPreview` is transient; do not make a document change on `repPreview` or
+`repCancel`. A successful user change has already reached the committed snapshot
+when the handler runs. A pending interaction can become stale after an owner edit
+or reload. `UpdateAt` and `ApplyModelAt` raise `ERuneRibbonStaleError` on stale
+versions, `ERuneRibbonError` on a rejected patch, `ERuneProtocolError` for a malformed
+native reply. Register handlers only while the host and their owner are alive.
+
+For a native collection replacement use `TRuneRibbonCollectionEntry.Make` (new rows
+default visible and enabled); use `TRuneRibbonCollectionGroup.Make` for groups.
+Select the exact `rcf*` fields. Omitting `rcfEntries` retains rows; including it
+with an empty array clears them. Only one of `rcfSelectedId, rcfColor, rcfAutomatic,
+rcfNoColor` may be present in a collection patch. Use a single root batch when
+moving placements or updating related command and navigation state together.
+
+### Private assets and testing
+
+A row or command may carry `TRuneRibbonIcon.Font(Family,Glyph)`,
+`Svg(MarkupOrStream)`, or `Png(BytesOrStream)`. Font-family registration belongs
+to the existing host API; an imported filename or URL never implicitly registers
+a font. Private PNG bytes are copied by the factory and validated by the native
+decoder (64 KiB per encoded PNG; at most 256×256 px). `ResourceRef` is inert
+metadata, not a path: the SDK doesn't search a source tree, fetch a remote resource,
+launch a document, or replace missing art with arbitrary content. A standalone
+asset factory checks bounds/encoding; full renderer validation happens at
+successful import/patch. The native document enforces aggregate asset budgets.
+
+Build the supplied `.dproj` on Win64 or compile the same `.dpr` with
+`fpc -Mdelphiunicode -Fudelphi` on Linux x86-64; pass an absolute
+`RUNE_BRIDGE_LIB_PATH` and an explicit path to `RibbonSurfaceConsumer.xml`.
+For instance, from the checkout run the built executable with
+`tests/acceptance/RibbonSurfaceConsumer.xml`. `--routes-only` deliberately tests
+Pascal decoding and compatibility only; it is **not** evidence a GUI interaction
+occurred. Use `RuneRibbonGallery --xml file.xml --trace path` for actual
+native actions; the diagnostic trace is opt-in. The test fixture never opens
+an external application.
