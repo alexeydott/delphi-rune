@@ -3,7 +3,6 @@ use super::{
     geometry::{Placed, Rect},
     ViewStamp, WindowState,
 };
-use crate::rune_renderer::color_or;
 use crate::{ListItemNode, UiNode};
 use rune::{
     edit_access_opt, el, text, text_input, Align, Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec,
@@ -109,8 +108,8 @@ fn base_rect(
     } else {
         fallback_fill
     };
-    let fill = color_or(node.fill.as_deref(), fallback_fill);
-    let ink = color_or(node.text_color.as_deref(), Color::srgb(if kind == "button" && node.fill.is_none() { t.button_ink } else { t.ink }));
+    let fill = t.authored(node.fill.as_deref(), fallback_fill);
+    let ink = t.authored(node.text_color.as_deref(), Color::srgb(if kind == "button" && node.fill.is_none() { t.button_ink } else { t.ink }));
     // The disabled ancestor dims this entire subtree once.
     let opacity = node.opacity.unwrap_or(1.0)
         * if inherited && !node.enabled {
@@ -252,13 +251,13 @@ fn list_row(
     let selected =
         item.selected || node.selected_index.and_then(|ix| usize::try_from(ix).ok()) == Some(i);
     let fill = if selected {
-        t.selected
+        t.selected_row
     } else if i.is_multiple_of(2) {
         t.row
     } else {
         t.row_alt
     };
-    let ink = color_or(node.text_color.as_deref(), Color::srgb(if selected {t.selected_ink}else{t.ink}));
+    let ink = t.authored(node.text_color.as_deref(), Color::srgb(if selected {t.selected_ink}else{t.ink}));
     let font = node.font_size.unwrap_or(15.0);
     let mut row = el()
         .key(item_key(stamp, &node.name, &item.key))

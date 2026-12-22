@@ -122,7 +122,7 @@ pub(crate) struct Palette {
     pub button_ink: u32,
     pub button_hover: u32,
     pub button_press: u32,
-    pub accent: u32,
+    pub selected_row: u32,
     pub check: u32,
     pub track: u32,
     pub row: u32,
@@ -130,8 +130,50 @@ pub(crate) struct Palette {
     pub error: u32,
     pub keytip: u32,
     pub keytip_ink: u32,
-    pub disabled_ink: u32,
 }
+impl Palette {
+    /// Resolve a role deliberately authored in a UiNode fill or text_color.
+    /// Never traverse SVG, raster pixels, canvas commands or color-picker values.
+    pub(crate) fn role(&self, value: &str) -> Option<u32> {
+        Some(match value {
+            "@window" => self.window,
+            "@panel" => self.panel,
+            "@tab" => self.tab,
+            "@field" => self.field,
+            "@ink" => self.ink,
+            "@muted" => self.muted,
+            "@edge" => self.edge,
+            "@icon" => self.icon,
+            "@focus" => self.focus,
+            "@button" => self.button,
+            "@button_ink" => self.button_ink,
+            "@button_hover" => self.button_hover,
+            "@button_press" => self.button_press,
+            "@selected" => self.selected,
+            "@selected_ink" => self.selected_ink,
+            "@selected_row" => self.selected_row,
+            "@error" => self.error,
+            "@hover" => self.hover,
+            "@press" => self.press,
+            "@check" => self.check,
+            "@track" => self.track,
+            "@row" => self.row,
+            "@row_alt" => self.row_alt,
+            "@keytip" => self.keytip,
+            "@keytip_ink" => self.keytip_ink,
+            "@accent" => self.focus,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn authored(&self, value: Option<&str>, fallback: rune::Color) -> rune::Color {
+        match value.and_then(|s| self.role(s)) {
+            Some(rgb) => rune::Color::srgb(rgb),
+            None => crate::rune_renderer::color_or(value, fallback),
+        }
+    }
+}
+
 pub(crate) const DARK: Palette = Palette {
     window: 0x151a22,
     panel: 0x202936,
@@ -150,7 +192,7 @@ pub(crate) const DARK: Palette = Palette {
     button_ink: 0xffffff,
     button_hover: 0x3c70bf,
     button_press: 0x294e90,
-    accent: 0x8cbeff,
+    selected_row: 0x2362ba,
     check: 0x69d1b3,
     track: 0x324359,
     row: 0x26354a,
@@ -158,7 +200,6 @@ pub(crate) const DARK: Palette = Palette {
     error: 0xfa8590,
     keytip: 0xf9cb72,
     keytip_ink: 0x162030,
-    disabled_ink: 0x9caab5,
 };
 pub(crate) const LIGHT: Palette = Palette {
     window: 0xf7f8fb,
@@ -178,7 +219,7 @@ pub(crate) const LIGHT: Palette = Palette {
     button_ink: 0xffffff,
     button_hover: 0x184d87,
     button_press: 0x153e6e,
-    accent: 0x1b5b95,
+    selected_row: 0xd1e4fa,
     check: 0x127460,
     track: 0xc8d4e4,
     row: 0xffffff,
@@ -186,7 +227,6 @@ pub(crate) const LIGHT: Palette = Palette {
     error: 0xb32137,
     keytip: 0xffe399,
     keytip_ink: 0x382a0c,
-    disabled_ink: 0x657383,
 };
 pub(crate) fn palette(dark: bool) -> &'static Palette {
     if dark {

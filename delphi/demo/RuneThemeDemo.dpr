@@ -25,13 +25,17 @@ const
     '{"name":"Hint","kind":"label","text":"Edit the draft and select a row. Switch the theme without replacing the document.","x":16,"y":196,"w":745,"h":27},'+
     '{"name":"Draft","kind":"edit","text":"Unsaved draft","x":16,"y":231,"w":470,"h":38},'+
     '{"name":"Choice","kind":"list","x":16,"y":281,"w":470,"h":125,"item_height":32,'+
-    '"items":[{"key":"one","text":"First row"},{"key":"two","text":"Second row"},{"key":"three","text":"Third row"}]},'+
+    '"items":[{"key":"one","text":"First row"},{"key":"two","text":"Second row"},{"key":"three","text":"Third row"},'+
+    '{"key":"four","text":"Fourth row"},{"key":"five","text":"Fifth row"},{"key":"six","text":"Sixth row"},'+
+    '{"key":"seven","text":"Seventh row"},{"key":"eight","text":"Eighth row"},{"key":"nine","text":"Ninth row"},'+
+    '{"key":"ten","text":"Tenth row"},{"key":"eleven","text":"Eleventh row"},{"key":"twelve","text":"Twelfth row"}]},'+
     '{"name":"Flag","kind":"checkbox","text":"Selected state","x":510,"y":236,"w":245,"h":35,"value":1},'+
     '{"name":"Unavailable","kind":"button","text":"Disabled","x":510,"y":285,"w":234,"h":35,"enabled":false},'+
     '{"name":"Details","kind":"button","text":"Open details","x":510,"y":333,"w":234,"h":35,'+
     '"overlay":{"kind":"modal","title":"Theme details","body":"This dialog uses the same host palette.","dismiss_label":"Close"}},'+
     '{"name":"Arm","kind":"button","text":"Switch on next edit","x":510,"y":380,"w":234,"h":32},'+
-    '{"name":"Last","kind":"label","text":"Ready","x":16,"y":424,"w":755,"h":32}]}';
+    '{"name":"Last","kind":"label","text":"Ready","x":16,"y":424,"w":553,"h":32},'+
+    '{"name":"EventCount","kind":"label","text":"Callbacks: 0","x":585,"y":424,"w":190,"h":32}]}';
   Xml = '<customUI><ribbon><tabs><tab id="home" label="Home"><group id="view" label="View">'+
     '<toggleButton id="pin" label="Pin" onAction="Pin" imageMso="FileSave"/>'+
     '</group></tab><tab id="notes" label="Notes"><group id="work" label="Document">'+
@@ -121,6 +125,9 @@ procedure TThemeLab.Route(const Name,Kind,Payload:string);
 var Mode:TRuneThemeMode; State:TRuneThemeState;
 begin
   Inc(FCount);
+  // Owner label writes do not emit user events. This reveals duplicate callbacks
+  // without moving focus or adding a persistent trace file.
+  PutLabel('EventCount','Callbacks: '+IntToStr(FCount));
   if (Kind='press') and (Name='Arm') then
   begin
     FSwitchOnEdit:=True; PutLabel('Last','Armed: place the caret in the draft and type.'); Exit;

@@ -1,5 +1,5 @@
 //! Actual retained scene + input checks: the export path has no live menu, hover, or drag.
-use super::super::theme_contract_tests::live_frame;
+use super::super::theme_contract_tests::{advance, live_frame};
 use super::tests::{frames, key, test_app};
 use super::*;
 use crate::theme::{Mode, DARK, LIGHT};
@@ -45,23 +45,38 @@ fn theme_ribbon_live_keytips_checked_surface_and_open_menu_follow_without_remoun
         let home = o.key("tab", "home");
         click(rt, &bold);
         rt.pointer_move(695., 380.);
-        frames(rt);
+        // Rune animates hover/press and key-tip appearance. Sample the settled
+        // frame, not an interpolation between two correctly themed states.
+        advance(rt);
         let selected = region(rt, &bold);
         let header = region(rt, &home);
         let rev = o.doc(&rt.state).unwrap().revision;
         let base_events = events.borrow().len();
         let dark_closed = live_frame(rt, W, H);
-        assert!(dark_closed.contains(rgb(DARK.selected), 3, selected));
+        assert!(
+            o.doc(&rt.state).unwrap().controls["bold"].pressed,
+            "pointer did not select Bold; events={:?}",
+            events.borrow()
+        );
+        assert!(
+            dark_closed.contains(rgb(DARK.selected), 3, selected),
+            "Dark selected fill missing in {selected:?}"
+        );
 
         key(rt, Key::Function(10));
         assert!(rt.state.ribbon_ui.tips.is_some());
-        assert!(live_frame(rt, W, H).contains(rgb(DARK.keytip), 3, header));
+        advance(rt);
+        assert!(
+            live_frame(rt, W, H).contains(rgb(DARK.keytip), 3, header),
+            "Dark key tip not painted in {header:?}"
+        );
         host.set_theme(Mode::Light);
         frames(rt);
         assert!(
             rt.state.ribbon_ui.tips.is_some(),
             "theme change dismissed key tips"
         );
+        advance(rt);
         assert!(live_frame(rt, W, H).contains(rgb(LIGHT.keytip), 3, header));
         key(rt, Key::Escape);
         host.set_theme(Mode::Dark);
@@ -69,7 +84,7 @@ fn theme_ribbon_live_keytips_checked_surface_and_open_menu_follow_without_remoun
 
         click(rt, &o.key("command", "color"));
         rt.pointer_move(695., 380.);
-        frames(rt);
+        advance(rt);
         let session = rt.state.ribbon_ui.popup.as_ref().unwrap().session.clone();
         let last = o.key("choice", "5:colorgreen");
         let r = region(rt, &last);
@@ -82,13 +97,17 @@ fn theme_ribbon_live_keytips_checked_surface_and_open_menu_follow_without_remoun
         ));
         assert_eq!(region(rt, &last), r, "recolor must not move existing popup");
         let light_open = live_frame(rt, W, H);
-        assert!(light_open.contains(rgb(LIGHT.selected), 3, selected));
         assert_eq!(events.borrow().len(), base_events);
         assert_eq!(o.doc(&rt.state).unwrap().revision, rev);
 
         key(rt, Key::Escape);
         assert!(rt.state.ribbon_ui.popup.is_none());
+        advance(rt);
         let light_closed = live_frame(rt, W, H);
+        assert!(
+            light_closed.contains(rgb(LIGHT.selected), 3, selected),
+            "Light selected fill missing in {selected:?}"
+        );
         // Ignore the equally theme-sensitive page behind the portal. A valid
         // witness was painted by the open popup in both themes and changed tone.
         let [x, y, w, h] = r;
@@ -104,7 +123,7 @@ fn theme_ribbon_live_keytips_checked_surface_and_open_menu_follow_without_remoun
             .count();
         assert!(
             themed > 25,
-            "open menu stayed in its previous Kit: {themed}/{w}Г—{h}"
+            "open menu stayed in its previous Kit: {themed}/{w}Р В РІР‚СљР Р†Р вЂљРІР‚Сњ{h}"
         );
         assert_eq!(events.borrow().len(), base_events);
     });

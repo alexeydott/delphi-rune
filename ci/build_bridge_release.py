@@ -220,6 +220,10 @@ def check_fpc(lib, work):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
     run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
+    # Use the distro Python for apt's dbus/gi modules. This starts its own Xvfb
+    # and session bus, never the CI runner's or a developer's real desktop.
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxThemePortal.py",
+        lib, cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
     probe = stage / "linux-svg-fenv"

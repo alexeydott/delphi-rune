@@ -96,7 +96,7 @@ fn list_content(mut view: El, node: &UiNode, w: f32, h: f32,t:&Palette) -> El {
         let selected =
             item.selected || node.selected_index.and_then(|s| usize::try_from(s).ok()) == Some(i);
         let bg = if selected {
-            t.selected
+            t.selected_row
         } else if i % 2 == 0 {
             t.row
         } else {
@@ -119,7 +119,7 @@ fn list_content(mut view: El, node: &UiNode, w: f32, h: f32,t:&Palette) -> El {
             },
             rw - 12.0,
             if two { 13.0 } else { 14.0 },
-            color_or(node.text_color.as_deref(),Color::srgb(if selected{t.selected_ink}else{t.ink})),
+            t.authored(node.text_color.as_deref(),Color::srgb(if selected{t.selected_ink}else{t.ink})),
         ));
         if two {
             row = row.child(caption(&item.detail, 6.0, rh * 0.5, rw - 12.0, 11.0, Color::srgb(t.muted)));
@@ -172,7 +172,7 @@ pub(crate) fn snapshot_control(
         .absolute(x, y)
         .size(w, h)
         .radius(radius)
-        .fill(color_or(node.fill.as_deref(), def))
+        .fill(t.authored(node.fill.as_deref(), def))
         .opacity(
             opacity
                 * crate::animation::opacity_factor(node, crate::animation::visual_position(node)),
@@ -192,7 +192,7 @@ pub(crate) fn snapshot_control(
                 .absolute(6., 4.)
                 .w((w - 12.).max(0.))
                 .font(TextStyle::new(14., 400.))
-                .color(color_or(node.text_color.as_deref(),Color::srgb(t.ink))),
+                .color(t.authored(node.text_color.as_deref(),Color::srgb(t.ink))),
         );
     } else if matches!(kind, "label" | "button" | "edit") {
         let s = node.display_text();
@@ -209,7 +209,7 @@ pub(crate) fn snapshot_control(
             ((h - node.font_size.map_or(18.,|s|s.min(h)*1.25)) / 2.0).max(0.0),
             w - 2.0 * inset,
             node.font_size.unwrap_or(14.),
-            if placeholder { Color::srgb(t.muted) } else { color_or(node.text_color.as_deref(), Color::srgb(if kind=="button" && node.fill.is_none(){ t.button_ink }else{ t.ink })) },
+            if placeholder { Color::srgb(t.muted) } else { t.authored(node.text_color.as_deref(), Color::srgb(if kind=="button" && node.fill.is_none(){ t.button_ink }else{ t.ink })) },
         ).font(crate::fonts::style(node,node.font_size.unwrap_or(14.))));
         if kind == "edit" && node.edit_state().is_some_and(|s| s.error.is_some()) {
             node_el = node_el.border(1.0, Color::srgb(t.error));
@@ -228,7 +228,7 @@ pub(crate) fn snapshot_control(
                 ((h - 18.0) * 0.5).max(0.0),
                 w - 29.0,
                 14.0,
-                color_or(node.text_color.as_deref(), Color::srgb(t.ink)),
+                t.authored(node.text_color.as_deref(), Color::srgb(t.ink)),
             ));
     }
     if kind == "image" {
@@ -424,6 +424,26 @@ mod tests {
     }
 
     #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn authored_semantic_roles_track_the_host_without_rewriting_hex_or_scene_content() {
+        let doc = json!({"name":"F","kind":"form","w":100,"h":60,"fill":"@field","children":[
+            {"name":"card","kind":"rect","x":2,"y":2,"w":26,"h":24,"fill":"@selected_row"},
+            {"name":"marker","kind":"rect","x":31,"y":2,"w":24,"h":24,"fill":"#fc007b"},
+            {"name":"label","kind":"label","x":2,"y":26,"w":96,"h":31,"text":"THEME","text_color":"@error","font_size":21}]});
+        let tree: UiNode = serde_json::from_value(doc).unwrap();
+        let unpack=|v:u32|[(v>>16) as u8,(v>>8) as u8,v as u8,255];
+        for dark in [false,true] {
+            let t=crate::theme::palette(dark);
+            let image=pixels(&tree,100,60,dark).unwrap();
+            assert_eq!(pixel(&image,100,10,10),&unpack(t.selected_row));
+            assert_eq!(pixel(&image,100,40,10),&[252,0,123,255]);
+            assert_eq!(pixel(&image,100,85,10),&unpack(t.field));
+            assert!(image.chunks_exact(4).any(|p| p==unpack(t.error)),
+                "expected an opaque authored theme-colored label");
+            assert!(t.role("@accidental").is_none());
+        }
+    }
+
     #[test]
     fn visible_kit_sibling_does_not_change_legacy_scroll_list_or_root_geometry() {
         let baseline = json!({"name":"F","kind":"form","w":180,"h":96,"fill":"#ffffff","children":[

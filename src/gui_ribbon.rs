@@ -646,7 +646,7 @@ pub(super) fn control(
     let t = s.theme.palette();
     // Even an unbound or temporarily tiny mount is a Ribbon surface. The generic
     // unknown-kind fallback is black; it must not leak through in Light mode.
-    let frame = frame.fill(crate::rune_renderer::color_or(
+    let frame = frame.fill(t.authored(
         n.model.fill.as_deref(),
         Color::srgb(t.panel),
     ));
@@ -700,7 +700,7 @@ pub(super) fn control(
     };
     let p = Paint {
         palette: t,
-        normal_ink: crate::rune_renderer::color_or(
+        normal_ink: t.authored(
             n.model.text_color.as_deref(),
             Color::srgb(t.ink),
         ),
