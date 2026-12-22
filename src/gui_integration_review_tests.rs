@@ -548,7 +548,10 @@ fn disabled_composite_is_dimmed_once_like_its_siblings_and_remains_drawn() {
 
 #[test]
 fn selected_disabled_tab_dims_its_page_once_not_its_other_header_or_live_sibling() {
+    let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     for parent_enabled in [true,false] {
+        let mut events = Events::new(Vec::new());
+        let host = RuneHost::start(Some(record), (&mut events as *mut Events).cast()).unwrap();
         let mut tree:UiNode=serde_json::from_value(json!({
             "name":"Root","kind":"form","w":320,"h":200,"children":[{
                 "name":"Parent","kind":"layout","w":320,"h":200,"enabled":parent_enabled,
@@ -564,10 +567,15 @@ fn selected_disabled_tab_dims_its_page_once_not_its_other_header_or_live_sibling
             }]
         })).unwrap();
         tree.prepare(&mut Default::default()).unwrap();
-        let stamp=ViewStamp::default();
-        let state=WindowState::from_snapshot(GuiClient::render_only(),
-            ViewSnapshot {stamp,tree,overlays:Default::default()},None);
-        let mut rt=rune::Runtime::new(state,view::view,(320.,200.),rune::Env::new(true,1.));
+        host.change(|s| { s.replace_tree(tree); Ok(()) }).unwrap();
+        let scope = host.open_gui().unwrap();
+        let client = scope.client();
+        let snapshot = client.snapshot(None).unwrap().unwrap();
+        let stamp = snapshot.stamp;
+        let state = WindowState::from_snapshot(client, snapshot, None);
+        let mut spec = rune::AppSpec::without_init("disabled-tab", (320.,200.), view::view);
+        spec.poll = Some(poll);
+        let mut rt = spec.with_state(state).headless_runtime((320.,200.), rune::Env::new(true,1.));
         for _ in 0..4 {rt.frame(1./60.);}
         let nodes=rt.elements();
         let by_name=|id| { let key=view::node_key(stamp,id);nodes.iter().find(|e|e.key.as_deref()==Some(key.as_str())) };
@@ -577,8 +585,26 @@ fn selected_disabled_tab_dims_its_page_once_not_its_other_header_or_live_sibling
         assert!(by_name("Offscreen").is_none(),"unselected page must not be drawn");
         let live=by_name("Live").unwrap();
         assert_eq!(live.disabled,!parent_enabled);
-        assert!(nodes.iter().any(|e|e.accessible_name.as_deref()==Some("B") && !e.disabled) == parent_enabled,
-            "other tabs independently reachable when the TabControl is enabled");
+        // Semantic accessibility names are enabled by the Windows feature set,
+        // not by the Linux build. The real keyed tab and event path exist on both.
+        let second = nodes.iter().find(|e| e.key.as_deref() == Some("t-second"))
+            .expect("other tab header is present even when its parent is disabled");
+        assert_eq!(second.disabled, !parent_enabled);
+        #[cfg(windows)]
+        assert_eq!(second.accessible_name.as_deref(), Some("B"));
+        let r = second.rect;
+        assert!(r[2] > 0. && r[3] > 0.);
+        let (x, y) = (r[0] + r[2]/2., r[1] + r[3]/2.);
+        rt.window_focus(true);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..4 { rt.frame(1./60.); }
+        let selected = rt.elements().iter().any(|e|
+            e.key.as_deref() == Some(view::node_key(stamp, "Offscreen").as_str()));
+        assert_eq!(selected, parent_enabled, "only the enabled TabControl switches its page");
+        assert_eq!(events.borrow().iter().filter(|(id, kind)| id == "Tabs" && kind == "select").count(),
+            usize::from(parent_enabled), "only the enabled header emits one selection");
     }
 }
 
