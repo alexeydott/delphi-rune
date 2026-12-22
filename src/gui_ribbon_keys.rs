@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Route {
     Tab,
+    Chrome,
     Command,
     Focus,
     Menu,
@@ -109,6 +110,10 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
                 focus_tab(tx, o, &h.id);
             }
         }
+        Route::Chrome => {
+            exit_tips(s, tx);
+            chrome::tip_action(s,o,&h.id,tx);
+        }
         Route::Focus => {
             exit_tips(s, tx);
             let key = o.key("command", &h.id);
@@ -199,6 +204,7 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
                 p.push(hint(cmd, Route::Command))
             }
             Kind::Slider => p.push(hint(cmd, Route::Focus)),
+            k if collections::is_kind(k) && collections::presentable(m,cmd) => p.push(hint(cmd, Route::Menu)),
             k if k.is_editor() && edit_widgets::focusable(cmd) => p.push(hint(cmd, Route::Focus)),
             Kind::Menu | Kind::DropDown if menu::has_entries(m, cmd) => {
                 p.push(hint(cmd, Route::Menu))
@@ -234,10 +240,11 @@ pub(super) fn bind_keys(
 ) -> El {
     // Build tab keys once for this view. In particular ordinary editor input must
     // not allocate one encoded widget key per tab before discovering it is irrelevant.
-    let tab_position: std::collections::HashMap<String, usize> = tabs
+    let actual_tabs: Vec<_> = tabs.iter().filter(|h|h.route==Route::Tab).map(|h|h.id.clone()).collect();
+    let tab_position: std::collections::HashMap<String, usize> = actual_tabs
         .iter()
         .enumerate()
-        .map(|(i, t)| (o.key("tab", &t.id), i))
+        .map(|(i, id)| (o.key("tab", id), i))
         .collect();
     let tabs = std::rc::Rc::new(tabs);
     let tabs2 = tabs.clone();
@@ -288,7 +295,11 @@ pub(super) fn bind_keys(
                 .as_ref()
                 .and_then(|sel| tabs.iter().find(|t| &t.id == sel))
                 .unwrap_or(&tabs[0]);
-            focus_tab(tx, &owner, &tgt.id);
+            if tgt.route==Route::Tab {focus_tab(tx,&owner,&tgt.id);}
+            else {
+                let part=if owner.doc(s).and_then(|m|m.backstage.as_ref()).is_some_and(|b|b.id==tgt.id){"open"}else{"command"};
+                let key=owner.key(part,&tgt.id);tx.focus(key.clone(),true);tx.scroll_into_view(key);
+            }
             if matches!(ev.key, Key::Text(_)) {
                 let _ = try_tip(s, &owner, &tabs, ev, tx, body_present);
             }
@@ -314,14 +325,14 @@ pub(super) fn bind_keys(
                 return false;
             };
             let j = match ev.key {
-                Key::Left => (i + tabs2.len() - 1) % tabs2.len(),
-                Key::Right => (i + 1) % tabs2.len(),
+                Key::Left => (i + actual_tabs.len() - 1) % actual_tabs.len(),
+                Key::Right => (i + 1) % actual_tabs.len(),
                 Key::Home => 0,
-                Key::End => tabs2.len() - 1,
+                Key::End => actual_tabs.len() - 1,
                 _ => return false,
             };
-            if activate(s, &o, &tabs2[j].id, None) {
-                focus_tab(tx, &o, &tabs2[j].id)
+            if activate(s, &o, &actual_tabs[j], None) {
+                focus_tab(tx, &o, &actual_tabs[j])
             }
             true
         })

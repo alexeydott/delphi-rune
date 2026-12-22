@@ -7,6 +7,13 @@ use rune::{el, icon, text, Color, Cursor, El, Icon, Key, KeyEvent, Tx};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+#[path = "gui_ribbon_collections.rs"]
+mod collections;
+#[path = "gui_ribbon_chrome.rs"]
+mod chrome;
+#[cfg(test)]
+#[path = "gui_ribbon_chrome_tests.rs"]
+mod chrome_tests;
 #[path = "gui_ribbon_layout.rs"]
 mod layout;
 use layout::*;
@@ -96,6 +103,8 @@ fn find_active<'a>(n: &'a UiNode, id: &str) -> Option<&'a UiNode> {
 #[derive(Clone)]
 struct Popup {
     pub(super) session: std::rc::Rc<()>,
+    // Also distinguish reopening a subcollection under a still-open parent menu.
+    level_session: std::rc::Rc<()>,
     owner: Owner,
     id: String,
     path: Vec<String>,
@@ -116,14 +125,18 @@ struct Tips {
 }
 #[derive(Default)]
 pub(super) struct Local {
+    chrome: chrome::ChromeLocal,
     editors: edit_widgets::Editors,
+    collections: collections::Local,
     draft: Option<widgets::Draft>,
     popup: Option<Popup>,
     tips: Option<Tips>,
 }
 impl Local {
     fn retire_surface(&mut self, owner: &Owner, keep_tabs: bool) {
+        if !keep_tabs { self.chrome.retire(owner); }
         self.editors.retire(owner);
+        self.collections.retire(owner);
         if self
             .tips
             .as_ref()
@@ -144,6 +157,8 @@ impl Local {
             return;
         }
         self.editors.prune(root);
+        self.chrome.prune(root);
+        self.collections.prune(root);
         let doc = |o: &Owner| {
             find_active(root, &o.mount)
                 .and_then(|n| n.ribbon.as_deref())
@@ -188,6 +203,11 @@ fn activate(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bo
     activate_at(s, o, id, item, revision)
 }
 fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, revision: u64) -> bool {
+    if !o.doc(s).is_some_and(|m|m.revision==revision && m.can_activate(id)) { return false; }
+    // A keyboard-selected tab or sibling command may leave an inline preview
+    // without any mouse-leave. The original host revision still fences this
+    // gesture if the cancellation callback synchronously changed the document.
+    collections::cancel_current(s);
     let code = s
         .client
         .ribbon_activate(o.stamp, &o.mount, o.generation, revision, id, item);
@@ -207,8 +227,12 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
         .popup
         .as_ref()
         .is_some_and(|p| p.owner.same(o) && p.id == id);
+    collections::cancel_current(s);
+    // A user handler may load different markup while ending the old preview.
+    if !o.doc(s).is_some_and(|m| m.revision == o.revision && m.can_activate(id)) { return; }
     s.ribbon_ui.popup = (!same).then(|| Popup {
         session: std::rc::Rc::new(()),
+        level_session: std::rc::Rc::new(()),
         owner: o.clone(),
         id: id.to_owned(),
         path: Vec::new(),
@@ -277,6 +301,7 @@ struct Paint<'a> {
     normal_ink: Color,
     surface_width: f32,
     window_width: f32,
+    window_height: f32,
     s: &'a WindowState,
     m: &'a Model,
     o: Owner,
@@ -559,6 +584,9 @@ impl Paint<'_> {
     fn cmd(&self, c: &Control, w: f32, h: f32, face: Face, layers: &mut Vec<El>) -> El {
         let t = self.palette;
         let en = self.enabled && self.m.effectively_enabled(&c.id);
+        if collections::is_kind(c.kind) {
+            return collections::trigger(self, c, w, h, face, en, layers);
+        }
         if c.kind.is_editor() {
             return edit_widgets::element(self, c, w, h, None, layers);
         }
@@ -689,21 +717,28 @@ pub(super) fn control(
     };
     let (w, h) = n.rect.size();
     let o = Owner::new(&n.model.name, s.snapshot.stamp, m);
-    let tab_iter = || visible(m, &m.tabs);
-    let header_span = 4. + tab_iter().map(tab_width).sum::<f32>();
+    let tab_iter = || visible(m, &m.tabs).filter(|c| m.effectively_visible(&c.id));
+    let qat_h = chrome::qat_height(m, w, h);
+    let qat_above = qat_h > 0. && chrome::is_above(m);
+    let tabs_y = if qat_above {qat_h} else {0.};
+    let band_h = chrome::band(m,h-qat_h);
+    let file_w = chrome::file_width(m);
+    let has_header = file_w > 0. || tab_iter().next().is_some();
+    let header_span = 4. + file_w + tab_iter().map(tab_width).sum::<f32>();
     // Use the identical Kit strip as scroll_chrome. At microscopic heights
     // prefer an operable tab row with wheel/arrow navigation to overlapping
     // a scrollbar on top of a button. No global Alt/F10 binding without tabs.
     let strip = rune_kit_core::ScrollBarStyle::windows(s.theme.kit())
         .horizontal()
         .strip();
-    let header_scroll = header_span > w && h >= 22. + strip;
-    let header_hit = (h - if header_scroll { strip } else { 0. }).clamp(0., TABS);
-    if w < 24. || header_hit < 22. {
+    let available_h=(h-qat_h-band_h).max(0.);
+    let header_scroll = has_header && header_span > w && available_h >= 22. + strip;
+    let header_hit = if has_header {(available_h - if header_scroll { strip } else { 0. }).clamp(0., TABS)} else {0.};
+    if w < 24. || (header_hit < 22. && qat_h == 0.) {
         return frame.role("toolbar").label("Ribbon").inert();
     }
-    let tabs_h = header_hit + if header_scroll { strip } else { 0. };
-    let body_h = (h - tabs_h).max(0.);
+    let tabs_h = band_h + header_hit + if header_scroll { strip } else { 0. };
+    let body_h = (h - tabs_h - qat_h).max(0.);
     let tab = m.active_tab.as_ref().and_then(|id| m.controls.get(id));
     let mut deck = Deck::from_body(body_h);
     let mut groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck));
@@ -713,9 +748,9 @@ pub(super) fn control(
     }
     let body_span = extent(&groups);
     let body_hit = (body_h - if body_span > w { strip } else { 0. }).max(0.);
-    let body_present = body_hit >= 26.;
+    let body_present = body_hit >= 26. && has_header;
     let mut tab_hints = tab_iter()
-        .filter(|c| c.enabled)
+        .filter(|c| m.effectively_enabled(&c.id))
         .map(|c| hint(c, Route::Tab))
         .collect::<Vec<_>>();
     let mut command_hints = Vec::new();
@@ -724,6 +759,7 @@ pub(super) fn control(
             group_hints(&mut command_hints, m, g, *t);
         }
     }
+    chrome::add_hints(m,qat_h>0.,&mut tab_hints);
     disambiguate(&mut tab_hints);
     disambiguate(&mut command_hints);
     let tips = s.ribbon_ui.tips.as_ref().filter(|t| t.owner.same(&o));
@@ -735,6 +771,7 @@ pub(super) fn control(
     let p = Paint {
         surface_width: w,
         window_width: s.geometry.viewport_width().unwrap_or_else(||s.snapshot.tree.w.max(w)).max(0.),
+        window_height: s.geometry.viewport_height().unwrap_or(s.snapshot.tree.h).max(0.),
         palette: t,
         normal_ink: t.authored(n.model.text_color.as_deref(), Color::srgb(t.ink)),
         s,
@@ -752,22 +789,33 @@ pub(super) fn control(
             Default::default()
         },
     };
+    let backstage_open = chrome::backstage(&p, layers);
     let mut x = 2.;
     let mut headers = el()
         .role("tablist")
         .label("Ribbon tabs")
         .fill(Color::srgb(t.tab))
         .child(
-            el().absolute(0., (header_hit - 1.).max(0.))
+            el().absolute(0., (header_hit + band_h - 1.).max(0.))
                 .size(w.max(header_span), 1.)
                 .fill(Color::srgb(t.edge)),
         );
+    if let Some(file)=chrome::file(m) {
+        headers=headers.child(chrome::file_button(&p,file,(file_w-2.).max(1.),header_hit).absolute(x,band_h));
+        x+=file_w;
+    }
+    let mut context_run: Option<(&Control, f32)> = None;
     for tab in tab_iter() {
+        let group = chrome::group_for(m, tab);
+        if band_h > 0. && group.map(|g|g.id.as_str()) != context_run.map(|(g,_)|g.id.as_str()) {
+            if let Some((g,start))=context_run.take(){headers=headers.child(chrome::group_band(&p,g,start,x-start,band_h));}
+            context_run=group.map(|g|(g,x));
+        }
         let tw = tab_width(tab);
         let k = o.key("tab", &tab.id);
         let owner = o.clone();
         let id = tab.id.clone();
-        let en = enabled && tab.enabled;
+        let en = enabled && m.effectively_enabled(&tab.id);
         let mut b = p.button(tab, &k, tw, header_hit, Face::Tab, Scope::Tabs, en);
         if en {
             b = b.on_press(move |s: &mut WindowState, _: &mut Tx| {
@@ -776,9 +824,11 @@ pub(super) fn control(
                 activate(s, &owner, &id, None);
             });
         }
-        headers = headers.child(b.absolute(x, 0.));
+        if let Some(group)=group { b=b.description(format!("{} / {}",title(group),title(tab))); }
+        headers = headers.child(b.absolute(x, band_h));
         x += tw;
     }
+    if let Some((g,start))=context_run {headers=headers.child(chrome::group_band(&p,g,start,x-start,band_h));}
     let viewport = |key: String, body: El, span: f32, hh: f32, yy: f32, show_chrome: bool| {
         let sc = el()
             .key(key)
@@ -805,7 +855,7 @@ pub(super) fn control(
                 headers,
                 header_span,
                 tabs_h,
-                0.,
+                tabs_y,
                 header_scroll,
             )
             .key(o.key("mounted-header", ""))
@@ -813,7 +863,11 @@ pub(super) fn control(
                 s.ribbon_ui.retire_surface(&head_owner, false);
             }),
         );
-    if body_present {
+    if qat_h>0. {
+        frame=frame.child(chrome::qat(&p,w,if qat_above{0.}else{h-qat_h},qat_h));
+        if !backstage_open {chrome::customization(&p,layers);}
+    }
+    if body_present && !backstage_open {
         let mut body = el();
         let mut gx = 0.;
         if groups.is_empty() && body_hit >= 20. {
@@ -895,7 +949,7 @@ pub(super) fn control(
                 body,
                 body_span,
                 body_h,
-                tabs_h,
+                tabs_y + tabs_h,
                 body_span > w,
             )
             .key(o.key("mounted-body", ""))
@@ -904,7 +958,7 @@ pub(super) fn control(
             }),
         );
     }
-    if enabled {
+    if backstage_open {frame} else if enabled {
         bind_keys(
             frame,
             o,
