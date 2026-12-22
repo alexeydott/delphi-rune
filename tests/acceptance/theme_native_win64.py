@@ -44,11 +44,11 @@ def build_client(out):
     return output
 
 
-def ui_snapshot(d, client, tag):
+def ui_snapshot(d, client, tag, timeout=8):
     dest = d.evidence / (tag + "-uia.json")
     proc = d.win.desktop.spawn(client, [str(d.hwnd), str(d.process.pid), str(dest)], d.evidence)
     try:
-        rc = proc.wait(8)
+        rc = proc.wait(timeout)
         if rc:
             error = Path(str(dest) + ".error")
             raise RuntimeError(error.read_text("utf-8-sig") if error.exists() else f"UIA returned {rc}")
@@ -88,6 +88,62 @@ def changed(a, b):
     if len(a) != len(b):
         raise AssertionError("Incompatible witness regions")
     return sum(a[i:i+3] != b[i:i+3] for i in range(0, len(a), 3))
+
+
+def dismiss_modal_once(d, client, tag, theme, box, before, dialog):
+    """Observe one Escape on an actually focused owned HWND; never retry the key."""
+    d.check_target()
+    user = C.WinDLL("user32", use_last_error=True)
+    attach = api(user, "AttachThreadInput", W.BOOL, W.DWORD, W.DWORD, W.BOOL)
+    set_active = api(user, "SetActiveWindow", W.HWND, W.HWND)
+    set_focus = api(user, "SetFocus", W.HWND, W.HWND)
+    get_focus = api(user, "GetFocus", W.HWND)
+    pid = W.DWORD()
+    target = d.win.pid(d.hwnd, C.byref(pid))
+    thread = d.win.desktop.get_thread()
+    if not target or pid.value != d.process.pid:
+        raise AssertionError("Only the private test application's input queue is eligible")
+    shown = roi(d, dialog, box)
+    opened_diff = changed(roi(d, before, box), shown)
+    if opened_diff < len(shown) // 15:  # at least a fifth of this region's pixels
+        raise AssertionError("Modal was not visibly distinct before Escape")
+    background = bytes((247,248,251) if theme.startswith("Light /") else (21,26,34))
+    samples = []
+    # Our thread and child share the inactive TestDesktop, never the interactive desktop.
+    check_os(attach(thread,target,True), "Attach only the owned Theme Lab input queue")
+    try:
+        set_active(d.hwnd); set_focus(d.hwnd)
+        if get_focus() != d.hwnd:
+            raise AssertionError("Owned Theme Lab window did not receive keyboard focus")
+        start = time.monotonic()
+        d.key(0x1B)
+        deadline = start + 4
+        while (remaining := deadline-time.monotonic()) > 0:
+            try:
+                rows = ui_snapshot(d,client,f"{tag}-after-escape-{len(samples)}",timeout=remaining)
+            except subprocess.TimeoutExpired:
+                break
+            frame = d.frame()
+            delta = changed(roi(d,frame,box),shown)
+            # Blank form background, outside the controls and the modal. The open dialog
+            # dims this swatch. Reject a black/intermediate/unpainted replacement frame.
+            swatch = roi(d,frame,(760,463,8,7))
+            restored = sum(swatch[i:i+3] == background for i in range(0,len(swatch),3))
+            names = labels(rows)
+            dialog_gone = not any("Theme details" in n for n in names)
+            shell_present = theme in names and "Open details" in names
+            samples.append({"after_ms":round((time.monotonic()-start)*1000),
+                            "uia_dialog_gone":dialog_gone,"owner_present":shell_present,
+                            "changed_pixels":delta,"background_pixels":restored})
+            if (dialog_gone and shell_present and restored >= len(swatch)//3 * .8
+                    and delta >= opened_diff * .7 and time.monotonic() <= deadline):
+                return {"theme":status(rows),"opened_pixels":opened_diff,
+                        "keyboard_focus_verified":True,"after_one_escape":samples}
+            time.sleep(.05)
+        d.save_frame(tag+"-escape-timeout")
+        raise AssertionError(f"Single focused Escape did not restore the UIA owner and pixels: {samples}")
+    finally:
+        check_os(attach(thread,target,False), "Detach owned input queue")
 
 
 def move(d, x, y):
@@ -276,10 +332,8 @@ def run(args):
                         visible=state(tag+"-shown")
                         if "Theme details" not in labels(visible) and not any("Theme details" in n for n in labels(visible)):
                             raise AssertionError(f"Missing modal accessibility title: {labels(visible)}")
-                        d.key(0x1B); pause()
-                        closed=state(tag+"-closed")
-                        if "Theme details" in labels(closed): raise AssertionError("Escape did not dismiss modal")
-                        passed(tag+" opens and dismisses",{"theme":status(closed),"visible_diff":changed(roi(d,b,(218,162,362,157)),roi(d,dlg,(218,162,362,157)))})
+                        proof=dismiss_modal_once(d,client,tag,theme,(218,162,362,157),b,dlg)
+                        passed(tag+" opens and dismisses",proof)
                     d.resize(710,450)
                     d.stable_frame((10,52,686,125),"13-resize-narrow")
                     d.resize(925,555)
