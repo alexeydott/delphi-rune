@@ -2,8 +2,8 @@ unit RuneHybridFmxForm;
 
 interface
 
-uses System.Classes, System.Types, FMX.Types, FMX.Forms, FMX.Controls, FMX.Layouts, FMX.StdCtrls,
-  FMX.Edit, FMX.Memo, FMX.ListBox, RuneEmbeddedFmx, RuneHybridDemoShared;
+uses System.Classes, System.Types, System.SysUtils, FMX.Types, FMX.Forms, FMX.Controls, FMX.Layouts, FMX.StdCtrls,
+  FMX.Edit, FMX.Memo, FMX.ListBox, RuneEmbeddedFmx, RuneControllerFmx, RuneHybridDemoShared;
 
 type
   /// <summary>Actual FireMonkey document controls and a Rune Ribbon hosted in one form, sharing a Pascal model.</summary>
@@ -11,6 +11,7 @@ type
   private
     FModel: THybridDemoModel;
     FHost: TRuneFmxHost;
+    FBinding: TRuneFmxBinding;
     FBody: TLayout;
     FHeader,FTitleLabel,FCategoryLabel,FThemeLabel,FNotesLabel,FStatus:TLabel;
     FTitle:TEdit;
@@ -27,6 +28,7 @@ type
     procedure ApplyNative(Sender:TObject);
     procedure ResetNative(Sender:TObject);
     procedure HostError(Sender:TObject; const Msg:string);
+    procedure EventError(Sender:TObject; E:Exception);
     procedure HostRequestedClose(Sender:TObject);
 {$IFDEF AUTOPILOT}
     function ProbeCanvas:string;
@@ -57,7 +59,7 @@ type
 
 implementation
 
-uses System.SysUtils, System.Math, System.UITypes, FMX.Graphics, FMX.Edit.Win,
+uses System.Math, System.UITypes, FMX.Graphics, FMX.Edit.Win,
   RuneTheme{$IFDEF AUTOPILOT}, RuneRibbon{$ENDIF};
 
 constructor THybridFmxForm.Create(AOwner:TComponent);
@@ -65,7 +67,7 @@ begin
   inherited CreateNew(AOwner);
   Name:='HybridFmxForm';Caption:='Delphi / Rune | FMX hybrid document';
   ClientWidth:=900;ClientHeight:=620;
-  FModel:=THybridDemoModel.Create;
+  FModel:=THybridDemoModel.Create(Self);
   FHost:=TRuneFmxHost.Create(Self);FHost.Name:='RibbonHost';FHost.Align:=TAlignLayout.Top;
   FHost.Height:=240;FHost.Parent:=Self;FHost.OnHostError:=HostError;FHost.OnCloseRequested:=HostRequestedClose;
   FBody:=TLayout.Create(Self);FBody.Align:=TAlignLayout.Client;FBody.Parent:=Self;
@@ -73,13 +75,14 @@ begin
   FBody.OnResize:=BodyResize;BodyResize(Self);
   FModel.OnChanged:=UpdateControls;
   UpdateControls(Self);
-  FHost.AttachHost(FModel.Host);
+  FBinding:=BindRuneFmx(FModel.Document,FHost);
+  FBinding.WatchErrors(Self,EventError);
 end;
 
 destructor THybridFmxForm.Destroy;
 begin
   if FModel<>nil then FModel.OnChanged:=nil;
-  if FHost<>nil then FHost.DetachHost;
+  FreeAndNil(FBinding);
   FreeAndNil(FModel);inherited;
 end;
 
@@ -150,7 +153,7 @@ begin
     FStatus.Text:=FModel.Status+' | Ribbon events: '+IntToStr(FModel.EventCount);
     Caption:='Delphi / Rune | FMX hybrid document | '+FStatus.Text;
     // Only this form's authored surface and labels use the application palette. Native edit chrome belongs to Windows.
-    Dark:=GetRuneTheme(FModel.Host).Effective=retDark;
+    Dark:=FModel.Document.Theme.Effective=retDark;
     if Dark then begin Bg:=$FF1D2631;Ink:=$FFF0F3F8 end else begin Bg:=$FFF5F7FA;Ink:=$FF1A2633 end;
     Fill.Kind:=TBrushKind.Solid;Fill.Color:=Bg;
     for C in FBody.Controls do if C is TLabel then begin LabelControl:=TLabel(C);LabelControl.TextSettings.FontColor:=Ink end;
@@ -179,6 +182,9 @@ begin FModel.ResetNative end;
 
 procedure THybridFmxForm.HostError(Sender:TObject; const Msg:string);
 begin FStatus.Text:='Ribbon error: '+Msg;Caption:='FMX hybrid | '+FStatus.Text end;
+
+procedure THybridFmxForm.EventError(Sender:TObject; E:Exception);
+begin HostError(Sender,E.Message) end;
 
 procedure THybridFmxForm.HostRequestedClose(Sender:TObject);
 begin Close end;

@@ -115,6 +115,10 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-projection-tests "$root/tests/acceptance/RuneProjectionTests.dpr"
 "$stage/rune-projection-tests"
 python3 -B "$root/tests/acceptance/verify_projection.py" "$stage/rune-projection-tests" "$stage/librune_bridge.so"
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-projection-layout-tests "$root/tests/acceptance/RuneProjectionLayoutTests.dpr"
+"$stage/rune-projection-layout-tests"
+python3 -B "$root/tests/acceptance/verify_projection_layout.py" "$stage/rune-projection-layout-tests" "$stage/rune-projection-tests" "$stage/librune_bridge.so"
 python3 -B "$root/tests/acceptance/controller/run_controller.py" "$stage/librune_bridge.so" --output "$cache/controller-acceptance"
 
 # Also call extended ABI entries from FPC rather than running only the notebook demo.
@@ -203,6 +207,17 @@ guides=(THEMES RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES
        RIBBON-COMMANDS-PASCAL RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL
        CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER)
 for guide in "${guides[@]}"; do install -m 644 -- "$root/docs/$guide.md" "$out/docs/"; done
+# Retail binaries do not include source examples; preserve their repository paths.
+python3 -B - "$out/docs" <<'PYTHON'
+import re, sys
+from pathlib import Path
+for name in ('HOST-CONTROLLER.md', 'PROJECTION.md'):
+    p = Path(sys.argv[1]) / name
+    s = p.read_text(encoding='utf-8')
+    s = re.sub(r"\[([^\]\r\n]+)\]\(\.\./((?:delphi|tests|examples)/[^ )\r\n]+)\)",
+               lambda m: f"{m[1]} (source repository: `{m[2]}`)", s)
+    p.write_text(s, encoding='utf-8')
+PYTHON
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
 install -d -- "$out/media-samples"

@@ -1,0 +1,14 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+ <PropertyGroup><ProjectGuid>{3AE1CA5F-2CF7-4F0B-AB14-AC2191E5B047}</ProjectGuid>
+  <ProjectVersion>20.5</ProjectVersion><FrameworkType>FMX</FrameworkType><MainSource>RuneControllerFmxProbe.dpr</MainSource>
+  <ProjectName>RuneControllerFmxProbe</ProjectName><AppType>Application</AppType><Config>Release</Config><Platform>Win64</Platform>
+  <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+  <DCC_UnitSearchPath>..\..\..\..\delphi;$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+  <RuneControllerQaOutput Condition="'$(RuneControllerQaOutput)'==''">..\..\..\..\target\controller-qa\$(MSBuildProjectName)\$(Platform)\$(Config)</RuneControllerQaOutput>
+  <DCC_ExeOutput>$(RuneControllerQaOutput)</DCC_ExeOutput><DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput>
+  <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir><DCC_Define>RUNE_PROJECT_MANIFEST;AUTOPILOT;$(DCC_Define)</DCC_Define>
+  <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+  <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+ </PropertyGroup><ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+ <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

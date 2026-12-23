@@ -7,6 +7,8 @@ A **Lazarus form**, not a separate Rune window. The top of the form is a GPU-bac
 * Choose **System**, **Light** or **Dark** in either interface. **Hide Ribbon** tests mapped visibility. **Recreate surface** asks LCL to recreate the native widget; the Rune session and document survive.
 * The embedded dropdown is clipped to the allocated child surface. This is not an overlay above other toolkit windows.
 
+The model owns a portable `TRuneHostController` and routes typed Ribbon handlers in Pascal. `BindRuneLcl(Model.Document, Surface)` connects the drawing area to the loaded document. The surface owns the binding; `WatchErrors` receives retained event exceptions on the GTK thread outside native callbacks. No LCL application hooks or idle poll are required.
+
 ## Build
 
 Use FPC and matching Lazarus LCL base + GTK2 widgetset units on x86-64 Linux. The IDE is not required. From the repository root:

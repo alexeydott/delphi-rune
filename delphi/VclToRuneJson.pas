@@ -57,6 +57,8 @@ implementation
 uses
   System.SysUtils, System.JSON, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, RuneErrors, RuneWireUtf8;
 
+/// <summary>Serialize a normally constructed trusted VCL form to validated fixed-reference Rune JSON.</summary>
+/// <remarks>No live event binding is retained. Use TVclRuneProjection for event dispatch.</remarks>
 function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string):string;
 var Projection:TVclRuneProjection;
 begin

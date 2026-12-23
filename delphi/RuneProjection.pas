@@ -21,6 +21,26 @@ type
   /// <summary>Supported reference-geometry source controls. Panels export as Rune layouts.</summary>
   TRuneProjectionKind = (rpkForm, rpkPanel, rpkLabel, rpkButton, rpkEdit, rpkCheckBox);
 
+  /// <summary>Portable docking modes supported by the opt-in responsive projection.</summary>
+  TRuneProjectionAlign = (rpaNone,rpaTop,rpaBottom,rpaLeft,rpaRight,rpaClient);
+  /// <summary>Choose the original fixed snapshot or an explicitly validated, responsive projection.</summary>
+  TRuneProjectionMode = (rpmFixed,rpmResponsive);
+  /// <summary>One edge of the immediate parent's client rectangle.</summary>
+  TRuneProjectionAnchor = (rpaLeftEdge,rpaTopEdge,rpaRightEdge,rpaBottomEdge);
+  /// <summary>Explicit edge anchors. Undocked controls require at least one edge on each axis.</summary>
+  TRuneProjectionAnchors = set of TRuneProjectionAnchor;
+  /// <summary>Four nonnegative, finite distances in device-independent pixels (96 DIPs per inch).</summary>
+  TRuneProjectionInsets = record
+    /// <summary>Distance from the left edge.</summary>
+    Left:Double;
+    /// <summary>Distance from the top edge.</summary>
+    Top:Double;
+    /// <summary>Distance from the right edge.</summary>
+    Right:Double;
+    /// <summary>Distance from the bottom edge.</summary>
+    Bottom:Double;
+  end;
+
   /// <summary>A diagnostic for an unsupported property or invalid tree; no source value is included by the SDK.</summary>
   TRuneProjectionDiagnostic = record
     /// <summary>Stable machine-readable diagnostic code.</summary>
@@ -60,11 +80,21 @@ type
       Visible,Enabled,Checked,ReadOnly: Boolean;
       MaxLength: Cardinal;
     end;
+    TLayout = record
+      Align: TRuneProjectionAlign;
+      Anchors: TRuneProjectionAnchors;
+      Padding,Margins:TRuneProjectionInsets;
+      HasLayout,HasPadding,HasMargins:Boolean;
+    end;
   private
     FNodes: array of TNode;
     FSeen: array of Integer;
+    FResponsive:Boolean;
+    FLayouts:array of TLayout;
     FDiagnostics: array of TRuneProjectionDiagnostic;
     FCount,FDiagCount,FPayloadBytes,FSourceUnits: Integer;
+    procedure RequireResponsive(ANode:Integer);
+    procedure ValidateResponsive;
     procedure Fail(const Code,Path,Prop,Msg: UnicodeString);
     procedure GrowHash;
     function SearchId(const Id:UnicodeString):Integer;
@@ -73,6 +103,19 @@ type
     procedure CheckIndex(Index:Integer);
     procedure AssignBudget(Index,NewSize:Integer);
   public
+    /// <summary>Opt into native-window resize projection. Without this call the original fixed snapshot is unchanged.</summary>
+    /// <remarks>This is idempotent. The root and any panel with children must have a positive reference client size representable as normal binary32 (at least 2^-126 DIP).
+    /// Every child must have an explicit layout before publishing. No native layout managers, geometry constraints,
+    /// DPI conversion or toolkit event handlers are inferred. The source adapter must diagnose unsupported properties.</remarks>
+    procedure EnableResponsiveLayout;
+    /// <summary>Set one child's explicit docking and anchors in the reference parent's client coordinate system.</summary>
+    /// <remarks>For docking pass RuneProjectionDockAnchors(AAlign); for an undocked control at least one edge on each
+    /// axis is required. Opposite edges stretch, far edges alone translate. No-edge proportional placement is not portable.</remarks>
+    procedure SetNodeLayout(ANode:Integer; AAlign:TRuneProjectionAlign; AAnchors:TRuneProjectionAnchors);
+    /// <summary>Set the inside docking insets of a form or panel. Zero means no padding and is not emitted.</summary>
+    procedure SetPadding(ANode:Integer; const AInsets:TRuneProjectionInsets);
+    /// <summary>Set the outside docking insets of a child. Undocked controls cannot consume margins; zero clears them.</summary>
+    procedure SetMargins(ANode:Integer; const AInsets:TRuneProjectionInsets);
     /// <summary>Add one named node, returning its stable document index or raising on validation failure.</summary>
     /// <remarks>Use -1 once for the root. Only forms and panels accept children. Positions may be
     /// negative; sizes are nonnegative. Include named and anonymous frame scopes via RuneProjectionId.</remarks>
@@ -102,6 +145,11 @@ type
     property Diagnostics[Index:Integer]:TRuneProjectionDiagnostic read GetDiagnostic;
   end;
 
+/// <summary>Return the effective anchor mask for a dock; None defaults to left/top.</summary>
+function RuneProjectionDockAnchors(AAlign:TRuneProjectionAlign):TRuneProjectionAnchors;
+/// <summary>Construct left/top/right/bottom DIP distances; the document validates them when assigning to a node.</summary>
+function RuneProjectionInsets(ALeft,ATop,ARight,ABottom:Double):TRuneProjectionInsets;
+
 /// <summary>Build a stable wire ID in an optional encoded owner/frame scope.</summary>
 /// <remarks>Simple component names are unchanged. Reserved and non-ASCII UTF-8 bytes in a source name
 /// are percent-encoded, avoiding locale-dependent folding or path collisions. Anonymous IDs are '@'
@@ -117,6 +165,7 @@ const
   Hex = '0123456789ABCDEF';
   MaxGeometry=1048576.0;
   MaxDiagnostics=256;
+  WireAlign:array[TRuneProjectionAlign] of UnicodeString=('none','top','bottom','left','right','client');
   WireKind: array[TRuneProjectionKind] of UnicodeString =
     ('form','layout','label','button','edit','checkbox');
 
@@ -252,6 +301,104 @@ begin
   Result:=(Value<=MaxGeometry) and (Value>=-MaxGeometry) and (not Extent or (Value>=0))
 end;
 
+function TryDockAnchors(AAlign:TRuneProjectionAlign;out Edges:TRuneProjectionAnchors):Boolean;
+begin
+  Result:=True;
+  case AAlign of
+    rpaNone:Edges:=[rpaLeftEdge,rpaTopEdge];
+    rpaTop:Edges:=[rpaLeftEdge,rpaTopEdge,rpaRightEdge];
+    rpaBottom:Edges:=[rpaLeftEdge,rpaRightEdge,rpaBottomEdge];
+    rpaLeft:Edges:=[rpaLeftEdge,rpaTopEdge,rpaBottomEdge];
+    rpaRight:Edges:=[rpaTopEdge,rpaRightEdge,rpaBottomEdge];
+    rpaClient:Edges:=[rpaLeftEdge,rpaTopEdge,rpaRightEdge,rpaBottomEdge];
+  else begin Edges:=[];Result:=False end end
+end;
+
+function RuneProjectionDockAnchors(AAlign:TRuneProjectionAlign):TRuneProjectionAnchors;
+begin
+  if not TryDockAnchors(AAlign,Result) then raise ERuneSerializationError.Create('Unknown projection docking mode')
+end;
+
+function RuneProjectionInsets(ALeft,ATop,ARight,ABottom:Double):TRuneProjectionInsets;
+begin
+  Result.Left:=ALeft;Result.Top:=ATop;Result.Right:=ARight;Result.Bottom:=ABottom
+end;
+
+function ValidInsets(const V:TRuneProjectionInsets):Boolean;
+begin
+  Result:=Geometry(V.Left,True) and Geometry(V.Top,True) and
+    Geometry(V.Right,True) and Geometry(V.Bottom,True)
+end;
+
+function NonzeroInsets(const V:TRuneProjectionInsets):Boolean;
+begin Result:=(V.Left<>0) or (V.Top<>0) or (V.Right<>0) or (V.Bottom<>0) end;
+
+procedure TRuneProjectionDocument.EnableResponsiveLayout;
+begin
+  if not FResponsive then begin
+    SetLength(FLayouts,Length(FNodes));FResponsive:=True
+  end
+end;
+
+procedure TRuneProjectionDocument.RequireResponsive(ANode:Integer);
+begin
+  CheckIndex(ANode);
+  if not FResponsive then Fail('responsive-disabled',FNodes[ANode].Id,'Layout','Enable responsive layout before assigning metadata')
+end;
+
+procedure TRuneProjectionDocument.SetNodeLayout(ANode:Integer; AAlign:TRuneProjectionAlign; AAnchors:TRuneProjectionAnchors);
+var Expected:TRuneProjectionAnchors;
+begin
+  RequireResponsive(ANode);
+  if ANode=0 then Fail('root-docking',FNodes[ANode].Id,'Align','The root is the viewport, not a docked child');
+  if not TryDockAnchors(AAlign,Expected) then Fail('unsupported-align',FNodes[ANode].Id,'Align','Unsupported portable docking mode');
+  if AAlign=rpaNone then begin
+    if ((AAnchors*[rpaLeftEdge,rpaRightEdge])=[]) or ((AAnchors*[rpaTopEdge,rpaBottomEdge])=[]) then
+      Fail('unsupported-anchors',FNodes[ANode].Id,'Anchors','At least one edge on each axis is required')
+  end else if AAnchors<>Expected then
+    Fail('dock-anchors',FNodes[ANode].Id,'Anchors','A docked child must use the effective dock edge mask');
+  FLayouts[ANode].Align:=AAlign;FLayouts[ANode].Anchors:=AAnchors;FLayouts[ANode].HasLayout:=True
+end;
+
+procedure TRuneProjectionDocument.SetPadding(ANode:Integer; const AInsets:TRuneProjectionInsets);
+begin
+  RequireResponsive(ANode);
+  if not (FNodes[ANode].Kind in [rpkForm,rpkPanel]) then
+    Fail('leaf-padding',FNodes[ANode].Id,'Padding','Only a form or panel has a docking client area');
+  if not ValidInsets(AInsets) then Fail('invalid-insets',FNodes[ANode].Id,'Padding','Expected four nonnegative finite bounded DIP distances');
+  FLayouts[ANode].Padding:=AInsets;FLayouts[ANode].HasPadding:=NonzeroInsets(AInsets)
+end;
+
+procedure TRuneProjectionDocument.SetMargins(ANode:Integer; const AInsets:TRuneProjectionInsets);
+begin
+  RequireResponsive(ANode);
+  if ANode=0 then Fail('root-margin',FNodes[ANode].Id,'Margins','The root cannot have docking margins');
+  if not ValidInsets(AInsets) then Fail('invalid-insets',FNodes[ANode].Id,'Margins','Expected four nonnegative finite bounded DIP distances');
+  FLayouts[ANode].Margins:=AInsets;FLayouts[ANode].HasMargins:=NonzeroInsets(AInsets)
+end;
+
+function ResponsiveExtent(V:Double):Boolean;
+var Bits:UInt64;
+begin
+  // 2^-126 is the smallest normal binary32. Integer comparison avoids
+  // changing floating-point status or relying on the caller's subnormal mode.
+  Move(V,Bits,SizeOf(Bits));
+  Result:=((Bits shr 63)=0) and (Bits >= (UInt64($38100000) shl 32))
+end;
+
+procedure TRuneProjectionDocument.ValidateResponsive;
+var I:Integer;
+begin
+  for I:=0 to FCount-1 do begin
+    if (I<>0) and not FLayouts[I].HasLayout then
+      Fail('missing-layout',FNodes[I].Id,'Layout','Every responsive child needs explicit docking and anchors');
+    if (FLayouts[I].HasMargins) and (FLayouts[I].Align=rpaNone) then
+      Fail('undocked-margin',FNodes[I].Id,'Margins','Undocked controls do not consume docking margins');
+    if ((I=0) or (FNodes[I].First<>-1)) and (not ResponsiveExtent(FNodes[I].W) or not ResponsiveExtent(FNodes[I].H)) then
+      Fail('responsive-reference',FNodes[I].Id,'Bounds','Responsive reference extents must be positive normal binary32 DIPs')
+  end
+end;
+
 function TRuneProjectionDocument.AddNode(AParent:Integer; AKind:TRuneProjectionKind;
   const AId:UnicodeString; AX,AY,AW,AH:Double; AVisible,AEnabled:Boolean):Integer;
 var D,Bucket:Integer;
@@ -274,6 +421,7 @@ begin
   Bucket:=SearchId(AId); if FSeen[Bucket]<>0 then Fail('duplicate-id',AId,'Name','Case-insensitive wire ID already exists');
   if Length(AId)>RuneProjectionMaxBytes-FPayloadBytes then Fail('byte-limit',AId,'Name','Projection payload exceeds the wire limit');
   if FCount=Length(FNodes) then SetLength(FNodes,(FCount+1)*2);
+  if FResponsive and (Length(FLayouts)<Length(FNodes)) then SetLength(FLayouts,Length(FNodes));
   Result:=FCount;
   with FNodes[Result] do begin
     Id:=AId; Kind:=AKind; X:=AX; Y:=AY; W:=AW; H:=AH; Visible:=AVisible; Enabled:=AEnabled;
@@ -412,6 +560,11 @@ var S:TJsonSink; FS:TFormatSettings; D:TRuneProjectionDiagnostic;
   begin if V=0 then Result:='0' else Result:=UnicodeString(FloatToStr(V,FS)) end;
   procedure BoolValue(B:Boolean);
   begin if B then S.Put('true') else S.Put('false') end;
+  procedure PutInsets(const V:TRuneProjectionInsets);
+  begin
+    S.Put('{"left":');S.Put(Num(V.Left));S.Put(',"top":');S.Put(Num(V.Top));
+    S.Put(',"right":');S.Put(Num(V.Right));S.Put(',"bottom":');S.Put(Num(V.Bottom));S.Put('}')
+  end;
   procedure Node(I:Integer);
   var K:Integer;
   begin
@@ -420,6 +573,17 @@ var S:TJsonSink; FS:TFormatSettings; D:TRuneProjectionDiagnostic;
       S.Put(',"x":'); S.Put(Num(X)); S.Put(',"y":'); S.Put(Num(Y));
       S.Put(',"w":'); S.Put(Num(W)); S.Put(',"h":'); S.Put(Num(H));
       S.Put(',"visible":'); BoolValue(Visible); S.Put(',"enabled":'); BoolValue(Enabled);
+      if FResponsive then with FLayouts[I] do begin
+        if I=0 then S.Put(',"fmx_layout":true') else begin
+          S.Put(',"align":');S.Quoted(WireAlign[Align]);
+          S.Put(',"anchors":{"left":');BoolValue(rpaLeftEdge in Anchors);
+          S.Put(',"top":');BoolValue(rpaTopEdge in Anchors);
+          S.Put(',"right":');BoolValue(rpaRightEdge in Anchors);
+          S.Put(',"bottom":');BoolValue(rpaBottomEdge in Anchors);S.Put('}')
+        end;
+        if HasPadding then begin S.Put(',"padding":');PutInsets(Padding) end;
+        if HasMargins then begin S.Put(',"margins":');PutInsets(Margins) end
+      end;
       if Kind in [rpkButton,rpkLabel,rpkEdit,rpkCheckBox] then begin S.Put(',"text":'); S.Quoted(Text) end;
       if Kind=rpkEdit then begin
         S.Put(',"placeholder":'); S.Quoted(Placeholder); S.Put(',"read_only":'); BoolValue(ReadOnly);
@@ -439,6 +603,7 @@ begin
     D:=FDiagnostics[0]; raise ERuneSerializationError.Create(D.Code+' ['+Copy(D.Path,1,256)+']: '+D.MessageText)
   end;
   if FCount=0 then Fail('empty-tree','','Root','Cannot publish an empty projection');
+  if FResponsive then ValidateResponsive;
   {$IFDEF FPC}FS:=DefaultFormatSettings;{$ELSE}FS:=TFormatSettings.Create;{$ENDIF}
   FS.DecimalSeparator:='.'; FS.ThousandSeparator:=#0; S.Count:=0;
   try Node(0) except on E:ERuneSerializationError do

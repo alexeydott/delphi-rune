@@ -1,0 +1,32 @@
+# Win64 toolkit controller acceptance
+
+These are development fixtures, not retail demos. The FMX and VCL probes each create two real forms, a Rune-rendered child and genuine toolkit controls under the process's ordinary message loop. The Python runners send Win32 events to controls on a private desktop and address Autopilot by process ID. These checks do not use the interactive cursor or claim to measure what the monitor presents.
+
+## Build
+
+Requirements: RAD Studio 23 with the Win64 RTL and the relevant frameworks, the matching SDK DLL, the official Autopilot bridge source and its MCP server, Python with `mcp`. From a RAD command prompt in the repository root:
+
+```cmd
+msbuild tests\acceptance\controller\fmx\RuneControllerFmxProbe.dproj /t:Build /p:Platform=Win64 /p:Config=Release /p:AUTOPILOT_BRIDGE="C:\path\to\autopilot\Source\Bridge"
+msbuild tests\acceptance\controller\vcl\RuneControllerVclProbe.dproj /t:Build /p:Platform=Win64 /p:Config=Release /p:AUTOPILOT_BRIDGE="C:\path\to\autopilot\Source\Bridge"
+```
+
+The Delphi Compiler MCP can compile those same projects and MSBuild properties. By default EXEs and DCUs go under `target/controller-qa/<project>/Win64/Release`. The fixtures never go into a published package.
+
+## Run
+
+```powershell
+$env:RUNE_BRIDGE_LIB_PATH = (Resolve-Path 'build/win64/rune_bridge.dll').Path
+$env:AUTOPILOT_MCP = 'C:\path\to\Autopilot.Mcp.exe'
+$qa = 'tests/acceptance/controller'
+$bin = 'target/controller-qa'
+python -B "$qa/fmx/acceptance.py" --exe "$bin/RuneControllerFmxProbe/Win64/Release/RuneControllerFmxProbe.exe" --out target/fmx-binding-check
+python -B "$qa/vcl/acceptance.py" --exe "$bin/RuneControllerVclProbe/Win64/Release/RuneControllerVclProbe.exe" --out target/vcl-binding-check
+python -B "$qa/fmx/canvas_rejection.py" --exe "$bin/RuneControllerFmxProbe/Win64/Release/RuneControllerFmxProbe.exe" --out target/fmx-canvas-check
+```
+
+`--lib` and `--autopilot` may replace the respective environment variables. Each receipt directory must be new. The negative FMX test deliberately runs a separate process with the unsupported default Direct2D parent rather than changing the caller's global setup. To exercise the noninstrumented source example, compile `delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dproj` and run `fmx/example_smoke.py --exe <example.exe> --lib <rune_bridge.dll> --out <new-directory>`.
+
+For a matching smoke of the noninstrumented VCL binding, run `vcl/example_smoke.py --exe <RuneControllerVclExample.exe> --lib <rune_bridge.dll> --out <new-directory>`. Pass `--kind projection` with `RuneProjectionVcl.exe` to verify a standalone projected DFM window with no visible source form.
+
+The controller matrix covers message/delegate preservation, isolation of two forms, per-binding and application fallback error handling, retired receivers, rejection of disposal during callbacks, one deferred delivery during another controller's nested dispatch, raw same-address adapter replacement, hide/restore, handle recreation and closure from either owner order. A pass demonstrates the behavior tested on that installed DLL; it does not replace physical-input or compositor qualification.

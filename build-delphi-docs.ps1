@@ -69,11 +69,13 @@ $sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','MfcRibbonToRibbonX')) {
+    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','RuneProjectionVcl','RuneControllerDemo','RuneControllerVclExample','RuneControllerFmxExample','MfcRibbonToRibbonX')) {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/RuneProjectionTests.dproj') $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+    foreach ($test in @('RuneProjectionTests','RuneProjectionLayoutTests')) {
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/$test.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+    }
 } finally {
     Pop-Location
 }
@@ -107,11 +109,18 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
-    RuneProjection = @('TRuneProjectionKind','TRuneProjectionDiagnostic','TRuneProjectionSource','TRuneProjectionDocument','RuneProjectionId','AddNode','SetSource','FindWireId','SourceInfo','SetCaption','SetEdit','SetChecked','Reject','ToJson','DiagnosticCount','Diagnostics[Index]')
+    RuneApplication = @('TRuneApplication','NewDocument','Run','Count','Documents[Index]')
+    RuneHostController = @('TRuneHostEvent','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
+    RuneControllerQueue = @('IRuneQueuedDelivery','SignalHandler','Cancel','CreateRuneQueuedDelivery')
+    RuneControllerBinding = @('TRuneBindingError','TRuneControllerBinding','CreateBinding','Close','WatchErrors','Active')
+    RuneControllerVcl = @('TRuneVclBinding','BindRuneVcl')
+    RuneControllerFmx = @('TRuneFmxBinding','BindRuneFmx')
+    VclToRuneJson = @('TVclRuneProjection','CreateProjection','DispatchRuneEvent','ToJson','FindWireId','SourceInfo','DiagnosticCount','Diagnostics[Index]','SerializeVclFormToRuneJson')
+    RuneProjection = @('TRuneProjectionAlign','TRuneProjectionMode','TRuneProjectionAnchor','TRuneProjectionAnchors','TRuneProjectionInsets','EnableResponsiveLayout','SetNodeLayout','SetPadding','SetMargins','RuneProjectionDockAnchors','RuneProjectionInsets','TRuneProjectionKind','TRuneProjectionDiagnostic','TRuneProjectionSource','TRuneProjectionDocument','RuneProjectionId','AddNode','SetSource','FindWireId','SourceInfo','SetCaption','SetEdit','SetChecked','Reject','ToJson','DiagnosticCount','Diagnostics[Index]')
     RuneEmbedded = @('TRuneEmbedFrameResult','TRuneEmbeddedSession','Close','Unbind','Frame','CommitText','IMEPreedit','RuneEmbedWin32','RuneEmbedXlib')
     RuneEmbeddedWin = @('TRuneEmbeddedWinError','TRuneEmbeddedWin','Bind','Unbind','Close','RequestFrame','ForwardDialogKey')
-    RuneEmbeddedVcl = @('TRuneVclHost','AttachHost','DetachHost','Close','RecreateSurface','RequestFrame','OnSurfaceError')
-    RuneEmbeddedFmx = @('TRuneFmxHost','AttachHost','DetachHost','RequestFrame','OnHostError','ConfigureRuneFmxHostCanvas')
+    RuneEmbeddedVcl = @('TRuneVclHost','AttachHost','DetachHost','Close','RecreateSurface','RequestFrame','OnSurfaceError','AttachmentSerial')
+    RuneEmbeddedFmx = @('TRuneFmxHost','AttachHost','DetachHost','RequestFrame','OnHostError','ConfigureRuneFmxHostCanvas','AttachmentSerial')
     RuneTheme = @('TRuneThemeMode', 'TRuneEffectiveTheme', 'TRuneThemeSource', 'TRuneThemeState', 'SetRuneTheme', 'GetRuneTheme')
     RuneRibbonFmx = @('TRuneRibbonLayout', 'ConfigureRuneRibbon', 'IsRuneRibbonLayout', 'ValidateRuneRibbonLeaf')
     RuneRibbon = @(

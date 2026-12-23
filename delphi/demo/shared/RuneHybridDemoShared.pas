@@ -7,30 +7,30 @@ interface
 
 uses
 {$IFDEF FPC} SysUtils, Classes, {$ELSE} System.SysUtils, System.Classes, {$ENDIF}
-  RuneBridge, RuneRibbon, RuneTheme, RuneErrors;
+  RuneHostController, RuneRibbon, RuneTheme, RuneErrors;
 
 type
   /// <summary>Shared Pascal-owned document and Ribbon commands for the VCL, FMX and LCL demos.</summary>
-  /// <remarks>One GUI owner thread. Detach and close the embedded session before freeing this model.
+  /// <remarks>Owns a portable Rune controller and a single document. The toolkit binding borrows that controller.
   /// OnChanged runs synchronously on the caller and must not destroy the host or its adapter.</remarks>
-  THybridDemoModel = class
+  THybridDemoModel = class(TComponent)
   private
-    FHost: PRuneHost;
-    FRibbon: TRuneRibbon;
-    FTitle, FNotes, FCategory, FStatus, FFailure: string;
+    FDocument: TRuneHostController;
+    FTitle, FNotes, FCategory, FStatus: string;
     FIncluded: Boolean;
     FLastLabel, FLastCategory: string;
     FLastIncluded, FLabelKnown, FCategoryKnown, FIncludedKnown: Boolean;
     FTheme: TRuneThemeMode;
     FEventCount: Integer;
     FOnChanged: TNotifyEvent;
+    function GetRibbon: TRuneRibbon;
     procedure SyncRibbon;
     procedure Changed(const StatusText: string);
     procedure RibbonAction(const E: TRuneRibbonEvent);
     procedure InitializeDocument;
   public
-    constructor Create;
-    destructor Destroy; override;
+    /// <summary>Create the Pascal document, import the Ribbon and wire its typed events.</summary>
+    constructor Create(AOwner: TComponent); override;
     /// <summary>Owner changes to actual native controls update the same live Ribbon model.</summary>
     procedure SetTitle(const Value: string);
     procedure SetNotes(const Value: string);
@@ -40,10 +40,10 @@ type
     /// <summary>Native toolkit commands; no synthetic Rune user event is generated.</summary>
     procedure ApplyNative;
     procedure ResetNative;
-    /// <summary>Raise the first callback error captured at the C boundary, if any.</summary>
-    procedure CheckCallback;
-    property Host: PRuneHost read FHost;
-    property Ribbon: TRuneRibbon read FRibbon;
+    /// <summary>Borrow this controller for the form's managed toolkit binding.</summary>
+    property Document: TRuneHostController read FDocument;
+    /// <summary>The controller owns this Ribbon; use it for typed updates and snapshots.</summary>
+    property Ribbon: TRuneRibbon read GetRibbon;
     property Title: string read FTitle;
     property Notes: string read FNotes;
     property Category: string read FCategory;
@@ -57,7 +57,7 @@ type
 implementation
 
 const
-  UiTree: UTF8String = '{"kind":"form","name":"NativeHost","w":900,"h":240,"fmx_layout":true,'+
+  UiTree = '{"kind":"form","name":"NativeHost","w":900,"h":240,"fmx_layout":true,'+
     '"children":[{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":900,"h":132}]}';
   UiXml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>'+
     '<tab id="home" keytip="H" label="Home"><group id="doc" label="Native document">'+
@@ -74,16 +74,6 @@ const
       '<label id="summary" label="Review"/></group></tab>'+
     '</tabs></ribbon></customUI>';
 
-function U(P: PAnsiChar): string;
-begin
-  if P=nil then Exit('');
-{$IFDEF FPC}
-  Result:=UTF8Decode(UTF8String(P));
-{$ELSE}
-  Result:=UTF8ToString(P);
-{$ENDIF}
-end;
-
 function Prefix(const S: string; Limit: Integer): string;
 begin
   Result:=Copy(S,1,Limit);
@@ -91,42 +81,24 @@ begin
     SetLength(Result,Length(Result)-1);
 end;
 
-procedure Callback(Context: Pointer; Name,Kind,Payload: PAnsiChar); cdecl;
-var Model: THybridDemoModel;
+constructor THybridDemoModel.Create(AOwner: TComponent);
 begin
-  if Context=nil then Exit;
-  Model:=THybridDemoModel(Context);
-  try
-    try
-      if Model.FRibbon<>nil then Model.FRibbon.HandleEvent(U(Name),U(Kind),U(Payload));
-    except on E:Exception do
-      if Model.FFailure='' then Model.FFailure:=string(E.ClassName)+': '+string(E.Message);
-    end;
-  except end;
-end;
-
-constructor THybridDemoModel.Create;
-begin
-  inherited Create;
+  inherited Create(AOwner);
   InitializeDocument;
   FTheme:=rtmSystem;
   FStatus:='Ready';
-  FHost:=rune_host_create(@Callback,Self);
-  if FHost=nil then raise ERuneError.Create('Could not create Rune host');
-  CheckRune('load hybrid Ribbon tree',rune_bridge_load_tree(FHost,PAnsiChar(UiTree)));
-  FRibbon:=TRuneRibbon.Create(FHost,'Tools');
-  FRibbon.OnAction:=RibbonAction;
-  FRibbon.OnChange:=RibbonAction;
-  FRibbon.OnNavigation:=RibbonAction;
-  FRibbon.LoadXml(UiXml);
+  FDocument:=TRuneHostController.Create(Self);
+  FDocument.LoadTree(UiTree);
+  Ribbon.LoadXml(UiXml);
+  FDocument.SetRibbonHandler('Tools',rhAction,RibbonAction);
+  FDocument.SetRibbonHandler('Tools',rhChange,RibbonAction);
+  FDocument.SetRibbonHandler('Tools',rhNavigation,RibbonAction);
   SyncRibbon;
 end;
 
-destructor THybridDemoModel.Destroy;
+function THybridDemoModel.GetRibbon: TRuneRibbon;
 begin
-  FRibbon.Free;
-  if FHost<>nil then rune_host_destroy(FHost);
-  inherited;
+  Result:=FDocument.Ribbon('Tools');
 end;
 
 procedure THybridDemoModel.InitializeDocument;
@@ -142,15 +114,15 @@ var LabelText: string;
 begin
   LabelText:='Apply '+Prefix(FTitle,24);
   if not FLabelKnown or (FLastLabel<>LabelText) then begin
-    FRibbon.SetLabel('apply',LabelText);
+    Ribbon.SetLabel('apply',LabelText);
     FLastLabel:=LabelText; FLabelKnown:=True;
   end;
   if not FIncludedKnown or (FLastIncluded<>FIncluded) then begin
-    FRibbon.SetEnabled('mark',FIncluded);
+    Ribbon.SetEnabled('mark',FIncluded);
     FLastIncluded:=FIncluded; FIncludedKnown:=True;
   end;
   if not FCategoryKnown or (FLastCategory<>FCategory) then begin
-    FRibbon.SetLabel('summary',FCategory);
+    Ribbon.SetLabel('summary',FCategory);
     FLastCategory:=FCategory; FCategoryKnown:=True;
   end;
 end;
@@ -190,7 +162,7 @@ end;
 
 procedure THybridDemoModel.SetTheme(Value: TRuneThemeMode);
 begin
-  SetRuneTheme(FHost,Value);
+  FDocument.SetTheme(Value);
   FTheme:=Value; Changed('Theme policy changed by Pascal');
 end;
 
@@ -225,11 +197,6 @@ begin
     FStatus:='Rune event: '+E.EventKind+' / '+E.Id;
     if Assigned(FOnChanged) then FOnChanged(Self);
   end;
-end;
-
-procedure THybridDemoModel.CheckCallback;
-begin
-  if FFailure<>'' then raise ERuneError.Create(FFailure);
 end;
 
 end.

@@ -23,7 +23,7 @@ The native library is built with Rust 1.99.1. To run a first client, follow the 
 
 ## Windows and Linux screenshots
 
-The same Pascal demos, with the same controls and application state on both platforms. Rune renders the windows; Pascal receives the callbacks and decides what to update.
+The [full screenshot gallery](docs/SCREENSHOTS.md) includes paired DFM/LFM projection and native embedding captures. The same Pascal demos, with the same controls and application state on both platforms. Rune renders the windows; Pascal receives the callbacks and decides what to update.
 
 **Ribbon Gallery — light theme:** after undoing two edits, choosing the Orbit cover and selecting an ink color. The document state and callback history are updated by Delphi/FPC.
 

@@ -152,3 +152,18 @@ The native surface and application retain their own rendering and event loop.
 
 See [embedded controls](EMBEDDED-CONTROLS.md) for the implementation, supported
 combinations, and documented native-surface restrictions.
+
+## Trusted DFM/LFM form projection
+
+The same small document fixture is authored as a native VCL DFM and Lazarus
+LFM. Rune draws the standalone window, forwards each edit, check and button
+action to the source Pascal handler, and updates the visible result. The native
+blueprint form never becomes visible. These are actual native-window captures,
+not headless renders (Windows 144 DPI; Linux X11 96 DPI).
+
+| Windows / VCL DFM | Linux / LCL LFM |
+| --- | --- |
+| ![A VCL DFM rendered by Rune](images/windows-dfm-projection.png) | ![An LCL LFM rendered by Rune](images/linux-lfm-projection.png) |
+
+See the [projection guide](PROJECTION.md) for the supported subset. For native
+widgets that must retain toolkit-specific behavior, use [embedding](EMBEDDED-CONTROLS.md).

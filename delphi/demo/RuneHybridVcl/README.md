@@ -12,7 +12,7 @@
 
 Open `RuneHybridVcl.dproj` in Delphi and build **Win64**. Use the same revision of the Pascal SDK and `rune_bridge.dll`. Put the canonical DLL beside the executable, or set `RUNE_BRIDGE_LIB_PATH` to its absolute pathname. The embedded Rune layer needs a working graphics adapter; a top-level Rune window is not substituted on failure.
 
-For a new VCL application, put `RuneEmbeddedVcl` in the uses clause, create a `TRuneVclHost`, set `Parent`, `Align` or `Anchors`, and call `AttachHost(Host)`. The adapter borrows `Host`. Call `DetachHost` before freeing it. Use the form's existing GUI thread and message loop. Do not destroy the component synchronously in an event callback. The native child window occupies a rectangular region: do not overlap it with non-windowed VCL graphics expecting compositing.
+For a new VCL application, create a `TRuneHostController` and load its tree. Parent a `TRuneVclHost` in your form, set `Align` or `Anchors`, then call `BindRuneVcl(Document, Slot)` from `RuneControllerVcl`. The slot owns the binding; the model owns the document. Use `WatchErrors` for deferred local callback errors. The binding can be freed explicitly before closing the document. Use the form's existing GUI thread and message loop. Do not destroy the component synchronously in an event callback. The native child window occupies a rectangular region: do not overlap it with non-windowed VCL graphics expecting compositing.
 
 ## GUI acceptance
 

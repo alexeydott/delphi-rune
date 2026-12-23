@@ -30,6 +30,8 @@ def main():
         ("atlas","RuneGuiDemo.exe","Rune FMX - Field Atlas",[],True),
         ("theme","RuneThemeDemo.exe","Theme Lab - Delphi / Rune",[],True),
         ("control-gallery","RuneControlGallery.exe","Rune control gallery - Pascal / Rune",[],True),
+        ("standalone-controller","RuneControllerDemo.exe","Rune counter",[],True),
+        ("projected-vcl","RuneProjectionVcl.exe","VCL DFM projected by Rune",[],True),
         ("hybrid-vcl","RuneHybridVcl.exe","delphi-rune | Hybrid VCL",[],True),
         ("hybrid-fmx","RuneHybridFmx.exe","Delphi / Rune | FMX hybrid document",[],True),
         ("ribbon","RuneRibbonDemo.exe","Ribbon UI - Delphi / Rune",[],True),
@@ -99,6 +101,9 @@ def main():
     proc=subprocess.run([str(base/"RuneHeadlessDemo.exe")],cwd=cwd,capture_output=True,timeout=25)
     if proc.returncode or not (cwd/"headless_preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):raise RuntimeError("headless preview failed")
     rows.append(dict(case="headless",ok=True))
+    subprocess.run([sys.executable,"-B",str(Path(__file__).parent/"controller/verify_win64_stage.py"),
+                    "--bin",str(base),"--out",str(out/"controller-selftests")],check=True,timeout=120)
+    rows.append(dict(case="controller-headless-and-vcl-projection",ok=True))
     (out/"report.json").write_text(json.dumps(dict(dll_sha256=sha,checks=rows),indent=2),encoding="utf-8")
     print("PASS: every installed demo, no alternative bridge paths")
 if __name__=="__main__":main()

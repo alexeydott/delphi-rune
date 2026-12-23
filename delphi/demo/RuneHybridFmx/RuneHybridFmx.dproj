@@ -20,6 +20,7 @@
   </PropertyGroup>
   <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="RuneHybridFmxForm.pas"/><DCCReference Include="..\shared\RuneHybridDemoShared.pas"/>
+    <DCCReference Include="..\..\RuneHostController.pas"/><DCCReference Include="..\..\RuneControllerFmx.pas"/>
     <DCCReference Include="..\..\RuneEmbeddedFmx.pas"/><DCCReference Include="..\..\RuneEmbeddedWin.pas"/>
     <DCCReference Include="..\..\RuneEmbedded.pas"/>
   </ItemGroup>

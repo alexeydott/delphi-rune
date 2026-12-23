@@ -285,6 +285,7 @@ def check_fpc(lib, work):
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-projection-tests", "tests/acceptance/RuneProjectionTests.dpr"),
+                         ("rune-projection-layout-tests", "tests/acceptance/RuneProjectionLayoutTests.dpr"),
                          ("rune-controller-demo", "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"),
                          ("rune-control-gallery", "delphi/demo/RuneControlGallery/RuneControlGallery.dpr"),
@@ -324,6 +325,9 @@ def check_fpc(lib, work):
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
     run(stage / "rune-projection-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests/acceptance/verify_projection.py", stage / "rune-projection-tests", lib, cwd=stage, env=env)
+    run(stage / "rune-projection-layout-tests", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests/acceptance/verify_projection_layout.py", stage / "rune-projection-layout-tests",
+        stage / "rune-projection-tests", lib, cwd=stage, env=env)
     run(stage / "rune-controller-demo", "--headless-out", stage / "controller.png", cwd=stage, env=env)
     if not (stage / "controller.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Controller demo did not produce PNG")

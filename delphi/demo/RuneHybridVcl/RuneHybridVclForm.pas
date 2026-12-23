@@ -3,8 +3,8 @@ unit RuneHybridVclForm;
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, System.Classes, Vcl.Forms, Vcl.Controls,
-  Vcl.StdCtrls, Vcl.ExtCtrls, RuneTheme, RuneEmbeddedVcl, RuneHybridDemoShared;
+  Winapi.Windows, Winapi.Messages, System.Classes, System.SysUtils, Vcl.Forms, Vcl.Controls,
+  Vcl.StdCtrls, Vcl.ExtCtrls, RuneTheme, RuneEmbeddedVcl, RuneControllerVcl, RuneHybridDemoShared;
 
 type
   /// <summary>One native VCL window: a real Rune Ribbon HWND alongside real VCL controls.</summary>
@@ -13,6 +13,7 @@ type
     FModel: THybridDemoModel;
     FRibbonPanel: TPanel;
     FSurface: TRuneVclHost;
+    FBinding: TRuneVclBinding;
     FTitle: TEdit;
     FNotes: TMemo;
     FCategory: TListBox;
@@ -31,6 +32,7 @@ type
     procedure RecreateClick(Sender: TObject);
     procedure DeferredClose(Sender: TObject);
     procedure SurfaceError(Sender: TObject; const Reason: string);
+    procedure EventError(Sender: TObject; E: Exception);
     procedure UpdatePalette;
     procedure DisplayStatus(const S: string);
     procedure Shown(Sender: TObject);
@@ -51,7 +53,7 @@ type
 
 implementation
 
-uses System.SysUtils, Vcl.Graphics;
+uses Vcl.Graphics;
 
 const WM_SYNC_PALETTE = WM_APP + $351;
 
@@ -67,7 +69,7 @@ begin
   Position := poScreenCenter;
   Font.Name := 'Segoe UI';
   Font.Size := 10;
-  FModel := THybridDemoModel.Create;
+  FModel := THybridDemoModel.Create(Self);
   BuildControls;
   FModel.OnChanged := ModelChanged;
   ModelChanged(Self);
@@ -163,7 +165,11 @@ end;
 
 procedure THybridVclForm.Shown(Sender: TObject);
 begin
-  FSurface.AttachHost(FModel.Host);
+  // OnShow can repeat after hide/show; it must not acquire a second lease.
+  if FBinding = nil then begin
+    FBinding := BindRuneVcl(FModel.Document, FSurface);
+    FBinding.WatchErrors(Self, EventError);
+  end;
   if not FThemeQueued then FThemeQueued := PostMessage(Handle, WM_SYNC_PALETTE, 0, 0);
   ActiveControl := FTitle;
 end;
@@ -181,7 +187,7 @@ var
   I: Integer;
 begin
   if (FModel = nil) or (FStatus = nil) then Exit;
-  Dark := GetRuneTheme(FModel.Host).Effective = retDark;
+  Dark := FModel.Document.Theme.Effective = retDark;
   if FPaletteKnown and (Dark = FDark) then Exit;
   FPaletteKnown := True; FDark := Dark;
   if Dark then begin
@@ -255,6 +261,11 @@ begin
   DisplayStatus('Rune surface error: ' + Reason);
 end;
 
+procedure THybridVclForm.EventError(Sender: TObject; E: Exception);
+begin
+  DisplayStatus('Rune event error: ' + E.Message);
+end;
+
 procedure THybridVclForm.WndProc(var Msg: TMessage);
 begin
   if Msg.Msg = WM_SYNC_PALETTE then begin
@@ -274,7 +285,6 @@ var
   Id: UInt64;
   Gen: Cardinal;
 begin
-  FModel.CheckCallback;
   Id := 0;
   Gen := 0;
   if FSurface.Session <> nil then begin
@@ -290,7 +300,7 @@ end;
 destructor THybridVclForm.Destroy;
 begin
   if FModel <> nil then FModel.OnChanged := nil;
-  if FSurface <> nil then FSurface.Close;
+  FreeAndNil(FBinding);
   FreeAndNil(FModel);
   inherited;
 end;

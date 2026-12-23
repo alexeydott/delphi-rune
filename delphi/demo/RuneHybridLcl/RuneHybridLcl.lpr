@@ -7,13 +7,14 @@ program RuneHybridLcl;
 
 uses
   cthreads, Interfaces, Classes, SysUtils, Types, Forms, Controls, StdCtrls, ExtCtrls,
-  Graphics, LazUTF8, RuneBridge, RuneEmbeddedLcl, RuneTheme, RuneHybridDemoShared;
+  Graphics, LazUTF8, RuneControllerLcl, RuneEmbeddedLcl, RuneTheme, RuneHybridDemoShared;
 
 type
   TDemoForm = class(TForm)
   private
     Model: THybridDemoModel;
     Surface: TRuneEmbeddedLclControl;
+    Binding: TRuneLclBinding;
     TitleEdit: TEdit;
     NotesEdit: TMemo;
     Categories: TListBox;
@@ -38,6 +39,7 @@ type
     procedure PerformAction(Sender:TObject);
     procedure SurfaceUpdated(Sender:TObject);
     procedure SurfaceFailed(Sender:TObject;const Detail:string);
+    procedure EventFailed(Sender:TObject;E:Exception);
     procedure SizeChanged(Sender:TObject);
     procedure CloseFromRune(Sender:TObject);
     procedure Palette;
@@ -116,8 +118,11 @@ begin
   // real toolkit focus order, not in a synthetic test-only traversal.
   TitleEdit.TabOrder:=0; Surface.TabOrder:=1; NotesEdit.TabOrder:=2;
   TitleEdit.OnEnter:=@RecordFocus; NotesEdit.OnEnter:=@RecordFocus; Surface.OnEnter:=@RecordFocus;
-  Model:=THybridDemoModel.Create; Model.OnChanged:=@ModelChanged;
-  ModelChanged(Self);Surface.AttachHost(Model.Host);OnResize:=@SizeChanged;
+  Model:=THybridDemoModel.Create(Self); Model.OnChanged:=@ModelChanged;
+  ModelChanged(Self);
+  Binding:=BindRuneLcl(Model.Document,Surface);
+  Binding.WatchErrors(Self,@EventFailed);
+  OnResize:=@SizeChanged;
   Trace('application-ready');
 end;
 
@@ -125,7 +130,8 @@ destructor TDemoForm.Destroy;
 begin
   Stopped:=True;
   if Assigned(Model) then Model.OnChanged:=nil;
-  if Assigned(Surface) then begin Surface.OnFrame:=nil;Surface.OnSurfaceError:=nil;Surface.DetachHost end;
+  if Assigned(Surface) then begin Surface.OnFrame:=nil;Surface.OnSurfaceError:=nil end;
+  FreeAndNil(Binding);
   FreeAndNil(Model); Trace('closed'); FreeAndNil(Log); inherited Destroy;
 end;
 
@@ -142,12 +148,15 @@ end;
 
 procedure TDemoForm.SurfaceUpdated(Sender:TObject);
 begin
-  Model.CheckCallback; ReportControls;
+  ReportControls;
   if Assigned(Log) then Trace(Format('frame id=%d gen=%d drawn=%d',[Surface.SessionId,Surface.Generation,Surface.DrawnFrames]));
 end;
 
 procedure TDemoForm.SurfaceFailed(Sender:TObject;const Detail:string);
 begin Status.Caption:='Rune: '+Detail;Trace('error '+Detail) end;
+
+procedure TDemoForm.EventFailed(Sender:TObject;E:Exception);
+begin SurfaceFailed(Sender,E.Message) end;
 
 procedure TDemoForm.CloseFromRune(Sender:TObject);
 begin Trace('rune-close-request');Close end;

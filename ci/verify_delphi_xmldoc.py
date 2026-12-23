@@ -15,7 +15,23 @@ FPC_ONLY = ("TRuneFpcFloatEnvironment", "ERuneFloatEnvironmentError",
 LCL_ONLY = ("TRuneLclSurfaceError", "TRuneEmbeddedLclControl", "Create", "Destroy",
             "AttachHost", "DetachHost", "RefreshRune", "RequestFrame", "DrawnFrames", "SurfaceBound", "SessionId",
             "Generation", "LastError", "OnFrame", "OnSurfaceError", "OnCloseRequested",
-            "CreateWnd", "DestroyWnd", "Resize", "DoEnter", "DoExit", "KeyDown", "KeyUp", "UTF8KeyPress")
+            "CreateWnd", "DestroyWnd", "Resize", "DoEnter", "DoExit", "KeyDown", "KeyUp", "UTF8KeyPress",
+            "HostAttached", "AttachmentSerial", "BeforeDestruction")
+FPC_SOURCE_ONLY = {
+    "RuneFpcFloatEnv": FPC_ONLY,
+    "RuneEmbeddedLcl": LCL_ONLY,
+    "LclToRuneJson": ("TLclRuneProjection", "CreateProjection", "Destroy", "ToJson", "DispatchRuneEvent",
+                     "FindWireId", "SourceInfo", "DiagnosticCount", "Diagnostics", "SerializeLclFormToRuneJson"),
+    "RuneControllerLcl": ("TRuneLclControllerError", "TRuneLclBinding", "Create", "BeforeDestruction",
+                          "Destroy", "Close", "WatchErrors", "Active", "BindRuneLcl"),
+    "RuneLclDispatchQueue": ("IRuneLclQueuedDelivery", "SignalHandler", "Cancel", "CreateRuneLclQueuedDelivery"),
+}
+# RAD 23 emits no namespace node at all for these straightforward Pascal type synonyms.
+# Require their exact public targets and their own summaries directly beside the declarations.
+SOURCE_SYNONYMS = {
+    "RuneControllerFmx": ("TRuneFmxControllerError", "TRuneBindingError"),
+    "RuneControllerVcl": ("TRuneVclControllerError", "TRuneBindingError"),
+}
 INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
 TOP = {"array", "pointer", "type", "enum", "set", "struct", "class", "anonMethod",
@@ -100,16 +116,21 @@ def audit_file(path, source):
 
 def check_coverage(xml_dir, source, units):
     present = {p.stem for p in source.glob("*.pas")}
-    expected = present - INTERNAL - {"RuneFpcFloatEnv", "RuneEmbeddedLcl"}
+    need(set(FPC_SOURCE_ONLY) <= present, "missing Linux-only SDK units: "+", ".join(sorted(set(FPC_SOURCE_ONLY)-present)))
+    expected = present - INTERNAL - set(FPC_SOURCE_ONLY)
     need(len(units)==len(set(units)) and set(units)==expected,
          "unclassified or missing public units: " + ", ".join(sorted(expected ^ set(units))))
     checked = [audit_file(xml_dir/(u+".xml"), source) for u in units]
-    src = (source/"RuneFpcFloatEnv.pas").read_text(encoding="utf-8-sig")
-    for name in FPC_ONLY: check_note(source_note(src,name),"RuneFpcFloatEnv."+name)
-    lcl = (source/"RuneEmbeddedLcl.pas").read_text(encoding="utf-8-sig")
-    for name in LCL_ONLY: check_note(source_note(lcl,name),"RuneEmbeddedLcl."+name)
+    for unit, (alias, target) in SOURCE_SYNONYMS.items():
+        src = (source/(unit+".pas")).read_text(encoding="utf-8-sig").split("\nimplementation",1)[0]
+        matches = re.findall(r"(?im)^\s*"+re.escape(alias)+r"\s*=\s*"+re.escape(target)+r"\s*;",src)
+        need(len(matches)==1, "missing or changed public alias: "+unit+"."+alias)
+        check_note(source_note(src,alias),unit+"."+alias)
+    for unit, names in FPC_SOURCE_ONLY.items():
+        src = (source/(unit+".pas")).read_text(encoding="utf-8-sig")
+        for name in names: check_note(source_note(src,name),unit+"."+name)
     return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
-            "source_checked_aliases":sum(a for _,a in checked), "fpc_only_source_summaries":len(FPC_ONLY)+len(LCL_ONLY),
+            "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":len(SOURCE_SYNONYMS), "fpc_only_source_summaries":sum(len(names) for names in FPC_SOURCE_ONLY.values()),
             "internal_mfc_implementation_units":sorted(INTERNAL)}
 
 

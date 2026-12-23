@@ -29,6 +29,7 @@
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="RuneHybridVclForm.pas" />
     <DCCReference Include="..\shared\RuneHybridDemoShared.pas" />
+    <DCCReference Include="..\..\RuneHostController.pas"/><DCCReference Include="..\..\RuneControllerVcl.pas"/>
     <DCCReference Include="..\..\RuneEmbeddedVcl.pas" />
     <DCCReference Include="..\..\RuneEmbeddedWin.pas" />
     <DCCReference Include="..\..\RuneEmbedded.pas" />

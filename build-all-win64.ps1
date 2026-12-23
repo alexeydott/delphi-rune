@@ -17,7 +17,7 @@ try {
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneControlGallery\RuneControlGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneControlGallery\Win64\Release\dcu')
-    foreach($name in @('RuneHybridVcl','RuneHybridFmx')){
+    foreach($name in @('RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneProjectionVcl')){
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "delphi\demo\$name\$name.dproj") $stage (Join-Path $root "target\demo-mcp\$name\Win64\Release\dcu")
     }
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
@@ -36,11 +36,45 @@ try {
         if($themeTest.ExitCode -ne 0){throw "Delphi theme selftest failed: $($themeTest.ExitCode)"}
         $controlTest=Start-Process -FilePath (Join-Path $stage "RuneControlGallery.exe") -ArgumentList "--selftest" -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($controlTest.ExitCode -ne 0){throw "Control gallery selftest failed: $($controlTest.ExitCode)"}
+        & python -B (Join-Path $root 'tests/acceptance/controller/verify_win64_stage.py') --bin $stage --work-parent (Join-Path $root 'target')
+        if($LASTEXITCODE -ne 0){throw 'Controller headless or VCL projection self-test failed on the staged DLL.'}
     } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorRibbonLib }
+    $qa=Join-Path $root ('target\win64-build-stage-controller-qa-'+[Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($qa)
+    $qaComplete=$false
+    try {
+        $lib=Join-Path $stage 'rune_bridge.dll'
+        & python -B (Join-Path $root 'tests/acceptance/controller/run_controller.py') $lib --rad $DelphiRoot --output (Join-Path $qa 'controller')
+        if($LASTEXITCODE -ne 0){throw 'Portable controller regression suite failed.'}
+        foreach($test in @('RuneProjectionTests','RuneProjectionLayoutTests')){
+            Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests\acceptance\$test.dproj") $qa (Join-Path $qa "$test-dcu")
+            & (Join-Path $qa "$test.exe")
+            if($LASTEXITCODE -ne 0){throw "$test failed."}
+        }
+        $fixed=Join-Path $qa 'RuneProjectionTests.exe'; $responsive=Join-Path $qa 'RuneProjectionLayoutTests.exe'
+        & python -B (Join-Path $root 'tests/acceptance/verify_projection.py') $fixed $lib
+        if($LASTEXITCODE -ne 0){throw 'Fixed projection wire acceptance failed.'}
+        & python -B (Join-Path $root 'tests/acceptance/verify_projection_layout.py') $responsive $fixed $lib
+        if($LASTEXITCODE -ne 0){throw 'Responsive projection wire acceptance failed.'}
+        $qaComplete=$true
+    }finally{
+        if($qaComplete){Remove-RuneBuildStage $root $qa}
+        else{Write-Output "Retained failed controller acceptance stage: $qa"}
+    }
     & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot
     [void][IO.Directory]::CreateDirectory((Join-Path $stage 'docs'))
-    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','CONTROLS-WAVE5.md','CONTROLS-RICH-PASCAL.md','OBSERVATORY.md','THEMES.md','EMBEDDED-CONTROLS.md')){
-        Copy-Item -LiteralPath (Join-Path $root "docs\$doc") -Destination (Join-Path $stage "docs\$doc") -Force
+    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','CONTROLS-WAVE5.md','CONTROLS-RICH-PASCAL.md','OBSERVATORY.md','THEMES.md','EMBEDDED-CONTROLS.md','HOST-CONTROLLER.md','PROJECTION.md')){
+        $from=Join-Path $root "docs\$doc"; $to=Join-Path $stage "docs\$doc"
+        if($doc -in @('HOST-CONTROLLER.md','PROJECTION.md')){
+            # The retail runtime has no Pascal source tree. Keep the exact repository path
+            # for source-only references instead of shipping broken relative Markdown links.
+            $guide=[IO.File]::ReadAllText($from)
+            $guide=[regex]::Replace($guide,'\[([^\]\r\n]+)\]\(\.\./((?:delphi|tests|examples)/[^ )\r\n]+)\)',{
+                param($m)
+                $m.Groups[1].Value+' (source repository: '+[char]96+$m.Groups[2].Value+[char]96+')'
+            })
+            [IO.File]::WriteAllText($to,$guide,[Text.UTF8Encoding]::new($false))
+        }else{Copy-Item -LiteralPath $from -Destination $to -Force}
     }
     Copy-Item -LiteralPath (Join-Path $root 'WIN64-DEMOS.md') -Destination (Join-Path $stage 'README.md') -Force
     & python -B (Join-Path $root 'tests/acceptance/verify_ribbon_studio_sample.py') `
