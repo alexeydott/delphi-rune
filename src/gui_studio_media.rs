@@ -237,7 +237,7 @@ fn status_text(m: &MediaSpec) -> String {
     }
     match m.status {
         MediaStatus::Unloaded => "Stopped",
-        MediaStatus::Loading => "Opening videoРІР‚В¦",
+        MediaStatus::Loading => "Opening video\u{2026}",
         MediaStatus::Ready => "Ready",
         MediaStatus::Playing => "Playing",
         MediaStatus::Paused => "Paused",
@@ -407,7 +407,7 @@ pub(super) fn control(
         body = body.child(buttons).child(slider.build(k));
     }
     let total = m.duration_ms.map(clock).unwrap_or_else(|| "?:??".into());
-    let display = format!("{} Р’В· {} / {}", status_text(m), clock(at), total);
+    let display = format!("{} \u{00b7} {} / {}", status_text(m), clock(at), total);
     let caption = text(display.clone())
         .key(format!("{key}-status"))
         .role("status")

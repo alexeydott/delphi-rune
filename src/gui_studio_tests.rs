@@ -304,6 +304,53 @@ fn media_source_mount_is_inert_and_hide_releases_actual_video_handle_without_rep
 }
 
 #[test]
+fn media_status_caption_renders_expected_separator_and_loading_ellipsis() {
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    run(
+        json!({"type":"media","label":"Transport","source":source}),
+        |rt, _, _| {
+            // Keep the genuine initial CPU -> Auto handover pending in a retained runtime.
+            // Inspect both painted text and the public accessibility label, not a formatter.
+            rt.state.studio.set_renderer_policy(rune::CpuFirst::Auto);
+            rt.set_render_tier(Some(rune::RenderTier::SoftwareCpu));
+            let id = node_key(rt.state.snapshot.stamp, "Object");
+            let caption = |rt: &Rt| {
+                let key = format!("{id}-status");
+                let item = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+                    .expect("live media status");
+                assert_eq!(item.role, "status");
+                (
+                    item.text.expect("drawn caption"),
+                    item.label.expect("accessible caption"),
+                )
+            };
+            let stopped = caption(rt);
+            click(rt, &format!("{id}-Play"));
+            let loading = caption(rt);
+            let stopped_expected = "Stopped \u{00b7} 0:00.0 / ?:??";
+            let loading_expected = "Opening video\u{2026} \u{00b7} 0:00.0 / ?:??";
+            assert_eq!(
+                (
+                    stopped.0.as_str(),
+                    stopped.1.as_str(),
+                    loading.0.as_str(),
+                    loading.1.as_str()
+                ),
+                (
+                    stopped_expected,
+                    stopped_expected,
+                    loading_expected,
+                    loading_expected
+                )
+            );
+        },
+    );
+}
+
+#[test]
 fn fresh_decoder_after_visibility_loss_waits_for_the_saved_frame_before_playing() {
     let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
     run(
