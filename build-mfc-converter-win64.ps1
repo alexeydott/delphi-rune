@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0',
+    [string]$DelphiRoot='',
     [string]$OutputDir='',
     [switch]$Test,
     [string]$Bridge=''
@@ -9,6 +9,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 if(-not $OutputDir){$OutputDir=Join-Path $root 'build\win64'}
 $OutputDir=[IO.Path]::GetFullPath($OutputDir)
 $scratch=Join-Path $root 'target\mfc-converter-win64'

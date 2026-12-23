@@ -184,3 +184,37 @@ mod editor_fifo;
 #[cfg(any(windows, target_os = "linux"))]
 #[path = "ribbon_surface_fifo_tests.rs"]
 mod surface_fifo;
+
+#[test]
+fn ribbon_receipt_generations_survive_host_destruction_and_reimport() {
+    use serde_json::{json, Value};
+    let open = || {
+        let mut h = RuneHost::start(None, std::ptr::null_mut()).unwrap();
+        assert_eq!(unsafe { rune_bridge_load_tree(&mut h, TREE.as_ptr()) }, OK);
+        assert_eq!(unsafe { rune_bridge_ribbon_load_v1(&mut h, c"MainRibbon".as_ptr(), XML.as_ptr()) }, OK);
+        h
+    };
+    let write = |h: &mut RuneHost, token: &Value, label: &str| {
+        let patch = CString::new(json!({"generation":token["generation"],"revision":token["revision"],
+            "controls":[{"id":"btn","label":label}]}).to_string()).unwrap();
+        unsafe { rune_bridge_ribbon_patch_v1(h, c"MainRibbon".as_ptr(), patch.as_ptr()) }
+    };
+    let mut a = open();
+    let saved = read(&mut a);
+    let mut b = open();
+    let b_before = read(&mut b);
+    assert_eq!(saved["revision"], b_before["revision"]);
+    assert_eq!(write(&mut b, &saved, "A"), STALE);
+    assert_eq!(read(&mut b), b_before);
+    drop(a);
+    let mut next = open();
+    let fresh = read(&mut next);
+    assert!(fresh["generation"].as_u64() > b_before["generation"].as_u64());
+    assert_eq!(fresh["revision"], saved["revision"]);
+    assert_eq!(write(&mut next, &saved, "late A"), STALE);
+    assert_ne!(unsafe { rune_bridge_ribbon_load_v1(&mut next, c"MainRibbon".as_ptr(), c"<bad/>".as_ptr()) }, OK);
+    assert_eq!(read(&mut next), fresh);
+    assert_eq!(write(&mut next, &fresh, "C saved"), OK);
+    assert_eq!(read(&mut next)["controls"]["btn"]["label"], "C saved");
+    assert_eq!(read(&mut b), b_before);
+}

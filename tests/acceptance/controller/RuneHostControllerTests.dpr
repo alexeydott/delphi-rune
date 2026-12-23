@@ -165,6 +165,59 @@ end;
 {$I RuneProjectionCloseChecks.inc}
 {$I RuneValueChecks.inc}
 
+procedure ExerciseReopenedReceipts;
+var
+  C:TRuneHostController;
+  OldOrd,FreshOrd:TRuneControlState;
+  OldRich,FreshRich:TRuneRichState;
+  OldRibbon,FreshRibbon:TRuneRibbonVersion;
+  Delta:TRuneRibbonDelta;
+  PriorLifecycle:UInt64;
+  OrdRejected,RichRejected,RibbonRejected:Boolean;
+begin
+  C:=TRuneHostController.Create(nil);
+  try
+    C.LoadTree(Tree);
+    C.Ribbon('Tools').LoadXml(Xml);
+    OldOrd:=C.ReadControl('link');
+    OldRich:=C.ReadRich('doc');
+    OldRibbon:=C.Ribbon('Tools').ReadState.Version;
+    PriorLifecycle:=C.Generation;
+
+    C.Close;
+    C.LoadTree(Tree);
+    C.Ribbon('Tools').LoadXml(Xml); // Re-fetch: the old borrowed wrapper is dead.
+    FreshOrd:=C.ReadControl('link');
+    FreshRich:=C.ReadRich('doc');
+    FreshRibbon:=C.Ribbon('Tools').ReadState.Version;
+    Need((C.Generation=PriorLifecycle+2) and
+         (OldOrd.Version.Revision=FreshOrd.Version.Revision) and
+         (OldRich.Version.Revision=FreshRich.Version.Revision) and
+         (OldRibbon.Revision=FreshRibbon.Revision),
+         'reopen advanced the Pascal lifecycle serial with matching initial native revisions');
+
+    OldOrd.Widget.LabelText:='Late from a retired document';
+    OldRich.Widget.Source:='# Retired document';
+    Delta:=Default(TRuneRibbonDelta);Delta.Fields:=[rrLabel];Delta.LabelText:='Retired save';
+    OrdRejected:=False; RichRejected:=False; RibbonRejected:=False;
+    try C.ApplyControl(OldOrd,[rcfLabel]) except on E:ERuneControlStaleError do OrdRejected:=E.Status=RUNE_STALE end;
+    try C.ApplyRich(OldRich,[rrfSource]) except on E:ERuneControlStaleError do RichRejected:=E.Status=RUNE_STALE end;
+    try C.Ribbon('Tools').UpdateAt('save',Delta,OldRibbon)
+    except on E:ERuneRibbonStaleError do RibbonRejected:=E.Status=RUNE_STALE end;
+    Need(OrdRejected and (C.ReadControl('link').Widget.LabelText='Link'),'retired ordinary receipt accepted or changed reopened document');
+    Need(RichRejected and (C.ReadRich('doc').Widget.Source='# Original'),'retired rich receipt accepted or changed reopened document');
+    Need(RibbonRejected and (C.Ribbon('Tools').ReadState.Control('save').LabelText='Save'),'retired Ribbon receipt accepted or changed reopened document');
+
+    FreshOrd.Widget.LabelText:='Current link';C.ApplyControl(FreshOrd,[rcfLabel]);
+    FreshRich.Widget.Source:='# Current document';C.ApplyRich(FreshRich,[rrfSource]);
+    Delta.LabelText:='Current save';C.Ribbon('Tools').UpdateAt('save',Delta,FreshRibbon);
+    Need((C.ReadControl('link').Widget.LabelText='Current link') and
+         (C.ReadRich('doc').Widget.Source='# Current document') and
+         (C.Ribbon('Tools').ReadState.Control('save').LabelText='Current save') and
+         (C.Generation=PriorLifecycle+2),'fresh receipts update only current values, not the Pascal lifecycle serial');
+  finally C.Free end
+end;
+
 procedure Actual;
 var C,B:TRuneHostController;P,Q:TProbe;R:TRuneRibbon;L,L2,Stale:TRuneHostLease;H,H2:PRuneHost;
     G:UInt64;X:Boolean;N:Integer;S:TReadStream;Cs:TRuneControlState;Rs:TRuneRichState;
@@ -258,7 +311,7 @@ begin
       Q:=TProbe.Create(Shared);C.RegisterHandler('Action','press',Q.Exact);Q.Free;
       Need(True,'explicit early receiver Free under owner')
     finally Shared.Free end;
-    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement;ExerciseProjectionDispatch;ExerciseOwnerValueWrites
+    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement;ExerciseProjectionDispatch;ExerciseOwnerValueWrites;ExerciseReopenedReceipts
   finally if C.Attached then C.EndAttach(L);if B.Attached then B.EndAttach(L2);P.Free;B.Free;C.Free end
 end;
 

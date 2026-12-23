@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
+    [string] $DelphiRoot = '',
     [string] $OutputDir = '',
     [string] $FontPath = '',
     [string] $PatchedRuneSource = '',
@@ -10,6 +10,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 $target='x86_64-pc-windows-msvc'
 $toolchain="1.99.1-$target"
 $targetDir=Join-Path $root 'target'

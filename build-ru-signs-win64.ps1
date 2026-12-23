@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $DelphiRoot='D:\Embarcadero RAD Studio\23.0',
+    [string] $DelphiRoot='',
     [string] $OutputDir='',
     [string] $VerifiedBinDir='',
     [switch] $FmxOnly,
@@ -10,6 +10,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+if (-not $VerifiedBinDir) { $DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot }
 $demo=Join-Path $root 'examples\pascal'
 $assetSource=Join-Path $root 'tests\ru-signs-font'
 $out=if($OutputDir){[IO.Path]::GetFullPath($OutputDir)}else{Join-Path $root 'build\win64'}

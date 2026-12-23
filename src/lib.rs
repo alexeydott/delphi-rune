@@ -155,11 +155,7 @@ pub unsafe extern "C" fn rune_bridge_load_tree(
         let h = unsafe { host_ref(host)? };
         let mut tree: UiNode = unsafe { json(json_utf8)? };
         tree.prepare(&mut HashSet::new())?;
-        h.change(move |s| {
-            s.validate_tree_receipts(&tree)?;
-            s.replace_tree(tree);
-            Ok(())
-        })
+        h.change(move |s| s.try_replace_tree(tree))
     })
 }
 

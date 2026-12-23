@@ -1,9 +1,10 @@
 [CmdletBinding()]
-param([string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0', [switch]$StageOnly, [string]$NativeCandidate)
+param([string]$DelphiRoot='', [switch]$StageOnly, [string]$NativeCandidate)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 $nativeArgs = @{}
 if ($PSBoundParameters.ContainsKey('NativeCandidate')) {
     if ([string]::IsNullOrWhiteSpace($NativeCandidate)) { throw '-NativeCandidate requires a sealed candidate-complete.json path.' }

@@ -241,7 +241,7 @@ impl State {
             self.invalidate_geometry();
         }
     }
-    pub(crate) fn validate_tree_receipts(&self, root: &UiNode) -> Result<(), Code> {
+    pub(super) fn validate_tree_receipts(root: &UiNode, generation: u64) -> Result<(), Code> {
         fn walk(n: &UiNode, g: u64) -> Result<(), Code> {
             if !n.has_widgets {
                 return Ok(());
@@ -254,7 +254,7 @@ impl State {
             }
             Ok(())
         }
-        walk(root, self.stamp.epoch.wrapping_add(1))
+        walk(root, generation)
     }
     pub(crate) fn control_snapshot(&mut self, id: String) -> Result<Snapshot, Code> {
         let generation = self.stamp.epoch;

@@ -1298,7 +1298,8 @@
         "generation",
         "revision"
       ],
-      "patch": "JSON object controls and optional root navigation; checked expected revision/generation when supplied; transactional and silent; stable item IDs govern replaced/reordered lists",
+      "generation_scope": "A successful Ribbon import assigns a fresh nonzero u64 generation, allocated monotonically across native hosts within this loaded bridge. It is not reused after a host is closed and recreated; gaps are allowed. A failed import keeps the active model and its receipt. Exhaustion returns OUT_OF_RANGE before publication. Tokens are not persistent across library or process lifetimes.",
+      "patch": "JSON object controls and optional root navigation; supplied generation and revision must match the current Ribbon model. A stale token, including one from a retired host, returns STALE without changing the model. Patches are atomic and silent; stable item IDs govern replaced or reordered lists.",
       "controls": [
         "tab",
         "group",
@@ -1395,7 +1396,7 @@
         "revision",
         "set"
       ],
-      "cas": "Both identity numbers required; wrong kind/field, stale revisions, duplicate JSON patch keys and invalid values are rejected atomically. Owner patch does not echo as user input; same state does not advance revision.",
+      "cas": "Both identity numbers are required on the same target. All ordinary and rich widgets in an accepted tree share a fresh nonzero u64 generation allocated monotonically across native hosts within this loaded bridge; gaps are allowed. A retired tree or host receipt or an obsolete widget revision returns STALE without mutation, even after host recreation. Failed replacement preserves the active receipt; generation exhaustion returns OUT_OF_RANGE before publication. Tokens are not persistent across library or process lifetimes. Wrong kind/field, duplicate JSON patch keys and invalid values are rejected atomically. Owner patch does not echo as user input; same state does not advance revision.",
       "event_common": [
         "version",
         "id",

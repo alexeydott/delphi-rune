@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
+    [string] $DelphiRoot = '',
     [string] $DemoExe = '',
     [switch] $Gui,
     [string] $GuiExe = '',
@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+Assert-RuneBuildPython
 $target = 'x86_64-pc-windows-msvc'
 $targetDir = Join-Path $root 'target'
 $toolchain = "1.99.1-$target"
@@ -22,8 +23,6 @@ $cargoHome = Join-Path $targetDir 'cargo-home'
 $out = if (-not $OutputDir) { Join-Path $root 'build\win64' }
        elseif ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) }
        else { [IO.Path]::GetFullPath((Join-Path $root $OutputDir)) }
-$compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
-$rtl = Join-Path $DelphiRoot 'lib\win64\release'
 $core = Join-Path $root 'delphi'
 $demo = Join-Path $root 'examples\pascal'
 $tests = Join-Path $root 'tests\acceptance'
@@ -60,9 +59,11 @@ $prebuiltGui = if ($GuiExe) {
 } else { '' }
 
 $needsCompiler = $reuseNative -or $Robustness.IsPresent -or (-not $prebuilt) -or ($buildGui -and (-not $prebuiltGui))
-if ($needsCompiler -and (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
-    -not (Test-Path -LiteralPath (Join-Path $rtl 'FMX.Forms.dcu') -PathType Leaf))) {
-    throw "Delphi Win64 compiler or FMX RTL not found under $DelphiRoot."
+if ($needsCompiler) {
+    $DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
+    if (-not (Test-Path -LiteralPath (Join-Path $DelphiRoot 'lib\win64\release\FMX.Forms.dcu') -PathType Leaf)) {
+        throw "Delphi Win64 FMX RTL not found under $DelphiRoot."
+    }
 }
 
 if ($buildGui -and (-not $prebuiltGui) -and (-not (Test-Path -LiteralPath $guiProject -PathType Leaf))) {

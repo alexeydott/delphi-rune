@@ -569,3 +569,48 @@ fn legacy_background_tooltip_is_retired_by_a_typed_modal_without_hiding_nested_h
     assert_eq!(h.patch("Panel", json!({"open":false})), OK);
     assert_eq!(active(), None);
 }
+
+#[test]
+fn receipt_generations_survive_host_replacement_for_ordinary_and_rich_controls() {
+    let scene = |doc: &str| form(vec![
+        widget("Status", json!({"type":"badge","label":doc})),
+        widget("Body", json!({"type":"code_editor","label":"Editor","text":doc})),
+    ]);
+    let receipts = |h: &Host| [h.state("Status"), h.state("Body")];
+    let write = |h: &Host, versions: &[Value; 2], word: &str, expected: Code| {
+        for (i, (name, field)) in [("Status", "label"), ("Body", "text")].into_iter().enumerate() {
+            assert_eq!(send(h.0, name, json!({
+                "generation":versions[i]["generation"], "revision":versions[i]["revision"],
+                "set":{(field):word}
+            })), expected, "{name}");
+        }
+    };
+    let a = Host::new();
+    let b = Host::new();
+    assert_eq!(a.load(&scene("A")), OK);
+    let saved = receipts(&a);
+    assert_eq!(b.load(&scene("B")), OK);
+    let b_before = receipts(&b);
+    assert_eq!(saved[0]["revision"], b_before[0]["revision"]);
+    assert_eq!(saved[1]["revision"], b_before[1]["revision"]);
+    write(&b, &saved, "from A", STALE);
+    assert_eq!(receipts(&b), b_before);
+    drop(a); // Close: the next controller load creates a new native worker.
+    let next = Host::new();
+    assert_eq!(next.load(&scene("C")), OK);
+    let fresh = receipts(&next);
+    assert_eq!(fresh[0]["generation"], fresh[1]["generation"], "one generation for the tree");
+    for i in 0..2 {
+        assert!(fresh[i]["generation"].as_u64() > b_before[i]["generation"].as_u64());
+        assert_eq!(fresh[i]["revision"], saved[i]["revision"]);
+    }
+    write(&next, &saved, "late A", STALE);
+    assert_eq!(receipts(&next), fresh);
+    // A rejected replacement must not retire an already returned current token.
+    assert_eq!(next.load(&form(vec![widget("bad", json!({"type":"not_a_widget"}))])), INVALID_SCHEMA);
+    assert_eq!(receipts(&next), fresh);
+    write(&next, &fresh, "C saved", OK);
+    assert_eq!(next.state("Status")["widget"]["label"], "C saved");
+    assert_eq!(next.state("Body")["widget"]["text"], "C saved");
+    assert_eq!(receipts(&b), b_before);
+}

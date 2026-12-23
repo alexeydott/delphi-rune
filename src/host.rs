@@ -2,16 +2,19 @@
 mod animation_index;
 #[path = "control_host.rs"]
 mod control_host;
+#[cfg(test)]
+#[path = "receipt_generation_tests.rs"]
+mod receipt_generation_tests;
 
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
-use std::sync::{mpsc::sync_channel, Arc, Condvar, Mutex};
+use std::sync::{atomic::{AtomicU64, Ordering}, mpsc::sync_channel, Arc, Condvar, Mutex};
 use std::thread::{Builder, JoinHandle};
 #[cfg(any(windows, target_os = "linux"))]
 use std::{
     rc::{Rc, Weak},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 use crate::{Code, EventCallback, UiNode, BAD_ARGUMENT, HOST_ERROR, NO_CALLBACK, UNKNOWN_CONTROL};
@@ -31,12 +34,20 @@ pub(crate) struct State {
     pub(crate) tree: Option<UiNode>,
     animation_index: Option<animation_index::AnimationIndex>,
     image_area: u64,
-    // Never reset on load_tree; a previous ribbon handle/gesture must not
-    // match a freshly imported document even when the same node is reused.
-    ribbon_generation: u64,
     pub(crate) overlays: crate::overlay_model::Sessions,
     stamp: ViewStamp,
     widget_scopes: control_host::Scopes,
+}
+
+// These IDs are opaque for the lifetime of the loaded library, including across
+// host destruction/recreation. Revisions still belong to each widget or Ribbon.
+// The atomic supplies uniqueness only; publication is serialized by each host FIFO.
+static DOCUMENT_GENERATIONS: AtomicU64 = AtomicU64::new(0);
+
+fn reserve_generation(source: &AtomicU64) -> Result<u64, Code> {
+    source.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| last.checked_add(1))
+        .map(|last| last + 1)
+        .map_err(|_| crate::OUT_OF_RANGE)
 }
 
 impl State {
@@ -50,26 +61,46 @@ impl State {
         root.find(name, interactive).ok_or(UNKNOWN_CONTROL)
     }
 
-    pub(crate) fn replace_tree(&mut self, tree: UiNode) {
+    pub(crate) fn try_replace_tree(&mut self, tree: UiNode) -> Result<(), Code> {
+        self.replace_tree_from(tree, &DOCUMENT_GENERATIONS)
+    }
+
+    fn replace_tree_from(&mut self, tree: UiNode, source: &AtomicU64) -> Result<(), Code> {
+        // A rejected candidate can leave a gap; it must not change any live receipt.
+        let epoch = reserve_generation(source)?;
+        Self::validate_tree_receipts(&tree, epoch)?;
         self.image_area = tree.image_area();
         self.overlays = Default::default();
         self.widget_scopes = control_host::Scopes::new(&tree);
         self.tree = Some(tree);
         self.animation_index = None;
-        self.stamp.epoch = self.stamp.epoch.wrapping_add(1);
+        self.stamp.epoch = epoch;
         if self.widget_scopes.any { self.reconcile_control_scopes(); }
+        Ok(())
+    }
+
+    // Existing internal UI fixtures install known-good trees directly.
+    #[cfg(test)]
+    pub(crate) fn replace_tree(&mut self, tree: UiNode) {
+        self.try_replace_tree(tree).expect("fixture tree must have a valid receipt");
     }
 
     pub(crate) fn install_ribbon(
-        &mut self, name: &str, mut model: crate::ribbon::RibbonModel,
+        &mut self, name: &str, model: crate::ribbon::RibbonModel,
     ) -> Result<(), Code> {
-        if self.node(name, false)?.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
-        let next = self.ribbon_generation.checked_add(1).ok_or(crate::OUT_OF_RANGE)?;
-        model.generation = next;
-        let prior = self.node(name, false)?.ribbon.as_deref().is_some_and(control_host::open_file);
-        if prior || control_host::open_file(&model) { self.invalidate_control_scope(); }
-        self.node(name, false)?.ribbon = Some(Arc::new(model));
-        self.ribbon_generation = next;
+        self.install_ribbon_from(name, model, &DOCUMENT_GENERATIONS)
+    }
+
+    fn install_ribbon_from(
+        &mut self, name: &str, mut model: crate::ribbon::RibbonModel, source: &AtomicU64,
+    ) -> Result<(), Code> {
+        let node = self.node(name, false)?;
+        if node.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
+        model.generation = reserve_generation(source)?;
+        let changes_scope = node.ribbon.as_deref().is_some_and(control_host::open_file)
+            || control_host::open_file(&model);
+        node.ribbon = Some(Arc::new(model));
+        if changes_scope { self.invalidate_control_scope(); }
         Ok(())
     }
 

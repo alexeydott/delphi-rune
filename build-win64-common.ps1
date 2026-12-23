@@ -1,5 +1,89 @@
 # Windows distribution: one pinned, patched Rune dependency tree, one DLL.
 # No source edits in the original upstream Cargo cache.
+# Explicit installation selection wins. A bad explicit root/BDS never silently falls back.
+function Get-RuneRegisteredDelphiRoot {
+    foreach ($key in @('HKCU:\Software\Embarcadero\BDS\23.0',
+                       'HKLM:\SOFTWARE\WOW6432Node\Embarcadero\BDS\23.0',
+                       'HKLM:\SOFTWARE\Embarcadero\BDS\23.0')) {
+        try { $value = Get-ItemPropertyValue -LiteralPath $key -Name RootDir -ErrorAction Stop } catch { continue }
+        if ($value) { [string]$value }
+    }
+}
+
+function Resolve-RuneDelphiRoot([string]$RequestedRoot) {
+    $from = '-DelphiRoot'
+    $candidate = $RequestedRoot
+    if ([string]::IsNullOrWhiteSpace($candidate)) { $from = 'BDS'; $candidate = $env:BDS }
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        $from = 'the RAD Studio 23.0 registry'
+        $found = @(Get-RuneRegisteredDelphiRoot | ForEach-Object {
+            if (Test-Path -LiteralPath (Join-Path $_ 'bin\dcc64.exe') -PathType Leaf) {
+                (Get-Item -LiteralPath $_).FullName.TrimEnd('\')
+            }
+        } | Sort-Object -Unique)
+        if ($found.Count -ne 1) {
+            throw 'Cannot select one RAD Studio 23.0 Win64 installation. Open its RAD command prompt or pass -DelphiRoot <installation>.'
+        }
+        $candidate = $found[0]
+    }
+    foreach ($relative in @('bin\dcc64.exe','bin\CodeGear.Delphi.Targets','lib\win64\release\System.dcu')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $candidate $relative) -PathType Leaf)) {
+            throw "Invalid Win64 Delphi installation from $from (missing $relative under $candidate). Pass -DelphiRoot <installation>."
+        }
+    }
+    # RAD Studio 23.x ships Delphi compiler generation 36, not a PE FileVersion
+    # of 23. With multiple RAD installations the compiler's own banner is decisive.
+    $dcc = Join-Path $candidate 'bin\dcc64.exe'
+    $helpLines = @(& $dcc '-?' 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not $helpLines.Count) { throw "Cannot identify the selected compiler: $dcc" }
+    $banner = [string]$helpLines[0]
+    $version = [regex]::Match($banner, '\b(?<major>\d+)\.\d+(?:\.\d+)*\s*$')
+    if (-not $version.Success -or $version.Groups['major'].Value -ne '36') {
+        $reason = "Expected RAD Studio 23 / Delphi 12 Win64 compiler 36.x; $from selects '$banner' at $candidate."
+        if ($from -ne '-DelphiRoot') { throw "$reason Open the matching RAD command prompt or pass -DelphiRoot <installation> explicitly." }
+        Write-Warning "$reason The explicit override is not part of the tested compiler matrix."
+    }
+    (Get-Item -LiteralPath $candidate).FullName.TrimEnd('\')
+}
+
+function Assert-RuneBuildPython([string]$Python='python') {
+    $exe = Get-Command $Python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $exe) { throw 'Win64 source builds require Python 3.11+ on PATH; prebuilt Pascal SDK users do not need Python.' }
+    & $exe.Source -B -c 'import sys; sys.exit(int(sys.version_info < (3, 11)))'
+    if ($LASTEXITCODE -ne 0) { throw 'Win64 source builds require Python 3.11+ on PATH (tomllib); check python --version.' }
+}
+
+# Read only build-related variables from the selected installation's own rsvars.bat.
+# The path is never interpolated into cmd syntax. A child process gets the native environment;
+# compiler invocations below restore the caller's process variables, even after a failure.
+function Get-RuneDelphiBuildEnvironment([string]$DelphiRoot) {
+    $bin = Join-Path $DelphiRoot 'bin'
+    if (-not (Test-Path -LiteralPath (Join-Path $bin 'rsvars.bat') -PathType Leaf)) { throw "Missing $bin\rsvars.bat" }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $start.WorkingDirectory = $bin
+    $start.Arguments = '/d /u /v:off /c "call .\rsvars.bat >nul && (set BDS & set LANGDIR & exit /b 0)"'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [Text.Encoding]::Unicode
+    foreach ($key in @('BDS','BDSCOMMONDIR','BDSINCLUDE','LANGDIR')) { $start.EnvironmentVariables.Remove($key) }
+    $proc = [Diagnostics.Process]::Start($start)
+    try {
+        $values = @{}
+        foreach ($line in ($proc.StandardOutput.ReadToEnd() -split '\r?\n')) {
+            if ($line -match '^(BDS|BDSCOMMONDIR|BDSINCLUDE|LANGDIR)=(.+)$') { $values[$matches[1]] = $matches[2] }
+        }
+        $proc.WaitForExit()
+        if ($proc.ExitCode -ne 0 -or -not $values.BDS -or
+            $values.BDS.TrimEnd('\') -ine $DelphiRoot.TrimEnd('\') -or -not $values.BDSCOMMONDIR -or
+            -not $values.BDSINCLUDE -or -not $values.LANGDIR) {
+            throw "Cannot initialize the selected RAD environment from $bin\rsvars.bat."
+        }
+        return $values
+    } finally { $proc.Dispose() }
+}
+
 function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     # Release normally uses the project target; a coordinated worktree may
     # select the same existing shared dependency cache instead of cloning again.
@@ -301,8 +385,14 @@ function Invoke-RuneDelphiWin64Build([string]$DelphiRoot,[string]$Project,[strin
     $saved=@{}
     foreach($key in @('BDS','BDSCOMMONDIR','BDSINCLUDE','LANGDIR','Path')){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
     try {
-        $env:BDS=$DelphiRoot; $env:BDSCOMMONDIR=Join-Path $env:PUBLIC 'Documents\Embarcadero\Studio\23.0'
-        $env:BDSINCLUDE=Join-Path $DelphiRoot 'include'; $env:LANGDIR='EN'; $env:Path="$(Join-Path $DelphiRoot 'bin');$env:Path"
+        $same = $saved.BDS -and $saved.BDS.TrimEnd('\') -ieq $DelphiRoot.TrimEnd('\')
+        $keys = @('BDSCOMMONDIR','BDSINCLUDE','LANGDIR')
+        $missing = @($keys | Where-Object { -not $same -or [string]::IsNullOrWhiteSpace($saved[$_]) })
+        if ($missing.Count) {
+            $selected = Get-RuneDelphiBuildEnvironment $DelphiRoot
+            foreach ($key in $missing) { [Environment]::SetEnvironmentVariable($key,$selected[$key],'Process') }
+        }
+        $env:BDS=$DelphiRoot; $env:Path="$(Join-Path $DelphiRoot 'bin');$env:Path"
         & $msbuild $projectFile /t:Rebuild /p:Config=Release /p:Platform=Win64 "/p:DCC_ExeOutput=$ExeOutput" "/p:DCC_DcuOutput=$DcuOutput" "/p:BRCC_OutputDir=$DcuOutput\" /v:minimal @ExtraProperties
         if($LASTEXITCODE -ne 0){throw "Delphi MSBuild failed: $projectFile ($LASTEXITCODE)"}
         Assert-RuneDelphiManifest (Join-Path $ExeOutput ([IO.Path]::GetFileNameWithoutExtension($projectFile)+'.exe'))

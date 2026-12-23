@@ -1,9 +1,10 @@
 [CmdletBinding()]
-param([string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0',[string]$OutputDir='')
+param([string]$DelphiRoot='',[string]$OutputDir='')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 $out=if($OutputDir){[IO.Path]::GetFullPath($OutputDir)}else{Join-Path $root 'build\win64'}
 Assert-RuneBridgeVersion $root (Join-Path $out 'rune_bridge.dll')
 $stage=Join-Path $root ('target\win64-build-stage-animation-'+[Guid]::NewGuid().ToString('N'))

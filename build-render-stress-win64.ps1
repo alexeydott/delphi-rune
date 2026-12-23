@@ -1,6 +1,6 @@
 [CmdletBinding(DefaultParameterSetName='Both')]
 param(
-    [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
+    [string] $DelphiRoot = '',
     [string] $OutputDir = '',
     [Parameter(ParameterSetName='Both')]
     [string] $BridgeDll = '',
@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 $demo = Join-Path $root 'examples\pascal\RuneRenderStress'
 $dpr = Join-Path $demo 'RuneRenderStress.dpr'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'

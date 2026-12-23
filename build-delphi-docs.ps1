@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
+    [string] $DelphiRoot = '',
     [string] $OutputDir = '',
     [string] $ReceiptOut = ''
 )
@@ -10,6 +10,7 @@ Set-StrictMode -Version Latest
 
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 $delphi = Join-Path $root 'delphi'
 $demo = Join-Path $root 'examples\pascal'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
