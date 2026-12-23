@@ -80,6 +80,7 @@ else
 fi
 
 stage="$cache/fpc-stage"
+python3 -B "$root/ci/ribbon_demo_assets.py" --stage "$stage/ribbon-samples"
 # The default FPC build has no static link or rpath dependency on the bridge.
 fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/shared" "-FU$stage/units" "-FE$stage" \
     -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"
@@ -125,11 +126,11 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-demo" --selftest
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     "-Fu$root/delphi/demo/shared" -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr"
-env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$root/delphi/demo/RuneRibbonGallery/samples" --selftest
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$stage/ribbon-samples" --font "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" --selftest
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_controls_wave1.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_editors_wave2.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_surfaces_wave3.py" --bridge "$stage/librune_bridge.so"
-env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_studio_sample.py" --bridge "$stage/librune_bridge.so"
+env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_studio_sample.py" --bridge "$stage/librune_bridge.so" --samples-dir "$stage/ribbon-samples"
 # The shipping MFC converter is Pascal, not the Python regression oracle.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -omfc-ribbon-to-ribbonx "$root/delphi/demo/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"
@@ -156,7 +157,7 @@ if [[ -e $obsolete || -L $obsolete ]]; then
     fi
     rm -- "$obsolete"
 fi
-for sample in "$root"/delphi/demo/RuneRibbonGallery/samples/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done
+python3 -B "$root/ci/ribbon_demo_assets.py" --stage "$out/ribbon-samples"
 install -m 755 -- "$stage/rune-ribbon-gallery" "$out/rune-ribbon-gallery.pending"
 mv -f -- "$out/rune-ribbon-gallery.pending" "$out/rune-ribbon-gallery"
 install -m 755 -- "$stage/rune-theme-demo" "$out/rune-theme-demo.pending"
@@ -184,9 +185,7 @@ payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-ri
          ru-signs-font/RuSignsFont-Regular.ttf)
 for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done
 for notice in "$root"/licenses/*.txt; do payload+=("licenses/${notice##*/}"); done
-for sample in "$root"/delphi/demo/RuneRibbonGallery/samples/ribbon-sample-*; do
-    payload+=("ribbon-samples/${sample##*/}")
-done
+while IFS= read -r sample; do payload+=("ribbon-samples/$sample"); done < "$root/ci/ribbon-demo-files.txt"
 (
     cd -- "$out"
     printf '%s\0' "${payload[@]}" | LC_ALL=C sort -z | xargs -0 sha256sum -- >RuneCurrent-SHA256SUMS.txt.pending

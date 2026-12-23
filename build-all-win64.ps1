@@ -19,7 +19,8 @@ try {
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'
     [void][IO.Directory]::CreateDirectory($sampleOut)
-    Get-ChildItem -LiteralPath (Join-Path $root 'delphi\demo\RuneRibbonGallery\samples') -File -Filter 'ribbon-sample-*' | Copy-Item -Destination $sampleOut
+    & python -B (Join-Path $root 'ci/ribbon_demo_assets.py') --stage $sampleOut
+    if($LASTEXITCODE -ne 0){throw 'Could not stage the declared Ribbon Gallery payload.'}
     $priorRibbonLib=$env:RUNE_BRIDGE_LIB_PATH
     try {
         $env:RUNE_BRIDGE_LIB_PATH=Join-Path $stage 'rune_bridge.dll'

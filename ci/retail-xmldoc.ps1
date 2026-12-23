@@ -108,8 +108,13 @@ function Remove-RuneArchivedDocCopies($Checked) {
     }
 }
 
+$RuneRibbonDemoFiles=@(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ribbon-demo-files.txt') -Encoding ASCII)
 function Assert-RuneRetailManifestEntry([string]$Relative,[IO.FileInfo]$File) {
     if($Relative -ieq 'ribbon-samples/ribbon-sample-mfc-fbx.json'){throw 'The raw FBX conversion report belongs only in test fixtures.'}
+    if($Relative.StartsWith('ribbon-samples/',[StringComparison]::OrdinalIgnoreCase) -and
+        $RuneRibbonDemoFiles -cnotcontains $Relative.Substring('ribbon-samples/'.Length)){
+        throw "Undeclared Ribbon Gallery sample in a release payload: $Relative"
+    }
     if($File.Name -ieq 'dcc-inputs.json'){throw "Local XMLDoc receipt in a release payload: $Relative"}
     if($Relative.StartsWith('docs/',[StringComparison]::OrdinalIgnoreCase) -and $File.Extension -ine '.md'){
         throw "Only authored Markdown guides belong in retail docs: $Relative"

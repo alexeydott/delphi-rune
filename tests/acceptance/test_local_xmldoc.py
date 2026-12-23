@@ -107,7 +107,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $layouts 'demo.xml'))){throw 'Authore
 if(@(Save-RunePreviousXmlDoc $root $out).Count -ne 0){throw 'Migration not idempotent'}
 $row=$records[0];$original=Get-Item -LiteralPath (Join-Path $layouts 'demo.xml')
 Assert-RuneRetailManifestEntry 'ribbon-samples/ribbon-sample-icons.xml' $original
-foreach($bad in @('licenses/RuneBridge.xml','ribbon-samples/RuneBridge.xml','docs/Api.xml')){
+foreach($bad in @('ribbon-samples/ribbon-sample-temp.json','ribbon-samples/ribbon-sample-untracked.txt','licenses/RuneBridge.xml','ribbon-samples/RuneBridge.xml','docs/Api.xml')){
     $refused=$false;try{Assert-RuneRetailManifestEntry $bad $original}catch{$refused=$true}
     if(-not $refused){throw "Unexpected release entry accepted: $bad"}
 }

@@ -17,3 +17,4 @@ delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.xml text eol=lf
 delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.json text eol=lf
 tests/fixtures/mfc-ribbon-fbx/converted.xml text eol=lf
 tests/fixtures/mfc-ribbon-fbx/converted.json text eol=lf
+ci/ribbon-demo-files.txt text eol=lf

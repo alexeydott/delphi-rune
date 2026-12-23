@@ -26,7 +26,7 @@ The native library is built with Rust 1.99.1. To run a first client, follow the 
 
 **Linux: Ribbon Gallery.** Free Pascal on X11, showing an imported MFC Ribbon from [Tulip](delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md).
 
-![The Tulip Home tab shows clipboard commands, Quick Access icons and contextual tab groups](docs/images/linux-ribbon.png)
+![The Tulip ribbon shows Quick Access icons and contextual tabs above the Clipboard, Action and Object groups](docs/images/linux-ribbon.png)
 
 ## Benchmarks and stress tests
 
