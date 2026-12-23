@@ -14,7 +14,7 @@ pub(crate) const PAUSED: u32 = 2;
 pub(crate) const AT_TARGET: u32 = 3;
 pub(crate) const STOPPED: u32 = 4;
 
-/// Optional animation v1 ABI; four fixed 32-bit fields, no pointers or compiler-specific enum layout.
+/// Animation v1 ABI record: four fixed 32-bit fields, no pointers or compiler-specific enum layout.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AnimationInfo {

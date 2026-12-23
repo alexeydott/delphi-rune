@@ -1,4 +1,4 @@
-//! Optional public content-only batch mutation of rectangle fills.
+//! Content-only batch mutation of rectangle fills in the current desktop SDK.
 use super::{
     call, host_ref, string, Code, RuneHost, UiNode, BAD_ARGUMENT, INVALID_SCHEMA, OUT_OF_RANGE,
     UNKNOWN_CONTROL,
@@ -97,7 +97,7 @@ fn collect<'a>(
 
 /// Atomically set up to 256 named rectangle fills. Colors use #RRGGBB or
 /// #RRGGBBAA, straight alpha. Empty/no-change batches are true no-ops.
-/// The function is optional on older libraries; discover by this export name.
+/// This is a required application export in the matched desktop SDK.
 /// A missing target returns UNKNOWN_CONTROL. Invalid color, non-rect target,
 /// empty/duplicate name or malformed JSON returns INVALID_SCHEMA. More than
 /// 256 assignments returns OUT_OF_RANGE. No geometry invalidation or user event.

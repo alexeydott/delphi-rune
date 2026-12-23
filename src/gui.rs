@@ -143,7 +143,10 @@ type CloseQuery = (
 #[cfg(all(feature = "bench-telemetry", windows))]
 #[path = "../benchmarks/rune-compare/live.rs"]
 mod compare_live;
-#[cfg(all(feature = "bench-telemetry", windows))]
+#[cfg(feature = "bench-telemetry")]
+#[path = "gui_bench_backend.rs"]
+mod bench_backend;
+#[cfg(feature = "bench-telemetry")]
 #[path = "gui_animation_bench.rs"]
 mod animation_bench;
 
@@ -551,9 +554,9 @@ pub(crate) fn run_window_with_options(
         controller
     });
     let shutdown = state.shutdown.clone();
-    #[cfg(all(feature = "bench-telemetry", windows))]
+    #[cfg(feature = "bench-telemetry")]
     let is_stress = { #[cfg(feature = "render-stress")] { state.stress.is_some() } #[cfg(not(feature = "render-stress"))] { false } };
-    #[cfg(all(feature = "bench-telemetry", windows))]
+    #[cfg(feature = "bench-telemetry")]
     let anim_session=if is_stress {None} else {animation_bench::Session::begin(&state.snapshot.tree.name)};
     #[cfg(all(feature = "bench-telemetry", windows))]
     let trace = if is_stress {
@@ -652,6 +655,13 @@ pub(crate) fn run_window_with_options(
     let (application, start_policy) = match &trace {
         Some(trace) => (trace.attach(application,anim_session.as_ref().map(|s|s.0.clone())), trace.mode),
         None => (match &anim_session {Some(s)=>s.0.observe(application),None=>application}, start_policy),
+    };
+    // Windows may share the meter with its QPC comparison trace. Linux
+    // uses the same genuine Drawn/backend observer, without Win32 tracing.
+    #[cfg(all(feature = "bench-telemetry", target_os = "linux"))]
+    let application = match &anim_session {
+        Some(session) => session.0.observe(application),
+        None => application,
     };
     #[cfg(all(feature = "bench-telemetry", windows))]
     let application = if let Some(live)=live_compare { live.observe(application) } else { application };

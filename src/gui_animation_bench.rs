@@ -1,6 +1,6 @@
-//! Private Win64 instrumentation for the independent Delphi animation benchmark only.
-//! No production ABI, renderer-specific slow queries per frame or control updates.
-use super::bench::BackendTracker;
+//! Opt-in desktop benchmark meter. Ordinary Rune windows do not attach an observer.
+//! Reports Rune-completed Drawn frames and witnessed render tier, not physical scanout.
+use super::bench_backend::BackendTracker;
 use super::WindowState;
 use rune::App;
 use std::cell::{Cell, RefCell};
@@ -69,6 +69,23 @@ pub unsafe extern "C" fn rune_bridge_animation_bench_stats_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn foreign_thread_and_after_close_never_fabricate_stats() {
+        fn inactive() {
+            let (mut drawn, mut needed, mut bytes) = (987u64, 678u32, [0x55u8; 64]);
+            let result = unsafe {
+                rune_bridge_animation_bench_stats_v1(&mut drawn, bytes.as_mut_ptr(), 64, &mut needed)
+            };
+            assert_eq!(result, crate::NO_CALLBACK);
+            assert_eq!((drawn, needed, bytes), (987, 678, [0x55; 64]));
+        }
+        let m = Rc::new(Meter::default());
+        let session = Session(m.clone());
+        ACTIVE.with(|a| *a.borrow_mut() = Some(m));
+        std::thread::spawn(inactive).join().unwrap();
+        drop(session);
+        inactive();
+    }
     #[test] fn observed_only_and_size_is_bytes() {
         let mut n=0;let mut total=0;let mut b=[0_u8;64];
         unsafe {assert_eq!(rune_bridge_animation_bench_stats_v1(&mut total,b.as_mut_ptr(),64,&mut n),1);}
