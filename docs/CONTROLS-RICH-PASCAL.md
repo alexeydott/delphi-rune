@@ -1,0 +1,64 @@
+# Chart, code, Markdown, video and graph from Delphi or FPC
+
+Use `RuneRichControls` alongside `RuneControls` and `RuneBridge`. The two units use the same versioned get/patch ABI. No FMX dependency is introduced into a Linux or console client. IDs are case-sensitive Unicode strings; do not address rows by their labels.
+
+## A minimal client
+
+This runs on Win64 Delphi or Linux x86-64 FPC with the Pascal units and include files on the project's unit search path. Pass the absolute path to the native library as the sole argument. It creates no GUI and needs no private fonts, decoder, WideString manager or units from our demo.
+
+```pascal
+program RichClient;
+{$IFDEF FPC}{$mode delphiunicode}{$ENDIF}
+uses {$IFDEF FPC}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
+  RuneBridge, RuneErrors, RuneControls, RuneRichControls, RuneWireUtf8;
+var H: PRuneHost; Spec: TRuneRichSpec; State: TRuneRichState; Tree: UTF8String;
+begin
+  if ParamCount <> 1 then Halt(2);
+  LoadBridgeLib(ParamStr(1));
+  if not TRuneRichControl.Supports(rrkCodeEditor) then Halt(3);
+  H := rune_host_create(nil, nil);
+  if H = nil then Halt(4);
+  try
+    Spec := TRuneRichSpec.CodeEditor('Code', 'first', 'plain');
+    Tree := WireEncode('{"kind":"form","name":"Root","w":500,"h":240,"children":['+
+      Spec.ToNodeJson('Editor', 8, 8, 480, 200)+']}');
+    CheckRune('load', rune_bridge_load_tree(H, PAnsiChar(Tree)));
+    State := TRuneRichControl.ReadState(H, 'Editor');
+    State.Widget.Text := 'second';
+    State.Widget.Selection := TRuneCodeSelection.Make(6, 6);
+    TRuneRichControl.ApplyAt(H, State, [rrfText, rrfSelection]);
+    Writeln(TRuneRichControl.ReadState(H, 'Editor').Version.Revision);
+  finally
+    rune_host_destroy(H);
+  end;
+end.
+```
+
+`Supports(kind)` makes a throwaway headless host for the requested kind; it never replaces the caller's tree, opens media or starts a decoder. Cache the result per loaded library if you need it in a hot path. The earlier library with the complete Wave4 control export pair still works for its 16 original types; that pair on its own does **not** imply support for the five types here. Library load/ABI errors are diagnoses, not a reason to silently replace a widget with a label.
+
+## State and events
+
+| Factory | What application code controls | What the application receives |
+|---|---|---|
+| `Chart` | `TRuneChartCategory.Make` and `TRuneChartSeries.Make`; ordered samples, optional RGB, horizontal bars, stable `SelectedKey` (empty = no selection) | `rraSelect` and the category `Key`. Hover isn't a selection. Line charts may have multiple series; a populated native bar chart has exactly one. |
+| `CodeEditor` | Text, language, read-only, wrap and `TRuneCodeSelection.Make(Anchor,Focus)`. Positions are zero-based **UTF-16 units**; reversed selections work, offsets halfway through a surrogate pair do not. | `rraCommit` with complete text and selection after Ctrl+Enter or blur. Enter inserts a newline; Escape cancels. Draft changes don't echo. Unknown language names use plain rendering; highlighting never runs code. |
+| `Markdown` | Document source, including headings, lists, emphasis, links and fenced code supported by the pinned renderer. | `rraLink` and inert `Href` (HTTPS with validated authority, mailto or app). The bridge doesn't open files, browsers, arbitrary markup or remote images. |
+| `Media` | `TRuneMediaSource.Mp4Bytes` or `Mp4Stream`, requested `Transport` and `PositionMs`. Source bytes are copied; streams are read from their **current** position to EOF and are never owned or rewound. | User `rraPlay/Pause/Stop/Seek` commits are separate from asynchronous `rraStatus` observations. Read `MediaStatus`, `HasDuration`, `DurationMs`, `MediaError`; no guessed capability/duration and no per-frame event. |
+| `NodeGraph` | Typed nodes, ports, edges, selection and read-only; opt in separately to cycles, self-loops and parallel connections. Edge ends are stable output→input IDs and nonempty data types must agree. | Select, move (absolute coordinates), connect and delete give typed ID arrays, edge and move records. A `rraViewport` observation has `PanX/PanY/Zoom` but doesn't mutate topology or its version. |
+
+Media accepts only bounded **local, self-contained, non-fragmented AVC MP4 video** supplied by the owner (up to 6 MiB). A path or URL is not a source. The transport is initially stopped; replacing the source does not start playback. Media Foundation on Windows or GStreamer plus its video/app, ISO demuxer and H.264 decoder on Linux still have to decode the actual bitstream. There is no audio-device output or network player in this ABI. Observed error/ended is not an implicit replay request. See [the full wire contract and runtime prerequisites](CONTROLS-WAVE5.md) for all field limits and supported behavior.
+
+Use `Desired := TRuneRichControl.ReadState(...)`, edit `Desired.Widget`, then `ApplyAt(Host, Desired, [fields])`. Read again to get the next version. Read and patch don't generate application input events. A stale revision or tree generation raises `ERuneControlStaleError`: re-read and decide whether the action still applies. Never automatically replay against a replaced document. Invalid policy/selection/edges reject the whole transaction; remove a node and its edges in one change. Omitted fields are left to the native policy (for example a removed chart selection is dropped). Pascal record assignment shares dynamic arrays; use `Widget.Clone` if you need an independently editable descriptor. Caller-supplied media bytes cannot be modified through the getter.
+
+From the existing `cdecl` event callback, copy the three UTF-8 strings before returning, then call `TRuneRichControl.TryDecodeEvent(RoutedId, EventName, Payload, E)`. For `control_change` or `control_action`, `E.Kind` and `E.Action` select the typed payload; `control_status`/`phase=status` is a backend observation, not user input. For unrelated families and known ordinary types the decoder returns false; malformed claimed events raise `ERuneProtocolError`. Never unwind a Pascal exception over the C boundary. Events carry `E.Version`; a version-checked owner patch in a callback is silent. Keep host and UI-thread ownership explicit and do not destroy a host from its callback; defer teardown until window processing returns. For a real Linux FPC window see the scoped, restoring `RuneFpcFloatEnv` usage in the probe below.
+
+## FMX and verification
+
+`RuneControlsFmx.ConfigureRuneRichControl(Control, Spec)` binds a copied descriptor to a real FMX leaf, preserving its name, bounds/align, anchors, visibility and disabled state. It does not set `Tag`. For an actual `TMemo`, `ConfigureRuneCodeMemo(Memo, Spec)` projects its current text, ReadOnly, WordWrap and forward SelStart/SelLength at serialization; `ConfigureRuneMarkdownMemo` projects its current text as document source. For an explicitly backward code selection use a typed descriptor instead of inferring direction from SelStart. These are **Rune widgets projected from FMX**, not claims that FMX has a native Markdown/video/node-graph component. Authored children of any rich leaf cause a serialization error rather than disappearing.
+
+From the root of the source tree, build `tests/acceptance/RuneRichControlsTests.dproj` and `RuneRichControlsFmxTests.dproj` as Win64 Release, or compile the standalone consumer with FPC `-B -O2 -Fudelphi` and separate unit/output directories.
+
+* `RuneRichControlsTests --wire` checks portable typed validation. `--legacy <actual Wave4 lib>` verifies the old ABI pair does not advertise any rich kind.
+* `RuneRichControlsTests --native <absolute lib> delphi/demo/observatory-transit.mp4` reads all five actual controls and checks CAS, quiet owner updates, Unicode, byte/stream provenance, rollback and callback reentry. The callback-boundary injection in this test is **not** a user click.
+* `RuneRichControlsFmxTests --native <absolute DLL>` checks the real projected FMX form and native readback.
+* Compile `tests/acceptance/RuneRichInteractionProbe.dpr` with Linux FPC; run `python3 tests/acceptance/LinuxRichControlsGui.py PATH_TO_PROBE PATH_TO_LIB` for genuine XTest input on a disposable Xvfb. It exercises editor cancel/commit/blur, Markdown owner reentry and stable chart selection. It is not a physical IME, decoder, scanout or performance test.

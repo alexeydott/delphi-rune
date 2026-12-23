@@ -5,7 +5,7 @@ unit RuneControlsFmx;
 interface
 
 uses System.Classes, System.JSON, FMX.Types, FMX.Controls, FMX.StdCtrls, FMX.Layouts,
-  FMX.DateTimeCtrls, RuneControls;
+  FMX.DateTimeCtrls, FMX.Memo, RuneControls, RuneRichControls;
 
 type
   /// <summary>A streamed, ordinary FMX layout usable as a widget source. Attach its typed descriptor before projecting the form.</summary>
@@ -16,6 +16,12 @@ type
 /// The source component owns a copied descriptor. Reconfigure to replace it; Tag, TagObject and event properties are never overwritten.
 /// Call on the FMX owner thread before the next projection. To change a running host in place use TRuneControl.ApplyAt instead.</remarks>
 procedure ConfigureRuneControl(C:TControl; const Spec:TRuneControlSpec);
+/// <summary>Bind one independent rich leaf to an actual FMX control, preserving generic bounds, anchors, visibility and disabled state. Does not read files, open links or play media.</summary>
+procedure ConfigureRuneRichControl(C:TControl;const Spec:TRuneRichSpec);
+/// <summary>Project the actual FMX TMemo.Text, ReadOnly, WordWrap and forward SelStart/SelLength as an editable Rune code surface. It never evaluates code.</summary>
+procedure ConfigureRuneCodeMemo(Memo:TMemo;const Spec:TRuneRichSpec);
+/// <summary>Project actual TMemo.Text as a locally rendered Markdown document. Editing the source affects a future projection only.</summary>
+procedure ConfigureRuneMarkdownMemo(Memo:TMemo;const Spec:TRuneRichSpec);
 /// <summary>Project the actual TButton.Text as a link label at snapshot time; Href is inert application data.</summary>
 procedure ConfigureRuneLink(Button:TButton; const Href:string);
 /// <summary>Project the actual TLabel.Text with a native semantic status tone.</summary>
@@ -37,10 +43,11 @@ implementation
 uses System.SysUtils, System.Math, System.Generics.Collections, RuneErrors;
 
 type
-  TSourceKind=(skSpec,skLink,skBadge,skProgress,skTime,skActivity);
+  TSourceKind=(skSpec,skLink,skBadge,skProgress,skTime,skActivity,skRich,skCodeMemo,skMarkdownMemo);
   TWidgetBinding=class(TComponent)
   public
     Spec:TRuneControlSpec;
+    Rich:TRuneRichSpec;
     Source:TSourceKind;
   end;
 
@@ -56,7 +63,7 @@ function IsContainer(K:TRuneControlKind):Boolean;
 begin Result:=K in [rckCard,rckAccordion,rckHoverCard,rckSheet,rckDrawer] end;
 function RuneWidgetIsLeaf(Node:TFmxObject):Boolean;
 var P:TWidgetBinding;
-begin Result:=False;if not (Node is TControl) then Exit; P:=FindBinding(TControl(Node));if P<>nil then Result:=not IsContainer(P.Spec.Kind) end;
+begin Result:=False;if not (Node is TControl) then Exit; P:=FindBinding(TControl(Node));if P<>nil then Result:=(P.Source in [skRich,skCodeMemo,skMarkdownMemo]) or not IsContainer(P.Spec.Kind) end;
 procedure AssignBinding(C:TControl;const Spec:TRuneControlSpec; Source:TSourceKind);
 var P:TWidgetBinding;Temp:TRuneControlSpec;
 begin
@@ -67,10 +74,38 @@ begin
   Temp.Options:=Copy(Spec.Options,0,Length(Spec.Options));Temp.Sections:=Copy(Spec.Sections,0,Length(Spec.Sections));
   Temp.ToWidgetJson; // validate before replacing the previous component binding
   P:=FindBinding(C);if P=nil then P:=TWidgetBinding.Create(C);
-  P.Spec:=Temp; P.Source:=Source;
+  P.Spec:=Temp;P.Rich:=Default(TRuneRichSpec);P.Source:=Source;
 end;
 procedure ConfigureRuneControl(C:TControl;const Spec:TRuneControlSpec);
 begin AssignBinding(C,Spec,skSpec) end;
+procedure ReadMemo(C:TControl;Source:TSourceKind;var R:TRuneRichSpec);
+var M:TMemo;P,L:Integer;
+begin
+  if not(Source in [skCodeMemo,skMarkdownMemo]) then Exit;
+  M:=TMemo(C);
+  if Source=skMarkdownMemo then R.Source:=M.Text
+  else begin
+    R.Text:=M.Text;R.ReadOnly:=M.ReadOnly;R.Wrap:=M.WordWrap;P:=M.SelStart;L:=M.SelLength;
+    if (P<0) or (L<0) or (Int64(P)+L>Length(R.Text)) then raise ERuneSerializationError.Create('FMX memo has an invalid UTF-16 selection');
+    R.Selection:=TRuneCodeSelection.Make(Cardinal(P),Cardinal(P+L));
+  end
+end;
+procedure BindRich(C:TControl;const S:TRuneRichSpec;Source:TSourceKind);
+var P:TWidgetBinding;Temp:TRuneRichSpec;
+begin
+  if C=nil then raise ERuneSerializationError.Create('Missing rich widget source');
+  if ((Source=skCodeMemo) and (S.Kind<>rrkCodeEditor)) or ((Source=skMarkdownMemo) and (S.Kind<>rrkMarkdown)) then
+    raise ERuneSerializationError.Create('Wrong rich descriptor for this FMX memo');
+  Temp:=S;ReadMemo(C,Source,Temp);Temp.ToWidgetJson;Temp:=Temp.Clone;
+  P:=FindBinding(C);if P=nil then P:=TWidgetBinding.Create(C);
+  P.Rich:=Temp;P.Spec:=Default(TRuneControlSpec);P.Source:=Source;
+end;
+procedure ConfigureRuneRichControl(C:TControl;const Spec:TRuneRichSpec);
+begin BindRich(C,Spec,skRich) end;
+procedure ConfigureRuneCodeMemo(Memo:TMemo;const Spec:TRuneRichSpec);
+begin BindRich(Memo,Spec,skCodeMemo) end;
+procedure ConfigureRuneMarkdownMemo(Memo:TMemo;const Spec:TRuneRichSpec);
+begin BindRich(Memo,Spec,skMarkdownMemo) end;
 procedure ConfigureRuneLink(Button:TButton;const Href:string);
 begin if Button=nil then raise ERuneSerializationError.Create('Missing link button'); AssignBinding(Button,TRuneControlSpec.Link(Button.Text,Href),skLink) end;
 procedure ConfigureRuneBadge(LabelControl:TLabel; Tone:TRuneBadgeTone);
@@ -111,10 +146,15 @@ begin
   finally Pending.Free end;
 end;
 function TryWriteRuneControl(C:TControl;Dest:TJSONObject):Boolean;
-var P:TWidgetBinding; S:TRuneControlSpec; O:TJSONValue; H,M,Sec,MS:Word; E:TTimeEdit; Bar:TProgressBar;
+var P:TWidgetBinding; S:TRuneControlSpec; Rich:TRuneRichSpec; W:string; O:TJSONValue; H,M,Sec,MS:Word; E:TTimeEdit; Bar:TProgressBar;I:Integer;
 begin
   P:=FindBinding(C);Result:=P<>nil;if not Result then Exit;
   if Dest=nil then raise ERuneSerializationError.Create('Missing Rune widget destination');
+  if P.Source in [skRich,skCodeMemo,skMarkdownMemo] then begin
+    for I:=0 to C.ControlsCount-1 do if C.Controls[I].Stored then
+      raise ERuneSerializationError.CreateFmt('Rich widget "%s" is a leaf; refusing to discard child "%s"',[C.Name,C.Controls[I].Name]);
+    Rich:=P.Rich;ReadMemo(C,P.Source,Rich);W:=Rich.ToWidgetJson;
+  end else begin
   S:=P.Spec;ValidateChildren(C,S);
   case P.Source of
     skLink:S.LabelText:=TButton(C).Text;
@@ -128,7 +168,8 @@ begin
       if E.IsEmpty then S.Value:=TRuneCivil.Empty else begin DecodeTime(E.Time,H,M,Sec,MS);S.Value:=TRuneCivil.Time(H,M,Sec) end;
     end;
   end;
-  O:=TJSONObject.ParseJSONValue(S.ToWidgetJson);try
+  W:=S.ToWidgetJson end;
+  O:=TJSONObject.ParseJSONValue(W);try
     if not (O is TJSONObject) then raise ERuneSerializationError.Create('Invalid prepared Rune widget descriptor');
     Dest.AddPair('kind','widget');Dest.AddPair('widget',O);O:=nil;
   finally O.Free end;
