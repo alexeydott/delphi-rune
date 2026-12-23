@@ -71,7 +71,7 @@ by this baseline inventory.
 ## Running the new suites
 
 Use the hashes of the staged **Win64 package**, not of an installed older test program.
-Run a named arm alone for a bounded reproduction; omit --only for the four arms.
+Run a named arm alone for a bounded reproduction; omit --only for the five primary arms.
 
     python -B tests/acceptance/gui_atlas_ribbon_win64.py --exe build/win64/RuneGuiDemo.exe --exe-sha <exe-sha256> --dll-sha <dll-sha256> --out target/atlas-exact-qa --only shell
     python -B tests/acceptance/gui_atlas_ribbon_win64.py --exe build/win64/RuneGuiDemo.exe --exe-sha <exe-sha256> --dll-sha <dll-sha256> --out target/atlas-document-qa --only document
@@ -88,9 +88,21 @@ The separate test-only Autopilot check needs an instrumented RuneAutopilotDemo.e
 built from the same Atlas presenter, an explicitly chosen Autopilot.Mcp.exe, and
 the pinned package's assets and bridge:
 
-    python -B tests/acceptance/autopilot/ribbon.py --exe <RuneAutopilotDemo.exe> --bridge <rune_bridge.dll> --autopilot <Autopilot.Mcp.exe> --assets <atlas-samples> --exe-sha <fixture-sha256> --dll-sha <dll-sha256> --out target/atlas-autopilot-qa
+    python -B tests/acceptance/autopilot/ribbon.py --exe <RuneAutopilotDemo.exe> --bridge <rune_bridge.dll> --autopilot <Autopilot.Mcp.exe> --assets <atlas-samples> --exe-sha <fixture-sha256> --dll-sha <dll-sha256> --out target/atlas-autopilot-qa --extended
 
 The MCP driver resolves its clickable Ribbon roles from the live private window,
 checks client size and DPI before sending a click, and confirms the real state
 afterwards. It does not reuse historical absolute coordinates. No old profile is
 counted as migrated simply because an instrumented program can start.
+
+Use --only layout or --only smoke for a successor with only layout or packaging
+changes, without rerunning the whole matrix. Layout geometry is picked from live
+UIA and painted anchor regions across three sizes, and the lower caption must
+not overlap the rail.
+
+With --extended, the instrumented runner verifies actual owner statuses for
+vector redraw, independent SVG pixels, and owner animation play/pause/seek/stop.
+It uses the test-only pre-existing Win32 OLE probe to hand two fixed Unicode
+local files to this process's real registered IDropTarget, tests leave/no-op,
+and verifies the exact input hashes have not changed. This does not claim
+physical mouse dragging from Explorer or system IME coverage.

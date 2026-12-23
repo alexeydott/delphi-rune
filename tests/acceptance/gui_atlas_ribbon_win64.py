@@ -162,10 +162,29 @@ class Atlas:
     def choose(self, rows, *, kinds=None, name=None, ident=None, enabled=None,
                parent=None, where=lambda r: True):
         idx = {rowid(r): r for r in rows}
+
+        def stable_body(r):
+            if ident is None or body_id(r, ident):
+                return True
+            if (r["id"] or "").startswith("node-"):
+                return False
+            # Actual UIA exposes the nested editor as AutomationId "field".
+            # Its first authored Rune ancestor carries the stable FMX ID.
+            # Do not let a different authored control borrow a distant ID.
+            for _ in range(64):
+                p = idx.get(tuple(r["parent_runtime_id"] or ()))
+                if p is None:
+                    return False
+                if body_id(p, ident):
+                    return True
+                if (p["id"] or "").startswith("node-"):
+                    return False
+                r=p
+            raise AssertionError("Unexpected editor parent chain")
         return [r for r in rows if shown(r)
                 and (kinds is None or roles(r) in kinds)
                 and (name is None or r["name"] == name)
-                and (ident is None or body_id(r, ident))
+                and stable_body(r)
                 and (enabled is None or r["enabled"] is enabled)
                 and (parent is None or descendant(r, parent, idx))
                 and where(r)]
@@ -185,6 +204,26 @@ class Atlas:
 
     def click(self, row):
         require(row["enabled"], f"refused to click disabled control {row['name']!r}")
+        previous, since = None, 0.0
+        def ready():
+            nonlocal previous,since
+            hits=self.choose(self.rows(),kinds={roles(row)},name=row["name"],enabled=True,
+                             where=lambda r:r["id"]==row["id"])
+            if len(hits)>1:
+                hits=[r for r in hits if rowid(r)==rowid(row)]
+            if len(hits)!=1:
+                previous=None
+                return None
+            fresh=hits[0]
+            current=(box_in_client(self.d,fresh),self.d.client())
+            if previous!=current:
+                previous,since=current,time.monotonic()
+                return None
+            return fresh if time.monotonic()-since>=.20 else None
+        # The tab/context display can move by more than half a button
+        # after its selection flags are already visible to UIA. Resolve the
+        # *same* node at settled software geometry, then click exactly once.
+        row=ng.await_observed(f"settled bounds for {row['name']!r} ({row['id']})",ready,5)
         x, y, right, bottom = box_in_client(self.d, row)
         w, h = self.d.client()
         cx, cy = (x + right) / 2, (y + bottom) / 2
@@ -278,17 +317,20 @@ class Atlas:
         require(field["value"] is not None, f"{ident} exposes no real Edit text")
         if field["value"] == value:
             return
-        self.click(field)
-        self.one(f"focused {ident}", kinds=TEXT, ident=ident, where=lambda r: r["focused"])
         with owned_keyboard(self):
+            self.click(field)
+            time.sleep(.17)
             self.d.key(END)
             time.sleep(.08)
             for _ in field["value"]:
                 self.d.key(0x08)
                 time.sleep(.012)
             self.d.text(value)
-        if verify:
-            self.body(ident, kinds=TEXT, expected=value)
+            if verify:
+                # The inactive private desktop can legitimately expose no
+                # UIA HasKeyboardFocus anywhere. Actually verify reception
+                # by this exact field before any subsequent input/action.
+                self.body(ident, kinds=TEXT, expected=value)
 
     def path(self, value):
         self.file_close()
@@ -420,6 +462,7 @@ def shell(g, rec, auto):
     frames = []
     tabs = rec["tabs"] = []
     rec["selected_detail_contrast"]={}
+    rec["shell"]=frames
     for width in (940, 520, 340):
         g.d.resize(width, 640)
         g.tab("atlas")
@@ -448,21 +491,35 @@ def shell(g, rec, auto):
     g.d.resize(940, 640)
     g.tab("atlas")
     change_theme(g, "System", auto)
-    # Private window messages with one translated Unicode character. This
-    # covers Ribbon routing/return focus, not a physical OS layout or IME.
+
+
+def file_keyboard(g, rec):
+    # Private window messages with one translated Unicode character. Not
+    # physical input or IME. Require a behavioural focus witness: with
+    # no pointer interaction, one Enter after Escape must reopen File.
+    g.d.resize(940,640)
     at=len(g.events())
     with owned_keyboard(g):
-        g.d.key(0x79)  # F10 arming
+        g.d.key(0x79)
         time.sleep(.28)
         g.d.text("f")
-    g.one("F10 + translated F opens real Backstage",kinds={"Window","Pane"},
-          name=g.labels["atlas_file"])
-    rec["file_keyboard_open"]=g.count_event(at,"atlas_file","ribbon_navigation",source="backstage")
-    g.key(ESC)
-    g.one("one Escape restored File trigger focus",kinds=ACTIONS,name=g.labels["atlas_file"],
-          where=lambda r:r["focused"] and not g.choose(
-              g.last,kinds={"Window","Pane"},name=g.labels["atlas_file"]))
-    rec["shell"] = frames
+        g.one("F10 + translated F opens real Backstage", kinds={"Window","Pane"},
+              name=g.labels["atlas_file"])
+        rec["file_keyboard_open"] = g.count_event(at,"atlas_file","ribbon_navigation",source="backstage")
+        g.d.key(ESC)
+        restored=g.one("first Escape closed File",kinds=ACTIONS,name=g.labels["atlas_file"],
+                       where=lambda r:not g.choose(g.last,kinds={"Window","Pane"},
+                                                   name=g.labels["atlas_file"]))
+        at=len(g.events())
+        g.d.key(ENTER)
+        g.one("single Enter reopens File without pointer since Escape",kinds={"Window","Pane"},
+              name=g.labels["atlas_file"])
+        rec["file_keyboard_return"] = {"uia_has_focus": restored["focused"],
+                                       "reopen":g.count_event(at,"atlas_file","ribbon_navigation",
+                                                              source="backstage")}
+        g.d.key(ESC)
+        g.one("close reopened File",kinds=ACTIONS,name=g.labels["atlas_file"],
+              where=lambda r:not g.choose(g.last,kinds={"Window","Pane"},name=g.labels["atlas_file"]))
 
 
 def fixture_files(g):
@@ -550,21 +607,29 @@ def art_bands(im, colors, scale):
     boxes=[dominant_band(im,color,scale) for color in colors]
     base = boxes[0]
     for previous, current in zip(boxes, boxes[1:]):
+        # A linear-sampled transition is one source pixel. The narrower of
+        # our corpus images is 32px across a 480 DIP target: max 15 DIP,
+        # plus two physical pixels for quantisation at non-integer DPI.
         require(abs(current[1]-base[1]) <= 4*scale and abs(current[3]-base[3]) <= 4*scale
-                and 0 <= current[0]-previous[2] <= 12*scale,
+                and 0 <= current[0]-previous[2] <= (480/32)*scale+2,
                 f"independent exact colours did not paint neighbouring columns of the same artwork: {boxes}")
     return boxes
 
 
 def proof_pixels(g, tag, frame=None, *, colors=ORIGINAL_INK):
-    # The TImage has no guaranteed semantic name. Locate the real oversized
-    # RGBA stripes, verify they are adjacent and too large for any thumbnail,
-    # then compare this exact crop. No fixed UI coordinate guess.
-    im = paint(g.d, tag, frame)
-    boxes = art_bands(im, colors, g.d.scale())
-    x,y,r,b = boxes[0][0],boxes[0][1],boxes[-1][2],boxes[-1][3]
-    crop = im.crop((x,y,r,b))
-    return {"raster_boxes":boxes, "raster_colors":colors, "exact_crop":crop}
+    # UIA exposes the actual large proof art as an Image and the
+    # inspector preview as a separate Image. Resolve the real FMX ID now.
+    node=g.body("imgCard",kinds={"Image"})
+    x,y,r,b=box_in_client(g.d,node)
+    im=paint(g.d,tag,frame)
+    require(0<=x<r<=im.width and 0<=y<b<=im.height,
+            f"actual imgCard viewport is outside the screenshot: {(x,y,r,b)}")
+    crop=im.crop((x,y,r,b))
+    boxes=art_bands(crop,colors,g.d.scale())
+    absolute=[(x+a,y+v,x+c,y+w) for a,v,c,w in boxes]
+    paint_only=crop.crop((boxes[0][0],boxes[0][1],boxes[-1][2],boxes[-1][3]))
+    return {"raster_boxes":absolute,"imgCard_bounds":[x,y,r,b],
+            "raster_colors":colors,"exact_crop":paint_only}
 
 
 def document(g, rec):
@@ -610,7 +675,7 @@ def document(g, rec):
     g.body("edtTitle", kinds=TEXT, expected=cards[0]["title"])
     g.one("Revert made Apply disabled", name=g.labels["btnApply"], kinds=ACTIONS,
           enabled=False, where=lambda r: r["name"] == g.labels["btnApply"],
-          parent=g.one("real card group", kinds={"Group"}, name=g.labels["cards"]))
+          parent=g.one("real card group", kinds={"Group"}, name=g.labels["cards"], ident="cards"))
     g.click(g.one("other row now permitted", kinds={"ListItem"}, name=other))
     g.body("edtTitle", kinds=TEXT, expected=other)
     g.click(g.one("back to first row", kinds={"ListItem"}, name=cards[0]["title"]))
@@ -670,7 +735,7 @@ def document(g, rec):
     g.one("Ready is toggled off for modified first card", ident="chkReady",
           where=lambda r: not checked(r))
     before = len(g.events())
-    g.act("btnApply", parent=g.one("Atlas command group", kinds={"Group"}, name=g.labels["cards"]))
+    g.act("btnApply", parent=g.one("Atlas command group", kinds={"Group"}, name=g.labels["cards"], ident="cards"))
     opened["apply"] = g.count_event(before, "btnApply", "ribbon_action")
     out = g.evidence / "roundtrip.atlas.json"
     g.path(out.name)
@@ -823,10 +888,12 @@ def live_input_search(g):
         ui.wheel(g.d,*xy,-4)
     require(trigger is not None,"valid search never came into viewport after real wheel input")
     g.click(trigger)
-    first=g.one("live popup search",kinds=TEXT,name="Поиск по названию",enabled=True)
-    require(first["focused"],"filter popup did not focus the actual search editor")
+    first=g.one("live popup search",kinds=TEXT|{"ComboBox"},name="Поиск по названию",enabled=True)
     with owned_keyboard(g):
+        g.click(first)
         g.d.text("Порт")
+        g.one("absent query reached the owned editor",kinds=TEXT|{"ComboBox"},name="Поиск по названию",
+              where=lambda n:n["value"]=="Порт")
     g.one("real update to no results",where=lambda n:"Совпадений нет"==(n["name"] or n["value"]))
     g.expect_absent(name="Памир",kinds={"ListItem","DataItem","MenuItem"})
     with owned_keyboard(g):
@@ -839,7 +906,7 @@ def live_input_search(g):
                enabled=True)
     g.click(item)
     g.one("selected place rendered in closed combo",ident="inpSearch",kinds={"ComboBox","Button"},
-          where=lambda n:"Памир" in (n["name"] or n["value"] or ""))
+          where=lambda n:"Памир" in (n["name"] or "") or "Памир" in (n["value"] or ""))
     ui.wheel(g.d,*xy,24)
     result=g.one("Delphi accepted the stable place",where=lambda r:
                  "Место: Памир" in (r["name"] or r["value"] or ""))
@@ -860,7 +927,27 @@ def layout_anchors(g):
             extents={k:pigment_mask(im,v).getbbox() for k,v in shapes.items()}
             return (f,extents) if all(extents.values()) else None
         frame,boxes=ng.await_observed(f"real authored anchors at {width} x {height}",captured,6)
-        g.d.save_frame(f"layout-anchors-{width}")
+        # One of the real regressions was the lower caption occluding the
+        # rail. Require separate geometry rather than merely finding its hue.
+        def separated():
+            rows=g.rows()
+            hints=g.choose(rows,kinds={"Group"},ident="LayoutActionHint")
+            wells=g.choose(rows,kinds={"Group"},ident="LayoutWell")
+            if len(hints)!=1 or len(wells)!=1:
+                return None
+            hint=box_in_client(g.d,hints[0])
+            well=box_in_client(g.d,wells[0])
+            rail,center=boxes["rail"],boxes["center"]
+            intersection=(min(rail[2],hint[2])-max(rail[0],hint[0]),
+                          min(rail[3],hint[3])-max(rail[1],hint[1]))
+            if min(intersection)>0:
+                return None
+            if not (well[0]<=center[0]<center[2]<=well[2] and
+                    well[1]<=center[1]<center[3]<=well[3]):
+                return None
+            return {"right_bottom_caption":hint,"all_four_well":well}
+        boxes.update(ng.await_observed("separate anchors and centered marker inside its well",separated,4))
+        frame.save(g.evidence / f"layout-anchors-{width}.png")
         result[f"{width}x{height}"]={k:[round(n/scale,2) for n in values] for k,values in boxes.items()}
     old=result["940x640"]
     for key,w,h in (("1120x700",180,60),("640x420",-300,-220)):
@@ -874,25 +961,7 @@ def layout_anchors(g):
     return result
 
 
-def features(g, rec):
-    g.d.resize(940, 640)
-    g.tab("features")
-    out = rec["features"] = {}
-    for key in ("TabInputs", "TabData", "TabOverlays", "TabEvents"):
-        main = g.one("live Ribbon worksheet selector", kinds=ACTIONS,
-                     name=g.labels["featureSheet"], enabled=True)
-        g.click(main)
-        option = g.one(f"real dropdown choice {key}",
-                       kinds={"MenuItem", "RadioButton", "ListItem", "DataItem"},
-                       name=g.labels[key], enabled=True)
-        pos = len(g.events())
-        g.click(option)
-        # Its live option may already be selected; switching to each of the
-        # remaining different sheets must publish one and only one callback.
-        if key != "TabInputs":
-            out[key] = g.count_event(pos, "featureSheet", item_id=key)
-        else:
-            out["search"]=live_input_search(g)
+def layout_case(g,out):
     g.tab("layout")
     control = g.one("real Layout Accent toggle", kinds=ACTIONS, name=g.labels["btnLayoutAccent"])
     initial = checked(control)
@@ -903,11 +972,45 @@ def features(g, rec):
           where=lambda r: checked(r) is (not initial))
     require(initial is False,"unexpected non-default accent in a new Atlas session")
     out["layout_anchors"]=layout_anchors(g)
+
+
+def features(g, rec):
+    g.d.resize(940, 640)
+    g.tab("features")
+    out = rec["features"] = {}
+    def worksheet_selected(ident):
+        return g.one(f"selected native worksheet {ident}",kinds=TABS,name=g.labels[ident],
+                     where=lambda r:r["id"]=="t-"+ident and r["selected"] is True)
+    worksheet_selected("TabInputs")
+    out["search"]=live_input_search(g)
+    for key in ("TabData", "TabOverlays", "TabEvents", "TabInputs"):
+        main = g.one("live Ribbon worksheet selector", kinds=ACTIONS,
+                     name=g.labels["featureSheet"], enabled=True)
+        g.click(main)
+        option = g.one(f"real dropdown choice {key}",
+                       kinds={"MenuItem", "RadioButton", "ListItem", "DataItem"},
+                       name=g.labels[key], enabled=True)
+        pos = len(g.events())
+        g.click(option)
+        out[key] = g.count_event(pos, "featureSheet", item_id=key)
+        worksheet_selected(key)
+    layout_case(g,out)
     g.tab("controls")
     out["controls"] = g.one("real Controls text command", kinds=ACTIONS,
                             name=g.labels["galleryCaption"])["name"]
     # Honesty: the old deep per-widget/drag/drop suites are a separate cohort;
     # seeing a page/label is not a pass for all controls on the page.
+
+
+def retail_smoke(g,rec,assets):
+    card=json.loads((assets/"sample.atlas.json").read_text("utf-8-sig"))["cards"][0]
+    g.body("edtTitle",kinds=TEXT,expected=card["title"])
+    before=len(g.events())
+    g.file_command("btnOpen")
+    rec["native_file_cancel"]=g.dismiss_native(CANCEL)
+    rec["open_callback"]=g.count_event(before,"btnOpen","ribbon_action",source="backstage")
+    g.file_close()
+    g.body("edtTitle",kinds=TEXT,expected=card["title"])
 
 
 def reopened(g, rec, previous):
@@ -964,12 +1067,19 @@ def begin(args):
                     rec["effective_os"] = automatic
                     if name == "shell":
                         shell(atlas, rec, automatic)
+                    elif name == "keyboard":
+                        file_keyboard(atlas,rec)
                     elif name == "document":
                         document(atlas, rec)
                     elif name == "gallery":
                         gallery(atlas, rec, assets)
                     elif name == "features":
                         features(atlas, rec)
+                    elif name == "layout":
+                        rec["layout"]={}
+                        layout_case(atlas,rec["layout"])
+                    elif name == "smoke":
+                        retail_smoke(atlas,rec,assets)
                     else:
                         raise AssertionError(f"unknown case {name}")
                     atlas.safe_close()
@@ -1010,8 +1120,8 @@ def main():
     parser.add_argument("--exe-sha", required=True)
     parser.add_argument("--dll-sha", required=True)
     parser.add_argument("--expect-dpi", type=int)
-    parser.add_argument("--only", choices=["shell", "document", "gallery", "features"],
-                        nargs="+", default=["shell", "document", "gallery", "features"])
+    parser.add_argument("--only", choices=["shell","keyboard","document","gallery","features","layout","smoke"],
+                        nargs="+", default=["shell", "keyboard", "document", "gallery", "features"])
     args = parser.parse_args()
     require(len(args.only) == len(set(args.only)), "each actual test case may run once per receipt")
     return int(begin(args))

@@ -12,7 +12,8 @@ program RuneAutopilotDemo;
 uses
   System.SysUtils, System.IOUtils, FMX.Forms,
   Autopilot.Bridge.Fmx,
-  RuneAtlasPresenter, RuneAutopilotHost in 'RuneAutopilotHost.pas';
+  RuneAtlasPresenter, RuneQAShellDrop in 'features\RuneQAShellDrop.pas',
+  RuneAutopilotHost in 'RuneAutopilotHost.pas';
 
 procedure Run;
 var

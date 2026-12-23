@@ -25,7 +25,7 @@ type
 implementation
 
 uses
-  System.SysUtils, System.Types, Winapi.Messages, Autopilot.Bridge.Commands;
+  RuneQAShellDrop, System.SysUtils, System.Types, Winapi.Messages, Autopilot.Bridge.Commands;
 
 type
   PWindowHandle = ^HWND;
@@ -93,6 +93,7 @@ var
   WheelMsg, Key: UINT;
   L: LPARAM;
   Client, Outer: TRect;
+  DropState: TJSONObject;
 begin
   H := RuneWindow;
   Op := Args.GetValue<string>('op');
@@ -193,6 +194,28 @@ begin
       FDragHeld := False;
     end;
   end
+  else if Op = 'ribbon_file_drop' then
+  begin
+    if Args.GetValue<string>('control') <> 'event-drop' then
+      raise EArgumentException.Create('Unknown scoped test drop target.');
+    if (Args.GetValue<Integer>('client_width') <> Client.Width) or
+      (Args.GetValue<Integer>('client_height') <> Client.Height) or
+      (Args.GetValue<Integer>('dpi') <> Dpi) then
+      raise EInvalidOpException.Create('The observed drop-zone geometry is stale.');
+    P := Point(Args.GetValue<Integer>('x'), Args.GetValue<Integer>('y'));
+    if not Client.Contains(P) then
+      raise EArgumentOutOfRangeException.Create('Drop target outside owned test window.');
+    P := Point(MulDiv(P.X, 96, Dpi), MulDiv(P.Y, 96, Dpi));
+    DropState := QAShellDrop(H, Args.GetValue<string>('phase'), P);
+    try
+      Result := State(H);
+      TJSONObject(Result).AddPair('drop_effect', TJSONNumber.Create(DropState.GetValue<Integer>('effect')));
+      TJSONObject(Result).AddPair('drop_format', DropState.GetValue<string>('format'));
+    finally
+      DropState.Free;
+    end;
+    Exit;
+  end
   else if Op = 'ribbon_click' then
   begin
     // Unlike old coordinate tables this client point originates in a fresh
@@ -201,7 +224,7 @@ begin
     // cannot supply another HWND, message, keyboard chord or a modal button.
     Control := Args.GetValue<string>('control');
     if not ((Control = 'tab') or (Control = 'file') or (Control = 'page') or
-      (Control = 'theme')) then
+      (Control = 'theme') or (Control = 'control')) then
       raise EArgumentException.Create('Unknown Atlas Ribbon fixture action.');
     if (Args.GetValue<Integer>('client_width') <> Client.Width) or
       (Args.GetValue<Integer>('client_height') <> Client.Height) or
@@ -266,6 +289,7 @@ end;
 destructor TRuneAutopilotHost.Destroy;
 begin
   if FTimer <> 0 then KillTimer(0, FTimer);
+  CancelQAShellDrop;
   UnregisterAutopilotCommand(CommandName);
   inherited;
 end;
