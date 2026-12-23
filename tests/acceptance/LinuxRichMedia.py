@@ -272,7 +272,11 @@ def test(library,clip,out,temp):
                 need(view["status"]=="paused" and view["transport"]=="paused" and abs(view["position_ms"]-hp)<=120,
                      f"unmap/remap implicitly restarted or lost checkpoint: {view} after {hp}")
                 need(not any(x["kind"]=="control_status" and x["t_ms"]>hidden["t_ms"] and x["detail"]["status"]=="playing" for x in oklog()),"reopened automatically after mapping")
-                restart=act("Run");state("playing",restart["t_ms"])
+                act("Run")
+                # The press is logged before the owner dispatches its patch.
+                # A native playing callback can race the later owner receipt.
+                restart=next(x for x in reversed(oklog()) if x["kind"]=="press" and x["id"]=="Run")
+                resumed_state=state("playing",restart["t_ms"])
                 sampled=[]
                 end_of_probe=time.monotonic()+.80
                 while time.monotonic()<end_of_probe:
@@ -287,13 +291,17 @@ def test(library,clip,out,temp):
                 need(sampled and "blue" not in sampled and set(sampled)<={"amber","teal"} and any(i in sampled for i in ("amber","teal")),
                      f"explicit resume after map returned to a different source time {sampled} from {hp}ms")
                 after=restart["t_ms"]
-                green=image("teal"); png(report/"teal.png",green)
+                green=image("teal"); terminal_image=report/"teal.png"; png(terminal_image,green)
                 ended=state("ended",after)
                 final=act("Check")["state"]
                 need(final["status"]=="ended" and final["transport"]=="stopped" and final["position_ms"]>=4800,
                      f"no actual EOS readback: {final}")
                 receipt["observations"].update(blue_roi_pixels_changed=n, paused_ms=paused["detail"]["position_ms"],
-                   ended_ms=ended["detail"]["position_ms"], elapsed_play_to_end_ms=ended["t_ms"]-start["t_ms"])
+                   ended_ms=ended["detail"]["position_ms"], elapsed_play_to_end_ms=ended["t_ms"]-start["t_ms"],
+                   terminal_phase=phase(green), terminal_image_sha256=sha(terminal_image),
+                   explicit_resume_ms=restart["t_ms"], resumed_playing_ms=resumed_state["t_ms"],
+                   ended_callback_ms=ended["t_ms"], final_status=final["status"],
+                   final_transport=final["transport"], final_position_ms=final["position_ms"])
                 act("Reset")
             notices=[x for x in oklog() if x["kind"]=="control_status"]
             for x in notices:
