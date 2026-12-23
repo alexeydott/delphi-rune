@@ -274,6 +274,9 @@ function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAns
 /// correct the path or deployment and retry; no partial binding is published. A successful binding is not unloadable.
 /// An explicit reload is idempotent for the same physical file, not for a newer file
 /// installed at the same path; restart the process to use that replacement.
+/// On Windows, the lazy loader suppresses OS critical-error dialogs only around the native open on
+/// the calling thread, reports the loader failure through the existing typed diagnostic and restores
+/// the previous thread error mode. Direct OS imports at startup are outside this scope.
 /// RUNE_BRIDGE_STATIC selects load-time imports of the same shared library, not a statically linked copy.
 /// Direct imports accept only
 /// the empty path because the OS selected the library at startup. Unit initialization checks the SDK fingerprint and every required application export. The OS may reject a missing direct import before Pascal executes.

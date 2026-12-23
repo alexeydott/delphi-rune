@@ -22,6 +22,9 @@ const
 {$IF DEFINED(MSWINDOWS)}
 function RuneGetFileId(Handle: THandle; InfoClass: Integer; Buffer: Pointer;
   Size: DWORD): BOOL; stdcall; external 'kernel32' name 'GetFileInformationByHandleEx';
+function RuneGetThreadErrorMode: DWORD; stdcall; external 'kernel32' name 'GetThreadErrorMode';
+function RuneSetThreadErrorMode(Mode: DWORD; OldMode: PDWORD): BOOL; stdcall;
+  external 'kernel32' name 'SetThreadErrorMode';
 {$ENDIF}
 
 var
@@ -267,6 +270,7 @@ function OpenNativeBridge(const AFile: string; const AId: TBridgeFileIdentity;
 {$IF DEFINED(MSWINDOWS)}
 var
   ActualFile: string;
+  OldMode, RestoreCode: DWORD;
 {$ELSEIF DEFINED(FPC) AND DEFINED(LINUX)}
 var
   Candidate: UTF8String;
@@ -279,15 +283,42 @@ begin
   ADetail := '';
   AOwner := nil;
 {$IF DEFINED(MSWINDOWS)}
-  AModule := TBridgeModule(LoadLibraryExW(PWideChar(AFile), 0,
-    RuneSearchDllLoadDir or RuneSearchDefaultDirs));
-  if AModule = 0 then
+  // A malformed image can otherwise open a system-modal Bad Image dialog.
+  // Preserve the application's policy, on this thread only, even on failure.
+  AModule := 0;
+  OldMode := RuneGetThreadErrorMode;
+  if not RuneSetThreadErrorMode(OldMode or SEM_FAILCRITICALERRORS, @OldMode) then
   begin
     Result := Integer(GetLastError);
     if Result = 0 then Result := RUNE_LOAD_OPEN_FAILED;
-    ADetail := SysErrorMessage(Result);
-  end
-  else
+    ADetail := 'cannot set thread error mode: ' + SysErrorMessage(Result);
+    Exit;
+  end;
+  RestoreCode := 0;
+  try
+    AModule := TBridgeModule(LoadLibraryExW(PWideChar(AFile), 0,
+      RuneSearchDllLoadDir or RuneSearchDefaultDirs));
+    if AModule = 0 then
+    begin
+      Result := Integer(GetLastError); // capture before restoring the mode
+      if Result = 0 then Result := RUNE_LOAD_OPEN_FAILED;
+    end;
+  finally
+    if not RuneSetThreadErrorMode(OldMode, nil) then
+    begin
+      RestoreCode := GetLastError;
+      if RestoreCode = 0 then RestoreCode := ERROR_INVALID_PARAMETER;
+    end;
+  end;
+  if Result <> 0 then ADetail := SysErrorMessage(Result);
+  if RestoreCode <> 0 then
+  begin
+    if Result = 0 then Result := Integer(RestoreCode)
+    else ADetail := ADetail + '; ';
+    ADetail := ADetail + 'cannot restore thread error mode: ' + SysErrorMessage(Integer(RestoreCode));
+    Exit;
+  end;
+  if AModule <> 0 then
   begin
     ActualFile := NormalizeBridgePath(WindowsModulePath(AModule));
     if not MatchesBridgeFile(ActualFile, AFile, AId, AIdentified) then

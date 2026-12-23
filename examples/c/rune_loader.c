@@ -61,11 +61,31 @@ int rune_example_open(RuneLibrary *lib, const RunePathChar *path, char *message,
         return 0;
     }
 #ifdef _WIN32
+    /* Avoid a system Bad Image dialog without changing the process-wide policy. */
+    DWORD old_mode = GetThreadErrorMode();
+    DWORD load_error, restore_error = ERROR_SUCCESS;
+    char number[64];
+    if (!SetThreadErrorMode(old_mode | SEM_FAILCRITICALERRORS, &old_mode)) {
+        (void)snprintf(number, sizeof number, "%lu", (unsigned long)GetLastError());
+        problem(message, n, "Cannot set thread error mode; Win32 error ", number);
+        return 0;
+    }
     next.module = (void *)LoadLibraryExW(path, NULL,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    load_error = next.module ? ERROR_SUCCESS : GetLastError();
+    if (!SetThreadErrorMode(old_mode, NULL)) {
+        restore_error = GetLastError();
+        if (restore_error == ERROR_SUCCESS) restore_error = ERROR_INVALID_PARAMETER;
+    }
+    if (restore_error != ERROR_SUCCESS) {
+        if (next.module) close_module(next.module);
+        (void)snprintf(number, sizeof number, "%lu; load error %lu",
+            (unsigned long)restore_error, (unsigned long)load_error);
+        problem(message, n, "Cannot restore thread error mode; Win32 error ", number);
+        return 0;
+    }
     if (next.module == NULL) {
-        char number[32];
-        (void)snprintf(number, sizeof number, "%lu", (unsigned long)GetLastError());
+        (void)snprintf(number, sizeof number, "%lu", (unsigned long)load_error);
         problem(message, n, "Cannot load module; Win32 error ", number);
         return 0;
     }

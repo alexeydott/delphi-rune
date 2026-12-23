@@ -336,7 +336,27 @@ def suite():
             ensure('not an absolute' in v['error'].lower() or 'unsupported' in v['error'].lower(),v)
             return v
         test('arbitrary device namespace is not treated as normal absolute path',forbidden)
-    if w: failure('x86 fixture rejected by real x64 host', 'load',wrong,envlib=good,code=193,terms=[str(wrong)])
+    if w:
+        failure('x86 fixture rejected by real x64 host', 'load',wrong,envlib=good,code=193,terms=[str(wrong)])
+        def bad_image_no_dialog():
+            # This does NOT inherit the runner's suppression as a false positive:
+            # the fixture clears its own process mode and exercises two caller modes.
+            sys.path.insert(0,str(here.parent))
+            from windows_loader_dialog import quiet_child
+            bad=base/'fixtures'/'invalid-test-library.dll'
+            bad.write_bytes(b'non-PE fixture')
+            observations=[]
+            for mode in (0,0x8000):
+                report=base/'fixtures'/f'error-mode-{mode}.txt'
+                witness=quiet_child(base/'plain'/exe,['error-mode',bad,good,report,mode],base/'fixtures')
+                lines=report.read_text(encoding='utf-8-sig').splitlines()
+                expected=[f'before={mode},0','try_error=193',f'after_try={mode},0',
+                          'throw_error=193',f'after_throw={mode},0',f'after_good={mode},0',
+                          f'after_host={mode},0','PASS']
+                ensure(lines==expected,lines)
+                observations.append(dict(witness,mode=mode,trace=lines))
+            return observations
+        test('malformed PE returns status 193 without modal; caller error modes preserved',bad_image_no_dialog)
     def tryerr():
         v=invoke('try',broken,envlib=good)
         ensure(v.get('try')=='0' and v.get('errorcode')=='127' and 'class' not in v and v['loaded']=='' and str(broken).casefold() in v['error'].casefold(),v); return v

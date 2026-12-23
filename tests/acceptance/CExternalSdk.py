@@ -266,6 +266,25 @@ int main(int argc, char **argv)
         positive = run([exe, lib], work, env)
         result["headless"] = verify_trace(positive)
         (work / "headless.trace").write_text(positive, encoding="utf-8")
+        if WIN:
+            # Never provoke a malformed-image dialog on the user's input desktop.
+            from windows_loader_dialog import quiet_child
+            bad = work / "invalid-test-library.dll"
+            bad.write_bytes(b"non-PE fixture")
+            scoped = work / "loader-error-mode.exe"
+            run([cc, *flags, "/I" + str(sources), SOURCE / "CExternalLoaderErrorMode.c",
+                 sources / "rune_loader.c", "/Fe:" + str(scoped)], work, env)
+            observations = []
+            for mode in (0, 0x8000):
+                report = work / f"error-mode-{mode}.txt"
+                witness = quiet_child(scoped, [bad, work / "wrong-final-byte.dll", lib, report, mode], work)
+                lines = report.read_text(encoding="ascii").splitlines()
+                expected = [f"before={mode},0", "bad_image=193", f"after_bad={mode},0",
+                            f"after_wrong_stamp={mode},0", f"after_good={mode},0",
+                            f"after_close={mode},0", "PASS"]
+                assert lines == expected, lines
+                observations.append(dict(witness, mode=mode, trace=lines))
+            result["windows_error_mode"] = observations
         if args.gui:
             script = SOURCE / "CExternalWindow.py"
             run([sys.executable, "-B", script, exe, lib, work], work, env)

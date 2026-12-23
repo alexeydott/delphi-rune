@@ -36,6 +36,8 @@ On either system the expected output is `OK: one Accept/press callback, light th
 
 The minimal [counter](../examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr) uses `TRuneApplication` and `TRuneHostController`, without C callbacks, native toolkit dependencies or a global idle event. See [host controller](HOST-CONTROLLER.md) for registered control and Ribbon events, error handling, and the native application bindings. The SDK includes small VCL, FMX and LCL binding examples and trusted compiled DFM/LFM projection examples. For adapting an existing VCL application, start with the [migration guide](VCL-MIGRATION.md). Use [projection](PROJECTION.md) when Rune should draw the compatible form tree, and [embedded controls](EMBEDDED-CONTROLS.md) when real toolkit controls should remain visible alongside Rune.
 
+The Windows lazy Pascal loader and the shipped C runtime-loader example suppress OS critical-error dialogs only while opening the selected native library. An invalid image is reported as an ordinary loader error (for example Win32 error 193); the calling thread's previous error policy is restored and the process policy is not changed. Direct OS imports at process startup run before this scoped loader and remain subject to Windows startup error handling.
+
 ## Which files to keep
 
 | Directory | Purpose |

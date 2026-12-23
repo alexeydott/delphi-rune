@@ -55,12 +55,22 @@ destructor TProbeThread.Destroy;
 begin inherited Destroy; FReady.Free; end;
 procedure TProbeThread.Execute;
 var H:PRuneHost;
+{$IFNDEF FPC} OldMode:DWORD; {$ENDIF}
 begin
   try
+{$IFNDEF FPC}
+    if not SetThreadErrorMode(SEM_NOOPENFILEERRORBOX,OldMode) then
+      raise Exception.Create('Cannot establish worker error mode');
+{$ENDIF}
     FReady.SetEvent;
     if FStart.WaitFor(15000)<>wrSignaled then raise Exception.Create('Barrier timeout');
     if FPath='@AUTO' then begin H:=rune_host_create(nil,nil); if H=nil then raise Exception.Create('Concurrent implicit ABI returned nil'); rune_host_destroy(H); Status:=0 end else Status:=LoadBridgeLib(FPath);
   except on E:Exception do begin Kind:=UnicodeString(E.ClassName); Detail:=ExceptionText(E); if E is EBridgeLoadError then Status:=EBridgeLoadError(E).ErrorCode; end end;
+{$IFNDEF FPC}
+  if GetThreadErrorMode<>SEM_NOOPENFILEERRORBOX then begin
+    Status:=-900001; Kind:='ThreadErrorModeChanged'; Detail:='worker mode was not preserved';
+  end;
+{$ENDIF}
 end;
 procedure RealCall;
 var H:PRuneHost; V:string; N:UTF8String;
@@ -236,6 +246,44 @@ begin
     Gate.Free;
   end;
 end;
+{$IFNDEF FPC}
+// This mode is invoked only by the runner on an inactive private desktop.
+// The owned fixture clears inherited process suppression so a regression
+// cannot pass just because the test launcher already suppresses dialogs.
+procedure ProbeErrorMode(const Bad, Good, Report: string; Mode: DWORD);
+var OldMode, ProcessMode:DWORD; Code:Integer; Msg:string; Log:TStringList; H:PRuneHost;
+  procedure Need(Ok:Boolean;const Why:string);
+  begin if not Ok then raise Exception.Create(Why) end;
+  procedure CheckMode(const Stage:string);
+  begin
+    Need((GetThreadErrorMode=Mode) and (GetErrorMode=ProcessMode),Stage+': changed error mode');
+    Log.Add(Stage+'='+IntToStr(GetThreadErrorMode)+','+IntToStr(GetErrorMode));
+  end;
+begin
+  Log:=TStringList.Create;
+  try
+    SetErrorMode(0); ProcessMode:=GetErrorMode;
+    Need(ProcessMode=0,'Fixture process suppression still enabled');
+    Need(SetThreadErrorMode(Mode,OldMode),'Cannot set fixture thread mode');
+    CheckMode('before');
+    Need(SetEnvironmentVariableW('RUNE_BRIDGE_LIB_PATH',PWideChar(Good)),'fixture environment');
+    Need(not TryLoadRuneBridge(Bad,Msg,Code),'Malformed library accepted');
+    Need((Code=ERROR_BAD_EXE_FORMAT) and (Pos(Bad,Msg)>0) and (RuneBridgeLoadedPath=''),'Wrong malformed-library diagnostic');
+    Log.Add('try_error='+IntToStr(Code)); CheckMode('after_try');
+    try
+      LoadBridgeLib(Bad); raise Exception.Create('Malformed library accepted by throwing API');
+    except on E:EBridgeLoadError do begin
+      Need(E.ErrorCode=ERROR_BAD_EXE_FORMAT,'Wrong throwing status');
+      Log.Add('throw_error='+IntToStr(E.ErrorCode));
+    end end;
+    CheckMode('after_throw');
+    Need(LoadBridgeLib(Good)=0,'Valid retry failed'); CheckMode('after_good');
+    H:=rune_host_create(nil,nil); Need(H<>nil,'Valid retry did not publish host'); rune_host_destroy(H);
+    CheckMode('after_host'); Log.Add('PASS');
+    Log.SaveToFile(Report,TEncoding.UTF8);
+  finally Log.Free end;
+end;
+{$ENDIF}
 var M,P,D:string; Fit:Boolean; EC:Integer;
 begin
   try
@@ -255,6 +303,9 @@ begin
       Show('error',D); Show('loaded',RuneBridgeLoadedPath);
       RealCall;
     end
+{$IFNDEF FPC}
+    else if M='error-mode' then ProbeErrorMode(P,Arg(3),Arg(4),StrToInt(Arg(5)))
+{$ENDIF}
     else if M='mix' then Mix(P,Arg(3))
     else if M='layout-current' then ProbeLayout(P)
     else if M='theme-malformed' then ProbeMalformedTheme(P)
