@@ -44,9 +44,14 @@ def build_client(out):
     return output
 
 
-def ui_snapshot(d, client, tag, timeout=8):
+def ui_snapshot(d, client, tag, timeout=8, *, tree=False, hwnd=None):
+    target = d.hwnd if hwnd is None else hwnd
+    d.check_target()
+    if not d.win.is_window(target) or d.win.owner(target) != d.process.pid:
+        raise AssertionError("UIA target is not an owned live window")
     dest = d.evidence / (tag + "-uia.json")
-    proc = d.win.desktop.spawn(client, [str(d.hwnd), str(d.process.pid), str(dest)], d.evidence)
+    args = [str(target), str(d.process.pid), str(dest)]
+    proc = d.win.desktop.spawn(client, [*args, "--tree"] if tree else args, d.evidence)
     try:
         rc = proc.wait(timeout)
         if rc:

@@ -193,6 +193,29 @@ begin
       FDragHeld := False;
     end;
   end
+  else if Op = 'ribbon_click' then
+  begin
+    // Unlike old coordinate tables this client point originates in a fresh
+    // read-only UIA tree of our own RuneWindow. Scope remains test-only and
+    // confined to one recognized Ribbon operation on this window: the caller
+    // cannot supply another HWND, message, keyboard chord or a modal button.
+    Control := Args.GetValue<string>('control');
+    if not ((Control = 'tab') or (Control = 'file') or (Control = 'page') or
+      (Control = 'theme')) then
+      raise EArgumentException.Create('Unknown Atlas Ribbon fixture action.');
+    if (Args.GetValue<Integer>('client_width') <> Client.Width) or
+      (Args.GetValue<Integer>('client_height') <> Client.Height) or
+      (Args.GetValue<Integer>('dpi') <> Dpi) then
+      raise EInvalidOpException.Create('The observed Ribbon geometry is stale.');
+    P := Point(Args.GetValue<Integer>('x'), Args.GetValue<Integer>('y'));
+    if not Client.Contains(P) or (P.X > High(SmallInt)) or (P.Y > High(SmallInt)) or
+      (P.Y > MulDiv(185, Dpi, 96)) then
+      raise EArgumentOutOfRangeException.Create('Target outside the owned Ribbon header.');
+    L := LPARAM((Cardinal(P.Y) shl 16) or Cardinal(P.X));
+    PostChecked(H, WM_MOUSEMOVE, 0, L);
+    PostChecked(H, WM_LBUTTONDOWN, MK_LBUTTON, L);
+    PostChecked(H, WM_LBUTTONUP, 0, L);
+  end
   else if Op = 'type' then
   begin
     S := Args.GetValue<string>('text');

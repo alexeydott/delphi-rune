@@ -25,7 +25,8 @@ internal static class ThemeUiSnapshot
     [MTAThread]
     static int Main(string[] args)
     {
-        if(args.Length != 3) return 2;
+        bool tree = args.Length == 4 && args[3] == "--tree";
+        if(args.Length != 3 && !tree) return 2;
         long hwnd; int pid;
         if(!Int64.TryParse(args[0], out hwnd) || hwnd <= 0 ||
            !Int32.TryParse(args[1], out pid) || pid <= 0) return 2;
@@ -55,6 +56,18 @@ internal static class ThemeUiSnapshot
                 row["selected"] = Property(e, SelectionItemPattern.IsSelectedProperty);
                 row["scroll_y"] = Property(e, ScrollPattern.VerticalScrollPercentProperty);
                 row["runtime_id"] = e.GetRuntimeId();
+                if (tree)
+                {
+                    // This is a read of one already scoped element's immediate
+                    // parent, not a desktop walk or global focus query. Keep
+                    // cross-process ancestors out of the acceptance snapshot.
+                    AutomationElement parent = TreeWalker.RawViewWalker.GetParent(e);
+                    row["parent_runtime_id"] = parent != null && parent.Current.ProcessId == pid
+                        ? parent.GetRuntimeId() : null;
+                    row["scroll_x"] = Property(e, ScrollPattern.HorizontalScrollPercentProperty);
+                    row["expand"] = Readable(e, ExpandCollapsePattern.ExpandCollapseStateProperty);
+                    row["range_value"] = Property(e, RangeValuePattern.ValueProperty);
+                }
                 list.Add(row);
             }
             var json = new JavaScriptSerializer(); json.MaxJsonLength = 16 * 1024 * 1024;
