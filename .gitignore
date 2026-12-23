@@ -130,3 +130,6 @@ secrets.json
 
 # Consumer-local Pascal compiler directives; never a source or SDK payload.
 user_defines.inc
+
+# Internal local documentation
+/docs/SDK-READINESS-AUDIT.md
