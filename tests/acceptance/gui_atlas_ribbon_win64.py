@@ -128,7 +128,8 @@ class Atlas:
         self.last = []
         self.evidence = out
         self.trace = out / "ribbon.jsonl"
-        self.d = ng.Demo(win, exe, TITLE, out, [f"--{renderer}", "--trace", str(self.trace)])
+        switches = [f"--{renderer}"] if renderer else []
+        self.d = ng.Demo(win, exe, TITLE, out, [*switches, "--trace", str(self.trace)])
         self.d.watchdog.cancel()
         self.d.watchdog = threading.Timer(240, self.d.abort_if_own_process_alive)
         self.d.watchdog.daemon = True
