@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! An opt-in grid uses the stock Rune inline editor, not a separate Delphi dialog.
 //! Keep the rich Table header (including column-resize callbacks/keyboard handles)
 //! and place it above the editable body in ONE horizontal scrolling coordinate space.

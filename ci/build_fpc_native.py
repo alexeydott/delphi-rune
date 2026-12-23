@@ -157,9 +157,11 @@ def compile_leaf(cargo, options, stage, shared, package, env):
     return expected
 
 
-def build(cache, mirror, resolve_only=False):
+def build(cache, mirror, resolve_only=False, notice_out=None):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("The local FPC package requires x86_64 Linux")
+    if not resolve_only and notice_out is None:
+        raise ValueError("A native retail build requires a new --notice-out directory")
     cache = cache.resolve(strict=True)
     shared = Path(os.environ["CARGO_TARGET_DIR"]).resolve()
     shared.mkdir(parents=True, exist_ok=True)
@@ -192,6 +194,16 @@ def build(cache, mirror, resolve_only=False):
             lib = compile_leaf(cargo, options, stage, shared, package, env)
             native_paths.verify_binary(lib, roots)
             sdk = sdk_contract.verify(lib)
+            # Collect while the exact staged manifest, locked graph and successful
+            # compiler-artifact records still exist. Fail before publishing an ELF.
+            metadata = work / "locked-retail-metadata.json"
+            metadata.write_text(json.dumps(md) + "\n", encoding="utf-8")
+            release.run(sys.executable, "-B", release.ROOT / "ci/distribution_notices.py",
+                        "collect", "--stage", stage, "--project-root", stage,
+                        "--upstream", upstream, "--target", TARGET, "--toolchain", toolchain,
+                        "--subject", "rune_bridge", "--metadata", metadata,
+                        "--records", stage / "release-artifacts.jsonl", "--leaf", lib,
+                        "--out", notice_out.resolve())
             dest = cache/"fpc-stage/librune_bridge.so"
             dest.parent.mkdir(parents=True,exist_ok=True)
             if dest.is_symlink() or (dest.exists() and not dest.is_file()):
@@ -211,5 +223,8 @@ if __name__ == "__main__":
     ap.add_argument("--cache",type=Path,required=True,help="Existing project-local RUNE_LINUX_CACHE")
     ap.add_argument("--rune-repo",default=os.environ.get("RUNE_LINUX_RUNE_REPO"),help="Optional existing Git mirror; the exact revision and patches are always verified")
     ap.add_argument("--resolve-only",action="store_true",help="Verify actual locked dependency selection; do not compile or publish a library")
+    ap.add_argument("--notice-out", type=Path, help="New internal notice bundle directory for this exact ELF")
     v = ap.parse_args()
-    build(v.cache, v.rune_repo, v.resolve_only)
+    if not v.resolve_only and v.notice_out is None:
+        ap.error("--notice-out is required for a native retail build")
+    build(v.cache, v.rune_repo, v.resolve_only, v.notice_out)

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Test the fail-closed boundary with a private allocator: never manipulate the global
 //! source or let worker/test execution order decide whether another host can load.
 use super::*;

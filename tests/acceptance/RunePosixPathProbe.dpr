@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RunePosixPathProbe;
 {$mode delphiunicode}
 uses cthreads, {$IFDEF TEST_WIDE_MANAGER}cwstring,{$ENDIF} SysUtils, RuneBridge, RuneWireUtf8;

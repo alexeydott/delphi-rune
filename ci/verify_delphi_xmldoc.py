@@ -77,7 +77,7 @@ def audit_file(path, source):
          "invalid RAD namespace: " + path.name)
     known = set()
     for p in source.iterdir():
-        if p.suffix.lower() in {".inc", ".pas"}: known.add(p.name)
+        if p.suffix.lower() in {".inc", ".pas"} and p.name.casefold() != "user_defines.inc": known.add(p.name)
     compiled = aliases = 0
 
     def visit(n, owner):

@@ -1,7 +1,10 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneMfcCollectionChecks;
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$B-}
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 /// <summary>Source/owner regressions for compound MFC controls, command references and explicit in-memory images. File checks use an isolated directory beside the test executable.</summary>
 procedure RunMfcCollectionChecks(var Checks:Integer);
 implementation

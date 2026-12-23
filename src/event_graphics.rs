@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Author-controlled event and graphic metadata with strict resource budgets.
 use crate::{Code, UiNode, INVALID_SCHEMA, OUT_OF_RANGE};
 use rune::{canvas, Color, El, Shape};

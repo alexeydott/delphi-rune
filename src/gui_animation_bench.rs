@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Opt-in desktop benchmark meter. Ordinary Rune windows do not attach an observer.
 //! Reports Rune-completed Drawn frames and witnessed render tier, not physical scanout.
 use super::bench_backend::BackendTracker;

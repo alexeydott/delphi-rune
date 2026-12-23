@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Buffer measurements in memory. An encoded frame is *not* scanout or a display-rate sample.
 use rune::{App, FrameOutcome, RenderTier, Tx};
 use std::{

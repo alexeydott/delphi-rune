@@ -51,6 +51,9 @@ $exe = Join-Path $stage 'RuneRenderStress.exe'
 $files = @($exe)
 if ($bridgePath) { $files += $bridgePath }
 & $checker -Path $files
+$incoming=@()
+if($bridgePath){$incoming=@("rune_bridge.dll=$bridgePath")}
+Assert-RuneWin64NoticeInputs $out $incoming
 [void][IO.Directory]::CreateDirectory($out)
 if ($bridgePath) {
     $target = Join-Path $out 'rune_bridge.dll'
@@ -60,6 +63,7 @@ if ($bridgePath) {
     }
 }
 Copy-Item -LiteralPath $exe -Destination (Join-Path $out 'RuneRenderStress.exe') -Force
+Update-RuneWin64Notices $out
 Write-RuneWin64Manifest $out
 Write-Output "Delphi stress demo: $(Join-Path $out 'RuneRenderStress.exe')"
 

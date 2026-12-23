@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Root-level Rune Kit portals: actual clipping, placement, mouse aim, menu
 //! navigation and focus return are handled by the same pinned widgets as the
 //! bridge context menu. No XML reparsing, absolute screen offsets, or busy timer.

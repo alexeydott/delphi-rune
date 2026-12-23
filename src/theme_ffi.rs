@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use crate::theme::Mode;
 use crate::{call, host_ref, Code, RuneHost, BAD_ARGUMENT};
 /// Choose the appearance for this host and any of its current/future windows.

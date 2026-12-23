@@ -58,7 +58,7 @@ function Get-RuneDocSources {
     $result = [ordered]@{}
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        foreach ($p in (Get-ChildItem -LiteralPath $delphi -File | Where-Object { $_.Extension -in @('.pas','.inc') } | Sort-Object Name)) {
+        foreach ($p in (Get-ChildItem -LiteralPath $delphi -File | Where-Object { $_.Extension -in @('.pas','.inc') -and $_.Name -ine 'user_defines.inc' } | Sort-Object Name)) {
             $bytes = [IO.File]::ReadAllBytes($p.FullName)
             $str = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).Replace("`r`n","`n")
             $result["delphi/"+$p.Name] = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($str)))).Replace('-','').ToLowerInvariant()

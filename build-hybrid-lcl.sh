@@ -3,8 +3,11 @@
 set -euo pipefail
 usage() {
   cat <<'HELP'
-Usage: bash build-hybrid-lcl.sh [--with-input-test] [--projection]
+Usage: bash build-hybrid-lcl.sh [--with-input-test] [--projection] [--build-only]
   --projection also builds the compatible LFM projection demo.
+  --build-only compiles to an explicit scratch OUT_DIR without retail installation.
+                 Otherwise update a verified retail installation or initialize a
+                 dedicated empty OUT_DIR with the applicable license materials.
   --with-input-test builds acceptance-only X11 input, visibility and controller fixtures under UNIT_DIR/input-test.
 Optional environment:
   FPC             Free Pascal compiler executable (default: fpc).
@@ -22,10 +25,12 @@ HELP
 if [[ ${1:-} == --help && $# -eq 1 ]]; then usage; exit; fi
 with_input=false
 with_projection=false
+build_only=false
 for arg in "$@"; do
   case $arg in
     --with-input-test) $with_input && { usage >&2; exit 2; }; with_input=true ;;
     --projection) $with_projection && { usage >&2; exit 2; }; with_projection=true ;;
+    --build-only) $build_only && { usage >&2; exit 2; }; build_only=true ;;
     *) usage >&2; exit 2 ;;
   esac
 done
@@ -57,6 +62,24 @@ laz=$(cd -- "$laz" && pwd -P)
 out=${OUT_DIR:-"$r/build/linux-x64"}; obj=${UNIT_DIR:-"$r/target/hybrid-lcl/$version"}
 mkdir -p -- "$out" "$obj"
 out=$(cd "$out" && pwd -P); obj=$(cd "$obj" && pwd -P)
+if "$build_only"; then
+    if [[ -z ${OUT_DIR:-} || $out == "$r/build" || $out == "$r/build/"* ||
+          -e $out/notices/RETAIL.json || -e $out/RuneCurrent-SHA256SUMS.txt ]]; then
+        echo "--build-only requires an explicit scratch OUT_DIR outside a retail installation." >&2
+        exit 2
+    fi
+    compile_out=$out
+else
+    if [[ $obj == "$out" || $obj == "$out/"* ]]; then
+        echo "Retail build requires UNIT_DIR outside OUT_DIR." >&2
+        exit 2
+    fi
+    command -v python3 >/dev/null || { echo "Python 3 is required for retail license checks." >&2; exit 2; }
+    scratch=$(mktemp -d "$obj/lcl-retail-XXXXXXXX")
+    python3 -B "$r/ci/stage_lcl_retail.py" prepare --out "$out" --scratch "$scratch"
+    compile_out="$scratch/compiled"
+    mkdir -- "$compile_out"
+fi
 args=("-Fu$laz/lcl/units/$target/gtk2" "-Fu$laz/lcl/units/$target" "-Fu$laz/components/lazutils/lib/$target")
 [[ ! -d "$laz/packager/units/$target" ]] || args+=("-Fu$laz/packager/units/$target")
 # Units from an extracted SDK must match the installed FPC version.
@@ -69,29 +92,53 @@ if [[ -n ${FPC_UNITS_DIR:-} ]]; then
   [[ -d $FPC_UNITS_DIR ]] || { echo "Invalid FPC_UNITS_DIR: $FPC_UNITS_DIR" >&2; exit 2; }
   for d in "$FPC_UNITS_DIR"/*; do [[ ! -d $d ]] || args+=("-Fu$d"); done
 fi
-"$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$out" "${args[@]}" \
+# Query the actual selected LCL units, not an assumed version or directory name.
+version_probe=$(mktemp -d "$obj/lcl-version-XXXXXXXX")
+cat >"$version_probe/lcl_license_version.lpr" <<'PAS'
+program lcl_license_version;
+uses LCLVersion;
+begin
+  WriteLn(LCLVersion.lcl_version);
+end.
+PAS
+"$fpc" -B -Mobjfpc "-FU$version_probe" "-FE$version_probe" "${args[@]}" -uUSER_DEFINES_INC "$version_probe/lcl_license_version.lpr"
+lcl_version=$("$version_probe/lcl_license_version")
+if [[ $lcl_version =~ ^([0-9]+\.[0-9]+)\.0\.0$ ]]; then lcl_version="${BASH_REMATCH[1]}"; fi
+# Verify-relevant metadata for the full Linux builder; this remains in scratch.
+if "$build_only"; then
+    printf '%s\n' "$lcl_version" >"$obj/licensing-lcl-version.txt"
+    printf '%s\n' "$version" >"$obj/licensing-fpc-version.txt"
+fi
+"$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$compile_out" "${args[@]}" -uUSER_DEFINES_INC \
   "-Fu$r/delphi" "-Fu$r/examples/pascal/shared" "$r/examples/pascal/RuneHybridLcl/RuneHybridLcl.lpr"
-echo "Built $out/RuneHybridLcl. Run under X11 with the matching librune_bridge.so."
+echo "Compiled $compile_out/RuneHybridLcl."
 
 if "$with_projection"; then
-  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$out" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$compile_out" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/examples/pascal/RuneProjectionLcl/RuneProjectionLcl.lpr"
-  echo "Built $out/RuneProjectionLcl."
+  echo "Compiled $compile_out/RuneProjectionLcl."
 fi
 
 if "$with_input"; then
   mkdir -p -- "$obj/input-test"
-  "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/tests/acceptance/RuneHybridLclInput.lpr"
-  "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "-Fu$r/examples/pascal/shared" "$r/tests/acceptance/RuneHybridLclVisibility.lpr"
   echo "Built acceptance-only fixture: $obj/input-test/RuneHybridLclInput"
-  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/tests/acceptance/controller/lcl/RuneControllerLclProbe.lpr"
-  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr"
-  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclLayout.lpr"
-  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclInteractions.lpr"
 fi
+
+if ! "$build_only"; then
+    publish_args=(publish --out "$out" --scratch "$scratch" --compiler-version "$version" --lcl-version "$lcl_version")
+    if "$with_projection"; then publish_args+=(--projection); fi
+    python3 -B "$r/ci/stage_lcl_retail.py" "${publish_args[@]}"
+fi
+echo "Built $out/RuneHybridLcl. Run under X11 with the matching librune_bridge.so."

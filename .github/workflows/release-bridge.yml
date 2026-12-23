@@ -44,6 +44,13 @@ jobs:
           python -B tests/acceptance/test_example_layout.py
           python -B tests/acceptance/test_english_sources.py
           python -B ci/check_english_sources.py
+          python -B ci/sdk_source_scope.py
+          python -B tests/acceptance/test_sdk_source_scope.py
+          python -B tests/acceptance/test_distribution_notices.py
+          python -B tests/acceptance/test_sdk_notices.py
+          python -B tests/acceptance/test_linux_retail_licensing.py
+          python -B tests/acceptance/test_lcl_retail_licensing.py
+          python -B tests/acceptance/test_win64_retail_notices.py
       - name: Verify local XMLDoc and SDK packaging boundaries
         run: |
           python -B tests/acceptance/test_private_sdk_package.py
@@ -89,7 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/rune-fenv.XXXXXXXX")
-          fpc -B -Fu"$PWD/delphi" -FU"$scratch" -FE"$scratch" tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
+          fpc -B -uUSER_DEFINES_INC -Fu"$PWD/delphi" -FU"$scratch" -FE"$scratch" tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
           "$scratch/ProjectionFloatScope"
       - name: Exercise real Lazarus GTK2 embedded controls
         if: runner.os == 'Linux'
@@ -100,7 +107,7 @@ jobs:
           scratch=$(mktemp -d "$RUNNER_TEMP/rune-lcl.XXXXXXXX")
           evidence=$(mktemp -d "$RUNNER_TEMP/rune-lcl-evidence.XXXXXXXX")
           echo "RUNE_LCL_EVIDENCE=$evidence" >> "$GITHUB_ENV"
-          OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --with-input-test --projection
+          OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --build-only --with-input-test --projection
           library="$PWD/target/ci-release/out/librune_bridge.so"
           /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_x11.py "$scratch/RuneHybridLcl" "$library" --dpi 96 --evidence "$evidence/hybrid-96"
           /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_visibility.py "$scratch/units/input-test/RuneHybridLclVisibility" "$library" --evidence "$evidence/ancestor-visibility"
@@ -167,7 +174,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rune-bridge-${{ matrix.name }}
-          path: target/ci-release/out/*
+          path: |
+            target/ci-release/out/rune-bridge-*.zip
+            target/ci-release/out/rune-bridge-*.tar.gz
+            target/ci-release/out/SHA256SUMS-*.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -193,10 +203,8 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          test -s rune_bridge.dll
-          test -s librune_bridge.so
           test -s "rune-bridge-${TAG}-win64.zip"
           test -s "rune-bridge-${TAG}-linux-x64.tar.gz"
           sha256sum --check SHA256SUMS-win64.txt
           sha256sum --check SHA256SUMS-linux-x64.txt
-          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --generate-notes --title "Delphi Rune $TAG" -- *.dll *.so *.zip *.tar.gz *.json SHA256SUMS-*.txt
+          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --generate-notes --title "Delphi Rune $TAG" -- *.zip *.tar.gz SHA256SUMS-*.txt

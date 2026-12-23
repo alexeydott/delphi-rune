@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Transaction-local validation and bounded rasterization for private Ribbon icons.
 use super::{check_prolog, checked};
 use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE};

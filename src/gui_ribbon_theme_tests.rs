@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Actual retained scene + input checks: the export path has no live menu, hover, or drag.
 use super::super::theme_contract_tests::{advance, live_frame};
 use super::tests::{frames, key, test_app};

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Ownership receipts: no failed precondition consumes the caller's handle.
 use super::*;
 use std::cell::Cell;

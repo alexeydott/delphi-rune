@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { Negative and headless checks entered only by --self-test. }
 procedure TProjectionDemo.SelfTest;
 var T,P:TLclRuneProjection;S:UnicodeString; E:TEdit;B,B2:TButton; O1,O2:TComponent;

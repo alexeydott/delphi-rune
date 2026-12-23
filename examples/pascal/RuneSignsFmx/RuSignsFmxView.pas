@@ -1,6 +1,9 @@
-﻿unit RuSignsFmxView;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+unit RuSignsFmxView;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 uses System.Classes,System.SysUtils,System.Types,System.UITypes,System.Generics.Collections,
   FMX.Types,FMX.Forms,FMX.Controls,FMX.Graphics,FMX.StdCtrls,FMX.Edit,FMX.Layouts,RuneSignCatalog,System.Messaging,RuSignsFmxAppearance;

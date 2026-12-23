@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneEmbeddedFmx;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 {$IF NOT (DEFINED(MSWINDOWS) AND DEFINED(CPUX64))}
   {$MESSAGE FATAL 'RuneEmbeddedFmx requires Delphi FireMonkey for Windows x64'}

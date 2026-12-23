@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RuneSdkExample;
 
 // The same portable source builds in Win64 Delphi and Linux x86-64 Free Pascal.

@@ -239,6 +239,24 @@ function Remove-RuneBuildStage([string]$Root,[string]$Stage) {
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 
+# Public notice payloads are staged from private, binary-bound receipts. Never
+# ship Cargo JSON, local build paths, or a guessed dependency list with a demo.
+$RuneLegacyNotices=@('Inter-OFL.txt','Rune-MIT.txt','Rune-SVG-BSD-3-Clause.txt','RuneHighlights-Apache-2.0.txt','RuneHighlights-Attribution.txt','roxmltree-MIT.txt','roxmltree-APACHE-2.0.txt')
+function Assert-RuneWin64NoticeInputs([string]$Out,[string[]]$Incoming=@()) {
+    $cmd=@('preflight','--out',$Out)
+    foreach($leaf in $Incoming){$cmd+=@('--incoming',$leaf)}
+    & python -B (Join-Path $PSScriptRoot 'ci/retail_win64_notices.py') @cmd
+    if($LASTEXITCODE -ne 0){throw 'Missing, changed or unrelated notice evidence. Use a fresh full Win64 stage; no native binary should be copied in isolation.'}
+}
+function Update-RuneWin64Notices([string]$Out) {
+    & python -B (Join-Path $PSScriptRoot 'ci/retail_win64_notices.py') install --out $Out | Out-Null
+    if($LASTEXITCODE -ne 0){throw 'Cannot stage the exact license payload for the installed binaries.'}
+}
+function Get-RuneWin64NoticePaths([string]$Out) {
+    $names=@(& python -B (Join-Path $PSScriptRoot 'ci/distribution_notices.py') verify-retail --out $Out)
+    if($LASTEXITCODE -ne 0){throw 'Retail license or third-party evidence is missing, unbound, or has changed.'}
+    return $names
+}
 # Hash the distributable set, never include temporary build/probe directories.
 function Write-RuneWin64Manifest([string]$Out) {
     . (Join-Path $PSScriptRoot 'ci/retail-xmldoc.ps1')
@@ -257,7 +275,17 @@ function Write-RuneWin64Manifest([string]$Out) {
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Leaf){$items+=Get-Item -LiteralPath $path}
     }
-    foreach($name in @('atlas-samples','ru-signs-font','ribbon-samples','docs','licenses')){
+    foreach($rel in @(Get-RuneWin64NoticePaths $Out)) {
+        $items+=Get-Item -LiteralPath (Join-Path $Out $rel)
+    }
+    $legacyDir=Join-Path $Out 'licenses'
+    if(Test-Path -LiteralPath $legacyDir -PathType Container){
+        foreach($file in @(Get-ChildItem -LiteralPath $legacyDir -File -Recurse)){
+            if($file.DirectoryName -ine $legacyDir -or $RuneLegacyNotices -cnotcontains $file.Name){throw "Unclassified legacy license alias: $($file.Name)"}
+            $items+=$file
+        }
+    }
+    foreach($name in @('atlas-samples','ru-signs-font','ribbon-samples','docs')){
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Container){
             $items+=Get-ChildItem -LiteralPath $path -File -Recurse
@@ -307,7 +335,8 @@ function Build-RuneNativeWin64Project([string]$Root,[string]$Manifest,[string]$B
         $source=Initialize-RuneWin64Source $Root
         $stage=New-RuneWin64BuildStage $Root $source
         $crate=Split-Path -Parent (Get-Item -LiteralPath $Manifest).FullName
-        $src=Join-Path $stage 'native-source'
+        $subject=Split-Path -Leaf $crate
+        $src=Join-Path $stage "examples\rust\$subject"
         [void][IO.Directory]::CreateDirectory($src)
         foreach($file in @(Get-ChildItem -LiteralPath $crate -File | Where-Object {$_.Extension -in @('.rs','.toml','.lock')})){
             Copy-Item -LiteralPath $file.FullName -Destination $src
@@ -324,10 +353,8 @@ function Build-RuneNativeWin64Project([string]$Root,[string]$Manifest,[string]$B
         Assert-RuneRegistryLock (Join-Path $crate 'Cargo.lock') (Join-Path $src 'Cargo.lock')
         & rustup run $toolchain cargo @cfg test --locked --target $target --manifest-path $man
         if($LASTEXITCODE -ne 0){throw "Tests $Binary failed"}
-        & rustup run $toolchain cargo @cfg build --locked --release --target $target --manifest-path $man
-        if($LASTEXITCODE -ne 0){throw "Build $Binary failed"}
-        [void][IO.Directory]::CreateDirectory($Out)
-        Copy-Item -LiteralPath (Join-Path $targetDir "$target\release\$Binary.exe") -Destination (Join-Path $Out "$Binary.exe") -Force
+        & python -B (Join-Path $Root 'ci/retail_win64_notices.py') standalone --manifest $man --project-root $stage --upstream $source --config $cfg[1] --toolchain $toolchain --subject $subject --binary "$Binary.exe" --shared $targetDir --out-leaf (Join-Path $Out "$Binary.exe")
+        if($LASTEXITCODE -ne 0){throw "Build or bind native notices for $Binary failed"}
         & (Join-Path $Root 'tests\acceptance\check_runtime_win64.ps1') -Path (Join-Path $Out "$Binary.exe")
         $complete=$true
     } finally {
@@ -376,8 +403,42 @@ public static class RuneManifestResource {
     Write-Output "Verified embedded Delphi manifest: $full"
 }
 
+# Distribution builds may never bind a private consumer include into a shipped executable.
+# Do not clear the full define list: AUTOPILOT and other project flags must survive.
+function Assert-RuneOfficialDelphiDefines([string[]]$ExtraProperties=@()) {
+    $reserved='(?i)(?<![a-z0-9_])USER_DEFINES_INC(?![a-z0-9_])'
+    $values=@(
+        @('DCC_Define',[string]$env:DCC_Define),
+        @('DCC_AdditionalSwitches',[string]$env:DCC_AdditionalSwitches)
+    )
+    foreach($arg in $ExtraProperties) {
+        $arg=[Uri]::UnescapeDataString([string]$arg)
+        foreach($m in [regex]::Matches($arg,'(?i)(?:[-/](?:p|property):|[;,])\s*(DCC_Define|DCC_AdditionalSwitches)\s*=\s*(.*?)(?=[;,]\s*[a-z_][\w.-]*\s*=|$)')) {
+            $values+=,@($m.Groups[1].Value,$m.Groups[2].Value)
+        }
+    }
+    foreach($pair in $values) {
+        $key=$pair[0]; $raw=[Uri]::UnescapeDataString([string]$pair[1])
+        if($raw.Length -gt 1 -and $raw[0] -eq '"' -and $raw[-1] -eq '"'){$raw=$raw.Substring(1,$raw.Length-2)}
+        if($key -ieq 'DCC_Define') {
+            $definitions=@($raw)
+        } else {
+            # Inspect only the -D definitions, not an unrelated switch or search path.
+            $definitions=@([regex]::Matches($raw,'(?i)(?:^|\s)[-/]D\s*(?:"([^"]*)"|([^\s"]+))') | ForEach-Object {
+                $_.Groups[1].Value+$_.Groups[2].Value
+            })
+        }
+        foreach($definition in $definitions) {
+            if($definition -match $reserved) {
+                throw 'Official Delphi package builds must not enable USER_DEFINES_INC. Remove that symbol from the build environment/options, or enable it in your own consumer project.'
+            }
+        }
+    }
+}
+
 # Use project-based resource generation for all packaged Delphi executables.
 function Invoke-RuneDelphiWin64Build([string]$DelphiRoot,[string]$Project,[string]$ExeOutput,[string]$DcuOutput,[string[]]$ExtraProperties=@()) {
+    Assert-RuneOfficialDelphiDefines $ExtraProperties
     $projectFile=(Resolve-Path -LiteralPath ([IO.Path]::ChangeExtension($Project,'.dproj'))).Path
     $ExeOutput=[IO.Path]::GetFullPath($ExeOutput); $DcuOutput=[IO.Path]::GetFullPath($DcuOutput)
     [void][IO.Directory]::CreateDirectory($ExeOutput); [void][IO.Directory]::CreateDirectory($DcuOutput)

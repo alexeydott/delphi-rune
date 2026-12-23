@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Cross-check the external theme contract through the bridge ABI, actual CPU PNG
 //! export and live Rune event loop. No OS theme settings or process-wide
 //! environment variables are modified; two independent hosts run in one process.

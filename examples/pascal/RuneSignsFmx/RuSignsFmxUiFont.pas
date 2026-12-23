@@ -1,6 +1,9 @@
-﻿unit RuSignsFmxUiFont;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+unit RuSignsFmxUiFont;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 /// <summary>Load the pinned Inter Regular beside the EXE, without adding it to Windows. Returns the family key to use for all UI text.</summary>
 /// <remarks>Windows FMX may prefer an installed family. On collision the same verified outlines are registered under a process-local alias.</remarks>

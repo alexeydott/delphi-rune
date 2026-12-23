@@ -112,8 +112,7 @@ The script runs the Rust tests, builds the Win64 release DLL and the Delphi
 console demo, then runs the demo twice with fresh output files. Look in
 `build\win64` for `RuneHeadlessDemo.exe`, `rune_bridge.dll`,
 `headless_preview.png` (direct JSON) and `fmx_preview.png` (runtime FMX form).
-The DLL and EXE must stay together when running the demo. Keep the included
-`licenses` notices with any copy you redistribute.
+The DLL and EXE must stay together when running the demo. Keep the root license and notice documents and the complete `notices/` directory with the package. For commercial use, contact the copyright holder as described in [COMMERCIAL-LICENSE.md](../COMMERCIAL-LICENSE.md); bundled third-party components keep their own terms.
 
 The canonical Win64 source build checks for Python 3.11+ on PATH before native compilation and never installs a DLL by looking
 up a shared Cargo filename. It compiles the staged bridge and native stress EXE
@@ -805,6 +804,10 @@ not overwrite text, queued mutations are visible, and nested scroll children
 are clipped. With `--demo-exe`, it also runs both console modes and compares
 the actual demo text to independent reference images.
 
+## Local Pascal compiler configuration
+
+The optional `USER_DEFINES_INC` symbol allows a consumer to include local `user_defines.inc` after the interface of the project's Pascal units. It is not enabled by the standard build. For an example, IDE and command-line options, and a clean-rebuild procedure, see [Optional Pascal compiler definitions](PRIVATE-SDK.md#optional-pascal-compiler-definitions). The same procedure works in a source checkout: use the checkout's `delphi/` source directory and matched library in `build/win64/` or `build/linux-x64/`. An enabled include with no file must fail at compile time. The local file is ignored by Git and omitted from archives and XMLDoc verification inputs. Keep any ABI-sensitive choices consistent with the matched native library; generated contract files must not be edited manually.
+
 ## Source layout
 
 - `src/`: Rust C ABI, command worker, control tree, edit/list state, and
@@ -818,7 +821,7 @@ the actual demo text to independent reference images.
 - [RuneHeadlessDemo](../examples/pascal/RuneHeadlessDemo) renders the direct-tree and FMX snapshots. [examples/pascal](../examples/pascal) contains the standalone SDK consumer.
 - `tests/acceptance/`: Delphi Atlas/bridge tests and the independent GUI/Autopilot fixtures.
 - `build-win64.ps1`: build, staging and smoke tests.
-- `licenses/`: Rune and Rune SVG notices, and the bundled Inter font notice.
+- `LICENSE`, `NOTICE`, `COMMERCIAL-LICENSE.md`, `THIRD_PARTY_NOTICES.md`: project terms, commercial contact and third-party scope. `licenses/` retains verified upstream notice texts; distributions contain component-specific notices under `notices/`.
 
 ## What the bridge does
 

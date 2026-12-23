@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Closed-state preview of the same kit inputs used by the interactive window.
 //! Headless paint has no pointer or focused editor; no portal or user callback is installed.
 use super::Snapshot;

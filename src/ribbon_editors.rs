@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Ribbon editors and their committed host-owned values. Composition, dirty text,
 //! query filters and validation decoration belong to the window, not this model.
 use super::*;

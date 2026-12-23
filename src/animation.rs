@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Per-control linear transport. Time advances on the monotonic host clock, not producer ticks.
 use crate::{Code, UiNode, BAD_ARGUMENT, OUT_OF_RANGE, UNKNOWN_CONTROL};
 use std::time::{Duration, Instant};

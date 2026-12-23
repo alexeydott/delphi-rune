@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Explicit application-private font registration for projected Rune labels.
 //! No OS installation, disk discovery, or per-view re-registration. Restrict the
 //! size and number of registrations because their lifetime is the process.

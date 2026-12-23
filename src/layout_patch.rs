@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Transactional, non-structural owner updates. A font/geometry patch does not remount Rune keys.
 use crate::{
     call, host_ref, model, string, Code, RuneHost, UiNode, INVALID_SCHEMA, OUT_OF_RANGE,

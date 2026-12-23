@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RuneSdkIdentityInputs;
 {$APPTYPE CONSOLE}
 {$IFOPT B-}{$MESSAGE FATAL 'Build this regression with DCC_FullBooleanEvaluations=true (B+)'}{$ENDIF}

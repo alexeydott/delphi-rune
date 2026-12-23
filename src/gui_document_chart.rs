@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Attach stable owner selection to the exact accessible bands produced by the
 //! pinned Kit charts. Axes, data geometry, negative/zero scales, readouts and
 //! label fitting are still rendered by LineChart/BarChart, not a surrogate.

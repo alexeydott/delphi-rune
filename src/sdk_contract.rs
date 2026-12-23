@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Host-independent, allocation-free bootstrap for the exact desktop SDK contract.
 use crate::{Code, BAD_ARGUMENT, BUFFER_SHORT, OK};
 

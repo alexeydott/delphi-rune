@@ -15,6 +15,7 @@ import re
 import shutil
 import stat
 import struct
+import sys
 import unicodedata
 import zipfile
 
@@ -27,7 +28,10 @@ HEADERS = (
     "include/rune_bridge_contract.h",
     "include/rune_bridge_exports.inc",
 )
+PROJECT_FILES={"LICENSE","NOTICE","COMMERCIAL-LICENSE.md","THIRD_PARTY_NOTICES.md"}
+PROJECT_LICENSE_SHA="c0ea4a896d2c8c394b29f9427589996db826cd501c512279ff0ed3ef48fabbe5"
 REQUIRED = {
+    *PROJECT_FILES, "notices/PASCAL-DATA.json","notices/Unicode-15-SpecialCasing.txt",
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",
     "delphi/RuneBridge.pas", "delphi/RuneEmbedded.pas", "delphi/RuneEmbeddedWin.pas",
     "delphi/RuneEmbeddedFmx.pas", "delphi/RuneEmbeddedVcl.pas", "delphi/RuneEmbeddedLcl.pas",
@@ -62,7 +66,7 @@ CREDENTIALS = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
     r"\b(?:ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{50,}|"
     r"sk-(?:live|proj)-[0-9A-Za-z_-]{20,}|AKIA[A-Z0-9]{16})\b")
-DEV = re.compile(r"^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$", re.I)
+DEV = re.compile(r"^(?:con|prn|aux|nul|com[0-9Р В РІР‚в„ўР Р†РІР‚С›РІР‚вЂњР В РІР‚в„ўР В РІР‚В Р В РІР‚в„ўР РЋРІР‚вЂњ]|lpt[0-9Р В РІР‚в„ўР Р†РІР‚С›РІР‚вЂњР В РІР‚в„ўР В РІР‚В Р В РІР‚в„ўР РЋРІР‚вЂњ])$", re.I)
 
 
 def require(ok, message):
@@ -134,8 +138,9 @@ def index(archive):
         suffix=PurePosixPath(name).suffix.casefold()
         require(suffix not in BUILD_ARTIFACTS and "debug" not in name.casefold().split("/"),
                 f"debug/build artifact shipped: {name}")
-        require(suffix in TEXT_TYPES or name in (WIN,ELF,"notices/Rust-Standard-Library.html"),
+        require(suffix in TEXT_TYPES or name in (WIN,ELF,"LICENSE","NOTICE","notices/Rust-Standard-Library.html"),
                 f"unreviewed SDK member type: {name}")
+        require(PurePosixPath(name).name.casefold()!="user_defines.inc","local user defines file shipped")
         regular[name]=item
     for name in regular:
         for parent in PurePosixPath(name).parents:
@@ -349,6 +354,42 @@ def verify(a,b,source,native_source,win,elf,expected_contract,out):
                     f"native provenance does not attest the exact {label} input")
         verify_needed_libraries(z.read(ELF), provenance["native_binaries"]["linux-x64"].get("needed_libraries"))
         component_count,notice_files=notice_inventory(z,data,receipts)
+        licensing=provenance["licensing"]
+        require(receipts["LICENSE"]==PROJECT_LICENSE_SHA and
+                licensing["project_materials"]=={key:receipts[key] for key in PROJECT_FILES} and
+                licensing["project_standard_license"]=="PolyForm-Noncommercial-1.0.0" and
+                licensing["commercial_alternative"]=="individual agreement only",
+                "project licensing evidence or scope differs")
+        require(set(licensing["binaries_containing_owned_code"])=={WIN,ELF},
+                "native licensing must describe project-owned portions only")
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"ci"))
+        import sdk_source_scope as source_scope
+        import sdk_notices as notice_rules
+        import distribution_notices as dist
+        require(set(licensing["owned_source_files"])=={name for name in data if source_scope.is_owned_source(name)},
+                "incorrect project-owned source inventory")
+        for name in licensing["owned_source_files"]:
+            contents=z.read(name).decode("utf-8-sig").replace("\r\n","\n")
+            require(contents.startswith(source_scope.AUTHOR+"\n"+source_scope.TAG+"\n"),"missing project source header: "+name)
+        for name in data:
+            if source_scope.source_kind(name) in {"external-unicode","c-api","external-source"} or name.endswith((".h",".c")):
+                require(source_scope.AUTHOR.encode() not in z.read(name),"foreign or excluded source was relicensed: "+name)
+        notice_rules.validate_notice_bundle({name:z.read(name) for name in data if name.startswith("notices/") or name in PROJECT_FILES or name=="delphi/RuneMfcUpperSpecial.inc"},subject="rune_bridge",require_pascal=True)
+        for label in ("win64","linux-x64"):
+            dist.validate_inventory({name:z.read(name) for name in data if name.startswith("notices/")},label,"rune_bridge")
+        dist.validate_standard(z.read("notices/Rust-Standard-Library.html"))
+        pascal=load_json(z.read("notices/PASCAL-DATA.json"))
+        pascal_text=pascal["license_text"]
+        require(pascal["derived_file"]=="delphi/RuneMfcUpperSpecial.inc" and
+                receipts[pascal_text]==pascal["license_sha256"]==notice_rules.NOTICE_DIGESTS["Unicode-15-SpecialCasing.txt"],
+                "Pascal Unicode data license differs")
+        for row in load_json(z.read("notices/COMPONENTS.json"))["components"]:
+            require(row.get("selected_license_expression") and row.get("selected_license_evidence"),"missing selected license evidence")
+            for ref in [*row["supplemental_notices"],*(p for v in row["selected_license_evidence"].values() for p in v)]:
+                require(ref in receipts,"missing supplementary license notice: "+ref)
+                name=PurePosixPath(ref).name
+                if name in notice_rules.NOTICE_DIGESTS:
+                    require(receipts[ref]==notice_rules.NOTICE_DIGESTS[name],"changed full third-party license: "+name)
         require(provenance["rust_standard_library"]["notice_sha256"]==
                 receipts["notices/Rust-Standard-Library.html"],
                 "the original Rust standard library notice differs from its toolchain receipt")

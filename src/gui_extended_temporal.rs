@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Time fields are real segmented Rune Kit editors. A range is a two-pick
 //! Gregorian calendar, not two locale-dependent strings or an OS timestamp.
 use super::{Target, WindowState};

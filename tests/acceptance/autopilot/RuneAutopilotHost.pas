@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneAutopilotHost;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 {$IFNDEF AUTOPILOT}
 {$MESSAGE FATAL 'This test harness must be compiled with the AUTOPILOT define.'}

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Native multiline Rune CodeEditor. Its TextEdit owns caret, IME, history,
 //! native selection and a draft; Delphi sees one atomic explicit/blur commit.
 use super::{Address, Seen, WindowState};

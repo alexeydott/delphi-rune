@@ -12,6 +12,7 @@ $root=$PSScriptRoot
 $DelphiRoot = Resolve-RuneDelphiRoot $DelphiRoot
 if(-not $OutputDir){$OutputDir=Join-Path $root 'build\win64'}
 $OutputDir=[IO.Path]::GetFullPath($OutputDir)
+Assert-RuneWin64NoticeInputs $OutputDir
 $scratch=Join-Path $root 'target\mfc-converter-win64'
 Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\MfcRibbonToRibbonX\MfcRibbonToRibbonX.dproj') $OutputDir (Join-Path $scratch 'dcu')
 $exe=Join-Path $OutputDir 'MfcRibbonToRibbonX.exe'
@@ -37,4 +38,6 @@ if($Test){
     & python -B (Join-Path $tests 'verify_mfc_ribbon_pascal.py') @opts
     if($LASTEXITCODE -ne 0){throw 'Compiled MFC Ribbon converter acceptance failed.'}
 }
+Update-RuneWin64Notices $OutputDir
+Write-RuneWin64Manifest $OutputDir
 Write-Output "Delphi MFC Ribbon converter: $exe"

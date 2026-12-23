@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
   /// <summary>A color is RGB, without alpha or platform-specific BGR ordering. Its wire form is #RRGGBB.</summary>
   TRuneRibbonColor = record
   private

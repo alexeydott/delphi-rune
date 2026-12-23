@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! The Menu supplies only placement, clipping and dismissal. Its content is a
 //! visible-only grid of swatches/thumbnails or an Undo list, not menu-row proxies.
 use super::*;

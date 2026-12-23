@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import ctypes as C
 import hashlib
+import gzip
+import io
 import json
 import os
 from pathlib import Path
@@ -20,6 +22,8 @@ import zipfile
 
 import native_release_paths as native_paths
 import verify_native_contract as sdk_contract
+import distribution_notices as dist
+import native_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
@@ -308,7 +312,7 @@ def check_fpc(lib, work):
                          ("rune-fpc-minimal-client", "tests/acceptance/RuneFpcMinimalClient.dpr"),
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
-        run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
+        run("fpc", "-B", "-uUSER_DEFINES_INC", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
             f"-o{name}", *([f"-Fu{ROOT / 'examples/pascal/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("examples/pascal/") else []),
             ROOT / source, cwd=stage)
     # Bare Pascal consumer: no extra link flags or process-wide Unicode manager.
@@ -398,34 +402,54 @@ def check_fpc(lib, work):
         "--converter", stage / "mfc-ribbon-to-ribbonx", cwd=stage, env=env)
 
 
-def package(out, lib, version, target, toolchain, sdk, privacy):
-    # Direct binaries for download, plus a self-contained licensed archive.
-    out.mkdir(parents=True, exist_ok=False)
-    shutil.copy2(lib, out / lib.name)
+def write_archive(path, items, *, executable):
+    """Stable archive metadata and ordering; gzip header has no clock or path."""
+    items=dict(items)
+    for name in items:
+        dist.clean_member(name)
+    if path.suffix==".zip":
+        with zipfile.ZipFile(path,"x",compression=zipfile.ZIP_STORED) as z:
+            for name,data in sorted(items.items()):
+                info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+                info.create_system=3
+                info.external_attr=(0o100755 if name==executable else 0o100644)<<16
+                z.writestr(info,data,compress_type=zipfile.ZIP_STORED)
+    else:
+        with path.open("xb") as file, gzip.GzipFile(filename="",fileobj=file,mode="wb",mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed,mode="w",format=tarfile.USTAR_FORMAT) as z:
+                for name,data in sorted(items.items()):
+                    info=tarfile.TarInfo(name)
+                    info.mode=0o755 if name==executable else 0o644
+                    info.size=len(data)
+                    z.addfile(info,io.BytesIO(data))
+
+
+def package(out, lib, version, target, toolchain, sdk, privacy, notices, *, source, source_manifest):
+    label = dist.PLATFORM[target]
+    dist.validate_bundle(notices,label=label)
+    binary=lib.read_bytes()
+    if dist.notices.digest(binary)!=sdk["binary_sha256"]:
+        raise RuntimeError("Archive library does not match the live ABI proof")
     metadata = {"version": version, "target": target, "rust": toolchain,
-                "rune_revision": PIN, "patches": PATCHES, "features": FEATURES,
+                "source":source, "native_source_manifest_sha256":source_manifest, "rune_revision": PIN, "patches": PATCHES, "features": FEATURES,
                 "linux_appsrc_source_sha256": MEDIA_SOURCE_SHA256,
                 "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
-                "binary_sha256": digest(out / lib.name), "sdk_contract_sha256": sdk["abi_sha256"],
+                "binary_sha256": dist.notices.digest(binary), "sdk_contract_sha256": sdk["abi_sha256"],
                 "app_exports": sdk["app_exports"], "diagnostic_exports": sdk["diagnostic_exports"],
+                "normal_dependencies_sha256":dist.notices.digest(notices["notices/dependencies-"+label+".json"]),
+                "licensing":dist.packaged_legal_metadata(notices,owned_binary_portions=[lib.name]),
                 "privacy": privacy}
-    contents = [(out / lib.name, lib.name)]
-    for p in sorted((ROOT / "licenses").glob("*.txt")):
-        contents.append((p, "licenses/" + p.name))
-    label = "win64" if target.endswith("msvc") else "linux-x64"
-    metadata_path = out / f"rune-bridge-{label}.json"
-    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    contents.append((metadata_path, "build-metadata.json"))
-    if label == "win64":
-        with zipfile.ZipFile(out / f"rune-bridge-v{version}-{label}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-            for path, name in contents:
-                z.write(path, name)
-    else:
-        with tarfile.open(out / f"rune-bridge-v{version}-{label}.tar.gz", "w:gz") as z:
-            for path, name in contents:
-                z.add(path, arcname=name)
-    (out / f"SHA256SUMS-{label}.txt").write_text(
-        "".join(f"{digest(path)}  {path.name}\n" for path in sorted(out.iterdir())), encoding="ascii", newline="\n")
+    items={**notices, lib.name:binary,"build-metadata.json":dist.notices.json_bytes(metadata)}
+    items["SHA256SUMS.txt"]=dist.checksum_map(items)
+    out.mkdir(parents=True, exist_ok=False)
+    # This raw leaf is solely for downstream local CI smoke tests.
+    shutil.copy2(lib, out / lib.name)
+    ext=".zip" if label=="win64" else ".tar.gz"
+    archive=out/f"rune-bridge-v{version}-{label}{ext}"
+    write_archive(archive,items,executable=lib.name if label=="linux-x64" else None)
+    dist.verify_platform_archive(archive,expected_binary_sha=sdk["binary_sha256"])
+    (out / f"SHA256SUMS-{label}.txt").write_text(f"{digest(archive)}  {archive.name}\n",
+                                                encoding="ascii", newline="\n")
 
 
 def main():
@@ -474,6 +498,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="source-", dir=target_root) as tmp:
         work = Path(tmp)
         stage, cfg = prepare(work, args.rune_repo)
+        # Bind original staged source bytes before Cargo substitutes local paths
+        # in its private copy of Cargo.lock.
+        rows=sorted((p.relative_to(stage).as_posix(),digest(p)) for p in stage.rglob("*") if p.is_file() and p!=cfg)
+        source_manifest=hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
         # One unlocked metadata operation is intentional to substitute Rune's
         # local path crates. Registry packages (with checksums) must match exactly.
         base = (*rust, "--config", cfg)
@@ -524,7 +552,14 @@ def main():
                 "--out", work / "standalone-controls-wave5", cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
-            package(args.out.resolve(), lib, version, target, toolchain, sdk, privacy)
+            records=[json.loads(line) for line in (stage/"release-artifacts.jsonl").read_text(encoding="utf-8").splitlines()]
+            native_inventory.collect(resolution,records,stage,work/"upstream",PIN,target,work)
+            inventory=(json.loads((work/"normal-dependencies.json").read_bytes()),
+                       json.loads((work/"normal-dependencies-portable.json").read_bytes()))
+            revision=run("git","rev-parse","--verify","HEAD",capture=True).strip()
+            materials=dist.bundle_from_inventory({dist.PLATFORM[target]:inventory},work/"upstream",
+                                                dist.repo_reader(rev=revision),dist.toolchain_notice(toolchain))
+            package(args.out.resolve(), lib, version, target, toolchain, sdk, privacy, materials, source=revision,source_manifest=source_manifest)
     if digest(ROOT / "Cargo.lock") != original_lock:
         raise RuntimeError("Original Cargo.lock unexpectedly changed")
     print(f"Verified patched Rune {PIN}, original registry lock unchanged", flush=True)

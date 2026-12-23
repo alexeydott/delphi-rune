@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 function StringNode(V:TWireNode; const What:string):string;
 begin if not(V is TJSONString) then Protocol(What+' must be text');
  {$IFDEF FPC}Result:=WireJsonString(UTF8String(V.AsString));{$ELSE}Result:=V.Value;{$ENDIF}

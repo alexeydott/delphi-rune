@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! A bounded projection shared by paint, hit testing and keyboard traversal.
 //! It indexes stable authored entries. Only mounted rows create Rune elements.
 use super::*;

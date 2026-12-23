@@ -1,4 +1,5 @@
 [package]
+license = "PolyForm-Noncommercial-1.0.0"
 name = "rusigns-native"
 version = "0.1.0"
 edition = "2021"
@@ -17,3 +18,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography","Win32_UI_WindowsAndMessaging"] }
+
+[package.metadata.delphi-rune]
+license-scope = "Only project-owned Rust and Pascal code; excludes imported code, C API files and C code, other-language scripts, documentation, configuration, and resources."
+commercial-alternative = "Available only by a separate agreement with the rights holder; see COMMERCIAL-LICENSE.md in the repository root."

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! One window-local geometry projection. It retains rectangles, not authored controls or El.
 //! Fresh model fields (including edit tokens and handlers) are read even on a cache hit.
 use crate::{host::ViewStamp, UiNode};

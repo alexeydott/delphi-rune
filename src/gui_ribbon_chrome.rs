@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Window-local presenters for the Quick Access Toolbar, contextual tab headers,
 //! and File/Backstage. The host owns their order, selection and open state.
 //! This module never opens an authored path or manufactures document history.

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Typed toolkit-neutral input. Physical/navigation keys are never used as text
 //! commits inside an editor: the toolkit's Unicode/IME commit is authoritative.
 use super::{RuneEmbedInputV1,Session};

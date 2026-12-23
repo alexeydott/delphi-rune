@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Rune owns the native window and transient editing/focus state. Delphi owns the model and
 //! all application decisions. The FIFO bridge remains the authoritative source of every view.
 use crate::host::{GuiClient, ViewSnapshot, ViewStamp};

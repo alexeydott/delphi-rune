@@ -56,6 +56,9 @@ if($VerifiedBinDir){
 }
 & (Join-Path $root 'tests\acceptance\check_runtime_win64.ps1') -Path @($names|ForEach-Object{Join-Path $stage "$_.exe"})
 if(@(Get-Process RuneSignsFmx,RuneSignsBridge,RuneSignsNative -ErrorAction SilentlyContinue).Count){throw 'Close the font demos before replacing their executable/assets.'}
+$incoming=@()
+if(-not $FmxOnly){$incoming=@("RuneSignsNative.exe=$(Join-Path $stage 'RuneSignsNative.exe')")}
+Assert-RuneWin64NoticeInputs $out $incoming
 [void][IO.Directory]::CreateDirectory($out)
 $assets=Join-Path $out 'ru-signs-font';[void][IO.Directory]::CreateDirectory($assets)
 $undo=Join-Path $stage 'before-install';[void][IO.Directory]::CreateDirectory($undo)
@@ -74,6 +77,7 @@ try{
         Copy-Item -LiteralPath $item.src -Destination $item.dest -Force
         if((Hash $item.src) -ne (Hash $item.dest)){throw "Hash mismatch: $($item.key)"}
     }
+    Update-RuneWin64Notices $out
 }catch{
     foreach($item in $items){
         $old=Join-Path $undo $item.key
@@ -82,6 +86,8 @@ try{
     }
     throw
 }
+$legacyDir=Join-Path $out 'licenses'; [void][IO.Directory]::CreateDirectory($legacyDir)
+Copy-Item -LiteralPath (Join-Path $root 'licenses/Inter-OFL.txt') -Destination $legacyDir -Force
 Write-RuneWin64Manifest $out
 Write-Output "RuSigns demo installed: $out. Assets private/local under $assets; no global font installation."
 

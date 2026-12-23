@@ -2,6 +2,10 @@
 
 Use the C header, Pascal sources and native library **from the same SDK archive**. Both platforms currently report product version **0.4.8**; that number alone does not identify a compatible alpha API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 42 application entries include the bootstrap itself and 41 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
 
+## License and redistribution
+
+Keep the root `LICENSE`, `NOTICE`, `COMMERCIAL-LICENSE.md`, `THIRD_PARTY_NOTICES.md` and the complete `notices/` directory with the SDK or a redistributed copy of its licensed components. The project's own Rust/Pascal code and corresponding binaries follow PolyForm Noncommercial 1.0.0 unless a separate commercial agreement is concluded with the copyright holder. Third-party components retain their original terms. Read the notices; a native library's availability is not a commercial license. No change in repository visibility or public release status is implied. For redistribution under PolyForm, carry the license terms and all licensor-supplied Required Notice lines; the official packages include the full texts. Do not remove the notices for linked upstream code.
+
 ## Start without an IDE project
 
 Extract the complete archive to a trusted directory. The commands below start in its root, beside `bin/`, `delphi/` and `examples/`. They compile a headless client, call its Pascal handler via the actual library, and read back the selected theme. It does not open a window or request a GPU adapter. You do not need Rust or Lazarus for this check.
@@ -51,6 +55,24 @@ The Windows lazy Pascal loader and the shipped C runtime-loader example suppress
 
 `RuneBridge`, `RuneErrors`, `RuneTheme`, `RuneIdentity`, `RuneWireUtf8`, `RuneControls`, `RuneRichControls`, `RuneRibbon` and the MFC import units can be consumed without FireMonkey. `RuneFpcFloatEnv` provides a full restorable calling-thread FP environment on Linux x86-64; establish it for a native session and restore it in a finally block after native work has finished. The sample does so without changing global OS settings. `FmxToRuneJson`, `RuneControlsFmx`, `RuneEventDispatch`, `RuneInputs`, `RuneEventGraphics`, `RuneDataNavigation`, `RuneOverlayControls` and `RuneRibbonFmx` require Delphi FireMonkey. Do not try to compile those adapters with plain FPC.
 
+## Optional Pascal compiler definitions
+
+The SDK units accept the conditional symbol `USER_DEFINES_INC`, evaluated immediately after `interface`. It is off by default; no local file is needed for official builds. Official Win64 package builds reject an inherited `USER_DEFINES_INC`; remove that symbol from the build environment. Official Linux package builds explicitly undefine it. Your own consumer project may enable the symbol as described below. To opt in, create your own `user_defines.inc` in a consumer-owned include directory outside the SDK source tree. For example, a diagnostic build can contain:
+
+```pascal
+{$R+}
+{$MESSAGE WARN 'Local Rune compiler options are active'}
+```
+
+This enables range checks from the inclusion point and emits a compilation message. It does not change settings in the unit before `interface` or in other files that do not include it. Keep different build configurations in separate output directories.
+
+- **Delphi IDE:** in Project > Options > Building > Delphi Compiler, select the intended Win64 configuration. Add `USER_DEFINES_INC` to Conditional defines and the directory containing the include to the compiler search path. For a separate include path use compiler additional options `-I"C:\MyProject\local-include"`. Build the project, not just Compile. See [Delphi Compiler options](https://docwiki.embarcadero.com/RADStudio/Athens/en/Delphi_Compiler).
+- **Lazarus:** in Project > Project Options > Compiler Options, add the include directory under Paths > Include files and add `-dUSER_DEFINES_INC` under Custom Options for the selected build mode. Clean up and build. See [Lazarus project options](https://wiki.freepascal.org/IDE_Window%3A_Project_Options).
+- **Delphi command line:** add `-DUSER_DEFINES_INC -I"C:\MyProject\local-include" -B` to the Win64 command above, preserving the existing SDK unit and include paths (semicolon-separated include directories in one `-I` argument are also supported).
+- **FPC command line:** add `-dUSER_DEFINES_INC -Fi/path/to/local-include -B` to the FPC command above, preserving the existing SDK paths.
+
+Rebuild all affected units after changing the local settings; do not reuse old DCUs or PPUs. Defining the symbol without a discoverable file is a compile-time error. The local include is neither versioned nor distributed. Do not use it to create a Pascal/native contract mismatch; custom compiler settings are your build's responsibility.
+
 ## Initialize, use and close
 
 * The default Pascal loader is **lazy**. To select a known installation, call `LoadBridgeLib(absoluteFileName)` before any native call. Other choices are an absolute directory/filename in `RUNE_BRIDGE_LIB_PATH`, then absolute entries of PATH and the platform’s supported fallback locations. An existing incompatible candidate is a hard failure, not a reason to run a different library. If an explicit file is missing, the general loader can continue searching. For a strict pin, require the named file to exist and compare its normalized full name with RuneBridgeLoadedPath, as the example does. Use a trusted directory and never call lazy loading from DllMain or under the OS loader lock. Static OS imports (`RUNE_BRIDGE_STATIC`) require the correct library at process startup; contract verification runs during Pascal unit initialization. Direct linking assumes one intended native module and no symbol interposition. In multithreaded FPC programs put cthreads first in the main program uses list; single-threaded headless FPC clients need not start a thread manager just to load the library.
@@ -66,4 +88,4 @@ Applications do not need the four benchmark exports. On both desktop targets, `r
 
 A maintainer can run `python ci/package_private_sdk.py --help` in the source checkout. Use the two native leaf files, their verified build receipts/normal-dependency inventories, and the matching toolchain's `COPYRIGHT-library.html`. The packager neither needs nor ships generated XML. Check the Pascal XMLDoc comments separately in a source checkout with RAD Studio 23.0: run `.\build-delphi-docs.ps1`. Its default `build/local/xmldoc/` directory is for local verification only. Build twice from the same exact files, checking the two external ZIP SHA-256 values before distribution. Entry order, timestamps, Unix modes and text-source provenance are fixed; the archive uses stored ZIP entries so results do not depend on the machine’s compression library. This is archive reproducibility, not a claim that recompiling two Rust toolchains yields identical machine code.
 
-This is a private alpha SDK, not a public release or a grant of a new license for the project's own code.
+This is a private alpha SDK, not a public release. The applicable terms are in the included LICENSE and NOTICE; for commercial licensing, see COMMERCIAL-LICENSE.md.

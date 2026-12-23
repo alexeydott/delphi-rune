@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program ProjectionLclLayout;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses cthreads,cwstring,Interfaces,Forms,Classes,SysUtils,Math,Controls,ExtCtrls,StdCtrls,fpjson,

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Bind only managed visual properties. No FFI, snapshot mutation or rebuild on a playback tick.
 use crate::{
     animation::{Track, PLAYING},

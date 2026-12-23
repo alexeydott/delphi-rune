@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Animation-owner lookups address the entire *model*, even when a page/control is
 //! not mounted or is disabled. User-input lookups deliberately never use this cache.
 use super::State;

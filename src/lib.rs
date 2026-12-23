@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! A synchronous, FIFO Windows and Linux C interface to an FMX control tree and Rune renderer.
 //! Inputs are NUL-terminated UTF-8. Callback strings are borrowed for the call.
 //! The caller owns the host lifetime and must serialize destruction against all calls.

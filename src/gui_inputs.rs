@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Native input elements; field-local editing and popup state never escape the UI thread.
 use super::{ViewStamp, WindowState};
 use crate::{extended_inputs::Input, UiNode};

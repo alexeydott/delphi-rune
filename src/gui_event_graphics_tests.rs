@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::super::{pointer::InputState, view, WindowState};
 use crate::{host::WINDOW_TEST_LOCK, RuneHost, UiNode};
 use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode};

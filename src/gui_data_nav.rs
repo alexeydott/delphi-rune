@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Native Rune Kit data controls. The kit owns focus/drag state, not the application model.
 use super::{
     geometry::{split_sizes, Placed, Rect},

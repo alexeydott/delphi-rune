@@ -55,6 +55,10 @@ $records=@(foreach($line in Get-Content -LiteralPath $manifest){
     }
     @{Rel=$rel;Src=$src;Dest=$dest;Hash=$hash}
 })
+# Treat the complete staged notice set as required package material. Retire
+# only previously attested surplus notice paths, with the same rollback as EXEs.
+$retired=@(& python -B (Join-Path $root 'ci/retail_win64_notices.py') stale --out $out --stage $stage | Where-Object {$_})
+if($LASTEXITCODE -ne 0){throw 'Unsafe or unverified notice paths in previous/staged package.'}
 $priorDocCopies=@(Save-RunePreviousXmlDoc $root $out; Get-RuneSupersededRibbonReport $root $out)
 $backup=Join-Path $stage ('publication-undo-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
@@ -82,6 +86,19 @@ try{
         })
         [IO.File]::WriteAllLines((Join-Path $old 'SHA256SUMS.txt'),$oldHashes,[Text.UTF8Encoding]::new($false))
     }
+    foreach($rel in $retired){
+        if(-not $rel.StartsWith('notices/',[StringComparison]::Ordinal) -or $rel.Split('/') -contains '..'){throw "Unexpected retired notice path: $rel"}
+        $path=[IO.Path]::GetFullPath((Join-Path $out $rel))
+        if(-not $path.StartsWith($out+'\',[StringComparison]::OrdinalIgnoreCase)){throw "Unsafe retired notice path: $rel"}
+        for($i=$path;$i -ne $out;$i=Split-Path -Parent $i){
+            if((Get-Item -LiteralPath $i).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Redirected retired notice path: $rel"}
+        }
+        $saved=Join-Path $backup $rel
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $saved))
+        Copy-Item -LiteralPath $path -Destination $saved
+        $changed+=@{Rel=$rel;Dest=$path}
+        Remove-Item -LiteralPath $path -Force
+    }
     foreach($r in $records){
         $parent=Split-Path -Parent $r.Dest
         [void][IO.Directory]::CreateDirectory($parent)
@@ -95,6 +112,7 @@ try{
         if((Get-FileHash -LiteralPath $r.Dest).Hash -ne $r.Hash){throw "Installed hash mismatch: $($r.Rel)"}
     }
     Assert-RuneBridgeVersion $root (Join-Path $out 'rune_bridge.dll')
+    @(Get-RuneWin64NoticePaths $out) | Out-Null
 }catch{
     foreach($r in $changed){
         $saved=Join-Path $backup $r.Rel

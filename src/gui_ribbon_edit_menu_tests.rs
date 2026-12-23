@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Actual retained Rune routing, including nested native text controls and
 //! their list portals. No pseudo-dispatch to Delphi stands in for typing,
 //! pointer focus, selection, submit, or native composition in these tests.

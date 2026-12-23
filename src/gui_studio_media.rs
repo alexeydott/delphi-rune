@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Display a real, local, silent MP4 using Rune's native Player and an
 //! aspect-aware Kit viewport. No URL/path source, system audio, virtual transport
 //! clock, playback-on-mount or continuously published seek position.

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! A deliberately narrow input envelope for a memory-backed, video-only OS player.
 //! Inspect local containers, not the AVC bitstream; codecs report decoding errors.
 use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE};

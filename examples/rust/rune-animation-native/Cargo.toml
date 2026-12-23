@@ -1,4 +1,5 @@
 [package]
+license = "PolyForm-Noncommercial-1.0.0"
 name = "rune-animation-native"
 version = "0.1.0"
 edition = "2021"
@@ -12,3 +13,7 @@ path = "main.rs"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["app-drag", "cpu-boot", "embedded-sans", "text-edit", "accessibility", "uber-shaders", "partial-damage", "css-grid", "icons", "virtual-list"] }
+
+[package.metadata.delphi-rune]
+license-scope = "Only project-owned Rust and Pascal code; excludes imported code, C API files and C code, other-language scripts, documentation, configuration, and resources."
+commercial-alternative = "Available only by a separate agreement with the rights holder; see COMMERCIAL-LICENSE.md in the repository root."

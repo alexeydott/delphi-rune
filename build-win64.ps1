@@ -171,6 +171,14 @@ try {
     & python -B (Join-Path $tests 'verify_ribbon_controls_wave1.py') --bridge $dll --bridge-sha256 $receipt.leaves.rune_bridge.sha256
     Assert-ExitCode 'Canonical Rust candidate ABI and input hash' $LASTEXITCODE
 
+    if($reuseNative){
+        $stdNotice=Join-Path $rustupHome "toolchains\$toolchain\share\doc\rust\COPYRIGHT-library.html"
+        & python -B (Join-Path $root 'ci/retail_win64_notices.py') bridge --project-root $stage --toolchain $toolchain --receipt $NativeCandidate --standard $stdNotice
+    }else{
+        & python -B (Join-Path $root 'ci/retail_win64_notices.py') bridge --project-root $stage --toolchain $toolchain --manifest $manifest --config $cargoConfig[1] --upstream $runeSource --leaf $dll --leaf $stress
+    }
+    Assert-ExitCode 'Bind license evidence to the exact DLL and Rust stress EXE' $LASTEXITCODE
+    Assert-RuneWin64NoticeInputs $out @("rune_bridge.dll=$dll","RuneRenderStressRust.exe=$stress")
     [void] [IO.Directory]::CreateDirectory($out)
     $dcu = Join-Path $targetDir 'demo-dcc\headless'
     [void] [IO.Directory]::CreateDirectory($dcu)
@@ -189,8 +197,8 @@ try {
     $env:RUNE_BRIDGE_LIB_PATH = Join-Path $out 'rune_bridge.dll'
     $licenses = Join-Path $out 'licenses'
     [void] [IO.Directory]::CreateDirectory($licenses)
-    Get-ChildItem -LiteralPath (Join-Path $root 'licenses') -Filter '*.txt' -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $licenses -Force
+    foreach($name in $RuneLegacyNotices){
+        Copy-Item -LiteralPath (Join-Path $root "licenses/$name") -Destination $licenses -Force
     }
 
     # A unique working directory prevents a stale PNG from passing this smoke test.
@@ -292,6 +300,7 @@ try {
         # With -NativeCandidate the same Delphi oracle was freshly generated and verified before any retail copy.
     }
     Copy-Item -LiteralPath (Join-Path $root 'docs/WIN64-CORE.md') -Destination (Join-Path $out 'README.md') -Force
+    Update-RuneWin64Notices $out
     Write-RuneWin64Manifest $out
     $completed=$true
     Write-Output "Verified Win64 demo: $exe"

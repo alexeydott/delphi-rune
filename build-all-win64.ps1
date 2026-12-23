@@ -26,6 +26,7 @@ try {
     foreach($name in @('RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneProjectionVcl')){
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "examples\pascal\$name\$name.dproj") $stage (Join-Path $root "target\demo-mcp\$name\Win64\Release\dcu")
     }
+    Update-RuneWin64Notices $stage
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'
     [void][IO.Directory]::CreateDirectory($sampleOut)
@@ -100,6 +101,7 @@ try {
     if($LASTEXITCODE -ne 0){throw 'The packaged Studio sample or a Ribbon guide example failed on the staged DLL.'}
     & python -B (Join-Path $root 'ci/atlas_assets.py') --verify-stage (Join-Path $stage 'atlas-samples')
     if($LASTEXITCODE -ne 0){throw 'Field Atlas command layout, source art, Ribbon previews or observatory recording failed verification.'}
+    Update-RuneWin64Notices $stage
     if($StageOnly){
         Write-RuneWin64Manifest $stage
         Write-Output "Validated stage (not installed): $stage"

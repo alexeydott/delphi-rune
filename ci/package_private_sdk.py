@@ -18,7 +18,9 @@ import subprocess
 import sys
 import zipfile
 
-from sdk_notices import collect_notices, digest, json_bytes
+from sdk_notices import digest, json_bytes, validate_notice_bundle
+from sdk_source_scope import canonical_optional_include_span, is_owned_source
+from distribution_notices import legal_files, explicit_notices, rust_standard_notice_bytes, packaged_legal_metadata, validate_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "rune_bridge"
@@ -56,8 +58,6 @@ LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatch
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
 RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER VCL-MIGRATION""".split()
-PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
-RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
 WIN = "bin/win64/rune_bridge.dll"
 ELF = "bin/linux-x64/librune_bridge.so"
 FORMATS = {"win64":WIN,"linux-x64":ELF}
@@ -110,6 +110,17 @@ def require_native_freeze(native, rev, *, git_call=git):
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
 
 
+def include_names(key, data):
+    source=data.decode("utf-8-sig")
+    optional=canonical_optional_include_span(key, source)
+    for match in INCLUDE.finditer(source):
+        name=match[1].strip().strip('"\'')
+        if name.casefold()=="user_defines.inc":
+            need(match.span()==optional, "noncanonical user_defines.inc include in "+key)
+            continue
+        yield name
+
+
 def src_payload(rev):
     tracked_names=tree(rev)
     docs={"docs/"+x+".md" for x in GUIDES}
@@ -117,6 +128,8 @@ def src_payload(rev):
     # Each newly added public unit needs a deliberate portable, FMX, Windows or LCL classification.
     present={p for p in tracked_names if re.fullmatch(r"delphi/[^/]+\.pas",p,re.I)}
     need(initial==present, "classify all and only current root Pascal units: "+repr(sorted(initial^present)))
+    need(not any(PurePosixPath(p).name.casefold()=="user_defines.inc" for p in tracked_names),
+         "local user_defines.inc must never be committed")
     todo=initial.copy()
     items={}
     while todo:
@@ -124,8 +137,7 @@ def src_payload(rev):
         if key in items: continue
         data=tracked(rev,key)
         items[key]=data
-        for match in INCLUDE.finditer(data.decode("utf-8-sig")):
-            name=match[1].strip().strip('"\'')
+        for name in include_names(key, data):
             need(re.fullmatch(r"[a-zA-Z0-9._-]+\.inc",name,re.I),"unsupported or external include in "+key+": "+name)
             dest="delphi/"+name
             need(dest in tracked_names, f"missing committed include {dest} from {key}")
@@ -134,7 +146,15 @@ def src_payload(rev):
     need(includes=={p for p in items if p.endswith(".inc")},"unreferenced root include; review its shipping scope")
     same=docs|set(C)|P_EXAMPLES|{CONTRACT}|{"examples/c/"+p for p in C_EXAMPLE}
     for key in sorted(same): items[key]=tracked(rev,key)
-    bundled=set(items)
+    # Validate optional include use in the selected Pascal examples as well.
+    for key in P_EXAMPLES:
+        if PurePosixPath(key).suffix.lower() in (".pas",".dpr",".lpr",".inc"):
+            for name in include_names(key, items[key]):
+                need(re.fullmatch(r"[a-zA-Z0-9._-]+\.inc",name,re.I),"unsupported or external include in "+key+": "+name)
+                choices={str(PurePosixPath(key).parent/name), "delphi/"+name}&set(items)
+                need(len(choices)==1,"missing or ambiguous packaged include "+name+" from "+key)
+    roots=legal_files(lambda name: tracked(rev,name))
+    bundled=set(items)|set(roots)
     def link(key,m):
         title, link=m[1],m[2]
         if ":" in link or link.startswith("#"):return m[0]
@@ -144,9 +164,10 @@ def src_payload(rev):
         # Do not publish broken local links or pretend that repo-only demos and
         # test runners ship with this SDK. The native source commit is in the manifest.
         return f"{title} (source repository: `{rel}`)"
-    for key in sorted(k for k in bundled if k.endswith(".md")):
+    for key in sorted(k for k in items if k.endswith(".md")):
         s=items[key].decode("utf-8-sig")
         items[key]=re.sub(r"\[([^\[\]\n]+)\]\(([^ )\n]+)\)",lambda m:link(key,m),s).encode()
+    items.update(roots)
     return items
 
 
@@ -325,7 +346,7 @@ def write_zip(path,items):
                     # Standalone SDK uses authored guides and XMLDoc in the units.
                     # There are no runtime XML layouts in this source SDK. Retail
                     # demos do ship authored Ribbon layouts via their own packager.
-                    need(p.suffix.lower() != ".xml" and p.name.casefold() != "dcc-inputs.json",
+                    need(p.suffix.lower() != ".xml" and p.name.casefold() not in ("dcc-inputs.json","user_defines.inc"),
                          "local XMLDoc artifact cannot ship in the SDK: "+name)
                     need(not p.is_absolute() and p.as_posix()==name and all(
                         re.fullmatch(r"[A-Za-z0-9._-]+",part) and not part.startswith(".") for part in p.parts),
@@ -347,7 +368,7 @@ def assemble(a):
     rev=git("rev-parse","--verify",a.source+"^{commit}").decode().strip()
     need(REV.fullmatch(rev),"expected exact Git source")
     packager={}
-    for key in ("ci/package_private_sdk.py","ci/sdk_notices.py"):
+    for key in ("ci/package_private_sdk.py","ci/sdk_notices.py","ci/distribution_notices.py","ci/sdk_source_scope.py","ci/sdk_source_scope.tsv"):
         committed=tracked(rev,key)
         need((ROOT/key).read_bytes().replace(b"\r\n",b"\n")==committed.replace(b"\r\n",b"\n"),
              "checkout must use the packaging rules from the selected SDK revision: "+key)
@@ -372,22 +393,23 @@ def assemble(a):
     need(subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",native,rev]).returncode==0,
          "SDK commit must contain the native build commit")
     require_native_freeze(native,rev)
-    notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
-    payload.update(collect_notices(deps,a.upstream,notices))
+    notices=explicit_notices(deps,a.upstream,lambda name:tracked(rev,name),include_pascal=True)
+    payload.update(notices)
     toolchains={b["toolchain"].split("-x86_64-")[0] for b in binaries.values()}
     need(len(toolchains)==1 and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",next(iter(toolchains))),
          "the two native runtimes need the same identifiable Rust standard library notice")
-    standard=a.rust_std_notice.read_bytes()
-    need(a.rust_std_notice.name=='COPYRIGHT-library.html' and 0<len(standard)<4_000_000 and
-         b'<title>Copyright notices for The Rust Standard Library</title>' in standard and
-         b'<script' not in standard.lower(),'expected canonical Rust standard library notice from the build toolchain')
+    standard=rust_standard_notice_bytes(a.rust_std_notice)
     payload['notices/Rust-Standard-Library.html']=standard
+    validate_notice_bundle(payload,subject="rune_bridge",require_pascal=True)
+    for label in deps: validate_inventory(payload,label,"rune_bridge")
     payload["README.md"]=(f"# Private Delphi Rune SDK {version}\n\n"
         "Start with [the setup and run instructions](docs/PRIVATE-SDK.md).\n\n"
+        "The [project terms](NOTICE) apply only to the project-owned portions; preserve the accompanying notices.\n\n"
         f"Supplied libraries: Windows x64; Linux x86-64, glibc {binaries['linux-x64']['glibc_required']} or newer "
         "(the highest required GLIBC symbol version found in this exact ELF). "
         "These binaries are not a macOS, 32-bit or musl build.\n").encode()
-    payload["PROVENANCE.json"]=json_bytes({"format":1,"product":"Private Delphi Rune SDK","product_version":version,
+    scoped=packaged_legal_metadata(payload, sorted(p for p in payload if is_owned_source(p)), list(FORMATS.values()))
+    payload["PROVENANCE.json"]=json_bytes({"format":2,"licensing":scoped,"product":"Private Delphi Rune SDK","product_version":version,
         "sdk_source_revision":rev,"abi_contract_sha256":stamp,"abi_contract_file":CONTRACT,
         "native_binaries":binaries,"packaging_rules":packager,
         "rust_standard_library":{"release":next(iter(toolchains)),"notice_sha256":digest(standard)},

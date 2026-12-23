@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { Functional checks for the portable event-consumer transaction. The installed native
   bridge produces every press, so this is not a direct mock of the dispatch method. }
 var

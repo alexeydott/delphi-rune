@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Explicit semantic roles for the independent Win64 specimen. It does not link the
 //! bridge. The native/Delphi theme acceptance compares these same surfaces in live windows.
 use rune::ColorScheme;

@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneLclDispatchQueue;
 {$mode objfpc}{$H+}{$interfaces COM}
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses Classes;
 type
   /// <summary>A per-binding ticket for one deferred GTK2 main-loop delivery, revocable before receiver disposal.</summary>

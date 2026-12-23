@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Typed, validated snapshots and patches for Delphi-authored input controls.
 use crate::{Code, UiNode, INVALID_SCHEMA, OUT_OF_RANGE, UNKNOWN_CONTROL};
 use rune_kit_core::DateValue;

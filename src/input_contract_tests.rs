@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #[cfg(any(windows, target_os = "linux"))]
 #[test]
 fn typed_inputs_reject_stale_hidden_and_invalid_gestures_without_echo() {

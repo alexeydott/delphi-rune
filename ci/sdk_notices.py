@@ -1,7 +1,7 @@
 """Build the shipped component index from locked, target-specific Cargo dependencies.
 
-Manifest paths are used only on the maintainer's machine. No licence is assigned
-to rune_bridge. Do not copy entire dependency trees, Cargo caches or demo assets.
+Manifest paths are local evidence, never distribution output. Project terms are
+not assigned to third-party packages. Do not copy dependency trees or demo assets.
 """
 from __future__ import annotations
 
@@ -45,13 +45,230 @@ def license_files(directory):
                     yield child
 
 
-def collect_notices(inventories, upstream, project_licenses):
+# The values below are relative to the repository's licenses/ directory. They
+# name reviewed inputs, not a license or a shipping list for every target.
+PROJECT_LICENSE_FILES = ("LICENSE", "NOTICE", "COMMERCIAL-LICENSE.md", "THIRD_PARTY_NOTICES.md")
+PROJECT_SPDX = "PolyForm-Noncommercial-1.0.0"
+CURSOR_SHA256 = "efc458bd61742edc994e4b28a2260f6a7f15f329b5ae211b7806a7992b44b4ba"
+LICENSE_SHA256 = "c0ea4a896d2c8c394b29f9427589996db826cd501c512279ff0ed3ef48fabbe5"
+NOTICE_DIGESTS = {
+    "AccessKit-MIT.txt": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "AccessKit-Chromium-BSD-3-Clause.txt": "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308",
+    "kurbo-MIT.txt": "23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e",
+    "Unicode-15-SpecialCasing.txt": "68f5b9f5ea36881a0942ba02f558e9e1faf76cc09cb165ad801744c61b738844",
+    "Unicode-17.txt": "abf84f74dea2812799e1dbef7f0581adf7db244881e4febb8684f441568da0ad",
+    "RuneHighlights-NOTICE.txt": "39d0825be530e8b8aaeb1610c096aaa3c556941c635df77551c45b78cbbcc9a9",
+    "RuneHighlights-Apache-2.0.txt": "13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98",
+    "RuneHighlights-Attribution.txt": "3d62a154761520749b6818fe1a1b029b1ac89751bffd30e7fd6b92fd689e55b8",
+    "Rune-MIT.txt": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021",
+    "Rune-SVG-BSD-3-Clause.txt": "5fb1e4a535731721f4ce7d0518479f928a154abb12147a958e372055bd1639d9",
+    "Inter-OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+    "roxmltree-MIT.txt": "fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899",
+    "roxmltree-APACHE-2.0.txt": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+}
+SOURCE_WITNESSES = {
+    "rune": ("LICENSE", NOTICE_DIGESTS["Rune-MIT.txt"]),
+    "rune-svg": ("crates/rune-svg/LICENSE-BSD-3-CLAUSE", NOTICE_DIGESTS["Rune-SVG-BSD-3-Clause.txt"]),
+    "rune-a11y": ("crates/rune-a11y/THIRD_PARTY_NOTICES.md", "9d913071222ef70d1c88f162256ff5b0e487eca5cfa70672f06ade2931828966"),
+    "rune-win32": ("crates/rune-win32/LICENSE-MIT", "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"),
+    "rune-unicode": ("UCD-17.0.0-generated-table-notice", "b3a203fc8ee5ce4c21d85ec86bec06383ce212d5db2c152cc40e2920790c6295"),
+}
+SOURCE_WITNESSES["rune-font"] = SOURCE_WITNESSES["rune-unicode"]
+NOTICE_SOURCE_FILES = tuple(sorted(NOTICE_DIGESTS))
+NATIVE_TARGETS = {"win64": "x86_64-pc-windows-msvc", "linux-x64": "x86_64-unknown-linux-gnu"}
+NATIVE_SUBJECTS = {
+    "rune_bridge": "",
+    "rune-compare-native": "examples/rust/rune-compare-native",
+    "rune-animation-native": "examples/rust/rune-animation-native",
+    "rusigns-native": "examples/rust/rusigns-native",
+}
+# All current alternatives supply a full attributable MIT text. An unexpected
+# future expression must be reviewed, not guessed from a file name or parsed
+# by choosing an arbitrary side of an arbitrary SPDX expression.
+MIT_OPTIONS = {
+    "0BSD OR MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT OR Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT", "MIT/Apache-2.0",
+    "MIT OR Apache-2.0 OR Zlib", "MIT OR Zlib OR Apache-2.0",
+    "Zlib OR Apache-2.0 OR MIT", "Unlicense OR MIT",
+}
+AND_MATERIALS = {
+    ("rune-svg", "MIT AND BSD-3-Clause"): ("BSD-3-Clause", "Rune-SVG-BSD-3-Clause.txt"),
+    ("rune-highlights", "MIT AND Apache-2.0"): ("Apache-2.0", "RuneHighlights-Apache-2.0.txt"),
+    ("rune-text-fonts", "MIT AND OFL-1.1"): ("OFL-1.1", "Inter-OFL.txt"),
+}
+
+
+NAMED_BY_COMPONENT = {
+    "rune": ("Rune-MIT.txt",),
+    "rune-svg": ("Rune-SVG-BSD-3-Clause.txt",),
+    "rune-highlights": ("RuneHighlights-Apache-2.0.txt", "RuneHighlights-Attribution.txt", "RuneHighlights-NOTICE.txt"),
+    "rune-text-fonts": ("Inter-OFL.txt",),
+    "rune-unicode": ("Unicode-17.txt",),
+    "rune-font": ("Unicode-17.txt",),
+    "rune-a11y": ("AccessKit-MIT.txt", "AccessKit-Chromium-BSD-3-Clause.txt", "kurbo-MIT.txt"),
+    "roxmltree": ("roxmltree-MIT.txt", "roxmltree-APACHE-2.0.txt"),
+}
+
+
+def supplemental_path(name):
+    return "notices/Highlights/NOTICE.md" if name == "RuneHighlights-NOTICE.txt" else "notices/" + name
+
+
+# Source bundles contain Pascal code but no compiled FPC/LCL programs. These
+# additional texts are requested only by the retail Pascal packet, never by
+# native Rust subjects, a compiler available on a test host, or source alone.
+FPC_PIN = "0d122c49534b480be9284c21bd60b53d99904346"
+LAZARUS_PIN = "98f9c7a7a102139e43b39050ebbb5c48d805f59f"
+PASCAL_RUNTIME_INPUTS = {
+    "FPC-3.2.2-LGPL-2.1.txt": ("fpc/FPCSource", FPC_PIN, "rtl/COPYING.txt", "3cf7652df6cd6736097af4eca6a8c35ef2fb2d103c647d817c152baa5c8dd9da"),
+    "FPC-3.2.2-Linking-Exception.txt": ("fpc/FPCSource", FPC_PIN, "rtl/COPYING.FPC", "f65c27c43c289a842185f7948820a01b8eda29021cb0ec0dcdd3d646def9cf69"),
+    "Lazarus-4.4-LGPL-2.0.txt": ("fpc/Lazarus", LAZARUS_PIN, "COPYING.LGPL.txt", "7a4436f9ec37603356791c87de3bc444989befd2682d29efb3d97604e04c1852"),
+    "Lazarus-4.4-Linking-Exception.txt": ("fpc/Lazarus", LAZARUS_PIN, "COPYING.modifiedLGPL.txt", "0624a5291021279446fbea96cdd33527d09c64c87d5616f789b2521e2a9e3d71"),
+    "Lazarus-4.4-Licensing-Overview.txt": ("fpc/Lazarus", LAZARUS_PIN, "COPYING.txt", "b84ee66f877fd6f3223a3f1aea9ab47f950070bade396c6ceaa7246cb800dd1f"),
+}
+PASCAL_RUNTIME_SOURCE_FILES = tuple(sorted(PASCAL_RUNTIME_INPUTS))
+
+
+def _pascal_runtime_index(compiler_version, lcl_version):
+    if compiler_version != "3.2.2":
+        raise ValueError(f"unreviewed Free Pascal runtime {compiler_version!r}; verify its original runtime notices before packaging")
+    if lcl_version is not None and lcl_version not in {"4.4", "4.4.0"}:
+        raise ValueError(f"unreviewed Lazarus runtime {lcl_version!r}; verify the actual linked LCL version and notices before packaging")
+    groups = [("Free Pascal RTL/FCL", compiler_version, "FPC-", "RTL and applicable FCL units; LGPL 2.1 with the supplied linking exception.")]
+    if lcl_version:
+        groups.append(("Lazarus LCL GTK2", lcl_version, "Lazarus-", "LCL and applicable LazUtils units; Library GPL v2 with the supplied exception, subject to individual file notices."))
+    records = []
+    for name, version, prefix, scope in groups:
+        texts = {}
+        for filename, (repo, rev, original, checksum) in sorted(PASCAL_RUNTIME_INPUTS.items()):
+            if filename.startswith(prefix):
+                texts["notices/" + filename] = {"sha256": checksum, "source":
+                    f"https://github.com/{repo}/blob/{rev}/{original}"}
+        records.append({"name": name, "version": version, "scope": scope, "notices": texts})
+    return {"format": 1, "compiler_version": compiler_version, "lcl_version": lcl_version, "components": records,
+            "scope": "Upstream terms for runtime code in the named retail Pascal programs, not a license for every unit "
+                     "or the full compiler/IDE. Separately licensed units, custom changes, OS GTK and installed codecs "
+                     "are not relicensed by this inventory."}
+
+
+def fpc_runtime_notices(project_licenses, *, compiler_version, lcl_version=None):
+    """Emit the proper retail-only texts for the producer's observed FPC and optional LCL versions."""
+    info = _pascal_runtime_index(compiler_version, lcl_version)
+    out = {"notices/PASCAL-RUNTIME.json": json_bytes(info)}
+    for component in info["components"]:
+        for dest, witness in component["notices"].items():
+            data = project_licenses.get(dest.removeprefix("notices/"))
+            if not isinstance(data, bytes) or digest(data) != witness["sha256"]:
+                raise ValueError(f"missing or incorrect Pascal runtime notice: {dest}")
+            out[dest] = data
+    return out
+
+
+def validate_fpc_runtime_notices(payload, *, compiler_version, lcl_version=None):
+    """Check original bytes and scope, not just self-consistency of a supplied checksum manifest."""
+    expected = _pascal_runtime_index(compiler_version, lcl_version)
+    if payload.get("notices/PASCAL-RUNTIME.json") != json_bytes(expected):
+        raise ValueError("incorrect Pascal runtime version, scope or notice index")
+    active = {path: w["sha256"] for row in expected["components"] for path, w in row["notices"].items()}
+    known = {"notices/" + name for name in PASCAL_RUNTIME_SOURCE_FILES}
+    if set(payload).intersection(known) != set(active):
+        raise ValueError("incorrect or extraneous runtime license for selected FPC/LCL products")
+    for path, checksum in active.items():
+        if digest(payload[path]) != checksum:
+            raise ValueError(f"missing or corrupt Pascal runtime notice: {path}")
+
+
+def reviewed_source(sources, name):
+    data = sources.get(name)
+    if not isinstance(data, bytes) or digest(data) != NOTICE_DIGESTS[name]:
+        raise ValueError(f"missing or incorrect reviewed notice: {name}")
+    return data
+
+
+def pascal_special_casing_notices(project_licenses):
+    """Add only for distributions containing this Pascal data or its compiled use."""
+    name = "Unicode-15-SpecialCasing.txt"
+    path = "notices/" + name
+    data = reviewed_source(project_licenses, name)
+    return {path: data, "notices/PASCAL-DATA.json": json_bytes({
+        "name": "Unicode SpecialCasing uppercase expansion mappings", "version": "15.0.0",
+        "source": "https://www.unicode.org/Public/15.0.0/ucd/SpecialCasing.txt",
+        "input_copyright": "Copyright 2022 Unicode, Inc.", "derived_file": "delphi/RuneMfcUpperSpecial.inc",
+        "input_sha256": "78b29c64b5840d25c11a9f31b665ee551b8a499eca6c70d770fcad7dd710f494",
+        "derived_source_sha256": "3634825d78ab6b58409c7898bc6304ff03101453eb91fac77a361dd8d4d4660d",
+        "license_expression": "Unicode-DFS-2016", "license_text": path, "license_sha256": digest(data),
+    })}
+
+
+def required_crates(subject, platform):
+    expected = {"rune", "rune-text-fonts", "rune-unicode", "rune-font"}
+    if subject == "rune_bridge":
+        expected |= {"rune-svg", "rune-highlights", "roxmltree"}
+    if platform == "win64":
+        expected |= {"rune-a11y", "rune-win32"}
+    return expected
+
+
+def project_root(rows, origins, subject):
+    roots = [r for r in rows if r["name"] == subject]
+    if len(roots) != 1:
+        raise ValueError(f"expected exactly one project root: {subject}")
+    row = roots[0]
+    suffix = NATIVE_SUBJECTS[subject]
+    expected = "bridge:" + suffix if suffix else "bridge"
+    info = origins[(subject, row["version"])]
+    manifest = host_path(row["manifest_path"]).resolve(strict=True)
+    package = tomllib.loads(manifest.read_text(encoding="utf-8-sig"))["package"]
+    if (row.get("source") is not None or info["origin"] != expected or manifest.name != "Cargo.toml"
+            or package["name"] != subject or package["version"] != row["version"]
+            or info.get("license") != PROJECT_SPDX or row.get("license") != PROJECT_SPDX
+            or package.get("license") != PROJECT_SPDX):
+        raise ValueError(f"{subject}: unexpected project origin or source license")
+    if suffix:
+        parts = Path(suffix).parts
+        if manifest.parent.parts[-len(parts):] != parts or package.get("publish") is not False:
+            raise ValueError(f"{subject}: root is not the recognized standalone demo")
+        return manifest.parents[len(parts)]
+    return manifest.parent
+
+
+def license_choice(row, leaves):
+    expr = row["license_expression"]
+    name = row["name"]
+    mit = []
+    for path in sorted(set(row["notices"].values())):
+        blob = b" ".join(leaves[path].lower().split())
+        if all(marker in blob for marker in (b"permission is hereby granted", b"free of charge", b"without restriction")):
+            mit.append(path)
+    if not mit:
+        raise ValueError(f"{name}: no attributable MIT text for selected license")
+    witness = {"MIT": mit}
+    if expr in MIT_OPTIONS or expr == "MIT":
+        return "MIT", witness
+    extra = AND_MATERIALS.get((name, expr))
+    if not extra or not row["source"].startswith("rune:"):
+        raise ValueError(f"{name}: unreviewed SPDX expression {expr!r}")
+    identifier, filename = extra
+    path = "notices/" + filename
+    if path not in leaves:
+        raise ValueError(f"{name}: missing required AND text {filename}")
+    witness[identifier] = [path]
+    return expr, witness
+
+
+def collect_notices(inventories, upstream, project_licenses, *, subject="rune_bridge"):
     """Use actual component names; common licence texts are carried only once."""
+    if not inventories or set(inventories) - NATIVE_TARGETS.keys() or subject not in NATIVE_SUBJECTS:
+        raise ValueError(f"unrecognized native notice targets or subject: {subject}")
     upstream = Path(upstream).resolve(strict=True)
     leaves, components = {}, {}
     public = {}
     local = {}
     for platform, (inventory, portable) in inventories.items():
+        if inventory.get("target") != NATIVE_TARGETS[platform] or portable.get("target") != NATIVE_TARGETS[platform]:
+            raise ValueError(f"{platform}: dependency target mismatch")
+        if any(data.get("subject", subject) != subject for data in (inventory, portable)):
+            raise ValueError(f"{subject}: dependency subject mismatch")
         local[platform] = inventory["packages"]
         public[platform] = portable["packages"]
         def identities(items):
@@ -74,25 +291,23 @@ def collect_notices(inventories, upstream, project_licenses):
 
     for platform in sorted(local):
         origins={(p["name"],p["version"]):p for p in public[platform]}
+        owning_root = project_root(local[platform], origins, subject)
         for row in sorted(local[platform], key=lambda x:(x["name"],x["version"])):
             name, ver = row["name"], row["version"]
             if not re.fullmatch(r"[a-zA-Z0-9._-]+",name) or not re.fullmatch(r"[a-zA-Z0-9.+_-]+",ver):
                 raise ValueError("Invalid dependency identity")
             info = origins[(name,ver)]
-            if name == "rune_bridge":
-                if info["origin"] != "bridge" or row.get("source") is not None:
-                    raise ValueError("unexpected bridge origin")
-                continue
+            if name == subject:
+                continue  # Validated above; project terms are packaged separately.
             if name == "rune-frame-meter" and info["origin"] == "bridge:crates/rune-frame-meter":
-                roots = [r for r in local[platform] if r["name"] == "rune_bridge"]
-                if len(roots) != 1 or row.get("source") is not None or info.get("license") != row.get("license"):
+                helper = host_path(row["manifest_path"]).resolve(strict=True)
+                if (row.get("source") is not None or info.get("license") != PROJECT_SPDX
+                        or row.get("license") != PROJECT_SPDX
+                        or helper != owning_root / "crates/rune-frame-meter/Cargo.toml"):
                     raise ValueError("unexpected project-owned frame meter identity")
-                root_manifest = host_path(roots[0]["manifest_path"]).resolve(strict=True)
-                helper_manifest = host_path(row["manifest_path"]).resolve(strict=True)
-                if helper_manifest != root_manifest.parent / "crates/rune-frame-meter/Cargo.toml":
-                    raise ValueError("frame meter outside staged bridge sources")
-                cargo = tomllib.loads(helper_manifest.read_text(encoding="utf-8"))["package"]
-                if cargo["name"] != name or cargo["version"] != ver or cargo.get("publish") is not False:
+                cargo = tomllib.loads(helper.read_text(encoding="utf-8-sig"))["package"]
+                if (cargo["name"] != name or cargo["version"] != ver or cargo.get("publish") is not False
+                        or cargo.get("license") != PROJECT_SPDX):
                     raise ValueError("frame meter manifest identity mismatch")
                 continue
             manifest = host_path(row["manifest_path"]).resolve(strict=True)
@@ -100,6 +315,9 @@ def collect_notices(inventories, upstream, project_licenses):
                 raise ValueError(f"{name}: expected Cargo.toml")
             location = manifest.parent
             engine = location.is_relative_to(upstream)
+            if name in (set(NAMED_BY_COMPONENT) - {"roxmltree"}) | {"rune-win32"}:
+                if not engine or location != upstream / "crates" / name:
+                    raise ValueError(f"{name}: expected the named crate in the pinned Rune source")
             if not engine and row.get("source") is None:
                 raise ValueError(f"{name}: unknown local dependency origin")
             src = "pinned Rune workspace" if engine else row["source"]
@@ -109,11 +327,15 @@ def collect_notices(inventories, upstream, project_licenses):
                 raise ValueError(f"{name}: mismatched SPDX between compiler inventories")
             origin=info["origin"]
             if engine:
+                if not origin.startswith("rune:"):
+                    raise ValueError(f"{name}: missing Rune source identity")
                 rev,sub=origin.removeprefix("rune:").split("/",1)
                 if (not re.fullmatch(r"[a-f0-9]{40}",rev) or
                         (upstream/sub).resolve(strict=True)!=location):
                     raise ValueError(f"{name}: dependency differs from the verified Rune crate")
             else:
+                if not origin.startswith(src+"#"):
+                    raise ValueError(f"{name}: invalid registry source identity")
                 checksum=origin.removeprefix(src+"#")
                 if not re.fullmatch("[a-f0-9]{64}",checksum):
                     raise ValueError(f"{name}: missing locked archive checksum")
@@ -187,34 +409,147 @@ def collect_notices(inventories, upstream, project_licenses):
                 raise ValueError(f"{name} {ver}: notice or license differs between target builds")
             components[key][1].append(platform)
 
-    referenced={dest for component,targets in components.values() for dest in component["notices"].values()}
-    leaves={dest:data for dest,data in leaves.items() if dest in referenced}
-    # These texts concern build-selected upstream code/resources, not all of
-    # Rune's repository examples. In particular do not ship MFC sample licences,
-    # Microsoft fonts, inactive KaTeX math, GStreamer/FFmpeg binaries or an SDK licence.
-    names = {name for name,version in components}
-    if not {"rune","rune-svg","rune-highlights","rune-text-fonts","rune-unicode","rune-font","rune-a11y","roxmltree"} <= names:
-        raise ValueError("Expected feature-bearing crates missing from runtime closure")
-    for name in ("Rune-MIT.txt","Rune-SVG-BSD-3-Clause.txt","RuneHighlights-Apache-2.0.txt",
-                 "RuneHighlights-Attribution.txt","Inter-OFL.txt","roxmltree-MIT.txt","roxmltree-APACHE-2.0.txt"):
-        leaves["notices/"+name] = project_licenses[name]
-    # The upstream project explicitly attributes the compiled native cursor
-    # resources; omit unrelated opt-in math data/third-party notices sections.
-    source_rev = {r["origin"].split(":",1)[1].split("/",1)[0] for rows in public.values() for r in rows if r["origin"].startswith("rune:")}
-    if len(source_rev)!=1: raise ValueError("inconsistent Rune copyright revision")
-    text = subprocess.check_output(["git","-C",str(upstream),"show",next(iter(source_rev))+":THIRD_PARTY_NOTICES.md"]).decode("utf-8")
+    referenced = {ref for row, _ in components.values() for ref in row["notices"].values()}
+    leaves = {dest: data for dest, data in leaves.items() if dest in referenced}
+    source_revs = {row["source"].split(":", 1)[1].split("/", 1)[0] for row, _ in components.values()
+                   if row["source"].startswith("rune:")}
+    if len(source_revs) != 1:
+        raise ValueError("inconsistent Rune copyright revision")
+    rev = next(iter(source_revs))
+    original = subprocess.check_output(["git", "-C", str(upstream), "show", rev + ":THIRD_PARTY_NOTICES.md"])
+    text = original.decode("utf-8")
     headings = list(re.finditer(r"(?m)^## [0-9]+\. ([^\n]+)", text))
-    which = [i for i,h in enumerate(headings) if h[1].startswith("Chromium Windows Cursor Bitmaps")]
-    if len(which)!=1:
-        raise ValueError("Missing or ambiguous pinned Rune cursor attribution")
-    i=which[0]
-    excerpt = text[headings[i].start():headings[i+1].start() if i+1<len(headings) else len(text)]
-    leaves["notices/Rune-Cursors.md"]=(excerpt.rstrip().removesuffix("---").rstrip()+"\n").encode()
+    which = [i for i, h in enumerate(headings) if h[1].startswith("Chromium Windows Cursor Bitmaps")]
+    if len(which) != 1:
+        raise ValueError("missing or ambiguous pinned Rune cursor attribution")
+    i = which[0]
+    excerpt = text[headings[i].start():headings[i+1].start() if i+1 < len(headings) else len(text)]
+    leaves["notices/Rune-Cursors.md"] = (excerpt.rstrip().removesuffix("---").rstrip() + "\n").encode()
+
+    selected = []
+    for _, (row, platforms) in sorted(components.items()):
+        name = row["name"]
+        supplemental = []
+        for source in NAMED_BY_COMPONENT.get(name, ()):
+            # Preserve the upstream npm NOTICE's relative link to its LICENSE.md.
+            dest = supplemental_path(source)
+            leaves[dest] = reviewed_source(project_licenses, source)
+            supplemental.append(dest)
+        if name == "rune-highlights":
+            dest = "notices/Highlights/LICENSE.md"
+            leaves[dest] = leaves["notices/RuneHighlights-Apache-2.0.txt"]
+            supplemental.append(dest)
+        if name == "rune":
+            supplemental.append("notices/Rune-Cursors.md")
+        if name == "rune-win32" and not any(p.endswith("/rune-win32/LICENSE-MIT") for p in row["notices"]):
+            raise ValueError("missing Microsoft notice for Win32 FFI adaptations")
+        if name == "roxmltree":
+            for key, named_file in (("LICENSE-APACHE", "roxmltree-APACHE-2.0.txt"), ("LICENSE-MIT", "roxmltree-MIT.txt")):
+                if leaves.get(row["notices"].get(key)) != leaves["notices/" + named_file]:
+                    raise ValueError(f"{name}: project copy differs from locked crate notice")
+        selected_license, witness = license_choice(row, leaves)
+        selected.append(dict(row, platforms=platforms, supplemental_notices=supplemental,
+                             selected_license_expression=selected_license, selected_license_evidence=witness))
+
+    platforms = sorted(inventories)
+    for platform in platforms:
+        present = {row["name"] for row in selected if platform in row["platforms"]}
+        missing = required_crates(subject, platform) - present
+        if missing:
+            raise ValueError(f"{subject}/{platform}: missing expected runtime crates: {sorted(missing)}")
     leaves["notices/COMPONENTS.json"] = json_bytes({
-        "scope":"Locked target-specific normal dependency closures of these two native builds, not a byte-level linker map. Entries do not include inactive root dev/build-only packages or separately installed OS components. Project-owned source is not assigned a licence here.",
-        "components":[dict(data,platforms=platforms) for _k,(data,platforms) in sorted(components.items())],
-        "additional_notices":["Embedded Inter sans font","Rune cursor resources","Native Rune SVG and Highlights implementation",
-                              "Unicode 17.0.0 UCD tables (Rune Unicode and font shaping)",
-                              "Adapted accessibility code (AccessKit, Chromium and kurbo)"],
+        "format": 2, "subject": subject, "targets": {p: NATIVE_TARGETS[p] for p in platforms},
+        "scope": "Normal Cargo libraries observed for this native subject and target; not a byte-level linker map. "
+                 "Excludes build/dev/proc-macro-only and externally installed system components. "
+                 "Project-owned portions and other files are not relicensed by this inventory; see NOTICE.",
+        "components": selected,
+        "additional_notices": sorted({p for row in selected for p in row["supplemental_notices"]}),
     })
+    validate_notice_bundle(leaves, subject=subject, require_project=False)
     return leaves
+
+def validate_notice_bundle(payload, *, subject=None, require_project=True, require_pascal=False):
+    """Verify legal leaves from decompressed bytes, even if an outer manifest was regenerated."""
+    def need(ok, message):
+        if not ok:
+            raise ValueError(message)
+    def read_json(path):
+        data = payload.get(path)
+        need(isinstance(data, bytes), "missing notice inventory: " + path)
+        def unique(rows):
+            result = {}
+            for key, value in rows:
+                need(key not in result, "duplicate key in " + path)
+                result[key] = value
+            return result
+        return json.loads(data, object_pairs_hook=unique)
+
+    if require_project:
+        for path in PROJECT_LICENSE_FILES:
+            need(isinstance(payload.get(path), bytes) and payload[path], "missing project material: " + path)
+        need(digest(payload["LICENSE"]) == LICENSE_SHA256, "official project license differs")
+        need(b"Required Notice: Copyright (c) 2026 alexeydott (https://github.com/alexeydott)" in
+             payload["NOTICE"].splitlines(), "required project attribution is missing")
+    if require_pascal:
+        c = read_json("notices/PASCAL-DATA.json")
+        name = "Unicode-15-SpecialCasing.txt"
+        path = "notices/" + name
+        need(c.get("version") == "15.0.0" and c.get("license_expression") == "Unicode-DFS-2016"
+             and c.get("derived_file") == "delphi/RuneMfcUpperSpecial.inc"
+             and c.get("license_text") == path and c.get("license_sha256") == NOTICE_DIGESTS[name]
+             and digest(payload.get(path, b"")) == NOTICE_DIGESTS[name], "incorrect Pascal Unicode 15 notice")
+        expected_derived = "3634825d78ab6b58409c7898bc6304ff03101453eb91fac77a361dd8d4d4660d"
+        need(c.get("derived_source_sha256") == expected_derived and c.get("input_sha256") ==
+             "78b29c64b5840d25c11a9f31b665ee551b8a499eca6c70d770fcad7dd710f494", "incorrect Pascal Unicode source provenance")
+        if c["derived_file"] in payload:
+            need(digest(payload[c["derived_file"]]) == expected_derived, "unreviewed shipped Pascal Unicode mappings")
+    index = read_json("notices/COMPONENTS.json")
+    actual_subject = index.get("subject")
+    need(index.get("format") == 2 and actual_subject in NATIVE_SUBJECTS
+         and (subject is None or subject == actual_subject), "unexpected notice subject/format")
+    platforms = index.get("targets", {})
+    need(isinstance(platforms, dict) and platforms and all(NATIVE_TARGETS.get(k) == v for k,v in platforms.items()),
+         "invalid notice targets")
+    identities, references, supplemental = set(), set(), set()
+    observed = {p: set() for p in platforms}
+    for row in index["components"]:
+        name, version = row["name"], row["version"]
+        identity = name, version
+        need(identity not in identities, "duplicate listed component")
+        identities.add(identity)
+        uses = row["platforms"]
+        need(isinstance(uses, list) and uses and len(set(uses)) == len(uses) and set(uses) <= platforms.keys(),
+             "invalid notice component targets")
+        for p in uses:
+            observed[p].add(name)
+        for ref in row["notices"].values():
+            match = re.fullmatch(r"notices/text/([0-9a-f]{64})\.txt", ref)
+            need(match and isinstance(payload.get(ref), bytes) and digest(payload[ref]) == match[1],
+                 "missing or corrupt source notice for " + name)
+            references.add(ref)
+        if name in SOURCE_WITNESSES:
+            label, checksum = SOURCE_WITNESSES[name]
+            need(row["notices"].get(label) == "notices/text/" + checksum + ".txt",
+                 "missing pinned project-specific attribution: " + name)
+        expected = set()
+        for filename in NAMED_BY_COMPONENT.get(name, ()):
+            path = supplemental_path(filename)
+            need(digest(payload.get(path, b"")) == NOTICE_DIGESTS[filename], "missing or corrupt named notice: " + path)
+            expected.add(path)
+        if name == "rune":
+            p = "notices/Rune-Cursors.md"
+            need(digest(payload.get(p,b"")) == CURSOR_SHA256, "missing or corrupt original cursor notice")
+            expected.add(p)
+        if name == "rune-highlights":
+            p = "notices/Highlights/LICENSE.md"
+            need(digest(payload.get(p,b"")) == NOTICE_DIGESTS["RuneHighlights-Apache-2.0.txt"], "missing Highlights license")
+            expected.add(p)
+        need(expected == set(row.get("supplemental_notices", ())), "incomplete supplemental scope: " + name)
+        supplemental.update(expected)
+        expr, witness = license_choice(row, payload)
+        need(row.get("selected_license_expression") == expr and row.get("selected_license_evidence") == witness,
+             "wrong license selection/evidence: " + name)
+    for platform, names in observed.items():
+        need(required_crates(actual_subject, platform) <= names, "incomplete components: " + platform)
+    need(references == {p for p in payload if p.startswith("notices/text/")}, "unindexed dependency notice")
+    need(supplemental == set(index.get("additional_notices", ())), "incomplete additional notice index")

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Public-wire regressions for independently routable ribbon surfaces. The host
 //! only changes its own model; it does not fetch files, pick colors or undo edits.
 use super::*;

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! A bounded, decoded-once image shared across Rune view snapshots. The bridge never opens a source path.
 use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE};
 use rune::{El, Pixels, SurfaceFit};

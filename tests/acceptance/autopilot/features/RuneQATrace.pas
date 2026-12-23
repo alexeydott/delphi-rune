@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneQATrace;
 {$IFNDEF AUTOPILOT}{$MESSAGE FATAL 'Test-only dispatcher observer'}{$ENDIF}
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses System.JSON;
 procedure QAObserved(const Control, Kind, Payload, Route: string);
 function QAEventsAfter(Since: Int64): TJSONObject;

@@ -1,6 +1,9 @@
-﻿unit RuneAnimationBridgeRunner;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+unit RuneAnimationBridgeRunner;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 /// <summary>Run the actual public bridge transport on an N by N scene (20..160). Geometry is scaled into the same client at every density.</summary>
 procedure RunAnimationBridge;
 

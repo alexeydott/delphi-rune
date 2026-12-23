@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneAtlasAppearance;
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 /// <summary>Bind the Field Atlas blueprint's application chrome to host palette roles once,
 /// while retaining the authored colours of swatches, artwork, layout examples and media.</summary>

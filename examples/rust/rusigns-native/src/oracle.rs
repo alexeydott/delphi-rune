@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Render the fixture natively through Rune, never through an image of the supplied browser page.
 use crate::{
     catalog::{Catalog, Entry, COUNT},

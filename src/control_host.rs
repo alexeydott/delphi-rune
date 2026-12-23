@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! FIFO-owned controlled widget model and modal scope. No owner callback runs on this worker.
 use super::*;
 use crate::controls::{Control, Spec};

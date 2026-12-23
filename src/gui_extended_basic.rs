@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Adapters for the pinned Rune Kit feedback, display and selection controls.
 //! The Kit owns focus, keys and painting. Only an explicit user gesture enters
 //! the owner FIFO; displaying or synchronizing state never synthesizes one.

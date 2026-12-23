@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"ci"))
@@ -37,6 +38,35 @@ class CandidateInputs(unittest.TestCase):
     def leaf(self,m):
         return verifier.checked_test_leaf(m,"rune_frame_meter","id#meter",self.helper/"Cargo.toml",
             set(),self.root/"final",self.root/"cache",self.target)
+
+    def test_license_aware_producer_paths_are_pinned_including_sealer(self):
+        names=("ci/distribution_notices.py", "ci/sdk_notices.py", "ci/seal_native_receipt.py")
+        self.assertTrue(set(names) <= set(verifier.NATIVE_INPUT_SPEC))
+        repo=self.root/"producer-pin"; (repo/"ci").mkdir(parents=True)
+        def git(*args):
+            return subprocess.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL).decode().strip()
+        git("init"); git("config","user.name","Native input fixture"); git("config","user.email","fixture@example.invalid")
+        for name in (*names,"ci/verify_private_candidate.py"):
+            (repo/name).write_text("original\n",encoding="utf-8")
+        git("add","ci");git("-c","commit.gpgsign=false","commit","-m","pin")
+        rev=git("rev-parse","HEAD")
+        with patch.object(verifier,"ROOT",repo):
+            verifier.require_pinned_input_paths(rev)
+            for name in names:
+                with self.subTest(dirty=name):
+                    (repo/name).write_text("changed\n",encoding="utf-8")
+                    with self.assertRaisesRegex(RuntimeError,name): verifier.require_pinned_input_paths(rev)
+                    (repo/name).write_text("original\n",encoding="utf-8")
+            # Resume may use a committed verifier repair, never a changed notice producer.
+            (repo/"ci/verify_private_candidate.py").write_text("repair\n",encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError,"ci/verify_private_candidate.py"):
+                verifier.require_pinned_input_paths(rev,allow_changed_verifier=True)
+            git("add","ci");git("-c","commit.gpgsign=false","commit","-m","repair verifier")
+            verifier.require_pinned_input_paths(rev,allow_changed_verifier=True)
+            (repo/names[0]).write_text("changed\n",encoding="utf-8")
+            git("add","ci");git("-c","commit.gpgsign=false","commit","-m","change producer")
+            with self.assertRaisesRegex(RuntimeError,names[0]):
+                verifier.require_pinned_input_paths(rev,allow_changed_verifier=True)
 
     def test_correct_fresh_harness(self):
         self.assertEqual(self.leaf(self.message),self.exe)

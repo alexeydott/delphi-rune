@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! The shipped Linux ABI is x86-64. A Free Pascal caller (or a worker it
 //! spawns) can have unmasked FP exceptions. Even finite SVG viewBox inputs
 //! produce invalid in unused SIMD division lanes in release builds. Rust and

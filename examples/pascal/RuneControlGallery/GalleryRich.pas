@@ -1,8 +1,11 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit GalleryRich;
 
 {$IFDEF FPC}{$mode delphiunicode}{$codepage utf8}{$ENDIF}
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 /// <summary>Return the child nodes for the Editors or Data gallery page, without an enclosing array. An unknown page returns an empty string.</summary>
 function RichPage(const Page: string): string;

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Path selection and ABI resolution are private to RuneBridge.
 type
   TBridgePathKind = (bpkMissing, bpkFile, bpkDirectory);

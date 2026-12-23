@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Responsive geometry for Rune windows from a resolved FMX snapshot.
 //!
 //! The reference coordinates supplied by FMX already include alignment, padding and margins.

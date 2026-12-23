@@ -1,9 +1,12 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit GalleryStandard;
 
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$CODEPAGE UTF8}{$ENDIF}
 {$B-}
 
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 /// <summary>Return the real Rune scene children for one of the inputs, navigation or widgets pages, without enclosing array brackets. Unknown pages return an empty string.</summary>
 function StandardPage(const Page: string): string;

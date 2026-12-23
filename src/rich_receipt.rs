@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Delphi/FPC cap includes the snapshot document and trailing NUL. Validate the
 //! candidate before publishing, not only the latest (possibly small) delta.
 use crate::{controls::Spec, Code, MAX_INPUT_BYTES, OUT_OF_RANGE};

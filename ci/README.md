@@ -1,6 +1,6 @@
 # Hosted bridge CI and releases
 
-GitHub Actions runs on `main` pushes, pull requests to `main`, and manual dispatch, independently on Windows Server 2022 x86_64 (MSVC) and Ubuntu 24.04 x86_64 (glibc). Each run validates the three pinned Rune patches, checks the registry lock after substituting the patched source, runs the Rust bridge library and private frame-meter tests, builds the release shared library, checks the exact native export table via a loading/headless-render smoke, and publishes 14-day build artifacts. Win64 additionally validates the PE imports (static MSVC runtime) and version resource. Linux additionally builds and runs the actual Free Pascal notebook demo and extended ABI consumer tests and the Ribbon demo selftest. Both platforms check the Ribbon XML import, patch, read and headless render through the actual native ABI. Licensed Delphi/RAD Studio GUI builds are not run on GitHub-hosted runners; the local Windows project build remains the Delphi integration entry point.
+GitHub Actions runs on `main` pushes, pull requests to `main`, and manual dispatch, independently on Windows Server 2022 x86_64 (MSVC) and Ubuntu 24.04 x86_64 (glibc). Each run validates the three pinned Rune patches, checks the registry lock after substituting the patched source, runs the Rust bridge library and private frame-meter tests, builds the release shared library, checks the exact native export table via a loading/headless-render smoke, and publishes 14-day complete licensed platform archives and integrity manifests. Win64 additionally validates the PE imports (static MSVC runtime) and version resource. Linux additionally builds and runs the actual Free Pascal notebook demo and extended ABI consumer tests and the Ribbon demo selftest. Both platforms check the Ribbon XML import, patch, read and headless render through the actual native ABI. Licensed Delphi/RAD Studio GUI builds are not run on GitHub-hosted runners; the local Windows project build remains the Delphi integration entry point.
 
 ## What Linux CI actually exercises
 
@@ -14,9 +14,21 @@ On Ubuntu 24.04 the optional LCL build needs `lcl-units lcl-gtk2 fp-units-gtk2 f
 
 ## Release and local builds
 
-To publish a release, first set the intended three-part package version in `Cargo.toml` and `Cargo.lock` using `set-bridge-version.ps1`, commit that change, then push the matching tag `vX.Y.Z`. The tag workflow verifies the match and publishes only after both matrix jobs pass. It never publishes an ordinary branch build. Compiler-generated Delphi XML help is a local verification artifact: it is neither an input nor an output of this workflow or the private SDK packager. Authored Ribbon XML is application data, not generated help. Release assets include `rune_bridge.dll`, `librune_bridge.so`, licensed ZIP/tar.gz bundles, source/build metadata and platform-specific SHA-256 manifests. Linux artifacts target the Ubuntu 24.04 glibc baseline; no older-distribution or musl compatibility is claimed.
+To publish a release, first set the intended three-part package version in `Cargo.toml` and `Cargo.lock` using `set-bridge-version.ps1`, commit that change, then push the matching tag `vX.Y.Z`. The tag workflow verifies the match and publishes only after both matrix jobs pass. It never publishes an ordinary branch build. Compiler-generated Delphi XML help is a local verification artifact: it is neither an input nor an output of this workflow or the private SDK packager. Authored Ribbon XML is application data, not generated help. Release assets are complete licensed Win64 ZIP and Linux x64 tar.gz bundles with the platform library, source/build metadata, project license documents, and component notices inside; platform-specific SHA-256 manifests cover the downloadable archives. Raw DLL/SO leaves are internal build/test inputs, not standalone downloadable release assets. Linux artifacts target the Ubuntu 24.04 glibc baseline; no older-distribution or musl compatibility is claimed.
 
 For a local bridge-only build, install the exact Rust toolchain from `Cargo.toml` and run `python ci/build_bridge_release.py` (Python 3.11+). Win64 needs PowerShell 7 and MSVC/Windows SDK; Linux needs the packages listed in the workflow. The output directory must not already exist. For a cached local upstream repository, use `--rune-repo <path>`. `--prepare-only` checks all three patch hashes, complete application and the staged Cargo registry lock without compiling. The original source tree and lock remain unchanged.
+
+The source-checkout verifier also reads the complete platform archive and checks its member inventory, hashes, native metadata and required licensing material. Run from the repository root after compilation, using the produced version and output directory:
+
+```powershell
+python -B ci/distribution_notices.py verify-platform target/ci-release/out/rune-bridge-v0.4.8-win64.zip
+```
+
+```sh
+python3 -B ci/distribution_notices.py verify-platform target/ci-release/out/rune-bridge-v0.4.8-linux-x64.tar.gz
+```
+
+Keep the original archives and the corresponding `SHA256SUMS-<platform>.txt` sidecars. Do not copy just the DLL/SO out as a download; the archive carries the complete per-platform notice inventory. For a retail demo directory, use `python -B ci/distribution_notices.py verify-retail --out build/win64` (or `build/linux-x64`) after staging and check the package's main integrity manifest as well. These commands do not publish anything.
 
 The shipping DLL/SO must define exactly the complete application and diagnostic export sets in `sdk/rune_bridge_contract.json`. The current digest is computed independently of the generated constants. Its fixed-capacity bootstrap is checked before any host creation. Both build paths remap local source and cache roots in the compilation itself and reject private paths in the finished bytes.
 

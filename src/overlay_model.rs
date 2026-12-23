@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Bounded declarative FMX popup descriptors and host-owned transient identities.
 use crate::{Code, UiNode, INVALID_SCHEMA, STALE, UNKNOWN_CONTROL};
 use serde::Deserialize;

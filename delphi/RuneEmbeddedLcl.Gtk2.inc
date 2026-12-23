@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { Private GTK2 event and widget lifetime implementation. Included by RuneEmbeddedLcl. }
 
 type

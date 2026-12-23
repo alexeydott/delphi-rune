@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Window-local Rune Kit state for civil temporal fields and transient panels.
 //! The SDK's FIFO-backed control specification is the sole committed value.
 use super::{

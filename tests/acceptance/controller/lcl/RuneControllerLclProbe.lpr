@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RuneControllerLclProbe;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
 uses cthreads, cwstring, Interfaces, Forms, Controls, Classes, SysUtils, StdCtrls, ExtCtrls, LCLType,

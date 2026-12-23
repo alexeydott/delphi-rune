@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! An authored toolbar of fixed command occurrences. Unlike the QAT there is no
 //! user-editable membership or second copy of the target's state.
 use super::*;

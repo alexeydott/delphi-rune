@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 function ActiveImage:string;
 {$IFDEF MSWINDOWS}
 var H:HMODULE;N:Cardinal;

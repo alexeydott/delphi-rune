@@ -1,4 +1,5 @@
 [package]
+license = "PolyForm-Noncommercial-1.0.0"
 name = "rune_bridge"
 version = "0.4.8"
 edition = "2021"
@@ -45,3 +46,6 @@ name = "RuneRenderStress"
 path = "examples/rust/render-stress/main.rs"
 required-features = ["live-render-switch"]
 
+[package.metadata.delphi-rune]
+license-scope = "Only project-owned Rust and Pascal code; excludes imported code, C API files and C code, other-language scripts, documentation, configuration, and resources."
+commercial-alternative = "Available only by a separate agreement with the rights holder; see COMMERCIAL-LICENSE.md in the repository root."

@@ -1,5 +1,8 @@
-﻿unit RuneGridEditFixture;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+unit RuneGridEditFixture;
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 /// <summary>Exercise stock-grid serialization and acknowledged edits against a real DLL, including rollback on a stale bridge value.</summary>
 procedure TestRuneGridEdit;
 implementation

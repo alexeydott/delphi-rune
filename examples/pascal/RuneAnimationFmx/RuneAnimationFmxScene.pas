@@ -1,5 +1,8 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneAnimationFmxScene;
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses System.SysUtils,System.Classes,System.Types,System.Generics.Collections,
   FMX.Types,FMX.Controls,FMX.Forms,FMX.Objects,FMX.Graphics,FMX.Ani,FMX.StdCtrls,FMX.Layouts,
   Winapi.Windows,RuneAnimationFmxTrace;

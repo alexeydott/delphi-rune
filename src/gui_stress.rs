@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Opt-in instrumentation exclusively for the separate render stress executable.
 use std::{
     cell::RefCell,

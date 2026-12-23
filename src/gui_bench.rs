@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Windows-only, explicitly enabled observer of the ordinary GUI bridge.
 //! Workload, timers, event routing and rendering remain outside this observer.
 use super::{bench_backend::BackendTracker, view, WindowState};

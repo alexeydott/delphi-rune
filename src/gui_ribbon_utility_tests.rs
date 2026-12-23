@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::tests::{click, frames, key, rect, test_app};
 use super::*;
 use crate::{host::RuneHost, ribbon::ChromeAction};

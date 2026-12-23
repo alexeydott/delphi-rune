@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Non-command and numeric Ribbon faces. The model is authoritative; only an
 //! in-flight pointer sample belongs to the window. A retained input capture must
 //! never commit into a document that the Delphi owner has replaced or patched.

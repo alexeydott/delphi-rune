@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Content-only batch mutation of rectangle fills in the current desktop SDK.
 use super::{
     call, host_ref, string, Code, RuneHost, UiNode, BAD_ARGUMENT, INVALID_SCHEMA, OUT_OF_RANGE,

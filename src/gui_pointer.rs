@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Generic opt-in in-window input adapters. No application rules or Win32 coordinates.
 use super::{ViewStamp, WindowState};
 use crate::host::{GuiClient, PointerEventKind as Event};

@@ -27,10 +27,21 @@ def project_crate_origin(package, manifest, stage):
     return None
 
 
-def collect(metadata, selected, stage, upstream, engine, target, out):
+def collect(metadata, selected, stage, upstream, engine, target, out, *, subject="rune_bridge", project_root=None):
+    stage, upstream=Path(stage).resolve(strict=True), Path(upstream).resolve(strict=True)
+    project_root=Path(project_root or stage).resolve(strict=True)
+    allowed={"rune_bridge","rune-compare-native","rune-animation-native","rusigns-native"}
+    if subject not in allowed:
+        raise RuntimeError("Unknown native distribution subject")
+    if subject!="rune_bridge" and stage!=project_root/"examples/rust"/subject:
+        raise RuntimeError("Unexpected standalone source root")
     edges = {p["id"]: p["deps"] for p in metadata["resolve"]["nodes"]}
     packages = {p["id"]: p for p in metadata["packages"]}
     root = metadata["resolve"]["root"]
+    if packages[root]["name"]!=subject or Path(packages[root]["manifest_path"]).resolve(strict=True)!=stage/"Cargo.toml":
+        raise RuntimeError("Compiler metadata is for the wrong subject")
+    if packages[root].get("source") is not None:
+        raise RuntimeError("The subject is not owned project source")
     # The input is cargo metadata --filter-platform with release features. Only
     # walk ordinary library edges: tests, build scripts and host proc-macro-only
     # subtrees are not runtime libraries. Cross-check actual Cargo artifacts too.
@@ -40,19 +51,20 @@ def collect(metadata, selected, stage, upstream, engine, target, out):
         if ident in visited:
             continue
         p = packages[ident]
-        if all("proc-macro" in t["kind"] or any(k in {"bin","test","example","bench","custom-build"}
+        if ident!=root and all("proc-macro" in t["kind"] or any(k in {"bin","test","example","bench","custom-build"}
                                                  for k in t["kind"]) for t in p["targets"]):
             continue
         visited.add(ident)
         pending.extend(e["pkg"] for e in edges[ident] if any(d["kind"] is None for d in e["dep_kinds"]))
     compiler = {e["package_id"] for e in selected if e["reason"] == "compiler-artifact" and
-                e["profile"]["test"] is False and set(e["target"]["kind"]) & {"lib","rlib","cdylib","dylib","staticlib"}}
+                e["profile"]["test"] is False and (set(e["target"]["kind"]) & {"lib","rlib","cdylib","dylib","staticlib"}
+                or (e["package_id"]==root and "bin" in e["target"]["kind"]))}
     absent = visited - compiler
     if absent:
         # Metadata is a superset for some target-conditioned paths. These
         # records were not part of this link and are not represented as such.
         visited &= compiler
-    if root not in visited or not any(packages[k]["name"] == "rune-media-av" for k in visited):
+    if root not in visited or (subject=="rune_bridge" and not any(packages[k]["name"] == "rune-media-av" for k in visited)):
         raise RuntimeError("The compiler record does not contain its root and selected media provider")
     with (stage/"Cargo.lock").open("rb") as f:
         lock = tomllib.load(f)
@@ -64,8 +76,8 @@ def collect(metadata, selected, stage, upstream, engine, target, out):
                    source=p["source"], license_file=p.get("license_file"))
         local.append(dict(row, manifest_path=str(manifest)))
         if ident == root:
-            origin = "bridge"
-        elif project_origin := project_crate_origin(p, manifest, stage):
+            origin = "bridge" if subject=="rune_bridge" else "bridge:examples/rust/"+subject
+        elif project_origin := project_crate_origin(p, manifest, project_root):
             origin = project_origin
         elif manifest.is_relative_to(upstream):
             origin = f"rune:{engine}/"+manifest.parent.relative_to(upstream).as_posix()

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Shared Rune drawn-frame and backend observer for the bridge and native comparison.
 //!
 //! The passive mode only updates a window title. Interactive comparison mode may

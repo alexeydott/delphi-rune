@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Optional native window entry point for the standalone Delphi stress demo.
 use crate::{
     call, run_stress_window, string, Code, RuneHost, StressGrid, StressOptions, BAD_ARGUMENT,

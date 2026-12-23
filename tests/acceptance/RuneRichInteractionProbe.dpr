@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RuneRichInteractionProbe;
 {$mode delphiunicode}{$codepage utf8}
 { Real Linux FPC window and callback; no event injection, decoder, network or file-opening actions. }

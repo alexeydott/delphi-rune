@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::*;
 use std::{mem::size_of,ptr,sync::atomic::AtomicU32};
 fn record()->RuneEmbedInputV1{RuneEmbedInputV1{size:size_of::<RuneEmbedInputV1>() as u32,kind:1,modifiers:0,code:0,x:0.,y:0.,dx:0.,dy:0.,text:ptr::null(),text_len:0,reserved:0}}

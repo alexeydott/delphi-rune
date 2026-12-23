@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Actual Kit portals. The canonical open value and children belong to the SDK;
 //! drag/detent, pointer crossing and pending hover delays belong to this window.
 use super::{active, geometry, Target, WindowState};

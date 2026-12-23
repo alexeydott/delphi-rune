@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Fixed, right-aligned command occurrences in the Ribbon or in the File modal.
 //! Overflow is a native Kit menu, not a second registry of mutable commands.
 use super::*;

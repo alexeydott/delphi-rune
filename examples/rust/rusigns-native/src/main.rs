@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod appearance;
 mod catalog;

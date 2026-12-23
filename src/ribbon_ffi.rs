@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Versioned Ribbon XML control API. The GUI receives immutable snapshots from
 //! the host FIFO. Only a genuine accepted user action dispatches a callback.
 use crate::{call, host_ref, string, Code, RuneHost, BAD_ARGUMENT, BUFFER_SHORT, HOST_ERROR, OUT_OF_RANGE};

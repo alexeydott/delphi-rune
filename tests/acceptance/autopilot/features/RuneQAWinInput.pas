@@ -1,6 +1,9 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneQAWinInput;
 {$IFNDEF AUTOPILOT}{$MESSAGE FATAL 'Test-only private-window input'}{$ENDIF}
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses System.JSON, Winapi.Windows;
 function QAWinInput(H: HWND; const Args: TJSONObject): TJSONObject;
 procedure QAReleaseResources;

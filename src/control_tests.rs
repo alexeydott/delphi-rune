@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Exercise the public C entry points plus the real FIFO called by native Kit handlers.
 use crate::controls::{Gesture, OpenReason};
 use crate::*;

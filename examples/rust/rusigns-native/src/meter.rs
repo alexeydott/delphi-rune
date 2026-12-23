@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Display-only meter for successful encoded frames, not physical scanout or timer frequency.
 use rune::{App, FrameOutcome, RenderTier, Tx};
 use std::{

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Render an FMX layout snapshot through Rune's real layout/text/CPU paint stack.
 //! No window, GPU or installed FMX style is required.
 #[path = "input_preview.rs"]

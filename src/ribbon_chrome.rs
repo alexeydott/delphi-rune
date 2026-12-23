@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Structural Ribbon surfaces: ordered QAT references, owner-controlled File pages,
 //! and context ancestors for ordinary tabs. All command routes are inert data.
 use super::compound::{rgb, Gesture};

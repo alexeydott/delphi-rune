@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Adapt Rune Kit's retained graph, including its own world-space geometry,
 //! keyboard interaction and wire validator. Only completed gestures cross the FIFO.
 use super::{Origin, WindowState};

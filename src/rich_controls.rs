@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Controlled data for optional Rune Kit surfaces. No document text, link or media source is executed.
 use crate::controls::{bounded, checked, id, label, text, Control, Spec};
 use crate::{Code, UiNode, INVALID_SCHEMA, OUT_OF_RANGE, STALE};

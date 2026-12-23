@@ -9,14 +9,17 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import subprocess
+import sys
 
 import build_bridge_release as release
+from build_fpc_native import verify_tree
 from cargo_win64_artifacts import FEATURES
 from package_private_sdk import read_native
 import verify_native_contract as abi
 
 
-def stage(library: Path, cache: Path) -> None:
+def stage(library: Path, cache: Path, notice_out: Path | None = None) -> None:
     if not library.is_absolute() or library.is_symlink():
         raise ValueError("--prebuilt-bridge requires the absolute regular ELF from a local candidate")
     library = library.resolve(strict=True)
@@ -54,6 +57,28 @@ def stage(library: Path, cache: Path) -> None:
     if digest != proof["native_source_manifest_sha256"]:
         raise ValueError("native source inputs changed since candidate acceptance")
 
+    # The receipt binds the active upstream source location. Replay the exact
+    # patch set against that checkout before resolving candidate component texts.
+    if notice_out is None:
+        raise ValueError("A candidate retail build requires a new --notice-out directory")
+    media = Path(report["engine"]["source_path"]).resolve(strict=True)
+    suffix = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
+    upstream = media.parents[len(suffix.parts) - 1]
+    if media != upstream / suffix or release.digest(media) != release.MEDIA_SOURCE_SHA256:
+        raise ValueError("The candidate media source does not identify the pinned patched Rune tree")
+    with tempfile.TemporaryDirectory(prefix="native-notice-check-", dir=cache) as temporary:
+        verify_tree(upstream, Path(temporary))
+    toolchain = proof["toolchain"]
+    command = [sys.executable, "-B", str(release.ROOT / "ci/distribution_notices.py"),
+               "candidate", "--receipt", str(receipt), "--toolchain", toolchain,
+               "--upstream", str(upstream), "--out", str(notice_out.resolve())]
+    explicit_notice = os.environ.get("RUNE_RUST_STD_NOTICE")
+    cached_notice = (cache / "rustup-home" / "toolchains" / toolchain /
+                     "share/doc/rust/COPYRIGHT-library.html")
+    if explicit_notice or cached_notice.is_file():
+        command += ["--rust-std-notice", explicit_notice or str(cached_notice)]
+    subprocess.run(command, check=True)
+
     # Check the exact bytes that will be used by all subsequent Pascal runs.
     dest = cache / "fpc-stage" / library.name
     with tempfile.NamedTemporaryFile(prefix=".verified-", suffix=".so", dir=dest.parent, delete=False) as out:
@@ -75,8 +100,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("library", type=Path)
     ap.add_argument("cache", type=Path)
+    ap.add_argument("--notice-out", required=True, type=Path,
+                    help="New internal notice bundle directory for this exact ELF")
     args = ap.parse_args()
     try:
-        stage(args.library, args.cache)
-    except (OSError, ValueError, KeyError, RuntimeError) as error:
+        stage(args.library, args.cache, args.notice_out)
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         ap.exit(1, f"Could not use candidate library: {error}\n")

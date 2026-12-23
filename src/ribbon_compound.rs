@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Host-owned compound controls. The view owns focus/hover lifetimes, never a copy of the owner's history.
 use super::*;
 

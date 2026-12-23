@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Per-host appearance and semantic colors shared by native windows and PNG exports.
 //! No process-wide scheme, OS preference, widget data or view epoch is mutated.
 use std::sync::atomic::{AtomicU8, Ordering};

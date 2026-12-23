@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Read the packaged inputs once and bind the sign catalog to the verified font snapshot.
 use serde::Deserialize;
 use std::{

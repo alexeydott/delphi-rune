@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! FMX rectangle projection. The authored tree is the reference, not a mutable
 //! layout state: running the window through multiple sizes cannot accumulate error.
 //! The docking order and placement rules follow RAD Studio 23's AlignObjects.

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 //! Independent, native Rune renderer benchmark. All interaction is routed by Rune itself.

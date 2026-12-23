@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Public owner API against real host FIFO and internal, revision-checked GUI input.
 use super::*;
 use crate::ribbon::{ChromeAction as A, CompoundChoice as C, CompoundPhase as P, RibbonEdit};

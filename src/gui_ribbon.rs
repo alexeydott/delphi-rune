@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! A Ribbon is a leaf of the authored tree. The host owns the immutable, versioned
 //! document. Only transient keyboard/menu state lives on the window thread.
 use super::{geometry::Placed, view::node_key, ViewStamp, WindowState};

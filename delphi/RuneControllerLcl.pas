@@ -1,7 +1,10 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneControllerLcl;
 
 {$mode objfpc}{$H+}
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 {$if not (defined(LINUX) and defined(CPU64) and defined(LCLgtk2))}
   {$fatal RuneControllerLcl requires 64-bit Linux Lazarus GTK2/X11}

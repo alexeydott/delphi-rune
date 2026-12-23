@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Owned, versioned subset of Office customUI. All source strings are copied at import.
 //! No XML node, foreign closure, UI element or Delphi object survives the parse.
 //! Owner patches and user actions run through the same authoritative host queue.

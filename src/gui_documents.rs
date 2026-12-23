@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Retained document and chart adapters. The owner snapshot is the committed state;
 //! display hints and an unsubmitted native editor live only in this window.
 use super::{advanced, geometry::Placed, view::node_key, WindowState};

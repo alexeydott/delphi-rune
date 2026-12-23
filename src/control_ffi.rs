@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Explicit versioned, host-owned API for standalone Rune Kit controls.
 use crate::{
     call, host_ref, string, Code, RuneHost, BAD_ARGUMENT, BUFFER_SHORT, HOST_ERROR, INVALID_SCHEMA,

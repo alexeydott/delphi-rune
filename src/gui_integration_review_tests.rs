@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Cross-feature regressions exercised through the real Rune event graph, without a desktop.
 use super::*;
 use crate::{host::WINDOW_TEST_LOCK, RuneHost};

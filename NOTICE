@@ -1,0 +1,28 @@
+delphi-rune
+
+Required Notice: Copyright (c) 2026 alexeydott (https://github.com/alexeydott)
+
+The English PolyForm Noncommercial License 1.0.0 in LICENSE applies only to
+the project's own Rust and Pascal code, in source or compiled form. This
+includes the project's own bridge implementation, wrappers, examples and tests,
+and its own code as compiled into rune_bridge.dll or librune_bridge.so. It does
+not license either library or the SDK as a single work under one set of terms.
+An individual commercial agreement for the same project-owned portions may
+instead be requested from alexeydott; see COMMERCIAL-LICENSE.md.
+
+Both arrangements exclude third-party portions of copied, adapted or mixed
+files, C/C++ code and the C API headers, scripts in other languages,
+documentation, configuration (including Ribbon layouts), fonts, other resources
+and data. A separately identified original Rust or Pascal contribution does
+not change the terms of the material around it. Compiling data into a library
+does not turn it into project-owned code. Retain third-party terms and
+attributions. No license to excluded material
+is granted by this notice. RuSignsFont and its accompanying materials are
+separate demonstration resources.
+
+When distributing covered code under PolyForm, pass on its terms or their
+official URL and every plain-text line the licensor supplied beginning with
+"Required Notice:". This project's distribution bundles carry the full text.
+When passing on a native library, retain the accompanying licenses and
+applicable notices for its other components. See THIRD_PARTY_NOTICES.md
+and the inventory for that particular bundle.

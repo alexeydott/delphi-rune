@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::{
     checked, json, label, take, text, Arc, Code, Deserialize, Input, Map, Serialize, Value, STALE,
 };

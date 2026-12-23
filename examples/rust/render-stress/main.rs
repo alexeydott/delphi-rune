@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Separate native executable; it exercises the same bridge ABI and FMX layout model.
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 use rune_bridge::*;

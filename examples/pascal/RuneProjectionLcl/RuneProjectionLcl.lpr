@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 program RuneProjectionLcl;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
 uses cthreads, cwstring, Interfaces, Forms, Classes, SysUtils, Math, StdCtrls, ExtCtrls, Controls,

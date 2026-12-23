@@ -205,6 +205,37 @@ def verified_resume_leaves(frozen,out,stage,roots):
     return leaves,privacy
 
 
+# build_bridge_release imports the shared notice code; the seal imports the same
+# verifier and build graph. Pin these producer modules alongside the compiler
+# inputs. Legal texts are separately verified against the package source by
+# distribution_notices.repo_reader (they are not linked native inputs).
+LICENSE_AWARE_PRODUCER_SCRIPTS = (
+    "ci/distribution_notices.py", "ci/sdk_notices.py", "ci/seal_native_receipt.py",
+)
+NATIVE_INPUT_SPEC = ("Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", "src",
+                  "sdk/rune_bridge_contract.json", "tools/generate_sdk_contract.py",
+                  "include/rune_bridge_contract.h", "include/rune_bridge_exports.inc",
+                  "delphi/RuneSdkContract.inc", "examples/pascal/RuneGuiDemo/assets/alpine.png",
+                  "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4", "examples/rust/render-stress/main.rs",
+                  "crates/rune-frame-meter/Cargo.toml", "crates/rune-frame-meter/src", "benchmarks/rune-compare/*.patch",
+                  "ci/verify_native_contract.py", "ci/verify_private_candidate.py",
+                  "ci/native_inventory.py", "ci/native_release_paths.py", "ci/build_bridge_release.py",
+                  *LICENSE_AWARE_PRODUCER_SCRIPTS,
+                  "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_bridge_win64.ps1",
+                  "build-win64-common.ps1", "tests/acceptance/check_exports_win64.ps1",
+                  "tests/acceptance/check_runtime_win64.ps1")
+
+
+def require_pinned_input_paths(pin, input_spec=NATIVE_INPUT_SPEC, *, allow_changed_verifier=False):
+    status=checked([*repo_git(),"status","--porcelain","--untracked-files=all","--",*input_spec],cwd=ROOT)
+    # A test-verifier repair may resume an older native pin. All other inputs
+    # remain exactly pinned, and even that repair must be committed and clean.
+    pinned=[n for n in input_spec if not allow_changed_verifier or n!="ci/verify_private_candidate.py"]
+    changed=checked([*repo_git(),"diff","--name-only",pin,"--",*pinned],cwd=ROOT)
+    require(not changed,"Native input differs from the requested commit:\n"+changed)
+    require(not status,"Native sources or their verification tools differ from the pin:\n"+status)
+
+
 def build(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_only=False):
     require((resume is None)==(frozen_sha is None) and (not verify_only or resume is not None),
             "Use --resume-frozen and its independently recorded --frozen-sha256 together")
@@ -214,28 +245,7 @@ def build(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_o
             subprocess.run([*repo_git(),"merge-base","--is-ancestor",pin,"HEAD"]).returncode==0,
             "The required source pin is not a commit in this checkout")
     require(inventory.sha(oracle)==FMX,"Unknown FMX reference fixture")
-    # Verify the whole native input closure and the code that verifies it. A
-    # documentation or external-client test outside this list cannot change
-    # the isolated compiler source, and need not stall independent verification.
-    input_spec = ["Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", "src",
-                  "sdk/rune_bridge_contract.json", "tools/generate_sdk_contract.py",
-                  "include/rune_bridge_contract.h", "include/rune_bridge_exports.inc",
-                  "delphi/RuneSdkContract.inc", "examples/pascal/RuneGuiDemo/assets/alpine.png",
-                  "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4", "examples/rust/render-stress/main.rs",
-                  "crates/rune-frame-meter/Cargo.toml", "crates/rune-frame-meter/src", "benchmarks/rune-compare/*.patch",
-                  "ci/verify_native_contract.py", "ci/verify_private_candidate.py",
-                  "ci/native_inventory.py", "ci/native_release_paths.py", "ci/build_bridge_release.py",
-                  "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_bridge_win64.ps1",
-                  "build-win64-common.ps1", "tests/acceptance/check_exports_win64.ps1",
-                  "tests/acceptance/check_runtime_win64.ps1"]
-    status=checked([*repo_git(),"status","--porcelain","--untracked-files=all","--",*input_spec],cwd=ROOT)
-    # A test-verifier repair may resume an older native pin. All compiler
-    # inputs and all other verification tools remain exactly pinned, and even
-    # this script must be committed and free of working-tree changes.
-    pinned=[n for n in input_spec if resume is None or n!="ci/verify_private_candidate.py"]
-    changed=checked([*repo_git(),"diff","--name-only",pin,"--",*pinned],cwd=ROOT)
-    require(not changed,"Native input differs from the requested commit:\n"+changed)
-    require(not status,"Native sources or their verification tools differ from the pin:\n"+status)
+    require_pinned_input_paths(pin, allow_changed_verifier=resume is not None)
     subprocess.run([sys.executable,"-B",str(ROOT/"tools/generate_sdk_contract.py"),"--check"],check=True,cwd=ROOT)
     parent=ROOT/"target";parent.mkdir(exist_ok=True)
     family="sdk-final-"+("windows-" if os.name=="nt" else "linux-")

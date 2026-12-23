@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::super::{poll, view, WindowState};
 use super::*;
 use crate::{host::WINDOW_TEST_LOCK, RuneHost};

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 //! Native Rune animation workload. Delphi, JSON, the C bridge and Atlas are not involved.
 mod observer;

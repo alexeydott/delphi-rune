@@ -1,4 +1,6 @@
-﻿program RuneMfcAssetBridgeProbe;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+program RuneMfcAssetBridgeProbe;
 // Independent public-API/pixel regression. Run via verify_mfc_asset_bridge.py.
 // All input is synthetic and owned by this test; no resource search or display.
 {$IFDEF FPC}{$mode delphiunicode}{$codepage utf8}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}

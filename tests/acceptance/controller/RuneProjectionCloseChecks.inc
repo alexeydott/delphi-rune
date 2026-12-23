@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { One Pascal consumer is used by OS window tests and the local ABI scheduling fixture.
   The fixture also tests permanently vetoed states without leaking a live window. }
 type

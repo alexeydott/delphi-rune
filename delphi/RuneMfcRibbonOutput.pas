@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneMfcRibbonOutput;
 
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$ENDIF}
@@ -6,6 +8,7 @@ unit RuneMfcRibbonOutput;
 // Internal output structures shared by the Pascal MFC converter. The XML writer
 // only emits known RibbonX kinds/attributes. It is not an XML parser.
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 uses
 {$IFDEF FPC} SysUtils, Classes, Generics.Collections, RuneErrors;

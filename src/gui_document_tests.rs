@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Exercise the actual Kit surfaces and input routing through the normal host FIFO.
 use super::super::basic_tests::{at, form, frames, key, model, node, patch, points, with, Rt};
 use super::*;

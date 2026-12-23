@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { Functional controller writes: compare genuine CPU-rendered PNGs of the same tree.
   Each step varies exactly one control. The ordinary event sink stays connected. }
 procedure ExerciseOwnerValueWrites;

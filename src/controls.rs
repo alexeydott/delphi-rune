@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Standalone retained Kit controls. The authored tree owns geometry, children and IDs.
 use crate::{Code, UiNode, INVALID_SCHEMA, OUT_OF_RANGE, STALE};
 use serde::{Deserialize, Deserializer, Serialize};

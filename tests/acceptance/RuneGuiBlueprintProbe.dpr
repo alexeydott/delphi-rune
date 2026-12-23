@@ -1,4 +1,6 @@
-﻿program RuneGuiBlueprintProbe;
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+program RuneGuiBlueprintProbe;
 
 {$APPTYPE CONSOLE}
 

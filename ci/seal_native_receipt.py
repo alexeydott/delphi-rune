@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 
 from native_inventory import sha
-from verify_private_candidate import repo_git
+from verify_private_candidate import repo_git, require_pinned_input_paths, LICENSE_AWARE_PRODUCER_SCRIPTS
 
 
 def require(condition, reason):
@@ -26,6 +26,18 @@ def seal(candidate, upstream):
     rec = json.loads(candidate.read_bytes())
     native_pin = rec["source"]
     repo = repo_git()
+    # Licensed candidates pin the producer modules that the sealer imports.
+    # Receipts from before the distribution-notice producer was introduced
+    # keep their historical sealing contract. A committed verifier-only resume
+    # repair remains allowed, just as on the original native build path.
+    licensed = subprocess.run([*repo, "cat-file", "-e", native_pin + ":ci/distribution_notices.py"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if licensed:
+        require_pinned_input_paths(native_pin, (
+            *LICENSE_AWARE_PRODUCER_SCRIPTS, "ci/verify_private_candidate.py",
+            "ci/build_bridge_release.py", "ci/native_inventory.py", "ci/native_release_paths.py",
+            "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_native_contract.py",
+        ), allow_changed_verifier=True)
     # Read the expected build manifest and patch bytes from that COMMIT rather
     # than a later packaging checkout or a declared version in the artifact.
     program = subprocess.check_output([*repo, "show", native_pin + ":ci/build_bridge_release.py"])

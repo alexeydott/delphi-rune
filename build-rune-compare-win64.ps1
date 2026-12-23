@@ -72,10 +72,9 @@ try {
         if(-not $FontPath){$FontPath=Join-Path $runePath 'crates\rune\assets\Inter-Regular.ttf'}
         & rustup run $toolchain cargo @cargoConfig test --locked --target $target --manifest-path $native
         Check 'Pure native Rune tests'
-        & rustup run $toolchain cargo @cargoConfig build --locked --release --target $target --manifest-path $native
-        Check 'Pure native Rune release'
-        $cargoBin=Join-Path $env:CARGO_TARGET_DIR "$target\release"
-        Copy-Item -LiteralPath (Join-Path $cargoBin 'RuneCompareNative.exe') -Destination $stage
+        & python -B (Join-Path $root 'ci/retail_win64_notices.py') standalone --manifest $native --project-root $stage --upstream $runePath --config $cfg --toolchain $toolchain --subject rune-compare-native --binary RuneCompareNative.exe --shared $targetDir --out-leaf (Join-Path $stage 'RuneCompareNative.exe')
+        Check 'Pure native Rune release and matching independent license inventory'
+
         foreach($name in @('RuneCompareFmx','RuneCompareBridge')){
             $unitOut=Join-Path $stage ('dcu-'+$name);[void][IO.Directory]::CreateDirectory($unitOut)
             Push-Location -LiteralPath $demo
@@ -104,6 +103,7 @@ try {
     }
     $running=@(Get-Process RuneCompareFmx,RuneCompareBridge,RuneCompareNative -ErrorAction SilentlyContinue)
     if($running.Count -ne 0){throw 'Close only the benchmark programs before installation.'}
+    Assert-RuneWin64NoticeInputs $out @("RuneCompareNative.exe=$(Join-Path $stage 'RuneCompareNative.exe')")
     [void][IO.Directory]::CreateDirectory($out)
     $rollback=Join-Path $stage 'before-install';[void][IO.Directory]::CreateDirectory($rollback)
     foreach($name in $names){
@@ -116,6 +116,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $stage $name) -Destination $dest -Force
             if((FileHash $dest) -ne (FileHash (Join-Path $stage $name))){throw "Copy SHA mismatch: $name"}
         }
+        Update-RuneWin64Notices $out
     } catch {
         foreach($name in $names){
             $dest=Join-Path $out $name;$prior=Join-Path $rollback $name

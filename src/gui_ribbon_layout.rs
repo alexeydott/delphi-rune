@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Ribbon layout in DIPs. Measure the same column packing that is painted, so
 //! a breakpoint never hides a command solely because of an estimate of rows.
 use super::collections;

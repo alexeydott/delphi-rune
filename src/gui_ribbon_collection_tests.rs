@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Real retained popup, pointer, keyboard, stale-handler and accessibility checks.
 use super::super::tests::{click, frames, key, rect, test_app};
 use super::*;

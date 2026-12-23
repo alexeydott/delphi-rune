@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Built-in Rune vectors and caller-owned, prevalidated Ribbon artwork.
 use super::{Control, Kind, Model};
 use crate::ribbon::RibbonIcon;

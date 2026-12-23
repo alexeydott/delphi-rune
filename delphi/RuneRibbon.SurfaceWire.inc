@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 { Stable, host-independent public surface value types and their JSON codec.
   All byte sources are supplied by the caller; resource_ref is never dereferenced. }
 function SurfaceHexDigit(C: WideChar): Integer;

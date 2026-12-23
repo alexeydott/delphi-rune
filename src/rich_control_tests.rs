@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! These exercise the same typed transport and worker as Kit, not standalone JSON parsing.
 use crate::{
     controls::Gesture,

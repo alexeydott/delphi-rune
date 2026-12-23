@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Deterministic API/property tests. All ABI pointers name live, accessible storage.
 //! Inputs are ordinary bounded malformed documents or authored state traces.
 

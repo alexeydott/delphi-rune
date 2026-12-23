@@ -127,3 +127,6 @@ secrets.json
 # Optional browser exports (specimen.html is self-contained); local build provenance cache
 /tests/ru-signs-font/*.woff2
 /examples/rust/rune-compare-native/resolved-features.json
+
+# Consumer-local Pascal compiler directives; never a source or SDK payload.
+user_defines.inc

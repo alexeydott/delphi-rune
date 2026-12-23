@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Exercise the real Rune editor, keyboard, clipboard-free text path, and retained owner events.
 use super::tests::{click, frames, key, test_app};
 use super::*;

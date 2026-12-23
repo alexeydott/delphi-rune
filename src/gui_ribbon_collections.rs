@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Color palette, grouped gallery and newest-first Undo collections.
 //! Only a user gesture can call Delphi. Painting reads immutable cached assets.
 //! Preview/cancel are transient; a commit pays the same owner revision fence as editors.

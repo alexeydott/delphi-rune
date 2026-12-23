@@ -1,5 +1,8 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneAtlasView;
 interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses System.Classes, FMX.Types, FMX.Controls, FMX.Forms, FMX.Layouts, FMX.StdCtrls, FMX.Edit, FMX.ListBox, FMX.Objects, FMX.Controls.Presentation, FMX.TabControl;
 type
   /// <summary>Designer-authored hidden blueprint for the native Rune Field Atlas window.</summary>

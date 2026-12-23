@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 use super::*;
 use crate::{data_nav::Action, host::WINDOW_TEST_LOCK, RuneHost, INVALID_SCHEMA, NO_CALLBACK, OK};
 use serde_json::json;

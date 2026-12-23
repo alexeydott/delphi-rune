@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Internal preflight common to runtime discovery and direct OS imports.
 type
   TNativeSdkContract = function(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;

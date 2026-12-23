@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Production Rune presenters, polled host FIFO and public owner patch API; no OS actions.
 use super::{poll, theme_contract_tests::live_frame, view, WindowState};
 use crate::host::WINDOW_TEST_LOCK;

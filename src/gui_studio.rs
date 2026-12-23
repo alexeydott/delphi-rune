@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Native Rune Kit graph and video-review controls. A graph's mutable drag/camera and
 //! a media decoder belong to one window, not the serializable application model.
 use super::{advanced, geometry::Placed, view::node_key, WindowState};

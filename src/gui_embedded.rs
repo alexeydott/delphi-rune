@@ -1,3 +1,5 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Native GUI toolkits own the child surface, the event loop and focus. Rune owns
 //! only its GPU surface/runtime. All entry points except the post-only wake
 //! callback run on the thread that opened the opaque, nonreused session.
