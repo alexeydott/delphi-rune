@@ -74,7 +74,10 @@ function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string='';Mode:TRun
 procedure PrepareVclProjectionLayout(Blueprint:TForm);
 
 /// <summary>Atomically load this trusted form with its typed event projection for the same document generation.</summary>
-/// <remarks>Source and controller CloseQuery may independently veto user close. Retirement during the source query vetoes that attempt; an already destroyed source has no remaining veto. OnClose and source destruction are never synthesized. A failed load retains the preceding document and receiver.</remarks>
+/// <remarks>The source and controller CloseQuery may independently veto a user close. An OnClose present when the
+/// source is asked, including one assigned after loading, vetoes the request without running that native action.
+/// Retirement during the source query vetoes that attempt; an already destroyed source has no remaining veto.
+/// This does not destroy the blueprint. A failed load retains the preceding document and receiver.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
@@ -289,7 +292,9 @@ var Source:TForm;
 begin
   CheckThread;if not AllowClose then Exit;
   Source:=FForm;if Source=nil then Exit; // Already retired: no native document remains to protect.
-  AllowClose:=False;if csDestroying in Source.ComponentState then Exit;
+  AllowClose:=False;
+  // Native OnClose can hide or free the blueprint; never synthesize or silently bypass this late policy.
+  if (csDestroying in Source.ComponentState) or Assigned(Source.OnClose) then Exit;
   AllowClose:=Source.CloseQuery;
   if FForm<>Source then AllowClose:=False; // Retired part-way through this close attempt.
 end;

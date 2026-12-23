@@ -801,6 +801,10 @@ begin
         (TMethod(Ordinary).Data<>TMethod(Projected).Data)) then begin
       Voted:=Ask(Ordinary,'close_query');Allowed:=Allowed and Voted;
     end;
+    // Either vote can retire the required adapter. Recheck its lifetime, not its vote:
+    // this must never invoke user code twice or treat a disappeared policy as consent.
+    if Allowed and (FProjection<>nil) then
+      Allowed:=(FProjection.Generation=FGeneration) and FProjection.ResolveCloseQuery(Projected);
     Result:=Allowed;
   finally FAskingClose:=False end;
 end;

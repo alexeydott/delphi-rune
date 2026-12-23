@@ -7,8 +7,8 @@ uses Winapi.Windows,Winapi.Messages,System.Classes,System.Generics.Collections,S
 type
  TFormAccess=class(TForm);
  TBehavior=class
-   Blueprint:TForm; Panel:TPanel; Button:TButton; Edit:TEdit; NativeClicks,Keys,Queries,AppQueries:Integer;
-   Host:TRuneHostController; Output:string; Data:TJSONObject; SourceVote,ControllerVote,RetireInQuery:Boolean;
+   Blueprint:TForm; Panel:TPanel; Button:TButton; Edit:TEdit; NativeClicks,Keys,Queries,AppQueries,CloseBodyCalls:Integer;
+   Host:TRuneHostController; Output:string; Data:TJSONObject; SourceVote,ControllerVote,RetireInQuery,LateCloseAction:Boolean;
    constructor Create(const Dir:string);destructor Destroy;override;
    procedure Filter(Sender:TObject;var Key:Char);
    procedure KeyHandler(Sender:TObject;var Key:Word;Shift:TShiftState);
@@ -31,7 +31,7 @@ end;
 destructor TBehavior.Destroy;begin Host.Free;Blueprint.Free;Data.Free;inherited end;
 procedure TBehavior.Click(Sender:TObject);begin Inc(NativeClicks) end;
 procedure TBehavior.Focused(Sender:TObject);begin Inc(Keys) end;
-procedure TBehavior.CloseAction(Sender:TObject;var Action:TCloseAction);begin Inc(Keys) end;
+procedure TBehavior.CloseAction(Sender:TObject;var Action:TCloseAction);begin Inc(CloseBodyCalls);Action:=caNone end;
 procedure TBehavior.KeyHandler(Sender:TObject;var Key:Word;Shift:TShiftState);begin Inc(Keys);Key:=0 end;
 procedure TBehavior.Filter(Sender:TObject;var Key:Char);begin Inc(Keys);if Key='x' then Key:=#0 end;
 procedure TBehavior.PublishClose(const Marker:string);
@@ -40,16 +40,33 @@ begin
  J:=TJSONObject.Create;try
   J.AddPair('source_queries',TJSONNumber.Create(Queries));J.AddPair('controller_queries',TJSONNumber.Create(AppQueries));
   J.AddPair('source_allows',TJSONBool.Create(SourceVote));J.AddPair('controller_allows',TJSONBool.Create(ControllerVote));
-  J.AddPair('native_alive',TJSONBool.Create(Blueprint<>nil));
+  J.AddPair('native_alive',TJSONBool.Create(Blueprint<>nil));J.AddPair('close_body_calls',TJSONNumber.Create(CloseBodyCalls));
   J.AddPair('native_visible',TJSONBool.Create((Blueprint<>nil) and (Blueprint.Visible or (Blueprint.HandleAllocated and IsWindowVisible(Blueprint.Handle)))));
   TFile.WriteAllText(TPath.Combine(Output,Marker+'.json'),J.ToJSON,TEncoding.UTF8)
  finally J.Free end;
 end;
-procedure TBehavior.Query(Sender:TObject;var Allow:Boolean);begin Inc(Queries);if RetireInQuery then begin FreeAndNil(Blueprint);Allow:=True end else Allow:=Queries>=2;SourceVote:=Allow;PublishClose('source-'+IntToStr(Queries)) end;
-procedure TBehavior.AppQuery(Sender:TObject;var Allow:Boolean);begin Inc(AppQueries);Allow:=RetireInQuery or (AppQueries<>2);ControllerVote:=Allow;PublishClose('vote-'+IntToStr(AppQueries)) end;
+procedure TBehavior.Query(Sender:TObject;var Allow:Boolean);
+begin
+ Inc(Queries);
+ if RetireInQuery then begin
+   FreeAndNil(Blueprint);Allow:=True
+ end else Allow:=LateCloseAction or (Queries>=2);
+ SourceVote:=Allow;PublishClose('source-'+IntToStr(Queries))
+end;
+
+procedure TBehavior.AppQuery(Sender:TObject;var Allow:Boolean);
+begin
+ Inc(AppQueries);
+ // Removing a late native action here cannot rescind the source's earlier veto.
+ if LateCloseAction and (AppQueries=1) then Blueprint.OnClose:=nil;
+ Allow:=LateCloseAction or RetireInQuery or (AppQueries<>2);
+ ControllerVote:=Allow;PublishClose('vote-'+IntToStr(AppQueries))
+end;
 procedure TBehavior.RunClose;
 begin
- Blueprint.OnCloseQuery:=Query;Host.OnCloseQuery:=AppQuery;LoadVclForm(Host,Blueprint);PublishClose('ready');
+ Blueprint.OnCloseQuery:=Query;Host.OnCloseQuery:=AppQuery;LoadVclForm(Host,Blueprint);
+ if LateCloseAction then Blueprint.OnClose:=CloseAction;
+ PublishClose('ready');
  Host.RunStandalone('Projection close ownership',430,180);PublishClose('returned');Host.CheckCallbackError;PublishClose('done')
 end;
 procedure TBehavior.Audit;
@@ -117,7 +134,7 @@ begin
   Data.AddPair('ancestor_was_freed_before_replacement',TJSONBool.Create((P.DispatchHostEvent(E)=rpdRejected) and (NativeClicks=Before)));
   TFile.WriteAllText(TPath.Combine(Output,'allocator.txt'),BoolToStr(OriginalAddress=NativeUInt(Panel),True),TEncoding.ASCII);
  finally P.Free end;
- Need(Keys=1,'introspection invoked a source handler');Data.AddPair('filter_verified_with_real_wm_char',TJSONBool.Create(True));
+ Need((Keys=1) and (CloseBodyCalls=0),'introspection invoked a source handler');Data.AddPair('filter_verified_with_real_wm_char',TJSONBool.Create(True));
  TFile.WriteAllText(TPath.Combine(Output,'audit.json'),Data.ToJSON,TEncoding.UTF8);
  // Writing the complete matrix before returning failure also makes this a useful pre-fix witness.
  for I:=0 to Data.Count-1 do begin
@@ -130,10 +147,10 @@ var Test:TBehavior;Mode,OutDir:string;
 begin
  ExitCode:=1;OutDir:='';
  try
-  Need((ParamCount=2) and ((ParamStr(1)='--audit') or (ParamStr(1)='--close') or (ParamStr(1)='--close-retire')),'Usage: ProjectionVclBehavior --audit|--close|--close-retire OUTPUT');
+  Need((ParamCount=2) and ((ParamStr(1)='--audit') or (ParamStr(1)='--close') or (ParamStr(1)='--close-retire') or (ParamStr(1)='--close-late-action')),'Usage: ProjectionVclBehavior --audit|--close|--close-retire|--close-late-action OUTPUT');
   Mode:=ParamStr(1);OutDir:=ExpandFileName(ParamStr(2));ForceDirectories(OutDir);
   Application.Initialize;Application.ShowMainForm:=False;
-  Test:=TBehavior.Create(OutDir);try Test.RetireInQuery:=Mode='--close-retire';if Mode<>'--audit' then Test.RunClose else Test.Audit finally Test.Free end;
+  Test:=TBehavior.Create(OutDir);try Test.RetireInQuery:=Mode='--close-retire';Test.LateCloseAction:=Mode='--close-late-action';if Mode<>'--audit' then Test.RunClose else Test.Audit finally Test.Free end;
   ExitCode:=0;
  except on E:Exception do if OutDir<>'' then TFile.WriteAllText(TPath.Combine(OutDir,'failure.txt'),E.ClassName+': '+E.Message,TEncoding.UTF8) end;
 end.

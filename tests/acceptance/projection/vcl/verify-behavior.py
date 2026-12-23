@@ -22,7 +22,7 @@ def run():
    finally:
     if app.poll() is None:app.kill()
     app.close()
-   for mode,count in (('close',3),('close-retire',2)):
+   for mode,count in (('close',3),('close-retire',2),('close-late-action',2)):
     dr=out/mode;app=desktop.spawn(exe,['--'+mode,str(dr)],exe.parent);h=None;win=Windows(desktop,app.pid)
     stages=[];result[mode]=stages
     try:
@@ -33,8 +33,9 @@ def run():
      for attempt in range(1,count+1):
       own();assert win.sys.post(h,0x10,0,0),'could not request close on owned Rune HWND'
       vote=await_observed('close request '+str(attempt),lambda:read(dr/f'vote-{attempt}.json') or None,6);stages.append(vote)
-      source_queries=attempt if mode=='close' else 1
-      expected=dict(source_queries=source_queries,controller_queries=attempt,source_allows=(mode!='close' or attempt>=2),controller_allows=(mode!='close' or attempt!=2),native_alive=mode=='close',native_visible=False)
+      source_queries={'close':attempt,'close-retire':1,'close-late-action':attempt-1}[mode]
+      source_allows={'close':attempt>=2,'close-retire':True,'close-late-action':attempt>1}[mode]
+      expected=dict(source_queries=source_queries,controller_queries=attempt,source_allows=source_allows,controller_allows=(mode!='close' or attempt!=2),native_alive=mode!='close-retire',native_visible=False,close_body_calls=0)
       assert vote==expected,(mode,attempt,vote,expected)
       if attempt<count:
        time.sleep(.15);own()
@@ -47,5 +48,5 @@ def run():
      app.close()
   assert rc==0,result['audit'];result['passed']=True
  finally:(out/'receipt.json').write_text(json.dumps(result,indent=2),encoding='utf8')
- print('PASS: VCL capability bounds and five actual native close requests.')
+ print('PASS: VCL capability bounds and seven actual native close requests.')
 if __name__=='__main__':run()

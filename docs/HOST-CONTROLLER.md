@@ -137,7 +137,7 @@ removes it. Two different lifetimes matter:
 
 * **The adopted adapter** is owned by the controller. Never free or reparent
   it yourself. If a required adapter disappears unexpectedly, its lost policy
-  cannot silently grant consent. Its veto persists for that generation; there
+  cannot silently grant consent, even if it disappears inside another close voter. Its veto persists for that generation; there
   is no reload or forced-close escape hatch within the blocking standalone loop.
 * **The native blueprint** is weakly observed by the live adapter. For a live
   source the adapter asks its `CloseQuery`, never `Close`. If the source is

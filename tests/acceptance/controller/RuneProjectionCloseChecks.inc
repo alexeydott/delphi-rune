@@ -76,6 +76,7 @@ begin
     else if (Mode='optional') or (Mode='raw-replacement') then Expected:='U1A;'
     else if Mode='same' then begin P.Plan:='VA';C.OnCloseQuery:=P.Query;Expected:='P1V;P2A;' end
     else if Mode='remove-user' then begin P.Plan:='DA';Expected:='P1D;P2A;' end
+    else if Mode='remove-adapter-in-ordinary' then begin Ordinary.Plan:='DA';Expected:='P1A;U1D;U2A;' end
     else raise EArgumentException.Create('Unknown close-script mode');
 
     if Mode='optional' then C.LoadProjectedTree(PolicyTree,P,P.Consume)
@@ -92,6 +93,7 @@ begin
     end;
     FreeAndNil(Candidate);
     if Mode='remove-user' then begin State.ReleaseOnQuery:=Ordinary;Ordinary:=nil end;
+    if Mode='remove-adapter-in-ordinary' then State.ReleaseOnQuery:=P;
     if Mode='user-destroying' then Ordinary.Destroying;
     if (Mode='orphan') or (Mode='optional') then begin P.Free;P:=nil end
     else if Mode='destroying' then begin P.Destroying;P:=nil end
@@ -121,5 +123,6 @@ begin
   RunProjectionCloseScript('optional','@1','',True);
   RunProjectionCloseScript('same','@01','',True);
   RunProjectionCloseScript('remove-user','@01','',True);
+  RunProjectionCloseScript('remove-adapter-in-ordinary','@00','',True);
   RunProjectionCloseScript('raw-replacement','@1','',True);
 end;
