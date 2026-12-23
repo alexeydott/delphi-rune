@@ -1,4 +1,8 @@
-"""Verify Explorer-style zero-argument startup and the unchanged instrumented CLI."""
+"""Exercise untraced interactive and traced comparison UIs on an inactive test desktop.
+
+Pointer input here is posted to the owned HWND, not injected into the user's desktop.
+The separate check_installed_win64.py proves genuine no-argument startup.
+"""
 import argparse
 import hashlib
 import json
@@ -72,6 +76,11 @@ def trial(base, out, case, explicit, mode="cpu"):
         # an ordinary GUI session. Never use a real user's environment values.
         os.environ["RUNE_COMPARE_TRACE"] = str(cwd / "inherited.csv")
         os.environ["RUNE_FMX_STRESS_TRACE"] = str(cwd / "legacy.csv")
+    if name == "fmx":
+        # The real global cursor belongs to a different desktop. This test-only
+        # route refreshes FMX hover at the addressed release coordinate before
+        # normal WM_LBUTTONUP; it does not dispatch Step or synthesize a paint.
+        args.append("--posted-wheel")
     before_path, after_path = out / f"{cwd.name}-before.png", out / f"{cwd.name}-after.png"
     with TestDesktop() as desktop:
         child = desktop.spawn(base / file, args, cwd)
@@ -111,14 +120,20 @@ def trial(base, out, case, explicit, mode="cpu"):
             if target:
                 target.win.set_dpi(target.dpi_context)
     if explicit:
-        assert app_trace.is_file() and "op,1,single,1," in app_trace.read_text(encoding="utf-8-sig"), cwd.name
+        trace_lines = app_trace.read_text(encoding="utf-8-sig").splitlines()
+        ops = [line for line in trace_lines if line.startswith("op,")]
+        assert len(ops) == 1 and ops[0].startswith("op,1,single,1,"), (cwd.name, ops)
+        if name == "fmx":
+            assert any(line.startswith("meta,button_route,") and "normal WM_LBUTTONUP" in line for line in trace_lines), cwd.name
         if uses_bridge:
             assert (cwd/"trace.csv.render.csv").is_file(), cwd.name
     elif list(cwd.iterdir()):
         raise RuntimeError(f"manual launch wrote unexpected files: {list(cwd.iterdir())}")
     print("PASS", cwd.name, "Step, proper module, clean exit", flush=True)
     return dict(case=cwd.name,sha256=exe_sha,trace=explicit,modules=[str(x) for x in dlls],
-                step=verdict["pass_"],load=loading_title,idle=idle_title,exit=0)
+                step=verdict["pass_"],changed_cells=verdict["actual_count"],
+                input="addressed FMX mouse-up" if name=="fmx" else "posted mouse",
+                load=loading_title,idle=idle_title,exit=0)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -145,7 +160,7 @@ def main():
             if v is None: os.environ.pop(k,None)
             else: os.environ[k]=v
         (out/"report.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
-    print("PASS: all three zero-argument and explicit-CLI modes; malformed CLI trace still rejected")
+    print("PASS: all three untraced interactive and traced comparison UIs; malformed trace arguments rejected")
 
 if __name__=="__main__":
     main()
