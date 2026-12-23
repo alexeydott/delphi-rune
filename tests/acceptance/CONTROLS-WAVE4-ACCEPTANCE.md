@@ -103,3 +103,24 @@ callback/returned state, compact receipt and notable before/after screenshots.
 Record missing platform capabilities or untested optional paths explicitly;
 no fabricated pass from a build, tool connection, fixture, label, repaint
 estimate or a test-double callback.
+
+## Reproduce the independent checks
+
+Use a fresh project-local output directory for each run. Both scripts fail
+on a binary hash mismatch before invoking the relevant app/API.
+
+```text
+python -B tests/acceptance/verify_controls_wave4.py --bridge <exact-DLL-or-SO> --bridge-sha <sha256> --out <new-directory>
+python -B tests/acceptance/gui_controls_wave4_win64.py --exe <packaged-RuneGuiDemo.exe> --exe-sha <sha256> --dll-sha <sha256> --xml-sha <sha256> --out <new-directory> --expect-dpi 144
+```
+
+The portable validator exercises a shared Ribbon + standalone-control FIFO,
+zero echo, and actual headless three-theme paint without claiming native
+input. CI runs it against the release library without an extra build.
+On Windows `--only` separates `controls`, `civil`, `hover`, `modal` and
+`legacy`; `modal-smoke` rechecks Drawer without repeating the full plan
+and Sheet interaction. Raw UIA and actual PrintWindow pixels are from the
+same owned HWND. The native script scrolls the authored row into the live
+viewport, waits for modal entry to settle, and does not send an extra
+gesture to make a pending popup repaint. Programmatic HWND keyboard
+routing is not system IME or proof of a physical stationary pointer.

@@ -26,15 +26,6 @@ from visual_probe import require
 OK = "control_change"
 MODAL = {"Window","Pane"}
 ITEMS = {"MenuItem","RadioButton","ListItem","DataItem"}
-LAB_IDS = ("labLink","labBadge","labDivider","labCard","labAccordion","labSegment",
-           "labSpinner","labLoader","labSkeleton","labCircle","labRange","labTime",
-           "labDateTime","labHover","labDrawer","labSheet")
-
-
-def intersects(a,b):
-    return min(a[2],b[2]) > max(a[0],b[0]) and min(a[3],b[3]) > max(a[1],b[1])
-
-
 class Lab(atlas.Atlas):
     def enter(self):
         self.tab("features")
@@ -69,38 +60,63 @@ class Lab(atlas.Atlas):
         self.act(ident)
 
     def viewport(self):
-        return self.one("live expedition scroll viewport",ident="labScroll",kinds={"Pane","Group"},
+        return self.one("live expedition scroll viewport",ident="labScroll",
                         where=lambda r:r["scroll_y"] is not None and r["scroll_y"]>=0)
 
     def seek(self, ident, *, kinds=None, name=None, where=lambda r:True):
-        """Scroll real worksheet until the exact control fits its live viewport."""
-        last_delta=None
-        previous=None
-        for direction in (1,-1):
-            for _ in range(10):
-                view=self.viewport()
-                frame=box_in_client(self.d,view)
-                rows=self.last
-                # A scroll provider can expose one off-viewport cached row.
-                # Require the centre to be inside both the viewport and HWND.
-                def in_view(r):
-                    b=box_in_client(self.d,r)
-                    p=((b[0]+b[2])/2,(b[1]+b[3])/2)
-                    w,h=self.d.client()
-                    return (0<=p[0]<w and 0<=p[1]<h and frame[0]<=p[0]<frame[2]
-                            and frame[1]<=p[1]<frame[3] and where(r))
-                candidates=self.choose(rows,ident=ident,kinds=kinds,name=name,where=in_view)
-                if len(candidates)==1:
-                    return candidates[0]
-                left,top,right,bottom=frame
-                x,y=(left+(right-left)*.94)/self.d.scale(),(top+(bottom-top)*.5)/self.d.scale()
-                if previous==view["scroll_y"] and last_delta==direction:
-                    break
-                previous,last_delta=view["scroll_y"],direction
-                ui.wheel(self.d,x,y,direction*3)
-                time.sleep(.15)
+        """Scroll actual worksheet toward the off-screen authored UIA bounds."""
+        root_key=re.compile(rf"node-\d+-{ident.encode().hex()}$",re.I)
+        detail=None
+        for _ in range(10):
+            view=self.viewport()
+            frame=box_in_client(self.d,view)
+            rows=self.last
+
+            def in_view(r):
+                b=box_in_client(self.d,r)
+                p=((b[0]+b[2])/2,(b[1]+b[3])/2)
+                w,h=self.d.client()
+                return (0<=p[0]<w and 0<=p[1]<h and frame[0]<=p[0]<frame[2]
+                        and frame[1]<=p[1]<frame[3] and where(r))
+            candidates=self.choose(rows,ident=ident,kinds=kinds,name=name,where=in_view)
+            if len(candidates)==1:
+                return candidates[0]
+            raw=[r for r in rows if r["box"] and
+                 ((r["id"] or "")==ident or root_key.fullmatch(r["id"] or ""))]
+            if len(raw)!=1:
+                # Not published as a wrapper; use exact live child key and
+                # name/role if available, never an arbitrarily nearby row.
+                raw=[r for r in rows if r["box"] and atlas.body_id(r,ident)
+                     and (name is None or r["name"]==name)
+                     and (kinds is None or atlas.roles(r) in kinds)]
+            if len(raw)!=1:
+                detail=f"{len(raw)} uniquely scoped raw candidates"
+                break
+            b=box_in_client(self.d,raw[0])
+            cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2
+            left,top,right,bottom=frame
+            detail=f"ariaY={view['scroll_y']:.2f} raw={b} viewport={frame} role={raw[0]['role']}"
+            if not left<=cx<right:
+                break
+            if top<=cy<bottom and (cy-top)>round(12*self.d.scale()) and (bottom-cy)>round(12*self.d.scale()):
+                # Geometry is already in scope; let the separate UIA frame
+                # catch up, do not scroll an on-screen target out of sight.
+                time.sleep(.20)
+                continue
+            direction=1 if cy<top+round(12*self.d.scale()) else -1
+            distance=abs(cy-(top+bottom)/2)/self.d.scale()
+            steps=min(3,max(1,int(distance/80)))
+            x,y=(left+(right-left)*.94)/self.d.scale(),(top+(bottom-top)*.5)/self.d.scale()
+            prior=view["scroll_y"]
+            ui.wheel(self.d,x,y,direction*steps)
+            try:
+                ng.await_observed("live scroll geometry after one wheel input",
+                                  lambda:self.viewport().get("scroll_y")!=prior,1.8)
+            except AssertionError:
+                detail+=f" (one wheel pulse at this position did not move viewport)"
+                break
         raise AssertionError(f"no unique live {ident!r} in the expedition viewport: "
-                             f"'{name}' / {kinds} / {previous}")
+                             f"'{name}' / {kinds} / {detail}")
 
     def one_change(self, ident, action, fn, *, kind=OK, **facts):
         at=len(self.events())
@@ -211,6 +227,8 @@ def real_state(g,rec):
     g.no_widget_since(before,"labSegment")
     g.outcome("велосипед")
     ring=g.seek("labCircle",kinds={"ProgressBar"})
+    require(ring["range_value"]==0 and not ring["focusable"],
+            "determinate ring does not expose a passive zero RangeValue")
     crop,box=g.region(ring)
     at=len(g.events())
     g.lab_action("labStep")
@@ -218,6 +236,8 @@ def real_state(g,rec):
     g.outcome("1/4")
     g.no_widget_since(at)
     updated=g.seek("labCircle",kinds={"ProgressBar"})
+    require(updated["range_value"]==.25,
+            "visible 1/4 progress did not update the determinate RangeValue")
     new,new_box=g.region(updated)
     require(box==new_box and len(crop)==len(new),"circular progress readback geometry drifted")
     pixels=sum(crop[i:i+3]!=new[i:i+3] for i in range(0,len(crop),3))
@@ -300,19 +320,16 @@ def temporal(g,rec):
 
 
 def modal_shape(g,title,side):
-    item=g.one(f"actual modal {title!r}",kinds=MODAL,name=title)
-    x,y,r,b=box_in_client(g.d,item)
-    w,h=g.d.client()
-    require(0<=x<r<=w+2 and 0<=y<b<=h+2,f"panel outside client: {(x,y,r,b)}")
-    if side=="right":
-        require(x>w*.2 and r>=w*.94 and b-y>h*.75,
-                f"not an actual side drawer: {(x,y,r,b)} versus {(w,h)}")
-    elif side=="bottom":
-        require(y>=h*.18 and b>=h*.94 and r-x>w*.8,
-                f"not an actual bottom sheet: {(x,y,r,b)} versus {(w,h)}")
-    else:
-        raise AssertionError(f"unknown modal contract {side!r}")
-    return item, [x,y,r,b]
+    require(side in {"right","bottom"},f"unknown modal contract {side!r}")
+    def settled(item):
+        x,y,r,b=box_in_client(g.d,item)
+        w,h=g.d.client()
+        if not (0<=x<r<=w+2 and 0<=y<b<=h+2):
+            return False  # genuine opening can animate in from outside bounds
+        return ((x>w*.2 and r>=w*.94 and b-y>h*.75) if side=="right"
+                else (y>=h*.18 and b>=h*.94 and r-x>w*.8))
+    item=g.one(f"settled actual {side} modal {title!r}",kinds=MODAL,name=title,where=settled)
+    return item, list(box_in_client(g.d,item))
 
 
 def hover_focus(g,rec):
@@ -334,15 +351,19 @@ def hover_focus(g,rec):
                 break
         require(card(),"keyboard could not reach and show actual HoverCard")
         rec["hover_focus"]=g.count_event(at,"labHover",OK,source="widget",action="open")
+        rec["open_status"]=g.outcome("Сведения: открыто")
+        atlas.paint(g.d,"hover-open")
         rec["hover_escape"]=g.one_change("labHover","close",lambda:g.d.key(atlas.ESC))
         ng.await_observed("Escape removed the real HoverCard",lambda:not card(),4)
+        rec["closed_status"]=g.outcome("Сведения: закрыто")
+        atlas.paint(g.d,"hover-closed")
         after=len(g.events())
         time.sleep(.50)
         require(not card(),"dismissed card reappeared with stable focus")
         g.no_widget_since(after,"labHover")
 
 
-def overlay(g,rec):
+def overlay(g,rec,*,smoke=False):
     rec["navigation"]=g.enter()
     drawer=lambda:g.seek("labDrawer",kinds=atlas.ACTIONS,name="Дежурство")
     rt="Дежурный группы"
@@ -374,6 +395,8 @@ def overlay(g,rec):
         g.outcome("Дежурный назначен")
         g.no_widget_since(a,"labDrawer")
 
+    if smoke:
+        return
     # The payload is a real authored owner state, not a copy of the label.
     g.click(g.seek("labCheckMap",kinds=atlas.ACTIONS,name="Проверить карту"))
     g.outcome("Карта проверена")
@@ -383,6 +406,7 @@ def overlay(g,rec):
     g.click(g.seek("labCheckPack",kinds=atlas.ACTIONS,name="Проверить комплект"))
     g.outcome("Комплект проверен")
     g.d.resize(520,540)
+    require(g.d.logical_size()==(520,540),"expected physical Sheet test at 520 × 540 DIP")
     sheet=lambda:g.seek("labSheet",kinds=atlas.ACTIONS,name="План выезда")
     rec["sheet_open"]=g.one_change("labSheet","open",lambda:g.click(sheet()))
     s,rec["sheet_rect_520"]=modal_shape(g,"Подтверждение плана","bottom")
@@ -402,7 +426,10 @@ def compatibility(g,rec,assets):
     g.click(g.one("legacy Inputs sheet",kinds=ITEMS,name=g.labels["TabInputs"]))
     g.body("inpMemo",kinds={"Edit","Document"})
     g.tab("layout")
-    g.one("original Layout heading",name="Макет в движении")
+    g.one("original authored Layout Accent control",kinds=atlas.ACTIONS,
+          name=g.labels["btnLayoutAccent"],enabled=True)
+    g.one("original laid out content",kinds={"Group"},
+          where=lambda r:atlas.body_id(r,"LayoutWell"))
     g.tab("atlas")
     rec["old_picture_available"]=g.one("original Picture context",kinds=atlas.TABS,
                                        name=g.labels["picture"])["name"]
@@ -426,7 +453,7 @@ def main():
     parser.add_argument("--xml-sha",required=True)
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--expect-dpi",type=int)
-    parser.add_argument("--only",choices=["controls","civil","hover","modal","legacy"],nargs="+",
+    parser.add_argument("--only",choices=["controls","civil","hover","modal","modal-smoke","legacy"],nargs="+",
                         default=["controls","civil","hover","modal","legacy"])
     args=parser.parse_args()
     require(len(args.only)==len(set(args.only)),"repeated cohort")
@@ -463,6 +490,7 @@ def main():
                     elif name=="civil": temporal(g,report)
                     elif name=="hover": hover_focus(g,report)
                     elif name=="modal": overlay(g,report)
+                    elif name=="modal-smoke": overlay(g,report,smoke=True)
                     elif name=="legacy": compatibility(g,report,assets)
                     g.safe_close()
                     report["complete"]=True
