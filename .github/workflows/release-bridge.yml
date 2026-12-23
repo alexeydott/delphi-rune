@@ -53,6 +53,49 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust install failed' }
       - name: Test and build staged Rust bridge
         run: python ci/build_bridge_release.py
+      - name: Verify the shipped Linux library plays the local MP4
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep the existing bare FPC/ABI checks independent of media plugins.
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          python3 -B tests/acceptance/test_linux_fpc_native.py
+          library="$PWD/target/ci-release/out/librune_bridge.so"
+          clip="$PWD/delphi/demo/observatory-transit.mp4"
+          harness="$PWD/tests/acceptance/LinuxRichMedia.py"
+          evidence=$(mktemp -d "$RUNNER_TEMP/rune-mp4.XXXXXXXX")
+          unset RUNE_MEDIA_EXPECT_ERROR RUNE_MEDIA_BAD_CURSOR
+          export MESA_SHADER_CACHE_DISABLE=true
+          cd "$RUNNER_TEMP"
+          mkdir "$evidence/play" "$evidence/bad-cursor" "$evidence/cpu"
+          # The harness creates a private Xvfb desktop. Prove real frames, remap,
+          # paused seek, explicit resume and EOS, not just a successful Play call.
+          RUNE_MEDIA_ACCEPTANCE=auto python3 -B "$harness" "$library" "$clip" "$evidence/play"
+          RUNE_MEDIA_ACCEPTANCE=auto RUNE_MEDIA_BAD_CURSOR=1 python3 -B "$harness" "$library" "$clip" "$evidence/bad-cursor"
+          RUNE_MEDIA_ACCEPTANCE=only python3 -B "$harness" "$library" "$clip" "$evidence/cpu"
+          python3 -B - "$evidence" "$library" <<'PY'
+          import hashlib, json, pathlib, sys
+          directory, library = map(pathlib.Path, sys.argv[1:])
+          with library.open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          for scenario in ("play", "bad-cursor", "cpu"):
+              reports = list((directory / scenario).glob("*/result.json"))
+              if len(reports) != 1:
+                  raise SystemExit(f"Missing unique {scenario} media report")
+              r = json.loads(reports[0].read_text())
+              if not r.get("passed") or r["library_sha256"] != digest:
+                  raise SystemExit("Media test did not use this exact distribution")
+              o = r["observations"]
+              if scenario == "play" and (not o.get("remap_without_replay") or o.get("ended_ms", 0) < 4800
+                                        or o.get("blue_roi_pixels_changed", 0) < 7 or "teal" not in o.get("explicit_resume_phases", [])):
+                  raise SystemExit("Positive playback cannot pass on a missing decoder, CPU refusal or poster frame")
+              if scenario == "bad-cursor" and not (o.get("error") and o.get("duration_ms") == 5000):
+                  raise SystemExit("Invalid cursor was not checked against the real decoded duration")
+              if scenario == "cpu" and "GPU" not in o.get("error", ""):
+                  raise SystemExit("CPU rejection did not report the video-surface limitation")
+              print(scenario, digest, o, r["status_count"], "status callbacks")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: rune-bridge-${{ matrix.name }}
