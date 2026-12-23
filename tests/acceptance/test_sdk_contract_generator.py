@@ -37,6 +37,25 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(gen.files(self.current)["include/rune_bridge_exports.inc"],
                          gen.files(edit)["include/rune_bridge_exports.inc"])
 
+    def test_all_pascal_function_types_and_status_codes_match_manifest(self):
+        import sdk_pascal_contract as pas
+        src = pas.sources(ROOT)
+        pas.check(src, self.current)
+        # Negative proof on private copies. Preserve the symbol name/table so
+        # only the current-width or calling-convention check can fail.
+        for file, before, after in (
+            ("RuneBridge.Imports.inc", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Single)", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Double)"),
+            ("RuneBridge.Imports.inc", "THostDestroy = procedure(AHost: PRuneHost); cdecl;", "THostDestroy = procedure(AHost: PRuneHost); stdcall;"),
+            ("RuneBridge.pas", "RUNE_BAD_UTF8 = -2;", "RUNE_BAD_UTF8 = -3;"),
+            ("RuneBridge.pas", "Position, Target: Single;", "Target, Position: Single;"),
+        ):
+            with self.subTest(file=file,before=before):
+                changed = dict(src)
+                self.assertIn(before, changed[file])
+                changed[file] = changed[file].replace(before,after)
+                with self.assertRaises((ValueError, KeyError)):
+                    pas.check(changed, self.current)
+
     def test_invalid_fingerprint_inputs_are_not_normalized_away(self):
         for raw in [b'{"x":[{"a":1,"a":2}]}',b'{"x":1.0}',b'{"x":1e4}',
                     b'{"x":NaN}',b'{"x":Infinity}',b"\xef\xbb\xbf{}",b'{"x":"\xff"}']:
