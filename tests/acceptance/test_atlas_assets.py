@@ -30,7 +30,7 @@ class AtlasResources(unittest.TestCase):
     def test_exact_stage_and_repeat(self):
         folder = self.temp / "atlas-samples"
         assets.copy_stage(folder, self.plan)
-        expected = {"atlas-ribbon.xml", "sample.atlas.json"}
+        expected = {"atlas-ribbon.xml", "sample.atlas.json", "observatory-transit.mp4"}
         expected.update(f"{key}.png" for key in assets.KEYS)
         expected.update(f"thumbs/{key}.png" for key in assets.KEYS)
         self.assertEqual(assets.contents(folder), expected)
@@ -98,9 +98,30 @@ class AtlasResources(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), self.plan["thumbs/polar.png"].read_bytes())
         self.assertFalse(dest.samefile(other))
 
-    def test_starter_embeds_matching_original(self):
+    def copy_source_fixture(self):
         for f in self.plan.values():
             shutil.copyfile(f, self.temp/f.name)
+        # The checked-in sample pin belongs to its real Delphi owner, not to the
+        # runtime directory; the owner source itself never belongs in the package.
+        shutil.copyfile(self.demo/"RuneObservatory.pas", self.temp/"RuneObservatory.pas")
+
+    def test_clip_pin_rejects_replaced_bytes_and_outdated_owner(self):
+        self.copy_source_fixture()
+        clip = self.temp/"observatory-transit.mp4"
+        source = self.temp/"RuneObservatory.pas"
+        original, owner = clip.read_bytes(), source.read_bytes()
+        clip.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+        with self.assertRaisesRegex(ValueError, "Unexpected bytes"):
+            assets.source_plan(self.temp)
+        clip.write_bytes(original)
+        pinned = assets.CLIP_SHA.encode("ascii")
+        self.assertIn(pinned, owner)
+        source.write_bytes(owner.replace(pinned, b"0"*len(pinned)))
+        with self.assertRaisesRegex(ValueError, "owner and package disagree"):
+            assets.source_plan(self.temp)
+
+    def test_starter_embeds_matching_original(self):
+        self.copy_source_fixture()
         starter = self.temp/"sample.atlas.json"
         doc = json.loads(starter.read_bytes())
         doc["cards"][0]["png"] = doc["cards"][1]["png"]
