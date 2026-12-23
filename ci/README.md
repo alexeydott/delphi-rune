@@ -2,6 +2,18 @@
 
 GitHub Actions runs on `main` pushes, pull requests to `main`, and manual dispatch, independently on Windows Server 2022 x86_64 (MSVC) and Ubuntu 24.04 x86_64 (glibc). Each run validates the three pinned Rune patches, checks the registry lock after substituting the patched source, runs the Rust bridge library and private frame-meter tests, builds the release shared library, checks the exact native export table via a loading/headless-render smoke, and publishes 14-day build artifacts. Win64 additionally validates the PE imports (static MSVC runtime) and version resource. Linux additionally builds and runs the actual Free Pascal notebook demo and extended ABI consumer tests and the Ribbon demo selftest. Both platforms check the Ribbon XML import, patch, read and headless render through the actual native ABI. Licensed Delphi/RAD Studio GUI builds are not run on GitHub-hosted runners; the local Windows project build remains the Delphi integration entry point.
 
+## What Linux CI actually exercises
+
+The [workflow](../.github/workflows/release-bridge.yml) runs distinct checks against the just-built `target/ci-release/out/librune_bridge.so`:
+
+- Bare FPC consumers, typed ABI calls, headless PNG and Ribbon import do not require Lazarus.
+- The [GTK2/X11 hybrid](../examples/pascal/RuneHybridLcl/README.md#gui-acceptance) uses real native GTK controls in Xvfb. It checks pixels, event round trips, hide/show, ancestor visibility during application updates, reparenting to a new top-level, and restoration. The separate LFM projection/layout tests run at 96 and 144 DPI. These tests do not qualify Wayland or a live per-monitor DPI change.
+- The animation-meter fixture checks Rune-completed frames. The GStreamer fixture separately verifies local MP4 playback, pause/seek, resume and the CPU-only failure path, not physical scanout or audio playback.
+
+On Ubuntu 24.04 the optional LCL build needs `lcl-units lcl-gtk2 fp-units-gtk2 fp-units-misc`. A failure to find `FastHTMLParser` while compiling `Clipbrd` means the FPC miscellaneous units must be installed for the active compiler. For a Pascal application consuming a prebuilt matched SDK instead, follow the [SDK quick start](../docs/PRIVATE-SDK.md).
+
+## Release and local builds
+
 To publish a release, first set the intended three-part package version in `Cargo.toml` and `Cargo.lock` using `set-bridge-version.ps1`, commit that change, then push the matching tag `vX.Y.Z`. The tag workflow verifies the match and publishes only after both matrix jobs pass. It never publishes an ordinary branch build. Compiler-generated Delphi XML help is a local verification artifact: it is neither an input nor an output of this workflow or the private SDK packager. Authored Ribbon XML is application data, not generated help. Release assets include `rune_bridge.dll`, `librune_bridge.so`, licensed ZIP/tar.gz bundles, source/build metadata and platform-specific SHA-256 manifests. Linux artifacts target the Ubuntu 24.04 glibc baseline; no older-distribution or musl compatibility is claimed.
 
 For a local bridge-only build, install the exact Rust toolchain from `Cargo.toml` and run `python ci/build_bridge_release.py` (Python 3.11+). Win64 needs PowerShell 7 and MSVC/Windows SDK; Linux needs the packages listed in the workflow. The output directory must not already exist. For a cached local upstream repository, use `--rune-repo <path>`. `--prepare-only` checks all three patch hashes, complete application and the staged Cargo registry lock without compiling. The original source tree and lock remain unchanged.

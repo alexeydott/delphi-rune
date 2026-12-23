@@ -4,7 +4,9 @@ Use the C header, Pascal sources and native library **from the same SDK archive*
 
 ## Start without an IDE project
 
-Extract the complete archive to a trusted directory. These procedures compile a real headless application; neither opens a native window, starts audio/video nor requires a display.
+Extract the complete archive to a trusted directory. The commands below start in its root, beside `bin/`, `delphi/` and `examples/`. They compile a headless client, call its Pascal handler via the actual library, and read back the selected theme. It does not open a window or request a GPU adapter. You do not need Rust or Lazarus for this check.
+
+If you have the **source checkout** instead, first build [Win64](DEVELOPMENT.md#build-and-run-on-win64) or [Linux](DEVELOPMENT.md#linux--free-pascal). The example source and `delphi/` paths are the same; the library is in `build/win64/` or `build/linux-x64/`, not `bin/`. Native-only CI archives are not Pascal SDKs.
 
 **Linux x86-64, Free Pascal 3.2.2** with its RTL and FCL:
 
@@ -22,6 +24,7 @@ New-Item -ItemType Directory -Force out, out/units | Out-Null
 & "$env:BDS/bin/dcc64.exe" -B "-Udelphi;$env:BDS/lib/win64/release" -Idelphi -N0out/units -Eout examples/pascal/RuneSdkExample.dpr
 if ($LASTEXITCODE -ne 0) { throw 'Delphi compilation failed' }
 & ./out/RuneSdkExample.exe (Resolve-Path ./bin/win64/rune_bridge.dll).Path
+if ($LASTEXITCODE -ne 0) { throw 'SDK smoke test failed' }
 ```
 
 On Linux, pass an absolute UTF-8 filename. The quick start reads the original POSIX argument bytes and accepts non-ASCII paths even under `LC_ALL=C`; it rejects invalid UTF-8 rather than trying another library.
@@ -36,7 +39,7 @@ The minimal [counter](../examples/pascal/RuneControllerDemo/RuneControllerDemo.d
 
 | Directory | Purpose |
 |---|---|
-| `bin/win64/` or `bin/linux-x64/` | Exactly one platform library for your process. Windows uses a statically linked VC runtime; no separate VC Redistributable is needed. The supplied Linux ELF requires x86-64 glibc; check the minimum version in the archive’s provenance before deploying. Not a musl build. |
+| `bin/win64/` or `bin/linux-x64/` | Exactly one platform library for your process. Windows uses a statically linked VC runtime; no separate VC Redistributable is needed. The supplied Linux ELF requires x86-64 glibc; check `native_binaries.linux-x64.glibc_required` in `PROVENANCE.json` before deploying. It is measured from that ELF; a local SDK built on a newer distribution can require a newer glibc than the Ubuntu 24.04 CI build. Not a musl build. |
 | `include/`, `sdk/rune_bridge_contract.json` | C declarations, exact identity and machine-readable contract. Diagnostic exports for the shipped benchmarks are distinguished from the application API. |
 | `delphi/` | Reusable source units and all required includes in one directory. Set both the unit and include search paths to this directory. Do not take similarly named DCUs/PPUs from another SDK. |
 | `docs/` | English guides. The Pascal units contain their API comments; compiler-generated XML is intentionally not included. |
@@ -48,7 +51,7 @@ The minimal [counter](../examples/pascal/RuneControllerDemo/RuneControllerDemo.d
 ## Initialize, use and close
 
 * The default Pascal loader is **lazy**. To select a known installation, call `LoadBridgeLib(absoluteFileName)` before any native call. Other choices are an absolute directory/filename in `RUNE_BRIDGE_LIB_PATH`, then absolute entries of PATH and the platform’s supported fallback locations. An existing incompatible candidate is a hard failure, not a reason to run a different library. If an explicit file is missing, the general loader can continue searching. For a strict pin, require the named file to exist and compare its normalized full name with RuneBridgeLoadedPath, as the example does. Use a trusted directory and never call lazy loading from DllMain or under the OS loader lock. Static OS imports (`RUNE_BRIDGE_STATIC`) require the correct library at process startup; contract verification runs during Pascal unit initialization. Direct linking assumes one intended native module and no symbol interposition. In multithreaded FPC programs put cthreads first in the main program uses list; single-threaded headless FPC clients need not start a thread manager just to load the library.
-* Native strings are NUL-terminated UTF-8. Raw callback pointers belong to the native call; copy data you need to keep. Never unwind a Pascal or C++ exception through C. Keep both the host and the callback context alive until the synchronous window call and callbacks have finished. Call `rune_host_destroy` on an idle host before freeing its owner. Check the returned status: `RUNE_OK` consumes the host; `RUNE_BUSY` preserves the live host and callback context so shutdown can be retried after the native callback or retained window ends. Prefer `TRuneHostController.Close` for Pascal ownership. Do not free the owner on a failed native close.
+* The three event strings are borrowed, NUL-terminated UTF-8; copy any callback data you need to keep. Most input strings use the same encoding and terminator, but `RuneEmbedInputV1.text` has an explicit UTF-8 byte length. Binary buffers such as the contract fingerprint are not strings. Follow the [C header](../include/rune_bridge.h) for each argument. Never unwind a Pascal or C++ exception through C. Keep both the host and the callback context alive until the synchronous window call and callbacks have finished. Call `rune_host_destroy` on an idle host before freeing its owner. Check the returned status: `RUNE_OK` consumes the host; `RUNE_BUSY` preserves the live host and callback context so shutdown can be retried after the native callback or retained window ends. Prefer `TRuneHostController.Close` for Pascal ownership. Do not free the owner on a failed native close.
 * [Ordinary controls](CONTROLS-PASCAL.md), [rich controls](CONTROLS-RICH-PASCAL.md), [Ribbon import and events](RIBBON-UI.md), [per-host themes](THEMES.md), [embedded controls](EMBEDDED-CONTROLS.md). These guides refer to additional demos/tests in the private source repository; those executables are not dependencies of the SDK.
 * A registered **Media** control is not proof of working video. Playback requires an Auto/GPU compositor and an OS video decoder (Windows Media Foundation, or GStreamer on Linux). For the local H.264 example on Ubuntu the tested provider used the GStreamer base/good plugins and libav. CPU-only rendering still works for the rest of the interface. Supply your own local MP4 bytes, handle platform error status, and start/resume explicitly. No autoplay, URL fetching, audio output, bundled FFmpeg or codecs.
 

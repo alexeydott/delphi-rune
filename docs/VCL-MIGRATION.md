@@ -22,7 +22,7 @@ Open [RuneControllerVclExample.dproj](../examples/pascal/RuneControllerVclExampl
 $env:RUNE_BRIDGE_LIB_PATH=(Resolve-Path .\bin\win64\rune_bridge.dll).Path
 ```
 
-For IDE launch, set the same environment variable in the IDE launch environment, or copy that matching DLL beside the generated EXE. The sample projects have different output directories and do not stage the library automatically.
+For IDE launch, set the same environment variable in the IDE launch environment, or copy that matching DLL beside the generated EXE. A PowerShell variable set after the IDE has started is **not** inherited by its child processes. In a source checkout, the library path is `build/win64/rune_bridge.dll`, not `bin/win64/rune_bridge.dll`. The VCL example's project places its Win64 Release EXE in `target/demo-mcp/RuneControllerVclExample/Win64/Release/` relative to the project collection root; it does not stage the DLL.
 
 In the example source, `TRuneVclHost` is an ordinary VCL control parented to the document form; `BindRuneVcl` creates an owned binding. It demonstrates both directions: the actual VCL editor changes a Ribbon command label, and the Ribbon changes the actual VCL editor. Existing native keyboard filtering, focus, menu and application lifecycle events remain the responsibility of VCL, not the bridge.
 

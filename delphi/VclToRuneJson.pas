@@ -39,6 +39,7 @@ type
     function CanDispatch(C: TControl): Boolean;
     function MatchesIdentity(C:TControl;const AId:string):Boolean;
   protected
+    /// <summary>Retire references to removed source controls; another component with the same name does not inherit their event routes.</summary>
     procedure Notification(AComponent:TComponent; Operation:TOperation); override;
   public
     /// <summary>Inspect the control instances already owned by a normally constructed application form.</summary>
@@ -64,7 +65,8 @@ type
   end;
 
 /// <summary>Serialize a normally constructed trusted VCL form to fixed (default) or validated responsive Rune JSON.</summary>
-/// <remarks>No live event binding is retained. Use TVclRuneProjection when dispatching Rune events.</remarks>
+/// <remarks>The string contains layout and supported control state only. Use LoadVclForm to bind live events to a controller,
+/// or keep TVclRuneProjection when dispatching events yourself. PrepareVclProjectionLayout may be required for a hidden responsive blueprint.</remarks>
 function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string='';Mode:TRuneProjectionMode=rpmFixed):string;
 
 /// <summary>Explicitly realize the native clients and settle their dock/anchor layout before projecting a hidden VCL form.</summary>
@@ -77,7 +79,8 @@ procedure PrepareVclProjectionLayout(Blueprint:TForm);
 /// <remarks>The source and controller CloseQuery may independently veto a user close. An OnClose present when the
 /// source is asked, including one assigned after loading, vetoes the request without running that native action.
 /// Retirement during the source query vetoes that attempt; an already destroyed source has no remaining veto.
-/// This does not destroy the blueprint. A failed load retains the preceding document and receiver.</remarks>
+/// The caller still owns the blueprint; keep it alive to receive its authored events. A failed load retains the preceding document and receiver.
+/// Changing a source property after loading does not automatically update Rune: patch the controller or reload the blueprint.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation

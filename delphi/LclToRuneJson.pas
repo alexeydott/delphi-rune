@@ -44,6 +44,7 @@ type
     procedure Scan(AParent: TWinControl; AParentNode: Integer; const APath: UnicodeString; ADepth: Integer; ParentW,ParentH:Int64);
     function CanDispatch(Node:Integer):Boolean;
   protected
+    /// <summary>Retire removed source controls and their focus references; replacement components never inherit old event targets.</summary>
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     /// <summary>Take a fixed or opt-in responsive snapshot of a trusted, fully loaded source form, including unshown children.</summary>
@@ -74,7 +75,8 @@ type
 function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';AMode:TRuneProjectionMode=rpmFixed):UnicodeString;
 
 /// <summary>Load a trusted, compiled LCL form and its events into a Rune controller in one validated operation.</summary>
-/// <remarks>The controller owns the projection after success, never the caller's form. Existing content survives a rejected replacement.
+/// <remarks>The controller owns the projection after success, never the caller's form. Keep the form alive for its authored events.
+/// Source property changes do not automatically update Rune; patch the controller or reload the blueprint. A rejected replacement preserves the previous document.
 /// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
 /// Unsupported native input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);

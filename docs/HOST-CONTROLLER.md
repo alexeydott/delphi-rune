@@ -15,17 +15,23 @@ The complete [counter demo](../examples/pascal/RuneControllerDemo/RuneController
 
 On Windows, open `examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj` in RAD Studio and build **Win64 / Release**. Set `RUNE_BRIDGE_LIB_PATH` to the absolute path of the matching DLL (or put the DLL beside the executable).
 
-On Linux x86-64, from the repository root with FPC and the built shared library:
+On Linux x86-64, run the following from the root of either a **source checkout** or an **extracted SDK**. The counter is the same Pascal program. Set the exact library path for your layout; the build does not download one.
 
 ```sh
+# Source checkout with an existing build:
+export RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so"
+# Extracted private SDK: use this path instead:
+# export RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so"
+test -f "$RUNE_BRIDGE_LIB_PATH" || { echo 'Matching Rune library not found' >&2; exit 1; }
 mkdir -p target/controller-demo/bin target/controller-demo/units
 fpc -Fu"$PWD/delphi" -Fi"$PWD/delphi" -FU"$PWD/target/controller-demo/units" \
     -FE"$PWD/target/controller-demo/bin" examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr
-RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so" \
-    ./target/controller-demo/bin/RuneControllerDemo
+./target/controller-demo/bin/RuneControllerDemo --headless-out target/controller-demo/counter.png
+# To open the interactive window on a working desktop:
+./target/controller-demo/bin/RuneControllerDemo
 ```
 
-A working display is needed for the normal standalone GUI; `--headless-out` does not need a visible window. The regular example uses lazy linking. The SDK is alpha: pair Pascal sources and the native library from the same contract.
+The headless run paints a 480 x 160 PNG whose label reads **Count: 1**. The interactive run starts fresh: click **Add one** to reach the same value. A working display is needed only for the interactive window. The regular example uses lazy linking. The SDK is alpha: pair Pascal sources and the native library from the same contract.
 
 ## Event ownership
 
@@ -64,7 +70,7 @@ fpc -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
 RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
 ```
 
-On Ubuntu, the optional GUI compiler dependencies include `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`. Start under a supported X11 desktop. The non-GUI controller itself does not require Lazarus.
+On Ubuntu, the optional GUI compiler dependencies include `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`. Start under a supported X11 desktop. If FPC stops with `Can't find unit FastHTMLParser used by Clipbrd`, install the matching `fp-units-misc` for that compiler; this is a build-time Lazarus dependency, not a Rune library search failure. The non-GUI controller itself does not require Lazarus.
 
 The examples demonstrate a real Rune Ribbon and native edit/button in a single form. Logic is Pascal; no example implements its own C event trampoline. `WatchErrors` lets a binding deliver an application exception to a local component, or fall back to the existing toolkit exception policy. The binding and controller do not install or override `Application.OnIdle`, `OnException`, global message hooks or accelerators.
 

@@ -8,7 +8,8 @@ uses
 /// <summary>Attach declarative event or graphic options without changing the FMX control or its TagString.</summary>
 /// <remarks>Options is a JSON object with file_drop, shortcuts, motion [dx,dy] (DIP), opacity_motion [from,to] (0..1), canvas or svg.
 /// Graphics supply a drawable kind; the other options decorate the original control kind.
-/// Use TRuneAnimation for runtime playback; emit opacity_motion only if its v1 capability is available.
+/// The matching SDK library includes animation_v1. Declare motion, opacity_motion or both on the target,
+/// then bind its exact node name with TRuneAnimation to play, pause or seek.
 /// Configure before serializing the form. Reconfiguration replaces the previous options.
 /// Existing FMX handlers and an in-window drag/scroll TagString are preserved.</remarks>
 procedure ConfigureRuneEventGraphics(AControl: TControl; const Options: string);

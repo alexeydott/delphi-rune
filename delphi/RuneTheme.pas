@@ -26,7 +26,7 @@ type
 
 /// <summary>Change a live host's appearance without reloading its tree or emitting any application callback.</summary>
 /// <remarks>Can be called before the first tree, during an event, or while the window runs. Does not change the OS or another host.
-/// The SDK verifies the complete native contract before creating any host.</remarks>
+/// A native VCL, LCL or FMX sibling keeps its toolkit palette. In System mode, use GetRuneTheme to read the effective palette rather than inferring it from the request.</remarks>
 procedure SetRuneTheme(AHost: PRuneHost; Mode: TRuneThemeMode);
 /// <summary>Read the host's currently resolved palette and its provenance; does not change policy or emit an event.</summary>
 /// <remarks>System theme fallback describes the OS, not the SDK version. Inconsistent native values raise ERuneProtocolError.</remarks>

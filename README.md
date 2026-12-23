@@ -1,6 +1,6 @@
 # delphi-rune
 
-Build native windows with Delphi or Free Pascal and the [Rune UI engine](https://github.com/anomalyco/rune). Your Pascal code owns state and handles events; Rune handles layout and drawing. This is an alpha SDK: use the Pascal units and native library from the same build.
+Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. This is an alpha SDK: use the Pascal units and native library from the **same build**.
 
 ## What you can build
 
@@ -19,17 +19,23 @@ Build native windows with Delphi or Free Pascal and the [Rune UI engine](https:/
 | Windows x64 | Delphi 12 (RAD Studio 23.0), `dcc64` | `rune_bridge.dll` | FireMonkey/VCL projection or a control tree; Ribbon markup; VCL/FMX native embedding |
 | Linux x86-64 (glibc), including WSL2 | Free Pascal 3.2.2 | `librune_bridge.so` | LCL projection, control tree and Ribbon markup; Lazarus GTK2/X11 native embedding; no FireMonkey dependency |
 
-The native library is built with Rust 1.99.1. To run a first client, follow the [SDK quick start](docs/PRIVATE-SDK.md). To build from source, see [Windows](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux](docs/DEVELOPMENT.md#linux--free-pascal).
+The native library is built with Rust 1.99.1; Pascal consumers of a prebuilt library do not need Rust. For Linux, check the exact ELF's glibc requirement in the SDK provenance. GTK2/X11 is the supported **native embedding** path; this is not a Wayland or Qt embedding SDK.
+
+## Start here
+
+| What you have | First step |
+| --- | --- |
+| Extracted private SDK | Compile the [headless first client](docs/PRIVATE-SDK.md#start-without-an-ide-project). A successful run verifies the exact library, one Pascal callback and the light theme. |
+| Source checkout | Build for [Win64](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux x86-64](docs/DEVELOPMENT.md#linux--free-pascal), then run the [Pascal counter](docs/HOST-CONTROLLER.md#build-and-run-the-example). |
+| Existing VCL application | Follow the [migration guide](docs/VCL-MIGRATION.md): keep native controls with an embedded Rune surface, or project a supported DFM into a separate Rune window. |
 
 ## Examples
-
-Migrating an existing application? Start with [VCL migration](docs/VCL-MIGRATION.md) to choose between native embedding and form projection.
 
 Browse the [examples directory](examples/README.md): all runnable Pascal, C and Rust sample applications are grouped by language. The [development guide](docs/DEVELOPMENT.md) explains how to build and run them.
 
 ## Windows and Linux screenshots
 
-The [full screenshot gallery](docs/SCREENSHOTS.md) includes paired DFM/LFM projection and native embedding captures. The same Pascal demos, with the same controls and application state on both platforms. Rune renders the windows; Pascal receives the callbacks and decides what to update.
+The paired screenshots below show the same Pascal demo and application state on Windows and Linux. Rune draws the controls; Delphi or FPC handles the events. In the [full gallery](docs/SCREENSHOTS.md), the **hybrid** screenshots are different: VCL, FMX or LCL draws the native siblings, and Rune draws only the embedded Ribbon.
 
 **Ribbon Gallery — light theme:** after undoing two edits, choosing the Orbit cover and selecting an ink color. The document state and callback history are updated by Delphi/FPC.
 
@@ -57,9 +63,7 @@ The [full screenshot gallery](docs/SCREENSHOTS.md) includes paired DFM/LFM proje
 
 **Hybrid native forms.** The same Pascal document model drives real native VCL/FMX/LCL controls and a Rune Ribbon in one window. [See the embedded-control gallery](docs/SCREENSHOTS.md#embedded-rune-ribbon-with-native-pascal-controls).
 
-[Full screenshot gallery: Ribbon, input controls, rich editors, data, and themes](docs/SCREENSHOTS.md). See the [FMX Field Atlas example](docs/SCREENSHOTS.md#firemonkey-field-atlas-on-windows) for form projection.
-
-**Ordinary and rich controls.** The portable RuneControlGallery runs the same Pascal UI owner on both platforms. See the [inputs, data navigation, code, Markdown, charts and graph screenshots](docs/SCREENSHOTS.md#ordinary-and-rich-control-gallery).
+See [Ribbon icons from a private font and SVG](docs/SCREENSHOTS.md#private-font-and-svg-ribbon-icons), [a Markdown link handled by Pascal](docs/SCREENSHOTS.md#from-markdown-to-a-pascal-handler), and the [Windows FMX Field Atlas](docs/SCREENSHOTS.md#firemonkey-field-atlas-on-windows) in the gallery.
 
 ## Benchmarks and stress tests
 

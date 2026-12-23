@@ -15,11 +15,12 @@ x86-64 Linux .so; do not copy it or generate a new copy for every demo.
 
 ```pascal
 program BadgeExample;
-{$IFDEF FPC}{$mode delphiunicode}{$ENDIF}
+{$IFDEF FPC}{$mode delphiunicode}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
 uses RuneBridge, RuneControls, RuneWireUtf8;
 var H: PRuneHost; State: TRuneControlState; Tree: UTF8String;
 begin
-  LoadBridgeLib(ParamStr(1));  { absolute file; alternatively call without a path }
+  if ParamCount <> 1 then Halt(2);
+  LoadBridgeLib(ParamStr(1));  { pass the absolute filename of your matching library }
   H := rune_host_create(nil, nil);
   if H = nil then Halt(3);
   try
@@ -29,13 +30,14 @@ begin
     State := TRuneControl.ReadState(H, 'Status');
     State.Widget.LabelText := 'Saved';
     TRuneControl.ApplyAt(H, State, [rcfLabel]); { no application callback }
+    Writeln(TRuneControl.ReadState(H, 'Status').Widget.LabelText); { Saved }
   finally
-    rune_host_destroy(H);
+    CheckRune('destroy host', rune_host_destroy(H));
   end;
 end.
 ```
 
-With sources in `delphi/`, build on Linux with `fpc -Fu/path/to/delphi BadgeExample.dpr`.
+Save the listing as `BadgeExample.dpr`. Use the compiler setup and library location from the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project); on Linux include both `-Fu/path/to/delphi` and `-Fi/path/to/delphi`. Run with the matching library's absolute path. Expected output: `Saved`.
 The SDK uses the stock FCL JSON units. No per-machine locale is used for dates,
 numbers or Unicode identifiers. `ToNodeJson` emits one absolutely positioned
 node. For an authored container, embed `ToWidgetJson` as the ordinary node's

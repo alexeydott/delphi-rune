@@ -31,3 +31,13 @@ python3 tests/acceptance/verify_hybrid_lcl_x11.py \
 The verifier creates a private Xvfb display and checks actual child pixels, native edit text through GTK's clipboard, themes, resize, visibility and handle recreation. Repeat with `--dpi 144`. GTK2's committed text and Rune's physical key events use separate paths. The input fixture checks a composed Unicode character inside the actual Rune editor, single activation, and exactly one native fallback for an unclaimed wheel. Candidate windows and placement for desktop-specific IM engines are not qualified. Native Wayland and Qt widgetsets are not claimed; testing two display starts at different DPI is not proof of a live per-monitor DPI transition.
 
 To test scrolling and editing independently of the Ribbon scene, build the optional fixture with `UNIT_DIR="$PWD/target/lcl-input-check" bash build-hybrid-lcl.sh --with-input-test`; then run `python3 tests/acceptance/verify_hybrid_lcl_input.py target/lcl-input-check/input-test/RuneHybridLclInput build/linux-x64/librune_bridge.so`. The fixture is not a distributed demo.
+
+The same `--with-input-test` build also produces a two-form ancestor-visibility fixture. Verify its observable behavior against the **same library**:
+
+```sh
+/usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_visibility.py \
+  target/lcl-input-check/input-test/RuneHybridLclVisibility \
+  build/linux-x64/librune_bridge.so --evidence target/lcl-input-check/visibility
+```
+
+It hides an intermediate LCL panel while Pascal is still changing the document, reparents the slot into another form, and unmaps each top-level in turn. It requires zero frame callbacks during the confirmed hidden intervals and verifies a real Ribbon action still updates the current native edit after restoration. This does **not** establish zero process CPU usage or desktop-compositor presentation timing.

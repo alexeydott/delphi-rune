@@ -31,7 +31,7 @@ type
     procedure Run(Document:TRuneHostController;const Title:string;Width,Height:Cardinal);
     /// <summary>Number of direct, live document children; unrelated components owned by this application are excluded.</summary>
     property Count:Integer read GetCount;
-    /// <summary>Return the indexed owned document. Indices may change after removal; controls use their own exact wire IDs.</summary>
+    /// <summary>Return a borrowed document by zero-based index. Removing a document may shift later indices; an out-of-range index raises EListError.</summary>
     property Documents[Index:Integer]:TRuneHostController read GetDocument;
   end;
 

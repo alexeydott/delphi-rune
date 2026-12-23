@@ -8,7 +8,7 @@ of Delphi FMX, the ordinary Rune Bridge, and native Rune.
 
 ## Interactive startup
 
-Double-click any of the three executables for the same Auto/labels scene (hardware GPU preferred, CPU fallback).
+Double-click any of the three executables for the same Auto/labels scene. Rune Auto prefers a hardware adapter with CPU fallback; FMX Auto leaves the toolkit's canvas selection unchanged. Record the observed backend, not just the requested option.
 Click Start load (or pass --load) to cycle the four update sizes continuously.
 The title reports actual backend, completed FPS and p95 frame interval;
 stop the load to return to idle. The values are frame completion cadence,

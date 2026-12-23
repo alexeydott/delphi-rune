@@ -8,7 +8,7 @@ This runs on Win64 Delphi or Linux x86-64 FPC with the Pascal units and include 
 
 ```pascal
 program RichClient;
-{$IFDEF FPC}{$mode delphiunicode}{$ENDIF}
+{$IFDEF FPC}{$mode delphiunicode}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
 uses {$IFDEF FPC}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
   RuneBridge, RuneErrors, RuneControls, RuneRichControls, RuneWireUtf8;
 var H: PRuneHost; Spec: TRuneRichSpec; State: TRuneRichState; Tree: UTF8String;
@@ -28,10 +28,12 @@ begin
     TRuneRichControl.ApplyAt(H, State, [rrfText, rrfSelection]);
     Writeln(TRuneRichControl.ReadState(H, 'Editor').Version.Revision);
   finally
-    rune_host_destroy(H);
+    CheckRune('destroy host', rune_host_destroy(H));
   end;
 end.
 ```
+
+Save the listing as `RichClient.dpr` and use the same compiler, search paths and matching library as the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project). Its output is the host's revision after the edit, not a document length or a frame count.
 
 The matching alpha SDK includes all five rich control kinds; there is no disposable feature-probe host. The loader verifies the fixed-width ABI, event/JSON schema and exact contract fingerprint before creating the first host. A matching SDK does not guarantee that the current machine can decode or present a video: handle the real media status/error event separately.
 

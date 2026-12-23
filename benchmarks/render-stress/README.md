@@ -2,9 +2,7 @@
 
 Source applications: [Rust stress application](../../examples/rust/render-stress/) and [Pascal stress application](../../examples/pascal/RuneRenderStress/). The comparison harness stays here.
 
-Separate native application. The scene uses the same Rust bridge, the
-FMX align/anchor projection and the pinned Rune revision as the demo,
-but does not run Delphi or load any Atlas data. One executable is used
+The commands below exercise **RuneRenderStressRust**, the Rust virtualized-grid application. It shares the bridge's layout and renderer-switch path but does not execute Delphi, load Atlas data or represent the independent native Rune benchmark. The separate **RuneRenderStress** Delphi executable can select FMX or Rune. Use [Rune Compare](../rune-compare/README.md) for a matched FMX/Bridge/Native workload. One Rust executable is used
 for all renderer policies; it statically links the bridge and MSVC runtime. The
 Win64 build includes precompiled Rune shaders. Headless PNG export remains on CPU. Field Atlas independently requests Auto for its video demo.
 
@@ -16,7 +14,7 @@ Win64 build includes precompiled Rune shaders. Headless PNG export remains on CP
 py -3.12 -B benchmarks\render-stress\compare.py --exe .\build\win64\RuneRenderStressRust.exe --out .\target\render-stress-runs --check-fallback
 ```
 
-Use the toolchain and environment documented for Win64 in the root README.
+Run these commands from the repository root; the toolchain and build prerequisites are in the [Win64 development guide](../../docs/DEVELOPMENT.md#build-and-run-on-win64).
 Auto (GPU preferred) is the default. Auto starts on CPU and prefers hardware DX12 when
 available. The window title shows the requested mode; the trace shows the
 actual renderer and GPU identity, including handovers. Trace paths must not

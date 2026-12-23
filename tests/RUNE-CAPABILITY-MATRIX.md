@@ -1,4 +1,4 @@
-# Rune FMX capability and regression checklist
+# delphi-rune capability and regression checklist
 
 This matrix is scoped to the pinned Rune revision in `Cargo.toml`, Delphi
 RAD Studio 23 Win64, and the bridge's documented Linux/FPC subset. "Mapped"
@@ -22,6 +22,12 @@ This matrix does not imply full upstream coverage; for example, there is no
 general timeline editor. For a proposed addition, require a Delphi authoring entry point,
 a stable wire contract, a demo action with observable results, and a negative
 or boundary case. A widget screenshot alone does not establish support.
+
+## Projection is not native embedding
+
+The Win64 showcase above exercises Rune controls; it is not the complete list of native VCL/LCL controls that the designer adapter can project. A trusted DFM/LFM projects only its [documented form, panel, label, button, plain edit and two-state checkbox subset](../docs/PROJECTION.md). Keep data-aware, owner-drawn or other unsupported controls native alongside a [Rune child surface](../docs/EMBEDDED-CONTROLS.md). A successful JSON import alone proves neither native event parity nor correct resizing.
+
+For Linux GTK2/X11, CI checks real ancestor hide/show and reparenting separately from the LFM layout and interaction tests. See [CI coverage](../ci/README.md#what-linux-ci-actually-exercises) for the exact boundary.
 
 ## Reproduced limitation: SVG fidelity on expansion
 

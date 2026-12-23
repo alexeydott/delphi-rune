@@ -81,8 +81,7 @@ separate checksum lists. It does not increment the version.
 
 The Win64 distribution has just one bridge DLL: `build/win64/rune_bridge.dll`.
 GUI, headless, RuSignsFont, Delphi stress and the comparison bridge use this
-same ABI and binary. The standard build retains the pinned upstream revision
-plus the verified renderer-policy patch, and enables the stress export and
+same ABI and binary. The standard build uses the pinned upstream Rune revision and the verified renderer-switch, Win32 visibility and Linux media patches. It enables the stress export and
 opt-in benchmark observer in that one DLL. The generic bridge remains CPU-only by
 default. Field Atlas requests Auto to support video, while stress and comparison
 demos keep their own renderer policies. The
@@ -101,11 +100,14 @@ system Rust version or install a separate Rune binary. `Cargo.lock` and the
 Rune revision pinned in `Cargo.toml` define the build. The headless CPU renderer
 does not require a GPU. Clearing `target` also clears these local caches.
 
-From PowerShell in the repository root:
+From the repository root in PowerShell, with the RAD Studio 23.0 command-prompt environment loaded:
 
 ```powershell
-.\build-win64.ps1 -DelphiRoot 'D:\Embarcadero RAD Studio\23.0'
+if (-not $env:BDS) { throw 'Load the RAD Studio 23.0 command-prompt environment or set BDS to its installation root.' }
+.\build-win64.ps1 -DelphiRoot $env:BDS
 ```
+
+The path must contain `bin/dcc64.exe` and `lib/win64/release/`. Pass your installation explicitly if multiple RAD Studio versions are installed.
 
 The script runs the Rust tests, builds the Win64 release DLL and the Delphi
 console demo, then runs the demo twice with fresh output files. Look in
@@ -535,7 +537,7 @@ not compile FireMonkey forms or the Windows Atlas application. The FPC demo
 has its own interactive Rune window and a headless PNG test.
 
 Prerequisites: `rustup`, a C compiler and linker, Git, `pkg-config`,
-Python 3.11 or newer, Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
+Python 3.11 or newer, Free Pascal (tested with 3.2.2) and matching FCL units. On Ubuntu, the compiler packages
 are `build-essential binutils git ca-certificates pkg-config fp-compiler
 fp-units-fcl python3 libx11-dev libxcb1-dev libx11-xcb1`. The MFC converter also uses the system Expat and OpenSSL runtime libraries (Ubuntu 24.04: `libexpat1 libssl3t64`). The script installs pinned Rust 1.99.1 into the project's
 Linux cache when missing; it does not change the default toolchain or
@@ -548,7 +550,7 @@ bash build-linux.sh
 ./build/linux-x64/rune-fpc-demo --gui
 ```
 
-The optional real Lazarus GTK2/X11 hybrid uses FPC-compatible Lazarus LCL units (on Ubuntu, `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`). Include this optional demo and its hash in the complete Linux package with:
+The optional real Lazarus GTK2/X11 hybrid uses matching LCL and FPC units. On Ubuntu install `lcl-units lcl-gtk2 fp-units-gtk2 fp-units-misc`; `fp-units-misc` supplies `FastHTMLParser` for LCL's `Clipbrd` unit. The ordinary headless SDK client does not require Lazarus. Include this optional demo and its hash in the complete Linux package with:
 
 ```bash
 bash build-linux.sh --lcl

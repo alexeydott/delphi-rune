@@ -17,7 +17,7 @@ A theme is a **per-host rendering policy**, not a change to the Windows or Linux
 
 ## Runtime API
 
-Use `RuneBridge`, `RuneTheme` and (if catching typed exceptions) `RuneErrors`. Both theme operations are part of the required current SDK contract.
+The example uses `RuneBridge`, `RuneTheme` and `RuneErrors` (for `ERuneError`). Both theme operations are part of the required current SDK contract.
 
 ```pascal
 Host := rune_host_create(nil, nil);
@@ -29,7 +29,7 @@ try
   SetRuneTheme(Host, rtmSystem);
   // Load your tree and run the window here. The same calls work from event handlers.
 finally
-  rune_host_destroy(Host);
+  CheckRune('destroy host', rune_host_destroy(Host));
 end;
 ```
 

@@ -35,6 +35,7 @@ type
     procedure ControllerClosing(Sender: TObject);
     procedure RemoveObservers;
   protected
+    /// <summary>Clear the weak error receiver or release this binding when an observed component is removed.</summary>
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     /// <summary>Bind a previously loaded controller to a free LCL slot on the main thread.</summary>

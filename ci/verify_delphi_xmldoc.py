@@ -16,14 +16,15 @@ LCL_ONLY = ("TRuneLclSurfaceError", "TRuneEmbeddedLclControl", "Create", "Destro
             "AttachHost", "DetachHost", "RefreshRune", "RequestFrame", "DrawnFrames", "SurfaceBound", "SessionId",
             "Generation", "LastError", "OnFrame", "OnSurfaceError", "OnCloseRequested",
             "CreateWnd", "DestroyWnd", "Resize", "DoEnter", "DoExit", "KeyDown", "KeyUp", "UTF8KeyPress",
-            "HostAttached", "AttachmentSerial", "BeforeDestruction")
+            "HostAttached", "AttachmentSerial", "BeforeDestruction", "VisibleChanged", "CMShowingChanged",
+            "EnabledChanged", "OnEnter", "OnExit")
 FPC_SOURCE_ONLY = {
     "RuneFpcFloatEnv": FPC_ONLY,
     "RuneEmbeddedLcl": LCL_ONLY,
-    "LclToRuneJson": ("TLclRuneProjection", "CreateProjection", "Destroy", "ToJson", "DispatchRuneEvent",
+    "LclToRuneJson": ("TLclRuneProjection", "CreateProjection", "Destroy", "Notification", "ToJson", "DispatchRuneEvent",
                      "DispatchHostEvent", "FindWireId", "SourceInfo", "DiagnosticCount", "Diagnostics", "SerializeLclFormToRuneJson", "LoadLclForm"),
     "RuneControllerLcl": ("TRuneLclControllerError", "TRuneLclBinding", "Create", "BeforeDestruction",
-                          "Destroy", "Close", "WatchErrors", "Active", "BindRuneLcl"),
+                          "Destroy", "Close", "WatchErrors", "Active", "Notification", "BindRuneLcl"),
     "RuneLclDispatchQueue": ("IRuneLclQueuedDelivery", "SignalHandler", "Cancel", "CreateRuneLclQueuedDelivery"),
 }
 # RAD 23 emits no namespace node at all for these straightforward Pascal type synonyms.

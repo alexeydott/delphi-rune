@@ -17,7 +17,13 @@ The embedded renderer requires a working GPU compositor; there is no automatic C
 
 Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `examples/pascal/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library. This build script is available only in the full source checkout.
 
-All three use the shared `THybridDemoModel`. Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
+All three use the shared [`THybridDemoModel`](../examples/pascal/shared/RuneHybridDemoShared.pas). Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
+
+### GTK2 visibility and reparenting
+
+Hiding the Rune slot is not the only reason it stops drawing. A hidden containing LCL panel or an unmapped native top-level window also suspends frame callbacks, even when the child still reports `Visible = True`. Application code can keep changing its Pascal model. Showing the ancestor resumes the same document without polling or recreating a controller. Iconification is tracked through GTK window state; this is not a general occlusion test for a window covered by another application.
+
+To move the slot to another container on the same GUI thread, use the normal LCL `Parent` property. The adapter tracks the **current** top-level and rebinds a recreated X11 drawable using a new generation of the same session. Hiding the old form must not suspend the new one. Detach first if you intend to move the **document** to a different slot; that is a different operation. See the [GTK2 example and regression commands](../examples/pascal/RuneHybridLcl/README.md#gui-acceptance).
 
 ## Ownership and events
 

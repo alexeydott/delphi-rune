@@ -1,6 +1,8 @@
 # Screenshot gallery
 
-Actual Rune windows from the same Delphi and Free Pascal demo sources. Each pair shows the same logical client size, selected controls and requested theme. Windows captures use the host's 150% display scaling; Linux captures use X11 at 100%. The PNGs retain the captured pixels, so their dimensions differ. Select an image to view it at full resolution.
+The Ribbon Gallery, Theme Lab and Control Gallery pairs show the **same Pascal program and interaction** compiled with Delphi on Windows and FPC on Linux. Windows was captured at 150% display scaling; Linux used X11 at 100%. The PNGs retain their original pixels. Select an image for full resolution.
+
+The [embedded examples](#embedded-rune-ribbon-with-native-pascal-controls) and [DFM/LFM projection](#trusted-dfmlfm-form-projection) are different: they run framework-specific programs and are labeled separately. The Windows-only Field Atlas is not a Linux comparison.
 
 ## How the events flow
 
@@ -20,8 +22,17 @@ The Studio surfaces sample illustrates the two-way bridge. In both applications,
 | --- | --- |
 | ![Windows Studio document state and callbacks](images/windows-ribbon-studio-light.png) | ![Linux Studio document state and callbacks](images/linux-ribbon-studio-light.png) |
 
-### Imported Ribbon controls
+### Private font and SVG Ribbon icons
 
+Start **Icon Studio**, choose **Light** and select **Preview**. The large rail-crossing icon is glyph U+E000 in the bundled private RuSignsFont; the cyan diamond comes from inline SVG. No system font installation or Windows-specific symbol face is required. The same pressed command and `ReportIcon` callback appear under **Recent events** on both platforms.
+
+| Windows / Delphi (Light) | Linux / FPC (Light) |
+| --- | --- |
+| ![Windows Icon Studio showing a private sign glyph, inline vector and Preview event](images/windows-ribbon-private-icons.png) | ![Linux Icon Studio showing the same glyph, vector and Preview event](images/linux-ribbon-private-icons.png) |
+
+[Source Ribbon markup](../examples/pascal/RuneRibbonGallery/samples/ribbon-sample-icons.xml)
+
+### Imported Ribbon controls
 
 The same imported MFC RibbonGadgets sample and **Edit and Combo** tab, with its edit and combo controls. The gallery is implemented in Pascal and renders through the Rune bridge on both platforms. The selected tab generates a Pascal navigation event (mfc_c5 | tab), which appears in the event history. The default Arial value is identical; its validation outline differs on the tested Linux installation.
 
@@ -94,6 +105,14 @@ Actual syntax-highlighted, editable Rust code, a multiline notebook and rendered
 | Dark | ![Windows rich editors, dark](images/windows-gallery-editors-dark.png) | ![Linux rich editors, dark](images/linux-gallery-editors-dark.png) |
 | Light | ![Windows rich editors, light](images/windows-gallery-editors-light.png) | ![Linux rich editors, light](images/linux-gallery-editors-light.png) |
 
+### From Markdown to a Pascal handler
+
+On the **Editors** page, select **View station data** in the rendered Markdown. Rune sends the link event. The [Pascal handler](../examples/pascal/RuneControlGallery/RuneControlGallery.dpr) recognizes `app:gallery/data`, updates the chart's label and switches to **Charts / graph** without opening a browser. The footer records exactly one callback: `GalleryMarkdown / link | app:gallery/data`.
+
+| Windows / Delphi (Light) | Linux / FPC (Light) |
+| --- | --- |
+| ![Windows chart page opened by the Markdown link, with the Pascal callback in the footer](images/windows-gallery-document-link.png) | ![Linux chart page with the same document link callback in the footer](images/linux-gallery-document-link.png) |
+
 ### Charts and node graph
 
 A two-series line chart, bar chart with stable selection keys, and editable graph with typed ports and edges. Selecting Noon produces the stable key noon in the owner callback.
@@ -144,7 +163,7 @@ light capture shows the result of a real Rune Apply command in the native edit.
 
 The Windows images use 144 DPI hardware DX12 in the Rune region. The FMX
 parent uses GDI+; the Linux capture is an actual X11 client at 96 DPI.
-The native surface and application retain their own rendering and event loop.
+The Pascal application owns the UI thread and message loop; the Rune child does not start a second application loop. The GTK2 acceptance test also hides and restores an ancestor: while it is hidden the child draws no frames and receives no commands, and restoring it keeps the same session. Those checks use counters and real input, not a visual inference from the PNGs.
 
 | VCL dark theme | FMX dark theme | LCL dark theme |
 | --- | --- | --- |
@@ -155,11 +174,9 @@ combinations, and documented native-surface restrictions.
 
 ## Trusted DFM/LFM form projection
 
-The same small document fixture is authored as a native VCL DFM and Lazarus
-LFM. Rune draws the standalone window, forwards each edit, check and button
-action to the source Pascal handler, and updates the visible result. The native
-blueprint form never becomes visible. These are actual native-window captures,
-not headless renders (Windows 144 DPI, dark theme; Linux X11 96 DPI, light theme). Both captures show text entered by their respective native input tests.
+Two equivalent forms are authored separately as a VCL DFM and a Lazarus LFM. Rune draws the standalone window; the native blueprint never appears. In both tests, editing the title, checking **Include in report** and pressing **Apply** call each source handler exactly once. The result label changes in the rendered window.
+
+These are not a matched-theme pair. The Windows test entered `Ω` (144 DPI, dark); the Linux test entered `x` (X11 at 96 DPI, light). Both were captured from the running window, not a headless render.
 
 | Windows / VCL DFM | Linux / LCL LFM |
 | --- | --- |
@@ -167,3 +184,16 @@ not headless renders (Windows 144 DPI, dark theme; Linux X11 96 DPI, light theme
 
 See the [projection guide](PROJECTION.md) for the supported subset. For native
 widgets that must retain toolkit-specific behavior, use [embedding](EMBEDDED-CONTROLS.md).
+
+## Reproduce the two shared-source interactions
+
+From the repository root, run the program for your platform, then perform the click described above:
+
+| State | Windows (PowerShell) | Linux (X11) |
+| --- | --- | --- |
+| [Icon Studio](#private-font-and-svg-ribbon-icons) | `.\build\win64\RuneRibbonGallery.exe --sample icons` | `./build/linux-x64/rune-ribbon-gallery --sample icons` |
+| [Markdown link](#from-markdown-to-a-pascal-handler) | `.\build\win64\RuneControlGallery.exe --cpu --page editors --theme light` | `./build/linux-x64/rune-control-gallery --cpu --page editors --theme light` |
+
+Both new pairs used the installed build and the CPU renderer (set `RUNE_CPU_FIRST=only` for Icon Studio to reproduce that choice): an addressed window on a private Win32 desktop and an X11 window on a private Xvfb display. They are UI examples, not renderer benchmarks. Icon Studio needs the [private font and Ribbon samples](../examples/pascal/RuneRibbonGallery) shipped beside the executable. The other gallery sections retain earlier captures. In particular, the media images above document a GPU-capable **decoded** frame; the CPU rerun does not test video playback.
+
+For the toolkit-specific checks, see the [VCL projection test](../tests/acceptance/verify_projection_vcl_win64.py), [LCL projection test](../tests/acceptance/verify_projection_lcl_x11.py) and [GTK2 embedding test](../tests/acceptance/verify_hybrid_lcl_x11.py). The projection test captures only its own Rune window; the Linux tests isolate input on private Xvfb displays.

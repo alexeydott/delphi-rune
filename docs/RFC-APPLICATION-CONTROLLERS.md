@@ -1,6 +1,6 @@
 # RFC: application controllers and form projection
 
-Status: design and independently tested prototypes. This follows the accepted native-embedding baseline. No new DLL export is required for the initial controller and fixed-reference projection waves.
+Status: historical design rationale, not the current SDK contract. The portable document controller, VCL/FMX/LCL bindings and supported fixed/responsive VCL/LCL projections are implemented. Start with the [controller guide](HOST-CONTROLLER.md), [form projection contract](PROJECTION.md) and [VCL migration guide](VCL-MIGRATION.md). The design goals and staged plan below do not imply support for arbitrary designer controls or toolkits.
 
 ## Goals
 

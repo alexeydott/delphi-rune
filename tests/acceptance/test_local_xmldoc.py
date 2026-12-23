@@ -49,6 +49,18 @@ class LocalHelpTests(unittest.TestCase):
         p.write_text(p.read_text().replace("TEntries =", "TOther= Integer;\nTEntries ="), encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"TEntries"): self.compile_shape(top+node)
 
+    def test_fpc_only_visibility_and_focus_hooks_have_attached_source_docs(self):
+        # These hooks are real LCL declarations but cannot appear in DCC64 XML.
+        source = (ROOT / "delphi/RuneEmbeddedLcl.pas").read_text(encoding="utf-8-sig")
+        for name in ("VisibleChanged", "CMShowingChanged", "EnabledChanged", "OnEnter", "OnExit"):
+            with self.subTest(name=name):
+                self.assertIn(name, audit.FPC_SOURCE_ONLY["RuneEmbeddedLcl"])
+                audit.check_note(audit.source_note(source, name), "RuneEmbeddedLcl." + name)
+        detached = source.replace("    procedure VisibleChanged; override;",
+                                  "    procedure OtherHook;\n    procedure VisibleChanged; override;")
+        with self.assertRaisesRegex(ValueError, "VisibleChanged"):
+            audit.source_note(detached, "VisibleChanged")
+
     def test_unknown_or_duplicate_parameter_rejected(self):
         method=('<procedure name="Notify" file="Example.pas"><devnotes><summary>Notify owner.</summary>{}'
                 '</devnotes><parameters><parameter name="Owner"/></parameters></procedure>')

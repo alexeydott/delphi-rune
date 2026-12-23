@@ -17,7 +17,10 @@ type
   /// <remarks>Call AttachHost on the LCL thread after preparing the borrowed host's tree.
   /// One LCL event loop owns all native controls. No top-level Rune window is created.
   /// Destroy on the LCL thread; call DetachHost before freeing the host.
-  /// X11 only. Z order, keyboard traversal and theme of sibling controls belong to LCL.</remarks>
+  /// Hiding this control or an ancestor, or iconifying its top-level window, suspends rendering and input;
+  /// it does not close the document. An unrealized X11 drawable is unbound until a new one is available.
+  /// This adapter requires GTK2 on X11; it does not accept a Wayland surface. Sibling controls, their Z order,
+  /// and their native themes still belong to LCL. Use BindRuneLcl for a controller-managed attachment.</remarks>
   TRuneEmbeddedLclControl = class(TCustomControl)
   private
     FHost: PRuneHost;
@@ -110,7 +113,8 @@ type
     procedure AttachHost(AHost: PRuneHost);
     /// <summary>Close any active session; only then may the caller free the borrowed host.</summary>
     procedure DetachHost;
-    /// <summary>Coalesce a redraw request from a native application event on the GUI thread.</summary>
+    /// <summary>Schedule a redraw after a native application event, on the LCL owner thread.</summary>
+    /// <remarks>Equivalent to RequestFrame: it does not synchronously paint, wake a hidden viewport or clear an existing surface error.</remarks>
     procedure RefreshRune;
     /// <summary>Request an on-demand frame on the GUI thread, coalesced with existing paint work.</summary>
     procedure RequestFrame;
@@ -118,21 +122,22 @@ type
     property HostAttached:Boolean read GetHostAttached;
     /// <summary>Lifetime-local identity of the last successful raw attachment, separate from XID generation.</summary>
     property AttachmentSerial:UInt64 read FAttachmentSerial;
-    /// <summary>Number of frames reported drawn by Rune, not monitor presents.</summary>
+    /// <summary>Cumulative number of frames actually drawn in this control's lifetime; not frame attempts or monitor presents.</summary>
     property DrawnFrames: QWord read FFrameCount;
-    /// <summary>Whether the real native X11 surface is currently bound.</summary>
+    /// <summary>Whether a native X11 drawable is bound. This may remain True while it is hidden and drawing no frames.</summary>
     property SurfaceBound: Boolean read FBound;
-    /// <summary>Active session ID for diagnostics, zero before initial attachment.</summary>
+    /// <summary>Identity of the open session, zero until the first eligible frame opens it and again after DetachHost.</summary>
     property SessionId: QWord read GetSessionId;
-    /// <summary>Current native handle generation; may change after LCL recreates a widget.</summary>
+    /// <summary>Native surface generation within the session; zero without a session. A new binding after widget recreation changes this value.</summary>
     property Generation: Cardinal read GetGeneration;
-    /// <summary>Last native surface error, empty when healthy. No modal dialogue is shown.</summary>
+    /// <summary>Latched surface error. An empty string means no error has been reported for this attachment, not proof of a first frame.</summary>
+    /// <remarks>After correcting the cause, detach and attach again to retry; requesting a frame or reattaching the same live host does not clear the error.</remarks>
     property LastError: string read FLastError;
     /// <summary>Standard LCL notification when the native focus stop is entered.</summary>
     property OnEnter;
     /// <summary>Standard LCL notification when the native focus stop is left.</summary>
     property OnExit;
-    /// <summary>Raised on the LCL thread after a frame attempt, never from the Rust waker.</summary>
+    /// <summary>Owner-thread notification after an eligible frame call completes. A no-change frame may fire OnFrame without increasing DrawnFrames.</summary>
     property OnFrame: TNotifyEvent read FOnFrame write FOnFrame;
     /// <summary>Posted once on the LCL thread when Rune requests closure. The application chooses whether to close the form.</summary>
     property OnCloseRequested: TNotifyEvent read FOnCloseRequested write FOnCloseRequested;

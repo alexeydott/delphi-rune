@@ -111,7 +111,8 @@ type
   /// <summary>Typed Delphi control of a Rune-owned linear translation and/or opacity track.</summary>
   /// <remarks>A lightweight borrowed binding, not a component. Keep the host alive through all calls.
   /// The ID resolves against the current tree on each call; reloading the tree resets its tracks.
-  /// Missing controls do not receive events. Legacy set_value explicitly takes control back.</remarks>
+  /// Bind records the host and validated name without looking up the node. Playback requires an authored motion or opacity_motion target.
+  /// SetValue takes control back from the managed timeline. ReadState measures logical position, not presented frames.</remarks>
   TRuneAnimation = record
   private
     FHost: PRuneHost;
@@ -263,16 +264,18 @@ function rune_bridge_patch_fill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): In
 /// <returns>Zero on success. A changed font with an already registered family is rejected. Deploy the library paired with these units. Native error statuses refer to the font operation, not a feature probe.</returns>
 function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
 
-/// <summary>Load the native bridge on demand, or return 0 if already loaded.</summary>
+/// <summary>Initialize the matching bridge for this Pascal module on first use; a subsequent call with an empty path is a no-op.</summary>
 /// <param name="APath">Optional absolute filename or directory. An absent path falls back to
 /// RUNE_BRIDGE_LIB_PATH, absolute PATH entries, the executable directory, then system directories.</param>
 /// <returns>Zero on success. A failure raises EBridgeLoadError with the code and diagnostic.</returns>
 /// <remarks>
-/// Regular bridge calls load lazily when no explicit load was made. An existing but invalid
-/// library is reported, not skipped. The selected module cannot be changed or unloaded.
+/// First use is synchronized across threads. The function publishes a library only after checking the
+/// SDK fingerprint and required exports. An existing but invalid library stops the search. If loading fails,
+/// correct the path or deployment and retry; no partial binding is published. A successful binding is not unloadable.
 /// An explicit reload is idempotent for the same physical file, not for a newer file
 /// installed at the same path; restart the process to use that replacement.
-/// Define RUNE_BRIDGE_STATIC to use the direct OS imports instead. Static imports accept only
+/// RUNE_BRIDGE_STATIC selects load-time imports of the same shared library, not a statically linked copy.
+/// Direct imports accept only
 /// the empty path because the OS selected the library at startup. Unit initialization checks the SDK fingerprint and every required application export. The OS may reject a missing direct import before Pascal executes.
 /// </remarks>
 function LoadBridgeLib(const APath: string = ''): Integer;

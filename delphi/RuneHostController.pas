@@ -156,7 +156,7 @@ type
     procedure RegisterOrdinary(const Id,Kind:string; Handler:TRuneOrdinaryEventHandler);
     /// <summary>Install a typed rich handler for control_action, control_change or control_status, replacing any prior route.</summary>
     procedure RegisterRich(const Id,Kind:string; Handler:TRuneRichEventHandler);
-    /// <summary>Remove the exact subscription if present; a general fallback may then handle the event.</summary>
+    /// <summary>Remove the exact ID/kind subscription if present. A matching Ribbon or projection still has precedence over OnControlEvent.</summary>
     procedure Unregister(const Id,Kind:string);
     /// <summary>Return a borrowed name-bound Ribbon wrapper for the current tree generation. Never free the result.</summary>
     /// <remarks>After any successful LoadTree, Close or controller destruction the reference is invalid.
@@ -192,9 +192,10 @@ type
     procedure SetEnabled(const Id:string;Value:Boolean);
     /// <summary>Show or hide the named subtree without replacing the tree or invalidating its handles.</summary>
     procedure SetVisible(const Id:string;Value:Boolean);
-    /// <summary>Set this host's System/Light/Dark policy independently of any native siblings.</summary>
+    /// <summary>Set the Rune host's System/Light/Dark policy. Does not recolor a native VCL, FMX or LCL sibling.</summary>
+    /// <remarks>May be set before LoadTree; this creates the native host on first use without creating a window.</remarks>
     procedure SetTheme(Value:TRuneThemeMode);
-    /// <summary>Inspect requested and effective theme and the native source of the decision.</summary>
+    /// <summary>Read the requested policy, effective Rune palette and source of the decision. Reading creates the native host on first use.</summary>
     function Theme:TRuneThemeState;
     /// <summary>Render the current tree into a local PNG using Rune's headless CPU renderer. This is not an OS/compositor screenshot.</summary>
     procedure RenderHeadlessPng(const FileName:string;Width,Height:Cardinal);

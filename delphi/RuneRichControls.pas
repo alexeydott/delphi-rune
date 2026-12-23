@@ -81,9 +81,9 @@ type
   public
     /// <summary>An explicitly empty media source.</summary>
     class function Empty:TRuneMediaSource;static;
-    /// <summary>Copy bytes supplied by the owner; never fetch or open a filename; not a codec capability test.</summary>
+    /// <summary>Copy a nonempty local MP4 of at most 6 MiB. The container prefix is checked; only actual playback tests decoder support.</summary>
     class function Mp4Bytes(const Bytes:TBytes):TRuneMediaSource;static;
-    /// <summary>Copy bounded bytes from the current stream position to EOF. Does not rewind, close, or own the stream.</summary>
+    /// <summary>Read a nonempty MP4 of at most 6 MiB from the current stream position to EOF. Never seeks, rewinds or closes the supplied stream.</summary>
     class function Mp4Stream(Stream:TStream):TRuneMediaSource;static;
     /// <summary>True when there is no clip. Empty input bytes are not a nonempty clip.</summary>
     function IsEmpty:Boolean;
@@ -120,9 +120,10 @@ type
     AllowCycles,AllowParallelEdges,AllowSelfLoops:Boolean;
     /// <summary>Create a native line or bar chart with real stable categories/series. Each series has exactly one value per category.</summary>
     class function Chart(const LabelText:string;ChartKind:TRuneChartKind;const Categories:array of TRuneChartCategory;const Series:array of TRuneChartSeries):TRuneRichSpec;static;
-    /// <summary>Create an editable native code surface. It never evaluates scripts or launches a compiler.</summary>
+    /// <summary>Create an editable code surface; document text is limited to 1 MiB of UTF-8. Rune does not evaluate the text or run a compiler.</summary>
+    /// <remarks>Selection offsets are in UTF-16 code units, not UTF-8 bytes; neither endpoint may split a surrogate pair.</remarks>
     class function CodeEditor(const LabelText,Text:string;const Language:string='plain'):TRuneRichSpec;static;
-    /// <summary>Create a locally rendered Markdown document. A link gesture is an owner request, not OS navigation.</summary>
+    /// <summary>Create a locally rendered Markdown document from up to 1 MiB of UTF-8. A link gesture reports the target to the owner; Rune does not open it.</summary>
     class function Markdown(const LabelText,Source:string):TRuneRichSpec;static;
     /// <summary>Create a stopped media control without a source or decoder session.</summary>
     class function Media(const LabelText:string):TRuneRichSpec;static;
@@ -152,7 +153,9 @@ type
   TRuneRichControl=record
     /// <summary>Copy an exact native snapshot; no indexes/identities inferred from captions.</summary>
     class function ReadState(Host:PRuneHost;const TargetId:string):TRuneRichState;static;
-    /// <summary>Atomically update exactly Fields using the supplied generation and revision. A stale revision must be re-read.</summary>
+    /// <summary>Atomically update the selected fields of Desired.Widget, using the ID, generation and revision returned by ReadState.</summary>
+    /// <remarks>On ERuneControlStaleError, read the current snapshot again and reapply only the intended change. Do not retry the old version.
+    /// Media transport is the request; read MediaStatus or observe control_status for the decoder's actual response.</remarks>
     class procedure ApplyAt(Host:PRuneHost;const Desired:TRuneRichState;Fields:TRuneRichFields);static;
     /// <summary>Decode known rich events. Returns False for unrelated event families/known ordinary widget types, but raises a protocol error for malformed claimed rich payloads.</summary>
     class function TryDecodeEvent(const RoutedName,EventName,Payload:string;out Event:TRuneRichEvent):Boolean;static;

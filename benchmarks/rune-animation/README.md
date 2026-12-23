@@ -4,7 +4,7 @@ Source applications: [native Rune](../../examples/rust/rune-animation-native/), 
 
 Three independently launched demos animate the same opaque-to-translucent rectangle grid: **RuneAnimationFmx** uses real FMX rectangles and TFloatAnimation (no Rune DLL); **RuneAnimationBridge** drives the exported bridge from Delphi and animates the properties inside Rune; **RuneAnimationNative** uses Rune transitions directly. All three expose Start/Stop and support `--grid N` (20..160), `--count M` (1..N²; default all), in-window Grid −/+ and 1/10/100% controls, `--cpu|--gpu|--auto` (default Auto), `--load` and `--trace <new absolute CSV>`.
 
-The client is 960×600 DIP. All N² rectangles are visible; with F=20/N the first M in row-major order travel 20·F DIP and fade from 1 to 0.35 in one second, then reverse. These percentages describe **active objects**, not physical dirty area. CPU/hardware GPU are separate cohorts; requested Auto is never considered proof of acceleration.
+The client is 960×600 DIP. All N² rectangles are visible; with F=20/N the first M in row-major order travel 20·F DIP and fade from 1 to 0.35 in one second, then reverse. These percentages describe **active objects**, not physical dirty area. CPU and hardware GPU are separate cohorts. Rune Auto prefers a hardware adapter with CPU fallback; FMX Auto preserves the toolkit's canvas policy. Use the observed backend; the requested Auto option is not proof of acceleration.
 
 ## Run
 

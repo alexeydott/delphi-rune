@@ -145,7 +145,9 @@ type
   TRuneControl = record
     /// <summary>Read the native widget's current identity and owner-visible version; does not emit an event.</summary>
     class function ReadState(Host: PRuneHost; const TargetId: string): TRuneControlState; static;
-    /// <summary>Commit only Fields of Desired.Widget against Desired.Id and Desired.Version. Empty optionals clear; stale/error leaves state intact.</summary>
+    /// <summary>Commit only Fields of Desired.Widget against Desired.Id and Desired.Version. Omitted fields are untouched; present empty optionals clear.</summary>
+    /// <remarks>If ERuneControlStaleError is raised, call ReadState on the same host and ID, then reapply the intended fields.
+    /// A rejected transaction leaves the native widget unchanged; a successful owner patch does not synthesize a user event.</remarks>
     class procedure ApplyAt(Host: PRuneHost; const Desired: TRuneControlState; Fields: TRuneControlFields); static;
     /// <summary>Recognize the two v1 event names before dispatching; all legacy event names remain independent.</summary>
     class function IsEvent(const EventName: string): Boolean; static;
