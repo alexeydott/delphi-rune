@@ -125,6 +125,14 @@ same-name checkout collision without rebuilding Rune, run
 after setting `CARGO_HOME` and `RUSTUP_HOME` to the project-local toolchain paths
 above (use an existing project-local temporary directory).
 
+To avoid a second native link when preparing the private SDK and the local demo package from the same sources, first build and seal the native candidate as described in the [native build guide](../ci/README.md). Then pass its absolute sealed receipt:
+
+```powershell
+.\build-all-win64.ps1 -StageOnly -NativeCandidate 'D:\path\to\candidate-complete.json'
+```
+
+The Win64 builder verifies the candidate's two frozen PE files, source manifest, native contract, Rust test evidence and the fresh FMX layout oracle before staging the native leaves; the Delphi builds and their tests still run. Omit the option for a complete fresh native build. No unsealed or stale candidate is accepted.
+
 The Win64 Rust DLL links the Visual C++ runtime statically. The package does
 not need a separate Visual C++ Redistributable on Windows 10/11; Windows
 system and Universal CRT components are still required. The build rejects both
