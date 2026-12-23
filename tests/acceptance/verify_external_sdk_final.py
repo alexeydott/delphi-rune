@@ -305,8 +305,12 @@ def verify(a,b,source,native_source,win,elf,expected_contract,out):
         require(any(k.startswith("examples/c/") and k.endswith(".c") for k in data)
                 and any(k.startswith("examples/pascal/") and k.endswith((".dpr",".lpr",".pas")) for k in data),
                 "external C/Pascal example sources are missing")
-        require(any(k.startswith("docs/xml/") and k.endswith(".xml") for k in data),
-                "generated Pascal API documentation is missing")
+        require(not any(PurePosixPath(k).suffix.lower() == ".xml" or
+                        PurePosixPath(k).name.casefold() == "dcc-inputs.json" for k in data),
+                "generated Pascal XMLDoc and its validation receipt are local-only")
+        require(b"/// <summary>" in z.read("delphi/RuneBridge.pas") and
+                "docs/PRIVATE-SDK.md" in data,
+                "authored Pascal XMLDoc or the SDK setup guide is missing")
         require(any("/" in k and PurePosixPath(k).parts[0] in ("notices","licenses") for k in data),
                 "component notices are missing")
         for filename,member in data.items():

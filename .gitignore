@@ -1,3 +1,6 @@
+# RAD-generated XMLDoc and validation receipts live below /build/local/ (ignored
+# with the rest of /build/). Authored Ribbon layouts and XML test inputs must
+# remain version-controlled: never ignore *.xml globally.
 # Generated output, staging, local backups and dependency/toolchain caches
 /target/
 /build/

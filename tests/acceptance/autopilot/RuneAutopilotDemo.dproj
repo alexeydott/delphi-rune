@@ -10,7 +10,7 @@
     <Platform Condition="'$(Platform)'==''">Win64</Platform>
     <AUTOPILOT_BRIDGE Condition="'$(AUTOPILOT_BRIDGE)'==''">D:\tools\delphi-autopilot\Source\Bridge</AUTOPILOT_BRIDGE>
     <DCC_Define>AUTOPILOT;$(DCC_Define)</DCC_Define>
-    <DCC_UnitSearchPath>..\..\..\delphi;..\..\..\delphi\demo;$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_UnitSearchPath>..\..\..\delphi;..\..\..\delphi\demo\RuneGuiDemo;..\..\..\delphi\demo\shared;$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
     <DCC_ExeOutput>..\..\..\target\autopilot</DCC_ExeOutput>
     <BRCC_OutputDir>..\..\..\target\autopilot\dcu\</BRCC_OutputDir>

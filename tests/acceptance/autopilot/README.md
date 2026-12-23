@@ -18,7 +18,7 @@ If several compiler profiles are available, use
 of the installed `build/win64` pair.
 
 The test-only project uses the actual Field Atlas Delphi presenter and FMX
-Designer resources in `delphi/demo/`, plus the Rune DLL. It builds in
+Designer resources in `delphi/demo/RuneGuiDemo/`, plus the Rune DLL. It builds in
 `target/autopilot/`, outside the demo sources. The production executable does not start
 an Autopilot bridge. The tests use Autopilot MCP `attach` and `call_method`
 on the PID they started on an **inactive** desktop. The bounded fixture

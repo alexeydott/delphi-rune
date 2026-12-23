@@ -48,7 +48,7 @@ if($VerifiedBinDir){
         $dcu=Join-Path $stage ("dcu-$name");[void][IO.Directory]::CreateDirectory($dcu)
         Push-Location -LiteralPath $demo
         try{
-            Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name.dproj") $stage $dcu
+            Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name\$name.dproj") $stage $dcu
         }finally{Pop-Location}
     }
     if(-not $FmxOnly){Build-RuneNativeWin64Project $root (Join-Path $root 'demos\rusigns-native\Cargo.toml') 'RuneSignsNative' $stage}

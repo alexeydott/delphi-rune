@@ -152,7 +152,7 @@ class Lab(atlas.Atlas):
 
 def authored_bounds(name):
     """Verifiable Layout bounds for a purposely a11y-hidden decoration."""
-    fmx=Path(__file__).resolve().parents[2]/"delphi/demo/RuneFieldLab.fmx"
+    fmx=Path(__file__).resolve().parents[2]/"delphi/demo/RuneGuiDemo/RuneFieldLab.fmx"
     source=fmx.read_text(encoding="utf-8-sig")
     match=re.search(rf"(?m)^ *object {re.escape(name)}: [^\n]+\n((?: +[^\n]*\n)*?)^ *end\s*$",
                     source)
@@ -202,9 +202,9 @@ def real_skeleton(g, loader):
 def real_state(g,rec):
     rec["navigation"]=g.enter()
     # Actual content, not a row with a generic placeholder.
-    link=g.seek("labLink",kinds={"Hyperlink"},name="Памятка группы")
+    link=g.seek("labLink",kinds={"Hyperlink"},name="Team checklist")
     rec["link"]=g.one_change("labLink","activate",lambda:g.click(link),kind="control_action")
-    g.outcome("Памятка")
+    g.outcome("Checklist")
     # Keys with equal path scopes are read from the actual raw tree, not
     # a lookup on localized words guessed from a screenshot.
     for ident,kinds in (("labBadge",{"Group","Text","StatusBar"}),
@@ -212,20 +212,20 @@ def real_state(g,rec):
         obj=g.seek(ident,kinds=kinds,where=lambda r:atlas.body_id(r,ident))
         require(not obj["focusable"],f"static widget unexpectedly got a focus stop: {ident}")
         rec[ident]={"role":obj["role"],"rect":box_in_client(g.d,obj)}
-    gear=g.seek("labAccordion",kinds=atlas.ACTIONS,name="Снаряжение")
+    gear=g.seek("labAccordion",kinds=atlas.ACTIONS,name="Equipment")
     rec["gear"]=g.one_change("labAccordion","toggle",lambda:g.click(gear),item_id="gear")
-    button=g.seek("labCheckPack",kinds=atlas.ACTIONS,name="Проверить комплект")
-    g.expect_absent(kinds=atlas.ACTIONS,name="Проверить карту")
+    button=g.seek("labCheckPack",kinds=atlas.ACTIONS,name="Check kit")
+    g.expect_absent(kinds=atlas.ACTIONS,name="Check map")
     g.click(button)
-    g.outcome("Комплект проверен")
-    bike=g.seek("labSegment",kinds={"RadioButton","TabItem","Button"},name="Велосипед")
+    g.outcome("Kit checked")
+    bike=g.seek("labSegment",kinds={"RadioButton","TabItem","Button"},name="By bike")
     rec["segment"]=g.one_change("labSegment","select",lambda:g.click(bike),item_id="bike")
-    g.outcome("велосипед")
-    old=g.seek("labSegment",kinds={"RadioButton","TabItem","Button"},name="Архив")
+    g.outcome("by bike")
+    old=g.seek("labSegment",kinds={"RadioButton","TabItem","Button"},name="Archive")
     before=len(g.events())
     g.disabled_hit(old)
     g.no_widget_since(before,"labSegment")
-    g.outcome("велосипед")
+    g.outcome("by bike")
     ring=g.seek("labCircle",kinds={"ProgressBar"})
     require(ring["range_value"]==0 and not ring["focusable"],
             "determinate ring does not expose a passive zero RangeValue")
@@ -245,7 +245,7 @@ def real_state(g,rec):
     rec["circle_delta_pixels"]=pixels
     # Spinner/Loader share a base role but have different authored IDs and
     # their own visible rectangles. Skeleton is intentionally passive.
-    for ident,label in (("labSpinner","Сбор группы"),("labLoader","Сверка записей")):
+    for ident,label in (("labSpinner","Gathering the team"),("labLoader","Checking entries")):
         row=g.seek(ident,kinds={"ProgressBar"},name=label)
         require(not row["focusable"] and row["range_value"] is None,
                 f"passive loading visual became interactive or numeric: {ident}")
@@ -253,12 +253,12 @@ def real_state(g,rec):
     rec["labSkeleton"]=real_skeleton(g,row)
     marks=len(g.events())
     g.lab_action("labLock")
-    g.outcome("Только чтение")
+    g.outcome("Read only")
     g.no_widget_since(marks)
     require(g.seek("labRange",kinds=atlas.ACTIONS)["enabled"] is False,
             "read-only worksheet still allows date interaction")
     g.lab_action("labLock")
-    g.outcome("Ввод разрешён")
+    g.outcome("Input unlocked")
     require(g.seek("labRange",kinds=atlas.ACTIONS)["enabled"] is True,
             "unlock did not restore child availability")
     atlas.paint(g.d,"lab-state-144-dpi")
@@ -291,15 +291,15 @@ def temporal(g,rec):
     g.click(day(g,"2028-02-29"))
     g.no_widget_since(mark,"labRange")
     rec["reversed_pick"]=g.one_change("labRange","commit",lambda:g.click(day(g,"2028-02-28")))
-    g.outcome("Даты: 2028-02-28 / 2028-02-29")
+    g.outcome("Dates: 2028-02-28 / 2028-02-29")
     g.click(g.seek("labRange",kinds=atlas.ACTIONS,name="2028-02-28 \u2013 2028-02-29"))
     clear=g.one("explicit accessible clear-range action",kinds={"Button"},
                 where=lambda r:r["id"].endswith("-temporal-clear") and bool(r["name"]),
                 enabled=True)
     rec["clear_range"]=g.one_change("labRange","commit",lambda:g.click(clear))
-    g.outcome("Даты: не задано / не задано")
-    for ident, owner in (("labTime","Выход: 09:30:00"),
-                         ("labDateTime","Связь: 2028-02-29T15:30:00")):
+    g.outcome("Dates: not set / not set")
+    for ident, owner in (("labTime","Departure: 09:30:00"),
+                         ("labDateTime","Radio check: 2028-02-29T15:30:00")):
         def hours():
             return g.seek(ident,kinds={"Edit","Spinner","ComboBox","Slider","Button"},
                           where=lambda r:(r["id"] or "").endswith("-temporal-hour"))
@@ -340,7 +340,7 @@ def hover_focus(g,rec):
     editor=g.seek("labDateTime",kinds={"Edit","Spinner","ComboBox","Slider","Button"},
                   where=lambda r:(r["id"] or "").endswith("-temporal-second"))
     def card():
-        return any(atlas.shown(r) and r["name"]=="Что брать" for r in g.rows())
+        return any(atlas.shown(r) and r["name"]=="What to pack" for r in g.rows())
     def focus_from_editor():
         g.click(editor)
         at=len(g.events())
@@ -353,11 +353,11 @@ def hover_focus(g,rec):
 
     with owned_keyboard(g):
         rec["hover_focus"]=focus_from_editor()
-        rec["open_status"]=g.outcome("Сведения: открыто")
+        rec["open_status"]=g.outcome("Info: open")
         atlas.paint(g.d,"hover-open")
         rec["hover_escape"]=g.one_change("labHover","close",lambda:g.d.key(atlas.ESC))
         ng.await_observed("Escape removed the real HoverCard",lambda:not card(),4)
-        rec["closed_status"]=g.outcome("Сведения: закрыто")
+        rec["closed_status"]=g.outcome("Info: closed")
         atlas.paint(g.d,"hover-closed")
         after=len(g.events())
         time.sleep(.50)
@@ -365,16 +365,16 @@ def hover_focus(g,rec):
         g.no_widget_since(after,"labHover")
         # A fresh user focus transfer must re-arm, not blanket-disable, the card.
         rec["hover_fresh_focus"]=focus_from_editor()
-        g.outcome("Сведения: открыто")
+        g.outcome("Info: open")
         rec["hover_fresh_escape"]=g.one_change("labHover","close",lambda:g.d.key(atlas.ESC))
         ng.await_observed("Escape removed genuinely reopened HoverCard",lambda:not card(),4)
-        g.outcome("Сведения: закрыто")
+        g.outcome("Info: closed")
 
 
 def overlay(g,rec,*,smoke=False):
     rec["navigation"]=g.enter()
-    drawer=lambda:g.seek("labDrawer",kinds=atlas.ACTIONS,name="Дежурство")
-    rt="Дежурный группы"
+    drawer=lambda:g.seek("labDrawer",kinds=atlas.ACTIONS,name="Duty roster")
+    rt="Team contact"
     saved=drawer()
     # Store a real background tab hit point, not UIA Invoke. The scrim
     # should consume the interaction even when its policy dismisses.
@@ -392,38 +392,38 @@ def overlay(g,rec,*,smoke=False):
               where=lambda r:r["selected"] is True)
         g.one_change("labDrawer","open",lambda:g.click(drawer()))
         rec["drawer_escape"]=g.one_change("labDrawer","close",lambda:g.d.key(atlas.ESC))
-        g.one("drawer visibly dismissed on Escape",kinds=atlas.ACTIONS,name="Дежурство",
+        g.one("drawer visibly dismissed on Escape",kinds=atlas.ACTIONS,name="Duty roster",
               where=lambda _:not g.choose(g.last,kinds=MODAL,name=rt))
         rec["drawer_focus_return"]=g.one_change("labDrawer","open",lambda:g.d.key(atlas.ENTER))
         surface,_=modal_shape(g,rt,"right")
         appoint=g.one("authored real Drawer child",ident="labDrawerApply",kinds=atlas.ACTIONS,
-                      name="Назначить дозор",parent=surface,enabled=True)
+                      name="Assign contact",parent=surface,enabled=True)
         a=len(g.events())
         g.click(appoint)
-        g.outcome("Дежурный назначен")
+        g.outcome("Contact assigned")
         g.no_widget_since(a,"labDrawer")
 
     if smoke:
         return
     # The payload is a real authored owner state, not a copy of the label.
-    g.click(g.seek("labCheckMap",kinds=atlas.ACTIONS,name="Проверить карту"))
-    g.outcome("Карта проверена")
+    g.click(g.seek("labCheckMap",kinds=atlas.ACTIONS,name="Check map"))
+    g.outcome("Map checked")
     g.one_change("labAccordion","toggle",
-        lambda:g.click(g.seek("labAccordion",kinds=atlas.ACTIONS,name="Снаряжение")),
+        lambda:g.click(g.seek("labAccordion",kinds=atlas.ACTIONS,name="Equipment")),
         item_id="gear")
-    g.click(g.seek("labCheckPack",kinds=atlas.ACTIONS,name="Проверить комплект"))
-    g.outcome("Комплект проверен")
+    g.click(g.seek("labCheckPack",kinds=atlas.ACTIONS,name="Check kit"))
+    g.outcome("Kit checked")
     g.d.resize(520,540)
     require(g.d.logical_size()==(520,540),"expected physical Sheet test at 520 × 540 DIP")
-    sheet=lambda:g.seek("labSheet",kinds=atlas.ACTIONS,name="План выезда")
+    sheet=lambda:g.seek("labSheet",kinds=atlas.ACTIONS,name="Trip plan")
     rec["sheet_open"]=g.one_change("labSheet","open",lambda:g.click(sheet()))
-    s,rec["sheet_rect_520"]=modal_shape(g,"Подтверждение плана","bottom")
+    s,rec["sheet_rect_520"]=modal_shape(g,"Confirm plan","bottom")
     accept=g.one("authored real bottom Sheet child",ident="labSheetConfirm",
-                 kinds=atlas.ACTIONS,name="Принять план",parent=s,enabled=True)
+                 kinds=atlas.ACTIONS,name="Accept plan",parent=s,enabled=True)
     atlas.paint(g.d,"lab-bottom-sheet-520")
     a=len(g.events())
     g.click(accept)
-    g.outcome("План принят")
+    g.outcome("Plan accepted")
     g.no_widget_since(a,"labSheet")
 
 

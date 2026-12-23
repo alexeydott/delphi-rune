@@ -10,7 +10,7 @@ checks the 39 physical exports (35 application including the mandatory bootstrap
   same inputs, full SDK and native source commit SHAs, both binary hashes, the
   frozen contract SHA and a new output directory. It compares actual archive bytes, rejects unsafe extraction
   names, checks their independently read SHA256SUMS, linked identity, header/include
-  agreement, packing omissions, debug files/private publisher paths, and extracts
+  agreement, packing omissions (including generated XML help), debug files/private publisher paths, and extracts
   exactly one SDK. This attests repeatable ZIP bytes from frozen inputs, not
   independent native compiler reproducibility or permission to redistribute.
 - Build the C11 reference example and external_sdk_c11.c with only the extracted

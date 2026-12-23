@@ -80,7 +80,7 @@
           "mods": "ctrl"
         },
         {
-          "chars": "Волга 河"
+          "chars": "River 河"
         },
         {
           "key": "enter"
@@ -95,7 +95,7 @@
             "edits": [
               {
                 "column": "DataNameCol",
-                "value": "Волга 河"
+                "value": "River 河"
               }
             ]
           }
@@ -127,7 +127,7 @@
           "mods": "ctrl"
         },
         {
-          "chars": "Отклонить"
+          "chars": "Discard"
         },
         {
           "key": "escape"
@@ -158,7 +158,7 @@
           "mods": "ctrl"
         },
         {
-          "chars": "Черновик"
+          "chars": "Draft"
         },
         {
           "site": "dataNotesTab"
@@ -223,7 +223,7 @@
           "mods": "ctrl"
         },
         {
-          "chars": "Волга"
+          "chars": "River"
         },
         {
           "key": "enter"
@@ -252,8 +252,8 @@
             "edits": [
               {
                 "column": "DataNameCol",
-                "previous": "Волга 河",
-                "value": "Волга"
+                "previous": "River 河",
+                "value": "River"
               }
             ]
           }

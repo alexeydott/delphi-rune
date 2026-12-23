@@ -12,6 +12,6 @@ tests/ru-signs-font/*.html -text -whitespace
 
 # Exact third-party MFC source and license fixtures.
 *.mfcribbon-ms -text -whitespace
-delphi/demo/ribbon-sample-mfc-*-LICENSE.txt -text -whitespace
-delphi/demo/ribbon-sample-mfc-*.xml text eol=lf
-delphi/demo/ribbon-sample-mfc-*.json text eol=lf
+delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*-LICENSE.txt -text -whitespace
+delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.xml text eol=lf
+delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.json text eol=lf

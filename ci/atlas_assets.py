@@ -119,12 +119,13 @@ def check_ribbon(xml):
     require(all((e.get("label") or "").strip() for e in entries), "Study must have a label")
 
 
-def source_plan(demo):
-    """Runtime relative names map to the flat checked-in source filenames."""
+def source_plan(project):
+    """Map authored assets to installed names and check the owning Pascal unit."""
+    demo = project / "assets"
     plan = {"atlas-ribbon.xml": demo / "atlas-ribbon.xml", "sample.atlas.json": demo / "sample.atlas.json"}
     clip = file_bytes(demo / CLIP, 128 * 1024)
     require(sha(clip) == CLIP_SHA, "Unexpected bytes in the known local observatory recording")
-    owner = file_bytes(demo / "RuneObservatory.pas", 256 * 1024).decode("utf-8-sig")
+    owner = file_bytes(project / "RuneObservatory.pas", 256 * 1024).decode("utf-8-sig")
     require(f"ClipSha = '{CLIP_SHA}';" in owner, "Delphi owner and package disagree about the clip pin")
     plan[CLIP] = demo / CLIP
     xml = file_bytes(plan["atlas-ribbon.xml"], 1024 * 1024)
@@ -211,7 +212,7 @@ def main():
     op.add_argument("--stage", type=Path, help="copy the verified resources to this atlas-samples directory")
     op.add_argument("--verify-stage", type=Path, help="read-only check of an already staged atlas-samples")
     args = parser.parse_args()
-    plan = source_plan(ROOT / "delphi" / "demo")
+    plan = source_plan(ROOT / "delphi" / "demo" / "RuneGuiDemo")
     if args.stage:
         copy_stage(args.stage.absolute(), plan)
     elif args.verify_stage:

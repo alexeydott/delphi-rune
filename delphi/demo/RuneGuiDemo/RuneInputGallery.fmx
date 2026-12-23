@@ -1,0 +1,335 @@
+object InputGalleryPage: TInputGalleryFrame
+  Align = Contents
+  Size.Width = 940.0
+  Size.Height = 606.0
+  Size.PlatformDefault = False
+object inpPageScroll: TVertScrollBox
+  Position.X = 0.0
+  Position.Y = 0.0
+  Size.Width = 940.0
+  Size.Height = 606.0
+  Size.PlatformDefault = False
+  Align = Contents
+object inpPageBody: TRectangle
+  Position.X = 0.0
+  Position.Y = 0.0
+  Size.Width = 940.0
+  Size.Height = 1190.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  Fill.Color = xFF162335
+  Stroke.Kind = None
+object lblInputHeader: TLabel
+  Position.X = 20.0
+  Position.Y = 10.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 23.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Input lab'
+  Anchors = [akLeft, akTop, akRight]
+end
+object lblInputStatus: TLabel
+  Position.X = 20.0
+  Position.Y = 42.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 14.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Edit a field to see the Delphi response.'
+  Anchors = [akLeft, akTop, akRight]
+end
+object btnInputReset: TButton
+  Position.X = 24.0
+  Position.Y = 76.0
+  Size.Width = 205.0
+  Size.Height = 32.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop]
+  Text = 'Reset values'
+end
+object lblInpMemo: TLabel
+  Position.X = 20.0
+  Position.Y = 124.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Note '#183' Enter adds a line'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpMemo: TMemo
+  Hint = 'Note'
+  Position.X = 24.0
+  Position.Y = 152.0
+  Size.Width = 580.0
+  Size.Height = 103.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  
+end
+object lblInpLevel: TLabel
+  Position.X = 20.0
+  Position.Y = 274.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Level'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpSlider: TTrackBar
+  Hint = 'Level'
+  Position.X = 24.0
+  Position.Y = 305.0
+  Size.Width = 580.0
+  Size.Height = 38.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  Frequency = 1.0
+  Max = 100.0
+  Value = 42.0
+end
+object lblInpRange: TLabel
+  Position.X = 20.0
+  Position.Y = 359.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Allowed range '#183' two handles'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpRange: TLayout
+  Hint = 'Allowed range'
+  Position.X = 24.0
+  Position.Y = 391.0
+  Size.Width = 580.0
+  Size.Height = 43.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+object inpLow: TTrackBar
+  Position.X = 0.0
+  Position.Y = 0.0
+  Size.Width = 180.0
+  Size.Height = 28.0
+  Size.PlatformDefault = False
+  Frequency = 1.0
+  Max = 100.0
+  Value = 20.0
+end
+object inpHigh: TTrackBar
+  Position.X = 0.0
+  Position.Y = 0.0
+  Size.Width = 180.0
+  Size.Height = 28.0
+  Size.PlatformDefault = False
+  Frequency = 1.0
+  Max = 100.0
+  Value = 75.0
+end
+end
+object lblInpRadio: TLabel
+  Position.X = 20.0
+  Position.Y = 448.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Report format'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpRadio: TLayout
+  Hint = 'Format'
+  Position.X = 24.0
+  Position.Y = 480.0
+  Size.Width = 580.0
+  Size.Height = 43.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+object inpBrief: TRadioButton
+  Position.X = 0.0
+  Position.Y = 0.0
+  Size.Width = 142.0
+  Size.Height = 30.0
+  Size.PlatformDefault = False
+  Text = 'Brief'
+  GroupName = 'input-gallery-format'
+  IsChecked = True
+end
+object inpFull: TRadioButton
+  Position.X = 145.0
+  Position.Y = 0.0
+  Size.Width = 142.0
+  Size.Height = 30.0
+  Size.PlatformDefault = False
+  Text = 'Detailed'
+  GroupName = 'input-gallery-format'
+  IsChecked = False
+end
+object inpRaw: TRadioButton
+  Position.X = 290.0
+  Position.Y = 0.0
+  Size.Width = 142.0
+  Size.Height = 30.0
+  Size.PlatformDefault = False
+  Text = 'Data'
+  GroupName = 'input-gallery-format'
+  IsChecked = False
+end
+end
+object lblInpPublish: TLabel
+  Position.X = 20.0
+  Position.Y = 539.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Publishing'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpSwitch: TSwitch
+  Hint = 'Publishing'
+  Position.X = 24.0
+  Position.Y = 569.0
+  Size.Width = 90.0
+  Size.Height = 35.0
+  Size.PlatformDefault = False
+
+end
+object lblInpPlace: TLabel
+  Position.X = 20.0
+  Position.Y = 622.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Location '#183' open the list and type to search'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpSearch: TComboBox
+  Hint = 'Location'
+  Position.X = 24.0
+  Position.Y = 653.0
+  Size.Width = 580.0
+  Size.Height = 62.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  ItemIndex = 1
+object inpArctic: TListBoxItem
+  Text = 'Arctic'
+end
+object inpAltai: TListBoxItem
+  Text = 'Altai'
+end
+object inpAlps: TListBoxItem
+  Text = 'Alps'
+end
+object inpBaikal: TListBoxItem
+  Text = 'Baikal'
+end
+object inpPamir: TListBoxItem
+  Text = 'Pamir'
+end
+object inpSahara: TListBoxItem
+  Text = 'Sahara'
+end
+end
+object lblInpCount: TLabel
+  Position.X = 20.0
+  Position.Y = 736.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Number of copies'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpNumber: TNumberBox
+  Hint = 'Number of copies'
+  Position.X = 24.0
+  Position.Y = 768.0
+  Size.Width = 580.0
+  Size.Height = 62.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  Min = 1.0
+  Max = 99.0
+  HorzIncrement = 1.0
+  Value = 3.0
+end
+object lblInpDate: TLabel
+  Position.X = 20.0
+  Position.Y = 854.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Capture date '#183' type or use the calendar'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpDate: TDateEdit
+  Hint = 'Capture date'
+  Position.X = 24.0
+  Position.Y = 885.0
+  Size.Width = 580.0
+  Size.Height = 66.0
+  Size.PlatformDefault = False
+  Anchors = [akLeft, akTop, akRight]
+  
+end
+object lblInpColor: TLabel
+  Position.X = 20.0
+  Position.Y = 970.0
+  Size.Width = 720.0
+  Size.Height = 26.0
+  Size.PlatformDefault = False
+  HitTest = False
+  StyledSettings = [Family, Style, Other]
+  TextSettings.Font.Size = 13.0
+  TextSettings.FontColor = xFFE6F0F6
+  Text = 'Marker color '#183' hue and brightness'
+  Anchors = [akLeft, akTop, akRight]
+end
+object inpColor: TColorPanel
+  Hint = 'Marker color'
+  Position.X = 24.0
+  Position.Y = 1000.0
+  Size.Width = 255.0
+  Size.Height = 164.0
+  Size.PlatformDefault = False
+  Color = xFF4C9CA6
+end
+end
+end
+end

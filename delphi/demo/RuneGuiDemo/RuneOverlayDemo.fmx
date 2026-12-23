@@ -1,0 +1,106 @@
+object RuneOverlayDemoPage: TRuneOverlayDemoFrame
+  Align = Contents
+  Size.Width = 750.0
+  Size.Height = 460.0
+  Size.PlatformDefault = False
+  object ovpScroll: TVertScrollBox
+    Align = Client
+    Size.Width = 750.0
+    Size.Height = 460.0
+    Size.PlatformDefault = False
+    object ovpCanvas: TLayout
+      Size.Width = 730.0
+      Size.Height = 416.0
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+    object ovpHeading: TLabel
+      Position.X = 16.0
+      Position.Y = 6.0
+      Size.Width = 698.0
+      Size.Height = 38.0
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 23.0
+      TextSettings.FontColor = xFFE2ECFF
+      Text = 'Overlays'
+    end
+    object ovpGuide: TLabel
+      Position.X = 16.0
+      Position.Y = 49.0
+      Size.Width = 698.0
+      Size.Height = 25.0
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 14.0
+      TextSettings.FontColor = xFFE2ECFF
+      Text = 'Right-click or press Shift+F10. Esc closes the menu.'
+    end
+    object ovpMenu: TButton
+      Position.X = 16.0
+      Position.Y = 84.0
+      Size.Width = 284.0
+      Size.Height = 35.0
+      Size.PlatformDefault = False
+      Text = 'Card actions (right-click)'
+    end
+    object ovpHint: TButton
+      Position.X = 16.0
+      Position.Y = 129.0
+      Size.Width = 284.0
+      Size.Height = 35.0
+      Size.PlatformDefault = False
+      Text = 'Tooltip: hover or press Tab'
+    end
+    object ovpDetails: TButton
+      Position.X = 16.0
+      Position.Y = 174.0
+      Size.Width = 284.0
+      Size.Height = 35.0
+      Size.PlatformDefault = False
+      Text = 'Card details'
+    end
+    object ovpToast: TButton
+      Position.X = 16.0
+      Position.Y = 219.0
+      Size.Width = 284.0
+      Size.Height = 35.0
+      Size.PlatformDefault = False
+      Text = 'Show notification'
+    end
+    object ovpDialog: TButton
+      Position.X = 16.0
+      Position.Y = 264.0
+      Size.Width = 284.0
+      Size.Height = 35.0
+      Size.PlatformDefault = False
+      Text = 'Publish card'#8230
+    end
+    object ovpStatus: TLabel
+      Position.X = 16.0
+      Position.Y = 320.0
+      Size.Width = 698.0
+      Size.Height = 25.0
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE2ECFF
+      Text = 'Waiting for input'
+    end
+    object ovpAction: TLabel
+      Position.X = 16.0
+      Position.Y = 350.0
+      Size.Width = 698.0
+      Size.Height = 25.0
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE2ECFF
+      Text = 'No actions yet'
+    end
+    end
+  end
+end

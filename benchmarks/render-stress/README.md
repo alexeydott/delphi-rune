@@ -3,9 +3,8 @@
 Separate native application. The scene uses the same Rust bridge, the
 FMX align/anchor projection and the pinned Rune revision as the demo,
 but does not run Delphi or load any Atlas data. One executable is used
-for both modes; it statically links the bridge and MSVC runtime. The
-Win64 build includes precompiled Rune shaders. The normal demo
-and headless PNG path are not switched to GPU.
+for all renderer policies; it statically links the bridge and MSVC runtime. The
+Win64 build includes precompiled Rune shaders. Headless PNG export remains on CPU. Field Atlas independently requests Auto for its video demo.
 
 ```powershell
 ./build-win64.ps1 -Gui
@@ -20,16 +19,18 @@ Auto (GPU preferred) is the default. Auto starts on CPU and prefers hardware DX1
 available. The window title shows the requested mode; the trace shows the
 actual renderer and GPU identity, including handovers. Trace paths must not
 exist yet; closing the window flushes the trace. Spin the wheel over the rows
-and resize the window. There is no edit field, spring animation or decorative
-meter; this legacy target measures the grid in idle, scrolling and resizing.
-For sustained load and live CPU/GPU switching, use the separate source bundle
-under build/render-switch. The --rows option accepts 40-240, with 24 cells per row.
+and resize the window. Use `--load` for sustained drawing or leave the scene idle, scroll and resize.
+Set `--rows N` and `--cols N` independently to positive unsigned 32-bit
+values. Defaults are 240 × 48. The logical grid is virtualized; only visible
+rows and available horizontal pixel slots create work. Use `--cpu`, `--gpu`
+or `--auto` to select a startup policy. The live switching shortcuts are
+F6/F7; inspect the recorded tier/adapter rather than inferring it from the request.
 
 The driver runs CPU/Auto/Auto/CPU on a private Win32 desktop without moving the
 user's mouse or switching desktop. It confirms the DX12 backend when available
 and checks that the viewport actually scrolls. A short run uses --short.
 `--check-fallback` adds a separate unavailable-adapter smoke test; it is
-not included in CPU/Auto timing. The automated comparison uses 120-240 rows; the application accepts 40-240. On fallback, an unset render tier is not evidence by itself: the test also requires the Rune first CPU-frame mark and no GPU handover or GPU frame.
+not included in CPU/Auto timing. The comparison driver deliberately uses 120–240 rows; this is not an application limit. On fallback, an unset render tier is not evidence by itself: the test also requires the Rune first CPU-frame mark and no GPU handover or GPU frame.
 
 - **Redraw p95** is Rune's UI-thread `Redraw` stage on `Drawn` frames.
   It is neither GPU execution time nor refresh interval.

@@ -102,7 +102,7 @@
               {
                 "row": "row.0",
                 "column": "DataNameCol",
-                "previous": "Порт",
+                "previous": "Harbor",
                 "value": "東京7"
               }
             ]
@@ -304,7 +304,7 @@
               {
                 "row": "row.1",
                 "column": "DataNameCol",
-                "previous": "Станция",
+                "previous": "Station",
                 "value": "Sorted42"
               }
             ]
@@ -345,7 +345,7 @@
               {
                 "row": "row.3",
                 "column": "DataNameCol",
-                "previous": "Берег",
+                "previous": "Shore",
                 "value": "BetaF2"
               }
             ]

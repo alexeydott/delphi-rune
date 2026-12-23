@@ -29,7 +29,7 @@ The `animation` Autopilot profile drives actual button presses in the ordinary p
 py -3.12 -B tests/acceptance/autopilot/features/run.py build/win64 --profiles animation
 ```
 
-Rust unit tests additionally advance a retained Rune runtime at deterministic instants, check the hit target really moved, test hidden/replaced controls, prove ticks do not mutate the bridge revision, and verify optional-ABI validation plus the idle fast path. Running them is not equivalent to a platform GUI acceptance test.
+Rust unit tests additionally advance a retained Rune runtime at deterministic instants, check the hit target really moved, test hidden/replaced controls, prove ticks do not mutate the bridge revision, and verify animation ABI validation for the current SDK plus the idle fast path. Running them is not equivalent to a platform GUI acceptance test.
 
 ## Explicitly hidden Win64 HWND
 

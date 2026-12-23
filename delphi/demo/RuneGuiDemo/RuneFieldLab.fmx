@@ -1,0 +1,354 @@
+object FieldLabPage: TFieldLabFrame
+  Align = Contents
+  Size.Width = 910
+  Size.Height = 470
+  Size.PlatformDefault = False
+  object labHeader: TLayout
+    Align = Top
+    Size.Width = 910
+    Size.Height = 57
+    Size.PlatformDefault = False
+    object labHeading: TLabel
+      Position.X = 14
+      Position.Y = 2
+      Size.Width = 879
+      Size.Height = 27
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 19
+      Text = 'Expedition '#183' field journal'
+    end
+    object labOutcome: TLabel
+      Position.X = 14
+      Position.Y = 31
+      Size.Width = 879
+      Size.Height = 23
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 14
+      Text = 'Route draft'
+    end
+  end
+  object labScroll: TVertScrollBox
+    Align = Client
+    Position.Y = 57
+    Size.Width = 910
+    Size.Height = 413
+    Size.PlatformDefault = False
+    object labCanvas: TLayout
+      Size.Width = 910
+      Size.Height = 957
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      object labCard: TLayout
+        Position.X = 12
+        Position.Y = 8
+        Size.Width = 886
+        Size.Height = 116
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        object labBadge: TLabel
+            Text = 'Draft'
+          Position.X = 16
+          Position.Y = 64
+          Size.Width = 126
+          Size.Height = 30
+          Size.PlatformDefault = False
+        end
+        object labLink: TButton
+            Text = 'Team checklist'
+          Position.X = 158
+          Position.Y = 62
+          Size.Width = 235
+          Size.Height = 32
+          Size.PlatformDefault = False
+        end
+      end
+      object labDivider: TLayout
+        Position.X = 16
+        Position.Y = 136
+        Size.Width = 864
+        Size.Height = 4
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+      end
+      object labRouteTitle: TLabel
+        Position.X = 16
+        Position.Y = 148
+        Size.Width = 860
+        Size.Height = 28
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 18
+        Text = '01   Route and gear'
+      end
+      object labAccordion: TLayout
+        Position.X = 16
+        Position.Y = 183
+        Size.Width = 860
+        Size.Height = 155
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        object labPlanBody: TLayout
+          Size.Width = 500
+          Size.Height = 40
+          Size.PlatformDefault = False
+          Anchors = [akLeft, akTop, akRight]
+          object labCheckMap: TButton
+            Position.X = 8
+            Position.Y = 3
+            Size.Width = 155
+            Size.Height = 32
+            Size.PlatformDefault = False
+            Text = 'Check map'
+          end
+        end
+        object labGearBody: TLayout
+          Size.Width = 500
+          Size.Height = 40
+          Size.PlatformDefault = False
+          Anchors = [akLeft, akTop, akRight]
+          object labCheckPack: TButton
+            Position.X = 8
+            Position.Y = 3
+            Size.Width = 192
+            Size.Height = 32
+            Size.PlatformDefault = False
+            Text = 'Check kit'
+          end
+        end
+      end
+      object labTravelTitle: TLabel
+        Position.X = 16
+        Position.Y = 344
+        Size.Width = 855
+        Size.Height = 25
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 15
+        Text = 'Travel mode'
+      end
+      object labSegment: TLayout
+        Position.X = 16
+        Position.Y = 372
+        Size.Width = 500
+        Size.Height = 36
+        Size.PlatformDefault = False
+      end
+      object labTimeTitle: TLabel
+        Position.X = 16
+        Position.Y = 425
+        Size.Width = 860
+        Size.Height = 28
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 18
+        Text = '02   Observation schedule'
+      end
+      object labRangeCaption: TLabel
+        Position.X = 16
+        Position.Y = 468
+        Size.Width = 860
+        Size.Height = 25
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 15
+        Text = 'Expedition dates'
+      end
+      object labRange: TLayout
+        Position.X = 16
+        Position.Y = 496
+        Size.Width = 480
+        Size.Height = 40
+        Size.PlatformDefault = False
+      end
+      object labTimeCaption: TLabel
+        Position.X = 16
+        Position.Y = 544
+        Size.Width = 860
+        Size.Height = 25
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 15
+        Text = 'Observation start'
+      end
+      object labTime: TLayout
+        Position.X = 16
+        Position.Y = 571
+        Size.Width = 480
+        Size.Height = 40
+        Size.PlatformDefault = False
+      end
+      object labDateTimeCaption: TLabel
+        Position.X = 16
+        Position.Y = 619
+        Size.Width = 860
+        Size.Height = 25
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 15
+        Text = 'Radio check'
+      end
+      object labDateTime: TLayout
+        Position.X = 16
+        Position.Y = 646
+        Size.Width = 480
+        Size.Height = 40
+        Size.PlatformDefault = False
+      end
+      object labProgressTitle: TLabel
+        Position.X = 16
+        Position.Y = 705
+        Size.Width = 860
+        Size.Height = 28
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 18
+        Text = '03   Check four waypoints'
+      end
+      object labProgressHint: TLabel
+        Position.X = 16
+        Position.Y = 740
+        Size.Width = 860
+        Size.Height = 25
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 14
+        Text = 'Select Next waypoint on the ribbon to mark the next check.'
+      end
+      object labCircle: TProgressBar
+        Min = 0
+        Max = 4
+        Value = 0
+        Position.X = 18
+        Position.Y = 776
+        Size.Width = 74
+        Size.Height = 63
+        Size.PlatformDefault = False
+      end
+      object labSpinner: TLayout
+        Position.X = 115
+        Position.Y = 776
+        Size.Width = 95
+        Size.Height = 63
+        Size.PlatformDefault = False
+      end
+      object labLoader: TLayout
+        Position.X = 228
+        Position.Y = 776
+        Size.Width = 95
+        Size.Height = 63
+        Size.PlatformDefault = False
+      end
+      object labSkeleton: TLayout
+        Position.X = 342
+        Position.Y = 776
+        Size.Width = 169
+        Size.Height = 63
+        Size.PlatformDefault = False
+      end
+      object labPanelTitle: TLabel
+        Position.X = 16
+        Position.Y = 855
+        Size.Width = 860
+        Size.Height = 28
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 18
+        Text = '04   Help and decisions'
+      end
+      object labHover: TLayout
+        Position.X = 16
+        Position.Y = 896
+        Size.Width = 163
+        Size.Height = 40
+        Size.PlatformDefault = False
+        object labHoverNote: TLabel
+          Position.X = 8
+          Position.Y = 3
+          Size.Width = 240
+          Size.Height = 26
+          Size.PlatformDefault = False
+          HitTest = False
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 14
+          Text = 'Bring a spare map.'
+        end
+      end
+      object labDrawer: TLayout
+        Position.X = 190
+        Position.Y = 896
+        Size.Width = 173
+        Size.Height = 40
+        Size.PlatformDefault = False
+        object labDrawerApply: TButton
+          Position.X = 8
+          Position.Y = 4
+          Size.Width = 162
+          Size.Height = 34
+          Size.PlatformDefault = False
+          Text = 'Assign contact'
+        end
+        object labDrawerHint: TLabel
+          Position.X = 8
+          Position.Y = 44
+          Size.Width = 260
+          Size.Height = 25
+          Size.PlatformDefault = False
+          HitTest = False
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 14
+          Text = 'Choose a contact for the route.'
+        end
+      end
+      object labSheet: TLayout
+        Position.X = 374
+        Position.Y = 896
+        Size.Width = 169
+        Size.Height = 40
+        Size.PlatformDefault = False
+        object labSheetConfirm: TButton
+          Position.X = 8
+          Position.Y = 4
+          Size.Width = 154
+          Size.Height = 34
+          Size.PlatformDefault = False
+          Text = 'Accept plan'
+        end
+        object labSheetHint: TLabel
+          Position.X = 8
+          Position.Y = 44
+          Size.Width = 280
+          Size.Height = 25
+          Size.PlatformDefault = False
+          HitTest = False
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 14
+          Text = 'This entry stays in this window.'
+        end
+      end
+    end
+  end
+end

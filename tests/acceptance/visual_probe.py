@@ -489,7 +489,7 @@ def verify_demo_pixels(bridge, exe):
                     "y": ey,
                     "w": ew,
                     "h": eh,
-                    "text": "Готово",
+                    "text": "Ready",
                 },
                 {
                     "name": "Rows",
@@ -500,10 +500,10 @@ def verify_demo_pixels(bridge, exe):
                     "h": lh,
                     "item_height": 32,
                     "items": [
-                        {"key": "1", "text": "Заказ 1", "detail": "Ready"},
+                        {"key": "1", "text": "Order 1", "detail": "Ready"},
                         {
                             "key": "2",
-                            "text": "Заказ 2",
+                            "text": "Order 2",
                             "detail": "Next",
                             "selected": True,
                         },
@@ -536,7 +536,7 @@ def verify_demo_pixels(bridge, exe):
                             "w": 160,
                             "h": 32,
                             "text_color": "#f3f6faff",
-                            "text": "Заказы / Orders",
+                            "text": "Orders",
                         }
                     ],
                 }
@@ -567,7 +567,7 @@ def main():
     parser.add_argument(
         "--demo-exe",
         type=Path,
-        help="also run and verify real Cyrillic demo PNGs; EXE and DLL must be colocated",
+        help="also run and verify the actual demo PNGs; EXE and DLL must be colocated",
     )
     args = parser.parse_args()
     exe = args.demo_exe.resolve(strict=True) if args.demo_exe else None

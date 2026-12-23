@@ -1,14 +1,14 @@
 # Host appearance: Delphi and Free Pascal
 
 **Field Atlas (Windows):** The theme selector belongs to the top Ribbon, not
-the document footer. Use **Системная**, **Светлая** or **Тёмная**; at narrow
-widths open **Тема** first. These actions change this host’s theme. Switching
+the document footer. Use **System**, **Light** or **Dark**; at narrow
+widths open **Theme** first. These actions change this host’s theme. Switching
 themes does not select a different card or recolour original PNGs, gallery
-thumbnails or user-chosen swatches. **Возможности → Экспедиция** uses the
+thumbnails or user-chosen swatches. **Features → Worksheet → Expedition** uses the
 same semantic surface, text, disabled, focus and status colors. Switching the
 policy does not change the worksheet's selected route, committed schedule or
 checklist. Spinner/loader/skeleton indicate simulated work, not theme changes.
-**Возможности → Обсерватория** uses the same theme switch for its chart, code editor,
+**Features → Worksheet → Observatory** uses the same theme switch for its chart, code editor,
 Markdown, media chrome and graph. The original silent video itself is never
 recoloured. Selecting a palette must not lose a journal draft or start playback.
 
@@ -63,7 +63,7 @@ The Delphi Bridge comparison, animation and render-stress programs request Dark 
 
 ## Theme Lab
 
-`delphi/demo/RuneThemeDemo.dpr` is a small standalone Delphi/FPC application using the real bridge. Start `RuneThemeDemo.exe` from the complete Win64 build, or `rune-theme-demo` from the Linux build. The top row selects the policy and shows the effective palette and its source when selected. The rest of the window contains an editable draft, list, checkbox, disabled button, modal trigger, and a Ribbon with two tabs. Change their state, choose a theme and check that the document was not reconstructed. To exercise keyboard focus without clicking a theme button, choose **Switch on next edit**, place the caret inside the draft and type two characters. The first edit toggles the palette once; the second continues in the same editor without refocusing or losing the caret.
+`delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr` is a small standalone Delphi/FPC application using the real bridge. Start `RuneThemeDemo.exe` from the complete Win64 build, or `rune-theme-demo` from the Linux build. The top row selects the policy and shows the effective palette and its source when selected. The rest of the window contains an editable draft, list, checkbox, disabled button, modal trigger, and a Ribbon with two tabs. Change their state, choose a theme and check that the document was not reconstructed. To exercise keyboard focus without clicking a theme button, choose **Switch on next edit**, place the caret inside the draft and type two characters. The first edit toggles the palette once; the second continues in the same editor without refocusing or losing the caret.
 
 `RuneThemeDemo --selftest` runs without opening a window. It checks default/explicit policy, reentrant switching, per-host isolation, edit text/caret and Ribbon state, no synthetic event on explicit theme changes and absence of partial getter writes on invalid arguments. This is a contract test, not a visual test of every control. The loader suite separately checks rejection of mismatched contracts and missing required exports.
 

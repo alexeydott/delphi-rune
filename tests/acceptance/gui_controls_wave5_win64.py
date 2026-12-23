@@ -36,17 +36,6 @@ MEDIA_CLOCK=re.compile(r"^(?P<state>.*?) · (?P<time>\d+:\d{2}\.\d) / (?P<durati
 
 
 class Observatory(Lab):
-    def sheet(self, ident):
-        self.tab("features")
-        self.act("featureSheet")
-        option=self.one("real authored worksheet",kinds=ITEMS,name=self.labels[ident],enabled=True)
-        a=len(self.events())
-        self.click(option)
-        used=self.count_event(a,"featureSheet","ribbon_action",item_id=ident)
-        self.one("active real worksheet",kinds=atlas.TABS,name=self.labels[ident],
-                 where=lambda r:r["id"]=="t-"+ident and r["selected"] is True)
-        return used
-
     def enter(self):
         return self.sheet("TabObservatory")
 
@@ -210,9 +199,9 @@ def chart_case(g, rec, *, check_hover=False):
         return g.seek("obsChart",kinds=option_kinds,
                       where=lambda r:label in r["name"] and
                       ("-category-" in (r["id"] or "")) and (r["id"] or "").endswith(key.encode().hex()))
-    dawn=band("dawn","Рассвет")
+    dawn=band("dawn","Dawn")
     require(dawn["selected"] is True and "18" in dawn["name"],"initial real chart band is not the selected reading")
-    dusk=band("dusk","Сумерки")
+    dusk=band("dusk","Dusk")
     # Category text is always on the axis. Require the separate numeric readout.
     readout=lambda r:r["name"]=="32"
     g.expect_absent(ident="obsChart",kinds={"Text"},where=readout)
@@ -225,30 +214,30 @@ def chart_case(g, rec, *, check_hover=False):
         g.one("real chart hover data value",ident="obsChart",kinds={"Text"},where=readout)
         rec["observed_hover_value"]=32
     g.no_widget_since(a,"obsChart")
-    require(band("dawn","Рассвет")["selected"] is True,"hover changed the owner selection")
-    noon=band("noon","Полдень")
+    require(band("dawn","Dawn")["selected"] is True,"hover changed the owner selection")
+    noon=band("noon","Noon")
     a=len(g.events())
     mouse(g,position(g,noon),send_move=False)
     rec["direct_other_band"]=g.widget_event(a,"obsChart","select",item_id="noon")
-    g.outcome("Показание: Полдень · 76 лк")
-    require(band("noon","Полдень")["selected"] is True,"real selected band did not reach UIA")
-    g.seek("obsMarkdown",where=lambda r:"Полдень · 76 лк" in
+    g.outcome("Reading: Noon · 76 lux")
+    require(band("noon","Noon")["selected"] is True,"real selected band did not reach UIA")
+    g.seek("obsMarkdown",where=lambda r:"Noon · 76 lux" in
            (r["name"] or r["value"] or ""))
-    require(band("noon","Полдень")["selected"] is True,
+    require(band("noon","Noon")["selected"] is True,
             "returning from the Markdown readback lost the real chart selection")
     with owned_keyboard(g):
         # The same selected option is a legitimate focus origin and emits no echo.
         a=len(g.events())
-        g.click(band("noon","Полдень"))
+        g.click(band("noon","Noon"))
         g.d.key(VK_HOME)
         g.no_widget_since(a,"obsChart")
         a=len(g.events())
         g.d.key(atlas.ENTER)
         rec["home_enter"]=g.widget_event(a,"obsChart","select",item_id="dawn")
-    g.outcome("Показание: Рассвет · 18 лк")
+    g.outcome("Reading: Dawn · 18 lux")
     g.d.resize(640,420)
     require(g.d.logical_size()==(640,420),"expected actual narrow assessment size")
-    require(band("dawn","Рассвет")["selected"] is True,"narrow native chart lost stable selection/label")
+    require(band("dawn","Dawn")["selected"] is True,"narrow native chart lost stable selection/label")
     atlas.paint(g.d,"observatory-chart-640")
 
 
@@ -288,15 +277,15 @@ def editor_case(g,rec):
         with control_key(g):
             g.d.key(atlas.ENTER)
             rec["editor_commit"]=g.widget_event(mark,"obsCode","commit")
-        g.outcome("Черновик изменён")
+        g.outcome("Draft changed")
     a=len(g.events())
     g.command("obsCommit")
     rec["accepted"]=g.count_event(a,"obsCommit","ribbon_action")
-    g.outcome(f"Запись принята в этой сессии · {len(changed)} симв.")
+    g.outcome(f"Entry accepted for this session · {len(changed)} characters.")
     a=len(g.events())
     g.command("obsReadOnly")
     g.count_event(a,"obsReadOnly","ribbon_action")
-    g.outcome("Текст защищён от изменений.")
+    g.outcome("Text is read-only.")
     with owned_keyboard(g):
         g.click(g.editor(changed))
         mark=len(g.events())
@@ -311,33 +300,31 @@ def editor_case(g,rec):
 
 def markdown_case(g,rec):
     rec["navigation"]=g.enter()
-    heading=g.seek("obsMarkdown",where=lambda r:r["name"]=="Станция «Север»" and
+    heading=g.seek("obsMarkdown",where=lambda r:r["name"]=="North Station" and
                    atlas.roles(r) in {"Text","Header","Group"})
     require(not heading["focusable"],"plain heading was exposed as an action")
-    ext=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="Внешняя справка")
-    internal=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="Карточка станции")
+    ext=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="External help")
+    internal=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="Station card")
     anchor=ext()
     a=len(g.events())
     mouse(g,position(g,anchor),"right")
     time.sleep(.35)
-    g.expect_absent(kinds={"Menu","MenuItem"},where=lambda r:r["name"] in
-                    {"Open Link","Copy Link","Открыть ссылку","Копировать ссылку"})
+    g.expect_absent(kinds={"Menu","MenuItem"})
     g.no_widget_since(a,"obsMarkdown")
     with owned_keyboard(g):
         a=len(g.events())
         g.click(ext())
         rec["inert_external_request"]=g.widget_event(a,"obsMarkdown","link",APP)
-        g.outcome("Переход не выполнен.")
+        g.outcome("Nothing was opened.")
         a=len(g.events())
         g.d.key(VK_APPS)
         time.sleep(.35)
-        g.expect_absent(kinds={"Menu","MenuItem"},where=lambda r:r["name"] in
-                        {"Open Link","Copy Link","Открыть ссылку","Копировать ссылку"})
+        g.expect_absent(kinds={"Menu","MenuItem"})
         g.no_widget_since(a,"obsMarkdown")
     a=len(g.events())
     g.click(internal())
     rec["internal_link"]=g.widget_event(a,"obsMarkdown","link",APP)
-    g.outcome("Северная станция · координаты")
+    g.outcome("North Station · coordinates")
     atlas.paint(g.d,"observatory-markdown")
 
 
@@ -349,19 +336,19 @@ def graph_case(g,rec):
     def graph_port(node,key):
         suffix=":port:"+node+":"+key
         return g.seek("obsGraph",where=lambda r:(r["id"] or "").endswith(suffix))
-    original=mount_node("sensor","Датчик")
+    original=mount_node("sensor","Sensor")
     a=len(g.events())
     g.click(original)
     rec["selection"]=g.widget_event(a,"obsGraph","select",item_id="sensor")
-    g.outcome("Выбран узел: Датчик")
+    g.outcome("Selected node: Sensor")
     # Start on real body geometry, away from either port.
-    b=box_in_client(g.d,mount_node("sensor","Датчик"))
+    b=box_in_client(g.d,mount_node("sensor","Sensor"))
     start=((b[0]+b[2])//2,b[1]+round(12*g.d.scale()))
     a=len(g.events())
     drag(g,start,(start[0]+round(44*g.d.scale()),start[1]+round(20*g.d.scale())))
     rec["move"]=g.widget_event(a,"obsGraph","move",item_id="sensor")
-    g.outcome("Узел «Датчик» перемещён")
-    moved=box_in_client(g.d,mount_node("sensor","Датчик"))
+    g.outcome("Moved node Sensor")
+    moved=box_in_client(g.d,mount_node("sensor","Sensor"))
     require(moved!=b,"owner received movement but the real graph card did not move")
     rec["node_box_before_after"]=[b,moved]
     # Real wire, unlike merely looking at a pre-authored link.
@@ -370,13 +357,13 @@ def graph_case(g,rec):
     a=len(g.events())
     drag(g,start,dest)
     rec["connect"]=g.widget_event(a,"obsGraph","connect")
-    g.outcome("узлов 3, связей 3")
+    g.outcome("3 nodes, 3 edges")
     a=len(g.events())
     start=position(g,graph_port("sensor","light"))
     dest=position(g,graph_port("journal","raw"))
     drag(g,start,dest)
     g.no_widget_since(a,"obsGraph")
-    g.outcome("узлов 3, связей 3")
+    g.outcome("3 nodes, 3 edges")
     atlas.paint(g.d,"observatory-graph")
 
 
@@ -633,7 +620,7 @@ def media_cpu_case(g,rec):
     g.click(play())
     rec["play_request"]=g.widget_event(a,"obsMedia","play")
     rec["real_error"]=g.widget_event(a,"obsMedia","status",STATUS,status="error")
-    rec["owner_feedback"]=g.outcome("Показ видео недоступен на CPU. Запустите Атлас с --auto или --gpu.")
+    rec["owner_feedback"]=g.outcome("Video is unavailable on the CPU renderer. Start Atlas with --auto or --gpu.")
     require(not [e for e in g.events()[a:] if e.get("id")=="obsMedia" and e.get("status")=="playing"],
             "dedicated SoftwareCPU mislabeled itself as video-capable")
     end=g.media_clock()
@@ -646,7 +633,7 @@ def media_cpu_case(g,rec):
     a=len(g.events())
     g.click(noon)
     rec["after_error_chart"]=g.widget_event(a,"obsChart","select",item_id="noon")
-    g.outcome("Показание: Полдень · 76 лк")
+    g.outcome("Reading: Noon · 76 lux")
     rec["no_fake_playback_and_other_controls_remain_live"]=True
 
 

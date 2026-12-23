@@ -1,0 +1,24 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{7A6671C3-E39E-4CE0-B6BA-6A0D2095E0F2}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><AppType>Application</AppType>
+    <MainSource>RuneAnimationBridge.dpr</MainSource><ProjectName>RuneAnimationBridge</ProjectName>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <RuneFmxRoot Condition="'$(RuneFmxRoot)'==''">$(MSBuildProjectDirectory)\..\..\..</RuneFmxRoot>
+    <DCC_UnitSearchPath>$(RuneFmxRoot)\delphi;$(RuneFmxRoot)\delphi\demo\shared;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>$(RuneFmxRoot)\target\animation-bridge</DCC_ExeOutput>
+    <DCC_DcuOutput>$(RuneFmxRoot)\target\animation-bridge\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+    <DCC_Optimize>true</DCC_Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="RuneAnimationBridgeRunner.pas"/><DCCReference Include="RuneAnimationBridgeTrace.pas"/>
+  </ItemGroup><Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

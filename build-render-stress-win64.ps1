@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
-$demo = Join-Path $root 'delphi\demo'
+$demo = Join-Path $root 'delphi\demo\RuneRenderStress'
 $dpr = Join-Path $demo 'RuneRenderStress.dpr'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
 $rtl = Join-Path $DelphiRoot 'lib\win64\release'
@@ -39,7 +39,6 @@ if($bridgePath){Assert-RuneBridgeVersion $root $bridgePath}
 $stage = Join-Path $root 'target\demo-dcc\render-stress'
 $dcu = Join-Path $stage 'dcu'
 [void][IO.Directory]::CreateDirectory($dcu)
-$unitPath = "$rtl;$(Join-Path $root 'delphi');$demo"
 Push-Location -LiteralPath $demo
 try {
     Invoke-RuneDelphiWin64Build $DelphiRoot $dpr $stage $dcu

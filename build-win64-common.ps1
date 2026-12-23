@@ -112,10 +112,10 @@ function Find-RuneResourceCompiler {
 
 function Copy-RuneBuildInputs([string]$Root,[string]$Stage) {
     Copy-Item -LiteralPath (Join-Path $Root 'Cargo.toml'),(Join-Path $Root 'Cargo.lock'),(Join-Path $Root 'build.rs'),(Join-Path $Root 'src') -Destination $Stage -Recurse
-    foreach($sub in @('delphi\demo','benchmarks\render-stress','benchmarks\rune-compare')){
+    foreach($sub in @('delphi\demo\RuneGuiDemo\assets','benchmarks\render-stress','benchmarks\rune-compare')){
         [void][IO.Directory]::CreateDirectory((Join-Path $Stage $sub))
     }
-    Copy-Item -LiteralPath (Join-Path $Root 'delphi\demo\alpine.png'),(Join-Path $Root 'delphi\demo\observatory-transit.mp4') -Destination (Join-Path $Stage 'delphi\demo')
+    Copy-Item -LiteralPath (Join-Path $Root 'delphi\demo\RuneGuiDemo\assets\alpine.png'),(Join-Path $Root 'delphi\demo\RuneGuiDemo\assets\observatory-transit.mp4') -Destination (Join-Path $Stage 'delphi\demo\RuneGuiDemo\assets')
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\render-stress\main.rs') -Destination (Join-Path $Stage 'benchmarks\render-stress')
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\rune-compare\live.rs') -Destination (Join-Path $Stage 'benchmarks\rune-compare')
 }

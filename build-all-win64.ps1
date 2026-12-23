@@ -13,13 +13,13 @@ try {
     & (Join-Path $root 'build-rune-compare-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-ru-signs-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'
     [void][IO.Directory]::CreateDirectory($sampleOut)
-    Get-ChildItem -LiteralPath (Join-Path $root 'delphi\demo') -File -Filter 'ribbon-sample-*' | Copy-Item -Destination $sampleOut
+    Get-ChildItem -LiteralPath (Join-Path $root 'delphi\demo\RuneRibbonGallery\samples') -File -Filter 'ribbon-sample-*' | Copy-Item -Destination $sampleOut
     $priorRibbonLib=$env:RUNE_BRIDGE_LIB_PATH
     try {
         $env:RUNE_BRIDGE_LIB_PATH=Join-Path $stage 'rune_bridge.dll'
@@ -30,11 +30,12 @@ try {
         $themeTest=Start-Process -FilePath (Join-Path $stage 'RuneThemeDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($themeTest.ExitCode -ne 0){throw "Delphi theme selftest failed: $($themeTest.ExitCode)"}
     } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorRibbonLib }
-    & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot -OutputDir (Join-Path $stage 'docs')
+    & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot
+    [void][IO.Directory]::CreateDirectory((Join-Path $stage 'docs'))
     foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','CONTROLS-WAVE5.md','CONTROLS-RICH-PASCAL.md','OBSERVATORY.md','THEMES.md')){
         Copy-Item -LiteralPath (Join-Path $root "docs\$doc") -Destination (Join-Path $stage "docs\$doc") -Force
     }
-    Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md') -Force
+    Copy-Item -LiteralPath (Join-Path $root 'WIN64-DEMOS.md') -Destination (Join-Path $stage 'README.md') -Force
     & python -B (Join-Path $root 'tests/acceptance/verify_ribbon_studio_sample.py') `
         --samples-dir (Join-Path $stage 'ribbon-samples') --guide (Join-Path $stage 'docs/RIBBON-SURFACES.md') `
         --bridge (Join-Path $stage 'rune_bridge.dll')

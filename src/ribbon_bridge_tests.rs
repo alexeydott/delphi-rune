@@ -32,11 +32,11 @@ fn ribbon_abi_import_get_patch_transactions_and_bounds() {
     assert_eq!(read(p), first, "a rejected batch cannot partially change labels");
     assert_ne!(unsafe { rune_bridge_ribbon_load_v1(p, c"MainRibbon".as_ptr(), c"<customUI><ribbon>".as_ptr()) }, OK);
     assert_eq!(read(p), first, "invalid import leaves current ribbon intact");
-    let patch = c"{\"controls\":[{\"id\":\"btn\",\"label\":\"Р РЋР С•РЎвЂ¦РЎР‚Р В°Р Р…Р С‘РЎвЂљРЎРЉ\"},{\"id\":\"toggle\",\"pressed\":true},{\"id\":\"dd\",\"items\":[{\"id\":\"blue\",\"label\":\"Blue\"}],\"selected_id\":\"blue\"}]}";
+    let patch = c"{\"controls\":[{\"id\":\"btn\",\"label\":\"Save 保存 🌍\"},{\"id\":\"toggle\",\"pressed\":true},{\"id\":\"dd\",\"items\":[{\"id\":\"blue\",\"label\":\"Blue\"}],\"selected_id\":\"blue\"}]}";
     assert_eq!(unsafe { rune_bridge_ribbon_patch_v1(p, c"MainRibbon".as_ptr(), patch.as_ptr()) }, OK);
     let updated = read(p);
     assert_eq!(updated["generation"], generation);
-    assert_eq!(updated["controls"]["btn"]["label"], "Р РЋР С•РЎвЂ¦РЎР‚Р В°Р Р…Р С‘РЎвЂљРЎРЉ");
+    assert_eq!(updated["controls"]["btn"]["label"], "Save 保存 🌍");
     assert_eq!(updated["controls"]["toggle"]["pressed"], true);
     assert_eq!(updated["controls"]["dd"]["selected_index"], 0);
     assert_eq!(unsafe { rune_bridge_ribbon_patch_v1(p, c"MainRibbon".as_ptr(), patch.as_ptr()) }, OK);

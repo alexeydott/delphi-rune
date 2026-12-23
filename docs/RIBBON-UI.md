@@ -132,7 +132,7 @@ new evidence directory:
 
 ```powershell
 python -B tests/acceptance/gui_ribbon_controls_win64.py --gallery $gallery --bridge $bridge `
-    --samples-dir (Resolve-Path .\delphi\demo) --out $evidence `
+    --samples-dir (Resolve-Path .\delphi\demo\RuneRibbonGallery\samples) --out $evidence `
     --exe-sha256 $gallerySha --bridge-sha256 $bridgeSha
 ```
 
@@ -156,7 +156,7 @@ implementation uses the pinned Rune APIs and existing lifetime/queue contract.
 The Delphi façade exposes string/UTF-8 stream import, owner state operations and
 explicit callback/provider refresh. The `RuneRibbonDemo` exercises embedding and
 bidirectional application commands without installing Office. See its source and
-the Delphi public XML documentation for the exact typed API. This is a supported
+the XMLDoc comments in the shipped Pascal units for the exact typed API. This is a supported
 RibbonX subset, not Microsoft's entire schema or its built-in command library.
 
 ## Delphi and FMX usage
@@ -230,7 +230,7 @@ build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o converted.xml --report 
 build/win64/RuneRibbonGallery.exe --xml converted.xml
 ```
 
-To build only the command-line tool on Windows, run `.\build-mfc-converter-win64.ps1` (optional `-Test`). On Linux from a source checkout, `mkdir -p target/mfc/units && fpc -B -O2 -Fudelphi -FUtarget/mfc/units -FEtarget/mfc -omfc-ribbon-to-ribbonx delphi/demo/MfcRibbonToRibbonX.dpr` builds the standalone executable without compiling Rust, without needing Python, and without launching a display.
+To build only the command-line tool on Windows, run `.\build-mfc-converter-win64.ps1` (optional `-Test`). On Linux from a source checkout, `mkdir -p target/mfc/units && fpc -B -O2 -Fudelphi -FUtarget/mfc/units -FEtarget/mfc -omfc-ribbon-to-ribbonx delphi/demo/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr` builds the standalone executable without compiling Rust, without needing Python, and without launching a display.
 
 On Linux the same CLI is `build/linux-x64/mfc-ribbon-to-ribbonx` (or the output directory selected for `build-linux.sh`). Windows uses the system XmlLite parser and Delphi SHA-256; Linux loads the local Expat (`libexpat.so.1`) and OpenSSL (`libcrypto.so.3` or `libcrypto.so.1.1`) runtime libraries on first use and reports missing libraries without making network requests. On Ubuntu install `libexpat1` and the system package providing `libcrypto.so.3` (e.g. `libssl3t64` on 24.04).
 
@@ -260,7 +260,7 @@ load MFC DLLs or graphics resources, run external software, or fabricate an
 application's dynamic choices. Command occurrence IDs are unique, while `tag`
 retains the original MFC command name or numeric ID and `onAction` is the
 literal `MfcCommand` metadata. Use `--show-contexts` for an exploratory gallery that exposes contextual tabs. Without it, context groups are hidden until the Delphi owner makes them visible. The JSON report records original fields, unresolved bitmap IDs, unsupported placements and projection choices (including the remaining tab-row compatibility group). The generic gallery does not automatically apply reports. Older reports could carry a selection patch; the converter now writes an unambiguous original combo selection in the RibbonX itself. The source and derived examples, attribution and notices can
-be found in [the gallery source directory](../delphi/demo/ribbon-sample-sources.md), or in a built package at `ribbon-samples/ribbon-sample-sources.md`.
+be found in `delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md` in the source checkout, or in a built package at `ribbon-samples/ribbon-sample-sources.md`.
 
 ## Command icons and sizes (Rune extension)
 

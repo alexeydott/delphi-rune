@@ -9,8 +9,7 @@
 - The previous Atlas receipts in build/bridge-audit/atlas-redesign-0571-native
   prove the old exact release only. Keep the existing independent data/PNG,
   keyboard, resize, OLE, view and clear/rollback oracles.
-- Retail entry: real packaged RuneGuiDemo.exe, top «Возможности» → «Рабочий
-  лист» → «Экспедиция» (TabFieldLab). Lab IDs start with lab; use authored IDs
+- Retail entry: real packaged RuneGuiDemo.exe, top **Features → Worksheet → Expedition** (TabFieldLab). Lab IDs start with lab; use authored IDs
   and exact labels, not guessed legacy coordinates. Tests must not change its
   packaged assets. Instrumented Delphi/FPC and X11 receipts are distinct.
 
@@ -49,8 +48,8 @@ where relevant; negative count is not total cases. Owner changes have zero
 callbacks. Never simulate a user callback using an owner patch.
 
 **W4-02 typed consumers.** Real Delphi RAD Win64 and FPC Win64/Linux against
-exact package pair, including the stock linked API shape, optional export
-detection if unsupported, strict Unicode/ISO round trips, version scope, and
+exact package pair, including the linked API shape, rejection of an incompatible
+SDK before host creation, strict Unicode/ISO round trips, version scope, and
 reentrant observation/optional approved owner patch. Record actual changed
 state before callback, one callback per user commit and no echo/event from
 clear of already empty state. A legacy DLL failure cannot satisfy new tests.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a reproducible private desktop SDK from two already accepted native builds and actual DCC XML.
+"""Build a reproducible private desktop SDK from two already accepted native builds.
 
 No compilation, downloading, installation, binary rewriting, signing or publication.
 Use a *new* .zip filename for each packing. Python 3.11+ and Git are sufficient.
@@ -16,7 +16,6 @@ import stat
 import struct
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 import zipfile
 
 from sdk_notices import collect_notices, digest, json_bytes
@@ -32,7 +31,6 @@ RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput R
 RuneRibbon RuneRichControls RuneTheme RuneWireUtf8""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx""".split())
-XML_UNITS = (PORTABLE | FMX) - {"RuneFpcFloatEnv","RuneMfcDigest","RuneMfcRibbonOutput","RuneMfcXml"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
 RIBBON-UI THEMES""".split()
@@ -113,37 +111,6 @@ def src_payload(rev):
         s=items[key].decode("utf-8-sig")
         items[key]=re.sub(r"\[([^\[\]\n]+)\]\(([^ )\n]+)\)",lambda m:link(key,m),s).encode()
     return items
-
-
-def xml_docs(directory,stamp):
-    out={}
-    for unit in sorted(XML_UNITS):
-        file=directory/(unit+".xml")
-        need(file.is_file() and not file.is_symlink() and file.stat().st_size<=4_000_000,"expected bounded compiled XML for "+unit)
-        data=file.read_bytes()
-        need(b"<!DOCTYPE" not in data.upper(),"unexpected DTD in "+unit)
-        root=ET.fromstring(data)
-        need(root.tag=="namespace" and root.get("name")==unit and root.get("platform")=="Win64","unexpected DCC namespace: "+unit)
-        need(root.find(".//devnotes/summary") is not None, "no compiler summaries: "+unit)
-        if unit=="RuneBridge":
-            need(root.find(".//*[@name='rune_bridge_sdk_contract_v1']/devnotes/summary") is not None and
-                 root.find(".//*[@name='RUNE_LOAD_CONTRACT_MISMATCH']") is not None and
-                 stamp in data.decode("utf-8-sig").lower(),"DCC XML was not built from this full SDK fingerprint")
-        out["docs/xml/"+unit+".xml"]=data
-    return out
-
-
-def xml_provenance(receipt,payload,xml):
-    r=json_read(receipt.read_bytes())
-    need(r.get("format")==1 and r.get("compiler")=="DCC64" and r.get("platform")=="Win64" and
-         isinstance(r.get("verified_summaries"),int) and r["verified_summaries"]>0,
-         "expected compiler-generated XML provenance")
-    sources={n:digest(b.replace(b"\r\n",b"\n")) for n,b in payload.items() if n.startswith("delphi/")}
-    need(r["pascal_sources"]==sources,"Pascal sources are different from those used for XML documentation")
-    need(r["xml"]=={n:digest(b) for n,b in xml.items()},"XML bytes differ from DCC compilation")
-    return {"compiler":r["compiler"],"platform":r["platform"],"verified_summaries":r["verified_summaries"],
-            "source_inventory_sha256":digest(json_bytes(sources)),
-            "xml_inventory_sha256":digest(json_bytes(r["xml"]))}
 
 
 def glibc_requirement(elf):
@@ -271,6 +238,11 @@ def write_zip(path,items):
                 folded=set()
                 for name,blob in sorted(items.items()):
                     p=PurePosixPath(name)
+                    # Standalone SDK uses authored guides and XMLDoc in the units.
+                    # There are no runtime XML layouts in this source SDK. Retail
+                    # demos do ship authored Ribbon layouts via their own packager.
+                    need(p.suffix.lower() != ".xml" and p.name.casefold() != "dcc-inputs.json",
+                         "local XMLDoc artifact cannot ship in the SDK: "+name)
                     need(not p.is_absolute() and p.as_posix()==name and all(
                         re.fullmatch(r"[A-Za-z0-9._-]+",part) and not part.startswith(".") for part in p.parts),
                         "invalid archive name: "+name)
@@ -318,9 +290,6 @@ def assemble(a):
     changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
                 "benchmarks/rune-compare/*.patch","benchmarks/render-stress").decode().splitlines()
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
-    xml=xml_docs(a.xml,stamp)
-    compiled=xml_provenance(a.xml/"dcc-inputs.json",payload,xml)
-    payload.update(xml)
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
     payload.update(collect_notices(deps,a.upstream,notices))
     toolchains={b["toolchain"].split("-x86_64-")[0] for b in binaries.values()}
@@ -338,11 +307,11 @@ def assemble(a):
         "These binaries are not a macOS, 32-bit or musl build.\n").encode()
     payload["PROVENANCE.json"]=json_bytes({"format":1,"product":"Private Delphi Rune SDK","product_version":version,
         "sdk_source_revision":rev,"abi_contract_sha256":stamp,"abi_contract_file":CONTRACT,
-        "native_binaries":binaries,"xml":compiled,"packaging_rules":packager,
+        "native_binaries":binaries,"packaging_rules":packager,
         "rust_standard_library":{"release":next(iter(toolchains)),"notice_sha256":digest(standard)},
         "packaging":"Stored ZIP, sorted regular entries, 1980-01-01 UTC, deterministic permissions; no release signature."})
     validate_links(payload)
-    validate_private_paths(payload,[ROOT,Path.home(),a.upstream.resolve().parent,Path(a.xml).resolve()])
+    validate_private_paths(payload,[ROOT,Path.home(),a.upstream.resolve().parent])
     payload["SHA256SUMS.txt"]=manifest(payload)
     write_zip(a.out,payload)
     with a.out.open("rb") as f: final=hashlib.file_digest(f,"sha256").hexdigest()
@@ -352,9 +321,8 @@ def assemble(a):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",default="HEAD",help="Git revision of SDK source and docs (must contain native source)")
-    for name in ("win-lib","linux-lib","win-candidate","linux-candidate","xml","upstream","rust-std-notice","out"):
-        p.add_argument("--"+name,required=True,type=Path,help={"xml":"actual Win64 DCC XML directory",
-            "upstream":"verified patched Rune checkout for third-party notice text","out":"new ZIP file"} .get(name))
+    for name in ("win-lib","linux-lib","win-candidate","linux-candidate","upstream","rust-std-notice","out"):
+        p.add_argument("--"+name,required=True,type=Path,help={"upstream":"verified patched Rune checkout for third-party notice text","out":"new ZIP file"} .get(name))
     a=p.parse_args()
     assemble(a)
 

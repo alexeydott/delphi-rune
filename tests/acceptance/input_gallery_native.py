@@ -1,5 +1,5 @@
 """Exercise the shipped Delphi/Rune Input gallery on an inactive Win32 desktop.
-Default: Field Atlas > Возможности > Ввод. Compare a Delphi-owned status line,
+Default: Field Atlas > Features > Input. Compare a Delphi-owned status line,
 not the native focus outline: only accepted, routed change events can alter it.
 Run: python tests/acceptance/input_gallery_native.py build/win64/RuneGuiDemo.exe
 """
@@ -67,7 +67,7 @@ def run(exe,tab_x,page_y):
             b=height-1190
             def choose():
                 s.click(130,b+667);time.sleep(.25)
-                s.d.text("Памир");time.sleep(.3);s.d.save_frame("combo-filter")
+                s.d.text("Pamir");time.sleep(.3);s.d.save_frame("combo-filter")
                 s.d.key(ng.VK_DOWN);s.d.key(ng.VK_RETURN);time.sleep(.25)
             action("combo-filter-and-choose",choose,True)
             action("number-step",lambda:s.click(590,b+783),True)

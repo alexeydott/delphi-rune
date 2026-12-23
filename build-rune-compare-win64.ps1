@@ -69,7 +69,7 @@ try {
             $unitOut=Join-Path $stage ('dcu-'+$name);[void][IO.Directory]::CreateDirectory($unitOut)
             Push-Location -LiteralPath $demo
             try {
-                Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name.dproj") $stage $unitOut
+                Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name\$name.dproj") $stage $unitOut
             } finally {Pop-Location}
         }
         if(-not $FontPath){

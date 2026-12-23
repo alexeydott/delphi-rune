@@ -1,4 +1,4 @@
-"""Regression: the *content* of Atlas > Ещё > Данные must follow its window theme.
+"""Regression: the *content* of Atlas > Features > Data must follow its window theme.
 
 python -B tests/acceptance/atlas_content_theme_win64.py --bin build/win64 --out <new-directory>
 
@@ -94,40 +94,34 @@ def run(base, out):
             win = ng.WindowSystem(desktop)
             old_dpi = win.set_dpi(C.c_void_p(-4))
             try:
-                with ng.Demo(win, exe, "Rune FMX - Field Atlas", out / "window", ["--cpu"]) as d:
-                    d.start()
-                    ng.await_observed("real Atlas paint", d.visible_frame, 8)
-                    if ui.witness(d.process.pid, dll)["sha256"] != result["dll_sha256"]:
+                # Import locally: the Ribbon harness uses box_in_client from this module.
+                import gui_atlas_ribbon_win64 as ribbon
+                g = ribbon.Atlas(win, exe, dll, helper, out / "window")
+                try:
+                    if ui.witness(g.d.process.pid, dll)["sha256"] != result["dll_sha256"]:
                         raise AssertionError("Atlas loaded an unexpected bridge")
-                    seq = 0
-
-                    def wait_node(role, name, selected=False):
-                        def lookup():
-                            nonlocal seq
-                            seq += 1
-                            found = node(ui.ui_snapshot(d, helper, f"node-{seq}"), role, name)
-                            return found if found and (not selected or found["selected"]) else None
-                        return ng.await_observed(f"{role} {name} selected={selected}", lookup, 5)
-
-                    click(d, wait_node("Button", "Ещё"))
-                    # There is also a radio button named Данные. Do not select by name alone.
-                    click(d, wait_node("TabItem", "Данные"))
-                    wait_node("TabItem", "Данные", selected=True)
+                    g.d.resize(940, 640)
+                    g.sheet("TabData")
+                    system = appearance.os_mode() or "Dark"
                     for requested in ("Light", "Dark", "System"):
-                        click(d, wait_node("Button", requested))
-                        effective = (appearance.os_mode() or "Dark") if requested == "System" else requested
-                        appearance.require_state(d, effective)
+                        effective = system if requested == "System" else requested
+                        ribbon.change_theme(g, requested, system)
                         samples = []
                         for tab, heading, tag in [
-                                ("Каталог", "Каталог иллюстраций", "catalog"),
-                                ("Настройка вида", "Настройка вида каталога", "notes")]:
-                            click(d, wait_node("TabItem", tab))
-                            wait_node("TabItem", tab, selected=True)
-                            label = wait_node("Text", heading)
-                            time.sleep(.15)  # let the GPU/CPU frame follow the accessibility transition
-                            samples.append(sample_label(d, label, effective, requested + "-" + tag))
+                                ("Catalog", "Illustration catalog", "catalog"),
+                                ("View settings", "Catalog view settings", "notes")]:
+                            row = g.one("data view tab", kinds=ribbon.TABS, name=tab)
+                            if row["selected"] is not True:
+                                g.click(row)
+                            g.one("selected data view", kinds=ribbon.TABS, name=tab,
+                                  where=lambda r: r["selected"] is True)
+                            label = g.one("visible data pane heading", kinds={"Text"}, name=heading)
+                            time.sleep(.15)  # let the frame follow the accessibility transition
+                            samples.append(sample_label(g.d, label, effective, requested + "-" + tag))
                         result["cases"][requested] = samples
-                    d.close()
+                    g.safe_close()
+                finally:
+                    g.close()
             finally:
                 if old_dpi:
                     win.set_dpi(old_dpi)

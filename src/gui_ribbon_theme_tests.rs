@@ -123,7 +123,7 @@ fn theme_ribbon_live_keytips_checked_surface_and_open_menu_follow_without_remoun
             .count();
         assert!(
             themed > 25,
-            "open menu stayed in its previous Kit: {themed}/{w}Р В РІР‚СљР Р†Р вЂљРІР‚Сњ{h}"
+            "open menu stayed in its previous Kit: {themed}/{w}x{h}"
         );
         assert_eq!(events.borrow().len(), base_events);
     });

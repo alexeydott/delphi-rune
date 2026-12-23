@@ -263,7 +263,7 @@ fn encode(bytes: &[u8]) -> String {
 }
 #[test]
 fn media_source_mount_is_inert_and_hide_releases_actual_video_handle_without_replay() {
-    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"))});
     run(
         json!({"type":"media","label":"Observatory","source":source}),
         |rt, ev, _| {
@@ -305,7 +305,7 @@ fn media_source_mount_is_inert_and_hide_releases_actual_video_handle_without_rep
 
 #[test]
 fn media_status_caption_renders_expected_separator_and_loading_ellipsis() {
-    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"))});
     run(
         json!({"type":"media","label":"Transport","source":source}),
         |rt, _, _| {
@@ -352,7 +352,7 @@ fn media_status_caption_renders_expected_separator_and_loading_ellipsis() {
 
 #[test]
 fn fresh_decoder_after_visibility_loss_waits_for_the_saved_frame_before_playing() {
-    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"))});
     run(
         json!({"type":"media","label":"Mount","source":source}),
         |rt, _, host| {
@@ -435,7 +435,7 @@ fn graph_camera_observes_settled_native_view_without_changing_model_revision() {
 
 #[test]
 fn export_of_an_already_playing_control_never_allocates_a_decoder() {
-    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"))});
     run(
         json!({"type":"media","label":"Movie","source":source}),
         |rt, _, _| {
@@ -512,7 +512,7 @@ fn owner_patch(rt: &mut Rt, host: &RuneHost, set: Value) {
 }
 #[test]
 fn cpu_only_play_reports_one_error_per_attempt_keeps_sibling_usable_and_never_opens_decoder() {
-    let src = movie_source(include_bytes!("../delphi/demo/observatory-transit.mp4"));
+    let src = movie_source(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"));
     run(
         json!({"type":"media","label":"Movie","source":src}),
         |rt, ev, _| {
@@ -554,7 +554,7 @@ fn cpu_only_play_reports_one_error_per_attempt_keeps_sibling_usable_and_never_op
 }
 #[test]
 fn replacing_a_previously_positioned_clip_is_not_a_seek_or_decode_of_its_successor() {
-    let raw = include_bytes!("../delphi/demo/observatory-transit.mp4");
+    let raw = include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4");
     let src = movie_source(raw);
     run(
         json!({"type":"media","label":"Review","source":src}),
@@ -652,7 +652,7 @@ fn simultaneous_media_receipts_survive_reentrant_caption_but_never_leak_to_repla
         };
         let mut host = RuneHost::start(Some(reply), (&raw const owner).cast_mut().cast()).unwrap();
         owner.host.set(&raw mut host);
-        let source = movie_source(include_bytes!("../delphi/demo/observatory-transit.mp4"));
+        let source = movie_source(include_bytes!("../delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"));
         let children: Vec<_> = ["A", "B"]
             .iter()
             .enumerate()

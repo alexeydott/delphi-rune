@@ -725,7 +725,7 @@ pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
             el().absolute(14., crate::stress_fixture::status_y(cx.window_size().0))
                 .size((cx.window_size().0 - 28.).max(0.), 20.)
                 .child(caption(
-                    &format!("{backend}  В·  {details}"),
+                    &format!("{backend}  |  {details}"),
                     14.,
                     Color::srgb(t.ink),
                     (cx.window_size().0 - 28.).max(0.),

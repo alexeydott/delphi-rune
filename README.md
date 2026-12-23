@@ -1,24 +1,27 @@
 # Rune FMX Bridge
 
 A Rust bridge that renders a JSON control tree in Rune. On Win64 it can also map Delphi FireMonkey forms to that tree.
-The project includes two demos: offscreen PNG snapshots and a native,
-interactive [Rune](https://github.com/anomalyco/rune) window. Both use the same
-Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
+Start with **RuneGuiDemo** (the interactive Field Atlas) or **RuneHeadlessDemo**
+(PNG export). Both use the same Rust bridge. The Atlas interface is designed
+in Delphi and rendered by [Rune](https://github.com/anomalyco/rune); Delphi
+owns the document and handles events. The repository also contains Ribbon,
+appearance, font and benchmark projects; see the [demo directory](delphi/demo) or [Windows demo guide](WIN64-DEMOS.md).
 
-For a private SDK with both native libraries, the C header, Delphi/FPC sources,
-compiler XML documentation and a minimal working client, see `docs/PRIVATE-SDK.md` in the SDK archive or source checkout.
+For a private SDK with both native libraries, C headers, annotated Delphi/FPC sources,
+English guides and minimal C and Pascal clients, see the [private SDK guide](docs/PRIVATE-SDK.md).
+Compiler-generated XML help is a local check, not part of the SDK.
 
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
-For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
+For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
 
 For Chart, Code Editor, Markdown, local video and Node Graph, see the [native widget contract](docs/CONTROLS-WAVE5.md), [Delphi/FPC SDK](docs/CONTROLS-RICH-PASCAL.md), and the [interactive Field Atlas observatory](docs/OBSERVATORY.md).
 
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
 Normal GUI examples expose real **System / Light / Dark** controls: the Atlas
-Ribbon’s permanent **Тема** group at the top, the document Ribbon, the Ribbon
+Ribbon’s permanent **Theme** group at the top, the document Ribbon, the Ribbon
 Gallery heading, the FPC Notebook heading and all three road-sign specimens.
-At narrow widths open **Тема** for the three Atlas policies.
+At narrow widths open **Theme** for the three Atlas policies.
 Choosing a palette does not rebuild the document or change Windows/Linux settings.
 The native, Delphi Bridge and standalone FMX sign catalogues use the same shell colours,
 private fonts, and unchanged sign-glyph colours. The FMX specimen does not load the Rune DLL.
@@ -120,7 +123,7 @@ bridge and demo executables. If overriding Cargo Rust flags, retain
 `-C target-feature=+crt-static` for `x86_64-pc-windows-msvc`.
 
 To build Delphi via **delphi-compiler-mcp**, select Delphi 23.0 and run
-`build` on `delphi\demo\RuneHeadlessDemo.dproj` with `platform: Win64` and
+`build` on `delphi\demo\RuneHeadlessDemo\RuneHeadlessDemo.dproj` with `platform: Win64` and
 `config: Release`. The project writes the EXE under `target`, not beside the
 sources. Pass it to the same staging script:
 
@@ -153,22 +156,22 @@ For diagnostics, add `--trace <new absolute .jsonl path>`: the optional log
 records Ribbon command, source, item ID and model revision, not the document’s
 text or user-entered file paths. Unknown or conflicting switches return code 2.
 
-The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo.dproj`
+The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo/RuneGuiDemo.dproj`
 in RAD Studio, then open `RuneAtlasView.pas` for the Atlas form or
 `RuneControlsView.pas` for the Controls Designer frame. Delphi exports the FMX
-content layout and loads the top command surface from `delphi/demo/atlas-ribbon.xml`.
+content layout and loads the top command surface from `delphi/demo/RuneGuiDemo/assets/atlas-ribbon.xml`.
 These are real Ribbon commands, not FMX buttons styled to look like tabs.
 Delphi owns state and routes events; Rune draws and lays out the visible window.
 The FMX form itself is not displayed.
 
-### Adaptive layout: Макет
+### Adaptive layout
 
-Open the **Макет** Ribbon tab and resize the window in both directions. The edge
+Open the **Layout** Ribbon tab and resize the window in both directions. The edge
 bands demonstrate docking and the client panel takes the space left over. The
 alignment badge stays centered and the color strip stretches between its
-anchors. Use the **Цвет полосы** Ribbon command to test the resized page.
+anchors. Use the Ribbon command that changes the strip colour to test the resized page.
 
-The demo layout is authored in `delphi/demo/RuneAtlasView.fmx`. In the FMX
+The demo layout is authored in `delphi/demo/RuneGuiDemo/RuneAtlasView.fmx`. In the FMX
 Object Inspector set a docked control's `Align` and spacing, or set
 `Align = None` and choose its `Anchors` relative to the parent. Call
 `SerializeFormToRuneJson(Form, True)` to export the responsive layout
@@ -209,20 +212,20 @@ fixture; success on one is not evidence that the other passed.
 Double-click `build/win64/RuneGuiDemo.exe` with `rune_bridge.dll` and
 `atlas-samples/` beside it. The bundled atlas opens as a working copy.
 
-1. Select **Copper dunes** in the **Атлас** index. The print proof and editor
+1. Select **Copper dunes** in the **Atlas** index. The print proof and editor
    follow the selected card. **End of index** is intentionally disabled.
-2. Edit the title or caption, mark the card ready and choose **Применить**.
-   The ready count and progress bar update. **Отменить правки** discards the draft.
-3. For an image on disk choose **Файл → Изображения → Импорт PNG…**. For a
-   bundled illustration choose **Атлас → К образцам → Иллюстрация → Образцы**.
+2. Edit the title or caption, mark the card ready and choose **Apply**.
+   The ready count and progress bar update. **Revert** discards the draft.
+3. For an image on disk choose **File → Images → Import PNG…**. For a
+   bundled illustration choose the **Illustration** tab and its study gallery.
    Hovering over a 240×125 thumbnail does not edit the card. Choosing a study
    loads its 480×250 original into the draft; the proof and inspector display
    that original. You can apply or revert the draft as usual.
-4. **Файл → Документ → Сохранить как…** writes a self-contained `*.atlas.json`,
+4. **File → Document → Save as…** writes a self-contained `*.atlas.json`,
    including the current draft, Unicode text, stable card IDs, ready state and
-   original image bytes. Reopen it with **Открыть…**. Imported files need not
-   remain on disk. **Добавить карточку** appends to the current document.
-5. **Файл → Изображения → Экспорт снимка PNG…** writes an offscreen render at
+   original image bytes. Reopen it with **Open…**. Imported files need not
+   remain on disk. The add-card command appends to the current document.
+5. The PNG export command under **File → Images** writes an offscreen render at
    the design size, not a screenshot of native focus, current scroll or a resized window.
 
 When the path field is empty, the file command opens a Windows chooser. A typed
@@ -238,16 +241,16 @@ Each card has a unique `key`, `title`, `caption`, Boolean `ready` and `png`
 (base64 of a static PNG, or empty). Limits: 12 MiB and 1–128 cards per file,
 2 MiB / 2,097,152 pixels and maximum side 4096 per PNG. No APNG or network images.
 The illustrations are original project artwork generated by
-`delphi/demo/make_samples.py`, not images extracted from Office or an MFC
+`delphi/demo/RuneGuiDemo/assets/make_samples.py`, not images extracted from Office or an MFC
 project. The six stable keys are `alpine`, `dunes`, `tidal`, `midnight`,
 `mesa` and `polar`. In `atlas-samples/`, `thumbs/<key>.png` previews
 `<key>.png`. The Delphi demo loads the local thumbnails as Ribbon PNG data,
 not machine-specific paths. The original PNGs and three-card starter are
 unchanged and remain usable independently.
 
-From the checkout, `python -B delphi/demo/make_samples.py --thumbs-only`
-regenerates just the previews. The Win64 build stages 14 files (12 PNGs,
-the starter JSON and the XML). Run
+From the checkout, `python -B delphi/demo/RuneGuiDemo/assets/make_samples.py --thumbs-only`
+regenerates just the previews. The Win64 build stages the six original PNGs, six thumbnails,
+the starter JSON, the Ribbon XML and the local Observatory video. Run
 `python -B ci/atlas_assets.py --verify-stage build/win64/atlas-samples`
 to check all six ID mappings, file bytes and every thumbnail pixel.
 
@@ -261,18 +264,18 @@ to check all six ID mappings, file bytes and every thumbnail pixel.
 | Check box and horizontal progress bar | Per-card state and collection completion |
 
 This is the set mapped by **this bridge**, not every widget in upstream Rune or FMX.
-Edit the layout in `delphi/demo/RuneAtlasView.fmx`. File dialogs, document rules,
+Edit the layout in `delphi/demo/RuneGuiDemo/RuneAtlasView.fmx`. File dialogs, document rules,
 saving and event handling are Delphi code; Rust doesn't interpret atlas documents.
 
-### Controls gallery («Контролы»)
+### Controls gallery
 
-Select the **Контролы** Ribbon tab with the pointer or keyboard.
-The underline marks the active page. **Атлас** returns to the same open document
+Select the **Controls** Ribbon tab with the pointer or keyboard.
+The underline marks the active page. **Atlas** returns to the same open document
 and card, including a pending draft and any typed file path.
 
 The gallery collects the original control families on one page. For the
-additional input, data, overlay and graphics controls, open **Возможности**.
-Type a caption and use **Применить подпись**, toggle **Эскиз готов** to fill
+additional input, data, overlay and graphics controls, open **Features**.
+Type a caption and apply it, mark the sketch ready to fill
 the progress bar, or pick a landscape in the list to replace the real sample
 PNG. The disabled button and row show the noninteractive state. The adjacent
 ribbon, column and canvas scroll independently along X, Y, and X/Y; use the
@@ -285,55 +288,55 @@ and the keyboard buttons can place or reset the card without dragging. See
 [Drag and mouse input](tests/GALLERY-DRAG.md) for the bridge contract and tests.
 
 The gallery's layout is a separate Delphi Designer frame,
-`delphi/demo/RuneControlsView.fmx`; its actions are in the adjacent
+`delphi/demo/RuneGuiDemo/RuneControlsView.fmx`; its actions are in the adjacent
 `RuneControlsGallery.pas`.
 The tab switches without replacing the control snapshot, keeping each page's
 scroll positions and separating navigation from any document load or save.
 
-### Extended controls (Возможности)
+### Extended controls
 
-The five category tabs are a native Rune Kit TabStrip, populated by the FMX
-Designer’s `TTabControl` and named `TTabItem`s. **Возможности → Рабочий лист**
+The six category tabs are a native Rune Kit TabStrip, populated by the FMX
+Designer’s `TTabControl` and named `TTabItem`s. **Features → Worksheet**
 also chooses those pages. Each item owns its page in the
 FMX hierarchy. Rune switches its contents by key; Delphi receives the selection
-and handles the controls. The page frames are in `delphi/demo`.
+and handles the controls. The page frames are in `delphi/demo/RuneGuiDemo`.
 The original Atlas, Controls and Layout pages are still available.
 
 | Page | Try it in the Win64 GUI |
 | --- | --- |
-| Ввод | Enter several lines in the memo, adjust one value or a range, choose a radio option, toggle the switch and filter the combo. The number, date and RGB editors report typed values; Reset updates the controls from Delphi. |
-| Данные | Expand a branch, select an item or row, sort by a column heading, resize a column, drag or keyboard-adjust the pane divider, collapse and reopen the details, and edit text cells with F2. |
-| Диалоги | Open the context menu with a secondary click or Shift+F10, check the tooltip on hover/focus, open the popover and modal, and trigger a toast. The demo reports named actions in Delphi. |
-| Обсерватория | Select a light reading, edit a session note, follow an owner-handled Markdown link, play a short silent local recording, and move or reconnect a telemetry graph. See the [walkthrough and source of the clip](docs/OBSERVATORY.md). |
-| Экспедиция | Plan a field visit with route options, a date range, time, checklist, live progress and two review panels. The steps below describe the interaction. |
-| События | Drop files from Explorer onto the drop zone. Use F7 or Ctrl+Shift+J with focus outside an editor, or the matching button; Delphi changes the vector scene and the Rune motion destination. The compass uses SVG. |
+| Input | Enter several lines in the memo, adjust one value or a range, choose a radio option, toggle the switch and filter the combo. The number, date and RGB editors report typed values; Reset updates the controls from Delphi. |
+| Data | Expand a branch, select an item or row, sort by a column heading, resize a column, drag or keyboard-adjust the pane divider, collapse and reopen the details, and edit text cells with F2. |
+| Dialogs | Open the context menu with a secondary click or Shift+F10, check the tooltip on hover/focus, open the popover and modal, and trigger a toast. The demo reports named actions in Delphi. |
+| Observatory | Select a light reading, edit a session note, follow an owner-handled Markdown link, play a short silent local recording, and move or reconnect a telemetry graph. See the [walkthrough and source of the clip](docs/OBSERVATORY.md). |
+| Expedition | Plan a field visit with route options, a date range, time, checklist, live progress and two review panels. The steps below describe the interaction. |
+| Events | Drop files from Explorer onto the drop zone. Use F7 or Ctrl+Shift+J with focus outside an editor, or the matching button; Delphi changes the vector scene and the Rune motion destination. The compass uses SVG. |
 
-#### Экспедиция: ordinary widgets
+#### Expedition: ordinary widgets
 
-Open **Возможности → Рабочий лист → Экспедиция** in `RuneGuiDemo.exe`.
+Open **Features → Worksheet → Expedition** in `RuneGuiDemo.exe`.
 These are ordinary, two-way Rune widgets in a Delphi-designed, vertically
 scrollable workspace. The Ribbon issues three worksheet commands; it does not
 simulate the controls. The status line above the scroll viewport shows what
 Delphi accepted, independently of scroll position. This is a local exercise:
 it never launches the guide URI or changes the real Atlas document.
 
-1. Open **Памятка группы** in the route card. Expand the two checklist
-   sections to check the map and equipment. Choose пешком or велосипед;
+1. Open the team guide in the route card. Expand the two checklist
+   sections to check the map and equipment. Choose to travel on foot or by bicycle;
    the archive segment is intentionally disabled.
 2. Set the inclusive field dates, departure time, and contact date/time.
    The sample runs in 2028 and includes leap day. Calendar bounds and times
    are local civil data, not machine clock or time-zone settings.
-3. **Ещё точка** advances a genuine circular indicator through four points
+3. **Next waypoint** advances a genuine circular indicator through four points
    and changes the badge. The spinner, loader and skeleton demonstrate three
    distinct kinds of activity; they stop when all points are checked or
-   **Только чтение** is on. The locked worksheet still scrolls. No real data
-   is being loaded. **Сбросить план** restores its original, editable state.
-4. Focus or hover **Сведения** for packing advice. Use **Дежурство** in the
-   side drawer to assign a scout. **План выезда** opens a bottom sheet with a
+   **Read only** is on. The locked worksheet still scrolls. No real data
+   is being loaded. **Reset plan** restores its original, editable state.
+4. Focus or hover the information control for packing advice. Use the duty roster in the
+   side drawer to assign a scout. The trip plan opens a bottom sheet with a
    button that reports missing checks or confirms the plan. These are native
    surfaces with real child controls, not three variants of the same menu.
 
-The FMX layout and Delphi owner are in `delphi/demo/RuneFieldLab.{fmx,pas}`.
+The FMX layout and Delphi owner are in `delphi/demo/RuneGuiDemo/RuneFieldLab.{fmx,pas}`.
 `RuneGuiDemo.exe --selftest` loads the installed Atlas XML/assets and sibling
 bridge, reads all 16 expedition and five observatory widget kinds, and exercises silent owner updates, unlock
 and reset without opening a Rune window. On success it exits 0; a failing
@@ -393,9 +396,9 @@ use the [same ordinary control API](docs/CONTROLS-PASCAL.md) without FMX.
   static content; animation is the Rune element’s movement, not an SVG
   animation engine.
 
-### Управление анимацией из Delphi / Delphi playback
+### Animation playback from Delphi
 
-На странице «События» кнопка «Переместить» и F7 по-прежнему проверяют пружину. Отдельный ряд «Пуск / Пауза / Продолжить / К 50% / Стоп / Положение» управляет тем же маркером из Delphi. Прогресс и конечное состояние относятся к логической шкале времени, а не к физической презентации кадра.
+On the **Events** worksheet, test the spring with the move command or F7. The playback controls on the same page let Delphi start, pause, resume, seek to the midpoint, stop and query the marker. The reported position belongs to the logical timeline, not to a displayed frame.
 
 Use `TRuneAnimation` (unit `RuneBridge`) with any named control whose `event_graphics` declares a translation in logical units (`motion:[dx,dy]`), opacity multiplier endpoints (`opacity_motion:[from,to]`, each in 0..1), or both. The layout, focus, control identity, and other model properties stay intact. A managed translation updates Rune's visual and hit coordinates together.
 
@@ -433,7 +436,7 @@ The Designer's control names are the event IDs; if you rename a control, adapt
 its Delphi handler binding. Rebuild to use design changes.
 
 For the compiler MCP route, use `build` with
-`delphi\demo\RuneGuiDemo.dproj`, `Win64`, and `Release`, then stage its output:
+`delphi\demo\RuneGuiDemo\RuneGuiDemo.dproj`, `Win64`, and `Release`, then stage its output:
 
 ```powershell
 .\build-win64.ps1 -GuiExe '.\target\demo-mcp\RuneGuiDemo\Win64\Release\RuneGuiDemo.exe'
@@ -461,8 +464,7 @@ a byte-identical DLL.
 
 ## Render stress demos
 
-The Windows Delphi demo sources are in [delphi/demo](delphi/demo), with
-RuneRenderStress.dproj as the RAD Studio 23 Win64 project. In build/win64,
+Open the [RuneRenderStress project](delphi/demo/RuneRenderStress/RuneRenderStress.dproj) in RAD Studio 23 for Win64. In build/win64,
 RuneRenderStress.exe is the Delphi application. Double-click to choose a mode,
 or invoke it with --fmx or --rune.
 
@@ -598,16 +600,21 @@ instead of `/mnt/d`). Linux and Win64 build outputs are separate.
 
 ## Delphi API documentation
 
-The public framework units have Delphi XML documentation comments. Generate
-the compiler's XML output from PowerShell:
+The public Delphi units contain English XMLDoc comments in the source. To
+compile them into XML and check their documented declarations locally, run:
 
 ```powershell
 .\build-delphi-docs.ps1
 ```
 
-This uses RAD Studio 23.0's Win64 compiler. Generated XML goes under
-`build\win64\docs` by default; `-OutputDir` can select a staged docs folder.
-The XML is not required to run the demo.
+The check uses the RAD Studio 23.0 Win64 compiler and writes the generated XML
+under `build/local/xmldoc/` by default. Keep this directory on the development
+machine. It is ignored by Git and must not appear in demo packages, releases
+or the private SDK. This restriction does **not** apply to authored Ribbon XML
+or to test inputs. The Pascal source comments and the Markdown guides are
+the distributed documentation. Run `python -B ci/check_english_sources.py` from
+the repository root to check the project's English-only text policy; the road
+sign font specimens are deliberately exempt.
 
 `RuneBridge.pas` is the single Delphi entry point for the DLL bindings,
 including native window startup, close callbacks and `CheckRuneWindow`. If
@@ -687,7 +694,7 @@ expose the hidden FMX designer window. To check the actual provider (not a headl
 run `python -B tests/acceptance/uia_native.py build/win64/RuneGuiDemo.exe` on 64-bit Windows
 with .NET Framework 4.x/WPF. On a private desktop this uses the Microsoft UI Automation client
 to inspect the native provider. For the redesigned top-level Ribbon, use
-[Atlas acceptance](tests/acceptance/ATLAS-RIBBON-REDESIGN.md); former **Ещё**
+[Atlas acceptance](tests/acceptance/ATLAS-RIBBON-REDESIGN.md); the former **More**
 button locators are not valid for this layout. A provider smoke test is not a
 full Narrator or keyboard accessibility certification. Linux AT-SPI is not enabled by this change.
 
@@ -776,11 +783,10 @@ the rendered Cyrillic words to independent Unicode references.
 - `delphi/`: `RuneBridge.pas` (DLL bindings and native window),
   `FmxToRuneJson.pas` (FMX snapshots), `RuneEventDispatch.pas` (routing),
   `RuneIdentity.pas` (control IDs), `RuneErrors.pas` (typed exceptions),
-  and the control-specific units listed under [Extended controls](#extended-controls-возможности).
-- `delphi/demo/`: flat directory of both demo projects, Delphi units, FMX
-  Designer forms, and original sample assets. `RuneHeadlessDemo.dpr` renders
-  both offscreen examples; `RuneGuiDemo.dpr` opens Field Atlas, Controls,
-  Layout and the five extended worksheets. No reusable bridge modules live here.
+  and the control-specific units listed under [Extended controls](#extended-controls).
+- [delphi/demo/](delphi/demo): one directory per Delphi project, including its DPR/DPROJ and project-specific units and FMX forms. The FPC Notebook has its own LPR. Shared demo-only units live in `delphi/demo/shared/`; reusable bridge units stay in `delphi/`.
+- [RuneGuiDemo](delphi/demo/RuneGuiDemo) contains the Field Atlas and its six extended worksheets. Its `assets/` directory contains the authored Ribbon, starter document, illustrations, thumbnails and sample video. [RuneRibbonGallery](delphi/demo/RuneRibbonGallery) keeps its Ribbon definitions and provenance in `samples/`.
+- [RuneHeadlessDemo](delphi/demo/RuneHeadlessDemo) renders the direct-tree and FMX snapshots. [examples/pascal](examples/pascal) contains the standalone SDK consumer.
 - `tests/acceptance/`: Delphi Atlas/bridge tests and the independent GUI/Autopilot fixtures.
 - `build-win64.ps1`: build, staging and smoke tests.
 - `licenses/`: Rune and Rune SVG notices, and the bundled Inter font notice.
@@ -790,7 +796,7 @@ the rendered Cyrillic words to independent Unicode references.
 
 - A snapshot includes form geometry; labels, buttons, edits, rectangles, images, checkboxes and horizontal progress;
   horizontal, vertical and two-axis scroll containers; and list rows with
-  keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls-возможности)
+  keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls)
   adds typed inputs, data and navigation, overlays, events and graphics.
   Unmapped FMX controls may become generic layout nodes, not working widgets. Internal presentation controls are not exported.
 - Named controls use exact, unique IDs; the native importer rejects duplicate
@@ -886,9 +892,9 @@ rune_bridge.dll with opt-in tracing; pure Rune still links Rune directly.
 The private Inter file is shared by the comparison programs. The labels and solid-tiles profiles have equal visible work,
 real application events and causal markers; the driver reports paint/encoded
 stages separately from physical presentation. See
-`benchmarks/rune-compare/README.md`, `HARNESS.md` and the local
-`build/rune-compare/RESULTS-RU.md`. The latter contains diagnostic measured
-latencies, not a physical FPS ranking under a clear desktop.
+the [comparison scene](benchmarks/rune-compare/README.md) and
+[measurement protocol](benchmarks/rune-compare/HARNESS.md). Locally generated
+latency reports are diagnostic, not rankings of physical screen FPS.
 
 ## Scrollbar chrome
 The bridge projects list and scroll controls using actual Rune scroll viewports

@@ -67,8 +67,8 @@ if [[ $verify_sources == true ]]; then exit 0; fi
 
 stage="$cache/fpc-stage"
 # The default FPC build has no static link or rpath dependency on the bridge.
-fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo.lpr"
+fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/shared" "-FU$stage/units" "-FE$stage" \
+    -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"
 
 # Fresh output in a uniquely named file so a stale PNG cannot satisfy this run.
 preview=$(mktemp "$stage/preview-XXXXXXXX")
@@ -98,27 +98,27 @@ env -u LD_LIBRARY_PATH "$stage/rune-controls-consumer-tests" --native "$stage/li
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-rich-controls-tests "$root/tests/acceptance/RuneRichControlsTests.dpr"
 env -u LD_LIBRARY_PATH LC_ALL=C LANG=C "$stage/rune-rich-controls-tests" --native \
-    "$stage/librune_bridge.so" "$root/delphi/demo/observatory-transit.mp4"
+    "$stage/librune_bridge.so" "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
 
 # Exercise the cross-platform appearance API against this exact ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-theme-demo "$root/delphi/demo/RuneThemeDemo.dpr"
+    -orune-theme-demo "$root/delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-theme-demo" --selftest
 
 # Exercise the Ribbon string/stream controller against the same staged ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-ribbon-demo "$root/delphi/demo/RuneRibbonDemo.dpr"
+    "-Fu$root/delphi/demo/shared" -orune-ribbon-demo "$root/delphi/demo/RuneRibbonDemo/RuneRibbonDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-demo" --selftest
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery.dpr"
-env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$root/delphi/demo" --selftest
+    "-Fu$root/delphi/demo/shared" -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$root/delphi/demo/RuneRibbonGallery/samples" --selftest
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_controls_wave1.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_editors_wave2.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_surfaces_wave3.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_studio_sample.py" --bridge "$stage/librune_bridge.so"
 # The shipping MFC converter is Pascal, not the Python regression oracle.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -omfc-ribbon-to-ribbonx "$root/delphi/demo/MfcRibbonToRibbonX.dpr"
+    -omfc-ribbon-to-ribbonx "$root/delphi/demo/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"
 python3 -B "$root/tests/acceptance/verify_mfc_ribbon_pascal.py" --converter "$stage/mfc-ribbon-to-ribbonx" --bridge "$stage/librune_bridge.so"
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -omfc-ribbon-api-tests "$root/tests/acceptance/RuneMfcRibbonApiTests.dpr"
@@ -130,7 +130,7 @@ install -m 755 -- "$stage/mfc-ribbon-to-ribbonx" "$out/mfc-ribbon-to-ribbonx.pen
 mv -f -- "$out/mfc-ribbon-to-ribbonx.pending" "$out/mfc-ribbon-to-ribbonx"
 mkdir -p -- "$out/ribbon-samples" "$out/ru-signs-font"
 install -m 644 -- "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" "$out/ru-signs-font/RuSignsFont-Regular.ttf"
-for sample in "$root"/delphi/demo/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done
+for sample in "$root"/delphi/demo/RuneRibbonGallery/samples/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done
 install -m 755 -- "$stage/rune-ribbon-gallery" "$out/rune-ribbon-gallery.pending"
 mv -f -- "$out/rune-ribbon-gallery.pending" "$out/rune-ribbon-gallery"
 install -m 755 -- "$stage/rune-theme-demo" "$out/rune-theme-demo.pending"
@@ -152,7 +152,7 @@ install -m 644 -- "$root/docs/RIBBON-EDITORS.md" "$root/docs/RIBBON-EDITORS-PASC
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
 install -d -- "$out/media-samples"
-install -m 644 -- "$root/delphi/demo/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
+install -m 644 -- "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
 for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licenses/"; done
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

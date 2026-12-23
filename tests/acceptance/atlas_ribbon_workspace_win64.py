@@ -29,7 +29,7 @@ def verify(g):
     g.tab("atlas")
 
     def divider():
-        return g.one("real outer workspace separator", name="Указатель и документ", kinds={"Thumb"})
+        return g.one("real outer workspace separator", name="Index and document", kinds={"Thumb"})
 
     def position():
         row = divider()

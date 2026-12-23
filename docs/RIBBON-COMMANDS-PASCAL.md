@@ -24,9 +24,9 @@ The stream is read from its current position; it need not seek and is not freed.
 `ReadState` returns an owned snapshot: local edits to it do not change the host.
 Pascal dynamic-array assignment shares its storage; use `Copy` for snapshots
 you intend to retain and modify independently. See
-[`RuneRibbonSurfaceTests.dpr`](../tests/acceptance/RuneRibbonSurfaceTests.dpr)
+`tests/acceptance/RuneRibbonSurfaceTests.dpr` (source checkout)
 for a complete Delphi and FPC client, and
-[its XML](../tests/acceptance/RibbonSurfaceConsumer.xml) for all six surfaces.
+`tests/acceptance/RibbonSurfaceConsumer.xml` for all six surfaces.
 
 | Surface | Read | Owner writes (quiet; no echo) | Actual user event |
 |---|---|---|---|
@@ -66,8 +66,7 @@ With `defaultCommand="true"` the primary part invokes the current choice (`OnAct
 ### Run the supplied Studio example
 
 Open **Studio surfaces** in `RuneRibbonGallery` (or use `--sample surfaces`).
-It is a local example with [authored XML](../delphi/demo/ribbon-sample-surfaces.xml)
-and an [independent Pascal document journal](../delphi/demo/RuneDemoSurfaceDocument.pas).
+The installed demo reads `ribbon-samples/ribbon-sample-surfaces.xml`. In the source checkout, see `delphi/demo/RuneRibbonGallery/samples/ribbon-sample-surfaces.xml` for the authored layout and `delphi/demo/RuneRibbonGallery/RuneDemoSurfaceDocument.pas` for its independent Pascal document journal.
 The document starts as “Cover proof” at (24, 12). Undoing Move and Rename in
 one request restores “Untitled” at the origin and leaves one real undo operation,
 Create. Delphi first validates the exact newest-first prefix against its own
@@ -224,8 +223,7 @@ the Ribbon version, catch `ERuneRibbonStaleError`, reread the current model and
 theme, and reconcile only bindings still present; do not replay a stale click.
 Changing the OS, rebuilding the view, or installing a font is unnecessary.
 
-[Portable Delphi/FPC client](../tests/acceptance/RuneRibbonUtilitiesTests.dpr) ·
-[working markup](../tests/acceptance/RibbonUtilitiesConsumer.xml).
+In the source checkout, `tests/acceptance/RuneRibbonUtilitiesTests.dpr` is the portable Delphi/FPC client and `tests/acceptance/RibbonUtilitiesConsumer.xml` is its working markup.
 
 ### Snapshot fields and event payloads
 

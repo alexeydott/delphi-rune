@@ -9,7 +9,7 @@
     <Config Condition="'$(Config)'==''">Release</Config>
     <Platform Condition="'$(Platform)'==''">Win64</Platform>
     <DCC_ConsoleTarget>true</DCC_ConsoleTarget>
-    <DCC_UnitSearchPath>..\..\delphi;..\..\delphi\demo;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_UnitSearchPath>..\..\delphi;..\..\delphi\demo\RuneGuiDemo;..\..\delphi\demo\shared;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
     <DCC_ExeOutput>..\..\target\demo-mcp\RuneAtlasTests\$(Platform)\$(Config)</DCC_ExeOutput>
     <DCC_DcuOutput>..\..\target\demo-mcp\RuneAtlasTests\$(Platform)\$(Config)\dcu</DCC_DcuOutput>

@@ -19,7 +19,7 @@ try {
         $dcu=Join-Path $stage ('dcu-'+$name);[void][IO.Directory]::CreateDirectory($dcu)
         Push-Location -LiteralPath $demo
         try{
-            Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name.dproj") $stage $dcu
+            Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name\$name.dproj") $stage $dcu
         } finally {Pop-Location}
     }
     & (Join-Path $root 'tests\acceptance\check_runtime_win64.ps1') -Path @($names|ForEach-Object{Join-Path $stage "$_.exe"})

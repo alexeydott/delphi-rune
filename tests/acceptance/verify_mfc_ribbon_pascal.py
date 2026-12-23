@@ -435,7 +435,7 @@ def first_result(cmd, reference, source, case, *, show=False, golden=None, twice
 
 
 def licensed_cases(cmd, reference, project, dest, bridge=None):
-    demo = project / "delphi" / "demo"
+    demo = project / "delphi" / "demo" / "RuneRibbonGallery" / "samples"
     receipts = []
     for name, counts in LICENSED.items():
         slug = f"ribbon-sample-mfc-{name}"

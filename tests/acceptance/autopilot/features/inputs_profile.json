@@ -35,7 +35,7 @@
           "mods": "ctrl"
         },
         {
-          "chars": "Тест Ω"
+          "chars": "Test Ω"
         }
       ],
       "expect": [
@@ -44,7 +44,7 @@
           "kind": "change",
           "route": "registered",
           "data": {
-            "text": "Тест Ω"
+            "text": "Test Ω"
           }
         }
       ],
@@ -75,7 +75,7 @@
           "kind": "change",
           "route": "registered",
           "data": {
-            "text": "Тест Ω\n行二"
+            "text": "Test Ω\n行二"
           }
         }
       ],

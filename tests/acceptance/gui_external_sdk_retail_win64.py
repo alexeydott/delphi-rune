@@ -18,7 +18,7 @@ def final_paths(g, rec):
     atlas.retail_smoke(g,rec,assets)
     rec["real_expedition_sheet"]=g.sheet("TabFieldLab")
     link=g.one("real authored Expedition guide",ident="labLink",kinds=retail.SHOWN_LINK,
-               name="Памятка группы",enabled=True)
+               name="Team checklist",enabled=True)
     view=box_in_client(g.d,Lab.viewport(g))
     tx,ty,tr,tb=box_in_client(g.d,link)
     require(view[0]<=(tx+tr)//2<view[2] and view[1]<=(ty+tb)//2<view[3],
@@ -26,7 +26,7 @@ def final_paths(g, rec):
     a=len(g.events())
     g.click(link)
     rec["expedition_owner_callback"]=g.widget_event(a,"labLink","activate",retail.APP)
-    rec["expedition_owner_feedback"]=Lab.outcome(g,"Памятка: карта, комплект, затем дежурство.")
+    rec["expedition_owner_feedback"]=Lab.outcome(g,"Checklist: check the map, check the kit, then assign a contact.")
     media_smoke(g,rec)
 
 
@@ -72,7 +72,7 @@ def media_smoke(g,rec):
     require(clock["position_s"]==0 and clock["duration_s"]==5.0,
             "a loaded decoder did not reset to the first position after Stop")
     rec["loaded_stop_clock"]=clock
-    rec["owner_stopped_feedback"]=g.outcome("Запись остановлена.")
+    rec["owner_stopped_feedback"]=g.outcome("Playback stopped.")
 
 
 if __name__=="__main__":

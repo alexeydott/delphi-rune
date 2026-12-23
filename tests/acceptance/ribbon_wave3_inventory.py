@@ -192,7 +192,7 @@ def licensed_inventory(data, fixture):
 def main():
     report = {}
     for name in FIXTURES:
-        file = ROOT/"delphi"/"demo"/f"ribbon-sample-mfc-{name}.mfcribbon-ms"
+        file = ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples" / f"ribbon-sample-mfc-{name}.mfcribbon-ms"
         report[name] = licensed_inventory(file.read_bytes(), name)
     print(json.dumps(report,indent=2))
 

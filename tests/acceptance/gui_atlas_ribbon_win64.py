@@ -274,6 +274,17 @@ class Atlas:
         return self.one(f"selected Ribbon tab {ident}", kinds=TABS, name=name,
                         where=lambda v: v["selected"] is True)
 
+    def sheet(self, ident):
+        self.tab("features")
+        self.act("featureSheet")
+        option=self.one("real authored worksheet",kinds={"MenuItem","RadioButton","ListItem","DataItem"},name=self.labels[ident],enabled=True)
+        a=len(self.events())
+        self.click(option)
+        used=self.count_event(a,"featureSheet","ribbon_action",item_id=ident)
+        self.one("active real worksheet",kinds=TABS,name=self.labels[ident],
+                 where=lambda r:r["id"]=="t-"+ident and r["selected"] is True)
+        return used
+
     def file_open(self):
         dialog = self.choose(self.rows(), kinds={"Window", "Pane"}, name=self.labels["atlas_file"])
         if not dialog:
@@ -663,7 +674,7 @@ def document(g, rec):
     other = cards[1]["title"]
     for _ in range(2):
         g.click(g.one("other index row", kinds={"ListItem"}, name=other))
-        g.status("Примените или отмените")
+        g.status("Apply or revert")
         g.body("edtTitle", kinds=TEXT, expected=draft)
         g.one("still selected original row", kinds={"ListItem"}, name=cards[0]["title"],
               where=lambda r: r["selected"] is True)
@@ -711,7 +722,7 @@ def document(g, rec):
         g.one("prior File page is preserved", parent=dlg, kinds=TABS, name=g.labels[page],
               where=lambda v:v["selected"] is True)
         message = g.one(f"visible live File error for {name}", parent=dlg,
-                        where=lambda v: "Не выполнено:" in (v["name"] or v["value"] or ""))
+                        where=lambda v: "Action failed:" in (v["name"] or v["value"] or ""))
         g.file_close()
         g.body("edtPath", kinds=TEXT, expected=name)
         g.body("edtTitle", kinds=TEXT, expected=draft)
@@ -753,7 +764,7 @@ def document(g, rec):
     g.path(existing.name)
     g.file_command("btnImport")
     g.file_close()
-    g.status("Импортирован файл:")
+    g.status("Imported:")
     imported = proof_pixels(g, "rgba-imported", colors=IMPORT_INK)
     require(all(pigment_mask(imported["exact_crop"], c).getbbox() is None for c in ORIGINAL_INK),
             "old artwork survived in the imported artwork crop")
@@ -889,29 +900,29 @@ def live_input_search(g):
         ui.wheel(g.d,*xy,-4)
     require(trigger is not None,"valid search never came into viewport after real wheel input")
     g.click(trigger)
-    first=g.one("live popup search",kinds=TEXT|{"ComboBox"},name="Поиск по названию",enabled=True)
+    first=g.one("live popup search",kinds=TEXT|{"ComboBox"},name="Search by name",enabled=True)
     with owned_keyboard(g):
         g.click(first)
-        g.d.text("Порт")
-        g.one("absent query reached the owned editor",kinds=TEXT|{"ComboBox"},name="Поиск по названию",
-              where=lambda n:n["value"]=="Порт")
-    g.one("real update to no results",where=lambda n:"Совпадений нет"==(n["name"] or n["value"]))
-    g.expect_absent(name="Памир",kinds={"ListItem","DataItem","MenuItem"})
+        g.d.text("Harbor")
+        g.one("absent query reached the owned editor",kinds=TEXT|{"ComboBox"},name="Search by name",
+              where=lambda n:n["value"]=="Harbor")
+    g.one("real update to no results",where=lambda n:"No matches"==(n["name"] or n["value"]))
+    g.expect_absent(name="Pamir",kinds={"ListItem","DataItem","MenuItem"})
     with owned_keyboard(g):
         g.d.key(END)
         for _ in range(4):
             g.d.key(0x08)
             time.sleep(.04)
-        g.d.text("Памир")
-    item=g.one("real filtered place Памир",name="Памир",kinds={"ListItem","DataItem","MenuItem"},
+        g.d.text("Pamir")
+    item=g.one("real filtered place Pamir",name="Pamir",kinds={"ListItem","DataItem","MenuItem"},
                enabled=True)
     g.click(item)
     g.one("selected place rendered in closed combo",ident="inpSearch",kinds={"ComboBox","Button"},
-          where=lambda n:"Памир" in (n["name"] or "") or "Памир" in (n["value"] or ""))
+          where=lambda n:"Pamir" in (n["name"] or "") or "Pamir" in (n["value"] or ""))
     ui.wheel(g.d,*xy,24)
     result=g.one("Delphi accepted the stable place",where=lambda r:
-                 "Место: Памир" in (r["name"] or r["value"] or ""))
-    return {"absent_query":"Порт","selection":"Памир","owner_status":result["name"] or result["value"]}
+                 "Location: Pamir" in (r["name"] or r["value"] or ""))
+    return {"absent_query":"Harbor","selection":"Pamir","owner_status":result["name"] or result["value"]}
 
 
 def layout_anchors(g):

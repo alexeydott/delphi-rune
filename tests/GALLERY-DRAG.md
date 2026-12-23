@@ -1,11 +1,11 @@
 # Field Atlas: internal drag and mouse input
 
-On **Контролы** (Controls), find **Перетаскивание и мышь**. It is at the
-bottom; scroll the page if the window is short. Hold **Карточка** and drag it
+On **Controls**, find the drag-and-drop and mouse section. It is at the
+bottom; scroll the page if the window is short. Hold the card and drag it
 to either zone. Rune paints a floating preview and the accepting zone is
 highlighted. The gold marker records the last placement. An unsuccessful drag
-does not move the marker. Esc cancels; **Сбросить** clears both zones. The
-**В зону A/B** buttons also work with Tab and Enter. No files are transferred
+does not move the marker. Esc cancels; the reset action clears both zones. The
+two buttons for moving the card to zone A or B also work with Tab and Enter. No files are transferred
 or written. This sandbox does not change the Atlas document.
 
 The position readout shows the last observed client coordinates in device-
@@ -16,7 +16,7 @@ hold and completion. At 150% display scaling, 300 physical client pixels are
 
 ## Bridge contract
 
-The Delphi Designer owns the frame geometry in `delphi/demo/RuneControlsView.fmx`.
+The Delphi Designer owns the frame geometry in `delphi/demo/RuneGuiDemo/RuneControlsView.fmx`.
 Its class opts specific FMX controls into the exporter using exact
 `TagString` values: `rune-fmx/pointer`, `rune-fmx/drag/<group>`,
 `rune-fmx/drop/<group>`, and `rune-fmx/scroll-width` on a vertical

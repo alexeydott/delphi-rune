@@ -37,7 +37,7 @@ The runner can accept separate `--fmx-exe`, `--bridge-exe` and `--rune-exe` path
 - **Resources and eligibility.** QPC, process CPU time/cycles, sampled working set/private bytes, actual backend/adapter, host-baseline CPU/GPU, foreground and nine points of client visibility are recorded. Idle phases bracket real active runs. A zero-resolution CPU delta is unknown, not zero CPU. An idle caption reporting zero is checked independently of actual idle rendering; use `animation_counter.py` to compare sampled title FPS to raw stage events.
 - **No unsupported ranking.** Missing/mixed renderer or GPU identity, wrong geometry, missing reverse phase, inadequate stable coverage, missing resources, failed visual/terminal witness, unmatched binaries, visible interference, heavy background load, or too few independent repeats exclude a three-way comparison. Failing a performance criterion does not erase raw measurements or a separately verified functional result.
 
-See [full methodology and CSV contract (Russian)](METHODOLOGY-RU.md).
+See [full methodology and CSV contract](METHODOLOGY.md).
 
 ## Scaled trials and exclusions
 

@@ -19,7 +19,7 @@ from verify_controls_wave4 import (
 from visual_probe import require
 
 CLIP_SHA = "8968f5079fc9869c932c2085caccfabd5ca0640b44f11fcd3508298aaa719789"
-DEFAULT_CLIP = Path(__file__).resolve().parents[2] / "delphi/demo/observatory-transit.mp4"
+DEFAULT_CLIP = Path(__file__).resolve().parents[2] / "delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
 CODE = 'fn main() {\n    let café = "航图🧭"; // e\u0301\n}\n'
 DOC = (
     "## Local reading\n\n1. **Visible**\n2. `code`\n\n"

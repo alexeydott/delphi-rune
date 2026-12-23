@@ -6,7 +6,7 @@ program RuneAtlasTests;
 
 uses
   System.SysUtils, System.Classes, System.IOUtils, System.JSON,
-  RuneAtlasDocument in '..\..\delphi\demo\RuneAtlasDocument.pas',
+  RuneAtlasDocument in '..\..\delphi\demo\RuneGuiDemo\RuneAtlasDocument.pas',
   RuneBridge in '..\..\delphi\RuneBridge.pas',
   RuneErrors in '..\..\delphi\RuneErrors.pas';
 procedure Check(OK:Boolean;const Why:string);begin if not OK then raise Exception.Create(Why);end;

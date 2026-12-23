@@ -1,23 +1,23 @@
 # Observatory worksheet
 
-In the Win64 Field Atlas, choose **Возможности → Рабочий лист → Обсерватория**.
+In the Win64 Field Atlas, choose **Features → Worksheet → Observatory**.
 For normal startup the Atlas requests Auto. To show decoded video, choose Auto on a machine that promotes to a GPU compositor, or launch `RuneGuiDemo.exe --gpu`. The CPU-only painter cannot present live video; other controls still work. An explicitly set `RUNE_CPU_FIRST` is respected unless a command-line switch overrides it. The generic bridge keeps its CPU default, so other applications that need Media must opt in to Auto or GPU.
 
 The status below the worksheet title stays visible while you scroll. The
-**Тема** utility remains at the top. Choosing System, Light or Dark changes
+**Theme** utility remains at the top. Choosing System, Light or Dark changes
 the controls, not your chart selection, notes, graph or the pixels of the video.
 
 | Station surface | Try it | What Delphi does |
 | --- | --- | --- |
-| **Свет на станции** | Select **Полдень** in the chart. The three readings are 18, 76 and 32 lux. | Reads a stable category key, not a translated caption, and updates the Markdown summary as well as the status. |
-| **Правило выборки** | Edit the sample. **Ctrl+Enter** (or leaving the editor) commits the buffer; **Esc** discards the draft. Then **Принять запись** accepts it for this session; **Защитить текст** makes the real code editor read-only. | Keeps the accepted text apart from the draft. The summary counts Unicode code points; the sample is never executed or written to disk. |
-| **Сводка станции** | Activate the inline **Карточка станции** link. The **Внешняя справка** example is intentionally refused. | Handles only the known local station action and shows its coordinates. The second link uses the reserved site name example.invalid; no browser, network request, shell or file association is used. |
-| **Прохождение маяка** | Press Play yourself, pause, or seek from the blue period through amber to green. | Receives transport requests and **separate** decoder-status events. Leaving the worksheet pauses requested playback; coming back does not start it. |
-| **Схема телеметрии** | Select and drag **Фильтр**. The initial directed graph connects **Датчик → Фильтр → Журнал**; the journal also has an unused raw-data input. | Reads the native gesture, stable node/port IDs and committed graph state. The status shows selection, new coordinates or the updated connection count. |
+| Light readings | Select the midday reading in the chart. The three readings are 18, 76 and 32 lux. | Reads a stable category key, not a translated caption, and updates the Markdown summary as well as the status. |
+| Sampling rule | Edit the sample. **Ctrl+Enter** (or leaving the editor) commits the buffer; **Esc** discards the draft. Then **Accept entry** accepts it for this session; **Lock text** makes the real code editor read-only. | Keeps the accepted text apart from the draft. The summary counts Unicode code points; the sample is never executed or written to disk. |
+| Station summary | Activate the inline station-details link. The external-help example is intentionally refused. | Handles only the known local station action and shows its coordinates. The second link uses the reserved site name example.invalid; no browser, network request, shell or file association is used. |
+| Beacon transit | Press Play yourself, pause, or seek from the blue period through amber to green. | Receives transport requests and **separate** decoder-status events. Leaving the worksheet pauses requested playback; coming back does not start it. |
+| Telemetry graph | Select and drag the filter node. The initial directed graph connects sensor → filter → log; the journal also has an unused raw-data input. | Reads the native gesture, stable node/port IDs and committed graph state. The status shows selection, new coordinates or the updated connection count. |
 
-**Исходный пример** restores the readings, editor, graph and stopped playhead.
+**Restore sample** restores the readings, editor, graph and stopped playhead.
 Nothing in the worksheet changes an Atlas file or the operating system theme.
-The FMX layout lives in `delphi/demo/RuneObservatory.fmx`; the application
+The FMX layout lives in `delphi/demo/RuneGuiDemo/RuneObservatory.fmx`; the application
 logic is in `RuneObservatory.pas`. The rich surfaces render in Rune, not in
 five substitute FMX controls. See the [widget contracts](CONTROLS-WAVE5.md)
 and [typed Pascal API](CONTROLS-RICH-PASCAL.md).

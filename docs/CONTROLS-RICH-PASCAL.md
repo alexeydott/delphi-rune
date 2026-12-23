@@ -75,6 +75,6 @@ This example is an explicit application policy, **not** something to run on ever
 From the root of the source tree, build `tests/acceptance/RuneRichControlsTests.dproj` and `RuneRichControlsFmxTests.dproj` as Win64 Release, or compile the standalone consumer with FPC `-B -O2 -Fudelphi` and separate unit/output directories.
 
 * `RuneRichControlsTests --wire` checks portable typed validation. It checks valid Unicode round-trips and the nonzero UTF-8 diagnostic for lone UTF-16 surrogates.
-* `RuneRichControlsTests --native <absolute lib> delphi/demo/observatory-transit.mp4` reads all five actual controls and checks CAS, quiet owner updates, Unicode, byte/stream provenance, rollback and callback reentry. The callback-boundary injection in this test is **not** a user click.
+* `RuneRichControlsTests --native <absolute lib> delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4` reads all five actual controls and checks CAS, quiet owner updates, Unicode, byte/stream provenance, rollback and callback reentry. The callback-boundary injection in this test is **not** a user click.
 * `RuneRichControlsFmxTests --native <absolute DLL>` checks the real projected FMX form and native readback.
 * Compile `tests/acceptance/RuneRichInteractionProbe.dpr` with Linux FPC; run `python3 tests/acceptance/LinuxRichControlsGui.py PATH_TO_PROBE PATH_TO_LIB` for genuine XTest input on a disposable Xvfb. It exercises editor cancel/commit/blur, Markdown owner reentry and stable chart selection. It is not a physical IME, decoder, scanout or performance test.

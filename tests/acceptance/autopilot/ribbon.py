@@ -194,7 +194,7 @@ async def run(args):
                         old_canvas=pixels("egCanvas")
                         old_svg=pixels("egSvg")
                         await click("control",one("actual Ribbon redraw",ribbon.ACTIONS,labels["eventDraw"]))
-                        ext["draw_status"]=label("egActionResult","Контур: закат")
+                        ext["draw_status"]=label("egActionResult","Outline: sunset")
                         check(ext["draw_status"]!=prior,"vector redraw did not reach Delphi")
                         def vector_repaint():
                             n=pixels("egCanvas")
@@ -203,8 +203,8 @@ async def run(args):
                         ext["changed_canvas_pixels"]=ng.await_observed("real distinct vector frame",vector_repaint,5)
                         check(old_svg==pixels("egSvg"),"independent SVG changed with the canvas")
                         ext["svg_unchanged"]=True
-                        for ident,prefix in (("egPlay","Движение:"),("egPause","Пауза:"),
-                                             ("egSeek","Пауза: 50%"),("egStop","Остановлена:")):
+                        for ident,prefix in (("egPlay","Moving:"),("egPause","Pause:"),
+                                             ("egSeek","Pause: 50%"),("egStop","Stopped:")):
                             await click("control",one(f"actual Ribbon animation {ident}",ribbon.ACTIONS,
                                 labels[ident],extra=lambda r:("-rib-" in r["id"]
                                       and r["id"].endswith("-command-"+ident.encode().hex()))))
@@ -226,7 +226,7 @@ async def run(args):
                             drop_ack=await op("ribbon_file_drop",phase=phase,**drop)
                         check(drop_ack["drop_effect"]==1 and drop_ack["drop_format"]==
                               "Shell IDataObject / CF_HDROP","actual Windows target rejected the shell copy")
-                        ext["ole_owner_status"]=label("egDropResult","Получено: 2. Первый файл: ")
+                        ext["ole_owner_status"]=label("egDropResult","Received: 2. First file: ")
                         check(any(file.name in ext["ole_owner_status"] for file in fixtures),
                               "Delphi did not report a real fixed shell file")
                         check(all(ui.sha(file)==digest for file,digest in fixtures.items()),

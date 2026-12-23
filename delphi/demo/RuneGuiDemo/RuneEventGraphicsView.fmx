@@ -1,0 +1,211 @@
+object EventsPage: TEventGraphicsView
+  Align = Contents
+  Size.Width = 640.0
+  Size.Height = 485.0
+  Size.PlatformDefault = False
+  object egScroll: TVertScrollBox
+    Align = Client
+    Size.Width = 640.0
+    Size.Height = 485.0
+    Size.PlatformDefault = False
+    object egTitle: TLabel
+      Position.X = 16.0
+      Position.Y = 7.0
+      Size.Width = 465.0
+      Size.Height = 30.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 22.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'Events and graphics'
+    end
+    object egDrop: TRectangle
+      Anchors = [akLeft, akTop, akRight]
+      Position.X = 16.0
+      Position.Y = 42.0
+      Size.Width = 620.0
+      Size.Height = 54.0
+      Size.PlatformDefault = False
+      Fill.Color = xFF28506C
+      Stroke.Kind = None
+      XRadius = 8.0
+      YRadius = 8.0
+      object egDropGuide: TLabel
+        Align = Client
+        Margins.Left = 12.0
+        Margins.Right = 12.0
+        Size.Width = 596.0
+        Size.Height = 24.0
+        Size.PlatformDefault = False
+        HitTest = False
+        Text = 'Drop files from File Explorer'
+      end
+    end
+    object egDropResult: TLabel
+      Anchors = [akLeft, akTop, akRight]
+      Position.X = 16.0
+      Position.Y = 100.0
+      Size.Width = 580.0
+      Size.Height = 22.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'No files selected.'
+    end
+    object egMove: TButton
+      Position.X = 16.0
+      Position.Y = 134.0
+      Size.Width = 170.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Move'
+    end
+    object egDraw: TButton
+      Position.X = 200.0
+      Position.Y = 134.0
+      Size.Width = 190.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Change outline'
+    end
+    object egActionResult: TLabel
+      Anchors = [akLeft, akTop, akRight]
+      Position.X = 16.0
+      Position.Y = 174.0
+      Size.Width = 562.0
+      Size.Height = 25.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'Ctrl+Shift+J or F7: move the marker'
+    end
+    object egTrack: TRectangle
+      Position.X = 16.0
+      Position.Y = 207.0
+      Size.Width = 400.0
+      Size.Height = 22.0
+      Size.PlatformDefault = False
+      Fill.Color = xFF213D53
+      Stroke.Kind = None
+      XRadius = 8.0
+      YRadius = 8.0
+      object egMotion: TRectangle
+        Position.X = 3.0
+        Position.Y = 3.0
+        Size.Width = 40.0
+        Size.Height = 16.0
+        Size.PlatformDefault = False
+        XRadius = 6.0
+        YRadius = 6.0
+        Fill.Color = xFFFFB361
+        Stroke.Kind = None
+      end
+    end
+    object egCanvasCaption: TLabel
+      Position.X = 16.0
+      Position.Y = 239.0
+      Size.Width = 260.0
+      Size.Height = 23.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'Vector canvas'
+    end
+    object egSvgCaption: TLabel
+      Position.X = 280.0
+      Position.Y = 239.0
+      Size.Width = 250.0
+      Size.Height = 23.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'SVG: compass'
+    end
+    object egCanvas: TPaintBox
+      Position.X = 16.0
+      Position.Y = 265.0
+      Size.Width = 240.0
+      Size.Height = 115.0
+      Size.PlatformDefault = False
+      HitTest = False
+    end
+    object egSvg: TPaintBox
+      Position.X = 280.0
+      Position.Y = 265.0
+      Size.Width = 150.0
+      Size.Height = 115.0
+      Size.PlatformDefault = False
+      HitTest = False
+    end
+    object egHint: TLabel
+      Anchors = [akLeft, akTop, akRight]
+      Position.X = 16.0
+      Position.Y = 390.0
+      Size.Width = 555.0
+      Size.Height = 25.0
+      Size.PlatformDefault = False
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 15.0
+      TextSettings.FontColor = xFFE7F0F6
+      Text = 'Delphi sets the points; Rune redraws the outline when you resize.'
+    end
+    object egPlay: TButton
+      Position.X = 16.0
+      Position.Y = 425.0
+      Size.Width = 63.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Play'
+    end
+    object egPause: TButton
+      Position.X = 84.0
+      Position.Y = 425.0
+      Size.Width = 68.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Pause'
+    end
+    object egResume: TButton
+      Position.X = 157.0
+      Position.Y = 425.0
+      Size.Width = 106.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Resume'
+    end
+    object egSeek: TButton
+      Position.X = 268.0
+      Position.Y = 425.0
+      Size.Width = 77.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Seek to 50%'
+    end
+    object egStop: TButton
+      Position.X = 350.0
+      Position.Y = 425.0
+      Size.Width = 66.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Stop'
+    end
+    object egPose: TButton
+      Position.X = 421.0
+      Position.Y = 425.0
+      Size.Width = 101.0
+      Size.Height = 34.0
+      Size.PlatformDefault = False
+      Text = 'Position'
+    end
+  end
+end

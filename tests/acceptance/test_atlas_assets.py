@@ -16,7 +16,7 @@ import atlas_assets as assets
 class AtlasResources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.demo = ROOT / "delphi" / "demo"
+        cls.demo = ROOT / "delphi" / "demo" / "RuneGuiDemo"
         cls.plan = assets.source_plan(cls.demo)
         cls.scratch_parent = assets.plain_path(ROOT / "target")
         cls.scratch_parent.mkdir(exist_ok=True)
@@ -99,15 +99,16 @@ class AtlasResources(unittest.TestCase):
         self.assertFalse(dest.samefile(other))
 
     def copy_source_fixture(self):
+        (self.temp / "assets").mkdir()
         for f in self.plan.values():
-            shutil.copyfile(f, self.temp/f.name)
+            shutil.copyfile(f, self.temp / "assets" / f.name)
         # The checked-in sample pin belongs to its real Delphi owner, not to the
         # runtime directory; the owner source itself never belongs in the package.
         shutil.copyfile(self.demo/"RuneObservatory.pas", self.temp/"RuneObservatory.pas")
 
     def test_clip_pin_rejects_replaced_bytes_and_outdated_owner(self):
         self.copy_source_fixture()
-        clip = self.temp/"observatory-transit.mp4"
+        clip = self.temp / "assets" / "observatory-transit.mp4"
         source = self.temp/"RuneObservatory.pas"
         original, owner = clip.read_bytes(), source.read_bytes()
         clip.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
@@ -122,7 +123,7 @@ class AtlasResources(unittest.TestCase):
 
     def test_starter_embeds_matching_original(self):
         self.copy_source_fixture()
-        starter = self.temp/"sample.atlas.json"
+        starter = self.temp / "assets" / "sample.atlas.json"
         doc = json.loads(starter.read_bytes())
         doc["cards"][0]["png"] = doc["cards"][1]["png"]
         starter.write_text(json.dumps(doc), encoding="utf-8")

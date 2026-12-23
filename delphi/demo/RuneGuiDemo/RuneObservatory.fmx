@@ -1,0 +1,162 @@
+object ObservatoryPage: TObservatoryFrame
+  Align = Contents
+  Size.Width = 910
+  Size.Height = 470
+  Size.PlatformDefault = False
+  object obsHeader: TLayout
+    Align = Top
+    Size.Width = 910
+    Size.Height = 53
+    Size.PlatformDefault = False
+    object obsHeading: TLabel
+      Position.X = 14
+      Position.Y = 2
+      Size.Width = 879
+      Size.Height = 25
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 19
+      Text = 'Observatory '#183' light journal'
+    end
+    object obsOutcome: TLabel
+      Position.X = 14
+      Position.Y = 28
+      Size.Width = 879
+      Size.Height = 22
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      HitTest = False
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 14
+      Text = 'Select a reading on the chart.'
+    end
+  end
+  object obsScroll: TVertScrollBox
+    Align = Client
+    Position.Y = 53
+    Size.Width = 910
+    Size.Height = 417
+    Size.PlatformDefault = False
+    object obsCanvas: TLayout
+      Size.Width = 910
+      Size.Height = 1146
+      Size.PlatformDefault = False
+      Anchors = [akLeft, akTop, akRight]
+      object obsChartTitle: TLabel
+        Position.X = 16
+        Position.Y = 8
+        Size.Width = 867
+        Size.Height = 24
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 16
+        Text = '01   Station illuminance (lux)'
+      end
+      object obsChart: TLayout
+        Position.X = 16
+        Position.Y = 40
+        Size.Width = 866
+        Size.Height = 158
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+      end
+      object obsCodeTitle: TLabel
+        Position.X = 16
+        Position.Y = 220
+        Size.Width = 867
+        Size.Height = 24
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 16
+        Text = '02   Sampling rule '#183' draft only; does not run'
+      end
+      object obsCode: TMemo
+        Position.X = 16
+        Position.Y = 252
+        Size.Width = 866
+        Size.Height = 118
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        TabOrder = 0
+      end
+      object obsCodeHint: TLabel
+        Position.X = 16
+        Position.Y = 373
+        Size.Width = 867
+        Size.Height = 21
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 12
+        Text = 'Ctrl+Enter confirms the edit. Then choose Accept entry on the ribbon.'
+      end
+      object obsMarkdownTitle: TLabel
+        Position.X = 16
+        Position.Y = 396
+        Size.Width = 867
+        Size.Height = 24
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 16
+        Text = '03   Station summary '#183' Markdown'
+      end
+      object obsMarkdown: TLayout
+        Position.X = 16
+        Position.Y = 428
+        Size.Width = 866
+        Size.Height = 165
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+      end
+      object obsMediaTitle: TLabel
+        Position.X = 16
+        Position.Y = 609
+        Size.Width = 867
+        Size.Height = 24
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 16
+        Text = '04   Transit clip '#183' 5 s, silent '#183' video: Auto / GPU'
+      end
+      object obsMedia: TLayout
+        Position.X = 16
+        Position.Y = 642
+        Size.Width = 866
+        Size.Height = 203
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+      end
+      object obsGraphTitle: TLabel
+        Position.X = 16
+        Position.Y = 865
+        Size.Width = 867
+        Size.Height = 24
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+        HitTest = False
+        StyledSettings = [Family, Style, Other]
+        TextSettings.Font.Size = 16
+        Text = '05   Telemetry graph '#183' nodes and edges'
+      end
+      object obsGraph: TLayout
+        Position.X = 16
+        Position.Y = 898
+        Size.Width = 866
+        Size.Height = 225
+        Size.PlatformDefault = False
+        Anchors = [akLeft, akTop, akRight]
+      end
+    end
+  end
+end

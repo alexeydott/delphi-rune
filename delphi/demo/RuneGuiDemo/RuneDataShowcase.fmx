@@ -1,0 +1,142 @@
+object DataShowcasePage: TDataShowcaseFrame
+  Align = Contents
+  Size.Width = 900
+  Size.Height = 520
+  Size.PlatformDefault = False
+  object DataHeader: TLabel
+    Align = Top
+    Size.Width = 900
+    Size.Height = 30
+    Size.PlatformDefault = False
+    StyledSettings = [Family, Style, Other]
+    TextSettings.Font.Size = 17
+    TextSettings.FontColor = xFFE6EFEC
+    Text = 'Illustration catalog'
+  end
+  object DataFeedback: TLabel
+    Align = Bottom
+    Position.Y = 494
+    Size.Width = 900
+    Size.Height = 26
+    Size.PlatformDefault = False
+    StyledSettings = [Family, Style, Other]
+    TextSettings.Font.Size = 13
+    TextSettings.FontColor = xFFB6DAFF
+    Text = 'Select a tree node or a column heading.'
+  end
+  object DataDetails: TLayout
+    Align = Bottom
+    Position.Y = 416
+    Size.Width = 900
+    Size.Height = 78
+    Size.PlatformDefault = False
+    object DataDetailsText: TLabel
+      Position.X = 12
+      Position.Y = 4
+      Size.Width = 730
+      Size.Height = 28
+      Size.PlatformDefault = False
+      Text = 'Drag a column edge or the divider to resize it.'
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 12
+      TextSettings.FontColor = xFFDEEAF4
+    end
+  end
+  object DataTabStrip: TTabControl
+    Align = Client
+    Position.Y = 30
+    Size.Width = 900
+    Size.Height = 386
+    TabHeight = 38
+    Size.PlatformDefault = False
+    TabIndex = 0
+    object DataTabCatalogue: TTabItem
+      Text = 'Catalog'
+      object DataSplit: TLayout
+        Align = Client
+        Size.Width = 900
+        Size.Height = 348
+        Size.PlatformDefault = False
+        object DataTree: TTreeView
+          Size.Width = 310
+          Size.Height = 348
+          Size.PlatformDefault = False
+          object DataCity: TTreeViewItem
+            Text = 'City'
+            IsExpanded = True
+            object DataCityA: TTreeViewItem
+              Text = 'Architecture'
+            end
+            object DataCityB: TTreeViewItem
+              Text = 'Transport'
+            end
+          end
+          object DataNature: TTreeViewItem
+            Text = 'Nature'
+            object DataNatureA: TTreeViewItem
+              Text = 'Landscapes'
+            end
+          end
+        end
+        object DataGrid: TStringGrid
+          Position.X = 320
+          Size.Width = 580
+          Size.Height = 348
+          Size.PlatformDefault = False
+          RowCount = 5
+          object DataNameCol: TStringColumn
+            Header = 'Title'
+            Width = 158
+          end
+          object DataTypeCol: TStringColumn
+            Header = 'Section'
+            Width = 116
+          end
+          object DataCountCol: TStringColumn
+            Header = 'Sheets'
+            Width = 96
+          end
+        end
+      end
+    end
+    object DataTabNotes: TTabItem
+      Text = 'View settings'
+      object DataNotes: TLayout
+        Align = Client
+        Size.Width = 900
+        Size.Height = 348
+        Size.PlatformDefault = False
+        object DataNoteTitle: TLabel
+          Position.X = 12
+          Position.Y = 12
+          Size.Width = 520
+          Size.Height = 28
+          Size.PlatformDefault = False
+          Text = 'Catalog view settings'
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 17
+          TextSettings.FontColor = xFFE6EFEC
+        end
+        object DataNotesText: TLabel
+          Position.X = 12
+          Position.Y = 50
+          Size.Width = 580
+          Size.Height = 28
+          Size.PlatformDefault = False
+          Text = 'Reset restores title sorting and the default width of the first column.'
+          StyledSettings = [Family, Style, Other]
+          TextSettings.Font.Size = 12
+          TextSettings.FontColor = xFFDFEBF1
+        end
+        object DataReset: TButton
+          Position.X = 12
+          Position.Y = 92
+          Size.Width = 200
+          Size.Height = 36
+          Size.PlatformDefault = False
+          Text = 'Reset view'
+        end
+      end
+    end
+  end
+end

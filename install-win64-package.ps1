@@ -4,9 +4,11 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+. (Join-Path $root 'ci/retail-xmldoc.ps1')
 $stage=(Resolve-Path -LiteralPath $Stage).Path
 $target=(Resolve-Path -LiteralPath (Join-Path $root 'target')).Path.TrimEnd('\')+'\'
-$out=(Resolve-Path -LiteralPath (Join-Path $root 'build\win64')).Path
+$build=Get-RuneRealChildDirectory $root 'build'
+$out=Get-RuneRealChildDirectory $build 'win64'
 if(-not $stage.StartsWith($target,[StringComparison]::OrdinalIgnoreCase) -or
    (Get-Item -LiteralPath $stage).Attributes -band [IO.FileAttributes]::ReparsePoint -or
    (Get-Item -LiteralPath $out).Attributes -band [IO.FileAttributes]::ReparsePoint){
@@ -20,8 +22,8 @@ if(@(Get-Process -Name ($names|ForEach-Object {[IO.Path]::GetFileNameWithoutExte
     throw 'Close the Rune demo applications before installation.'
 }
 $requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDITORS-PASCAL.md','docs/RIBBON-SURFACES.md','docs/RIBBON-COMMANDS-PASCAL.md','docs/RIBBON-MFC-RESOURCES.md','docs/CONTROLS-WAVE4.md','docs/CONTROLS-PASCAL.md','docs/CONTROLS-WAVE5.md','docs/CONTROLS-RICH-PASCAL.md','docs/OBSERVATORY.md','docs/THEMES.md')
-$controlXml=@('docs/RuneWireUtf8.xml','docs/RuneControls.xml','docs/RuneControlsFmx.xml','docs/RuneRichControls.xml')
-foreach($name in $names+$requiredGuides+$controlXml+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-surfaces.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
+Assert-RuneRetailDocs $stage
+foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-surfaces.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
     if(-not(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Stage missing $name"}
 }
 # Fail before archiving or publishing anything if this stage mismatches the Atlas source.
@@ -53,6 +55,7 @@ $records=@(foreach($line in Get-Content -LiteralPath $manifest){
     }
     @{Rel=$rel;Src=$src;Dest=$dest;Hash=$hash}
 })
+$priorDocCopies=@(Save-RunePreviousXmlDoc $root $out)
 $backup=Join-Path $stage ('publication-undo-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
 $existing=@($names|Where-Object{Test-Path -LiteralPath (Join-Path $out $_) -PathType Leaf})
@@ -115,6 +118,7 @@ foreach($name in @('rune_compare_bridge.dll','rune_stress_bridge.dll','RuneSigns
         Remove-Item -LiteralPath $p -Recurse -Force
     }else{Remove-Item -LiteralPath $p -Force}
 }
+Remove-RuneArchivedDocCopies $priorDocCopies
 Write-RuneWin64Manifest $out
 foreach($r in $records){if((Get-FileHash -LiteralPath $r.Dest).Hash -ne $r.Hash){throw "Final installed hash mismatch: $($r.Rel)"}}
 $actual=@(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.dll')

@@ -27,9 +27,8 @@ $core = Join-Path $root 'delphi'
 $demo = Join-Path $core 'demo'
 $tests = Join-Path $root 'tests\acceptance'
 $runtimeCheck = Join-Path $tests 'check_runtime_win64.ps1'
-$unitPath = "$rtl;$core;$demo"
-$project = Join-Path $demo 'RuneHeadlessDemo.dpr'
-$guiProject = Join-Path $demo 'RuneGuiDemo.dpr'
+$project = Join-Path $demo 'RuneHeadlessDemo\RuneHeadlessDemo.dpr'
+$guiProject = Join-Path $demo 'RuneGuiDemo\RuneGuiDemo.dpr'
 $atlasTests = Join-Path $tests 'RuneAtlasTests.dpr'
 $robustProject = Join-Path $tests 'RuneRobustnessTests.dpr'
 $buildGui = $Gui.IsPresent -or ($GuiExe -ne '')
@@ -265,7 +264,7 @@ try {
             $env:RUNE_FMX_LAYOUT_ORACLE = $oldLayoutOracle
         }
     }
-    Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $out 'README.md') -Force
+    Copy-Item -LiteralPath (Join-Path $root 'docs/WIN64-CORE.md') -Destination (Join-Path $out 'README.md') -Force
     Write-RuneWin64Manifest $out
     $completed=$true
     Write-Output "Verified Win64 demo: $exe"

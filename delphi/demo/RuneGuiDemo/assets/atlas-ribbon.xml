@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI><ribbon>
+  <commands>
+    <toggleButton id="ThemeSystem" label="System" onAction="SetAppearance"/>
+    <toggleButton id="ThemeLight" label="Light" onAction="SetAppearance"/>
+    <toggleButton id="ThemeDark" label="Dark" onAction="SetAppearance"/>
+  </commands>
+  <utilities id="AtlasUtilities" label="Theme" keytip="T">
+    <item id="uThemeSystem" ref="ThemeSystem"/><item id="uThemeLight" ref="ThemeLight"/><item id="uThemeDark" ref="ThemeDark"/>
+  </utilities>
+  <qat id="AtlasQuick" label="Quick Access" position="above">
+    <item id="qa_save" ref="btnSave"/><item id="qa_apply" ref="btnApply"/>
+  </qat>
+  <tabs>
+    <tab id="atlas" label="Atlas" keytip="A" onAction="SelectPage">
+      <group id="cards" label="Card" keytip="C">
+        <button id="btnAdd" label="Add card" keytip="N" onAction="Execute"/>
+        <button id="btnApply" label="Apply" keytip="A" enabled="false" onAction="Execute"/>
+        <button id="btnRevert" label="Revert edits" keytip="R" enabled="false" onAction="Execute"/>
+      </group>
+      <group id="panes" label="Workspace" keytip="W">
+        <dropDown id="workingView" label="Document view" keytip="V" onAction="Workspace">
+          <item id="balanced" label="All panes"/><item id="indexOnly" label="Index"/>
+          <item id="proofOnly" label="Print proof"/><item id="inspectorOnly" label="Card editor"/><item id="custom" label="Custom width" enabled="false"/>
+        </dropDown>
+        <button id="openPicture" label="Browse samples" keytip="P" onAction="Execute"/>
+      </group>
+    </tab>
+    <tab id="controls" label="Controls" keytip="C" onAction="SelectPage">
+      <group id="controlText" label="Input example" keytip="I"><button id="galleryCaption" label="Apply caption" keytip="C" onAction="Execute"/></group>
+      <group id="places" label="Drag and drop" keytip="D">
+        <button id="moveA" label="To area A" keytip="A" onAction="Execute"/><button id="moveB" label="To area B" keytip="B" onAction="Execute"/>
+        <button id="resetDrag" label="Reset drag" keytip="R" onAction="Execute"/>
+      </group>
+    </tab>
+    <tab id="layout" label="Layout" keytip="L" onAction="SelectPage"><group id="layoutTools" label="Appearance" keytip="D">
+      <toggleButton id="btnLayoutAccent" label="Strip color" keytip="C" onAction="Execute"/>
+      <label id="layoutNote" label="Resize the window to see how panes and anchors adapt."/>
+    </group></tab>
+    <tab id="features" label="Features" keytip="V" onAction="SelectPage">
+      <group id="featureWorksheets" label="Worksheets" keytip="W">
+        <dropDown id="featureSheet" label="Worksheet" keytip="S" onAction="SelectSheet">
+          <item id="TabInputs" label="Input"/><item id="TabData" label="Data"/><item id="TabOverlays" label="Dialogs"/><item id="TabEvents" label="Events"/><item id="TabFieldLab" label="Expedition"/><item id="TabObservatory" label="Observatory"/>
+        </dropDown>
+      </group>
+      <group id="sheetTools" label="Worksheet commands" keytip="C">
+        <button id="resetInputs" label="Reset input" keytip="I" onAction="Execute"/><button id="resetData" label="Reset catalog" keytip="D" onAction="Execute"/>
+        <button id="showToast" label="Notification" keytip="N" onAction="Execute"/><button id="showModal" label="Publish dialog" keytip="P" onAction="Execute"/>
+        <button id="eventDraw" label="Redraw canvas" keytip="C" onAction="Execute"/><button id="eventMove" label="Move marker" keytip="M" onAction="Execute"/>
+      </group>
+      <group id="observatoryActions" label="Station journal" keytip="B" visible="false">
+        <button id="obsCommit" label="Accept entry" keytip="A" enabled="false" onAction="ObservatoryCommit"/>
+        <toggleButton id="obsReadOnly" label="Lock text" keytip="L" onAction="ObservatoryLock"/>
+        <button id="obsReset" label="Restore sample" keytip="R" onAction="ObservatoryReset"/>
+      </group>
+      <group id="fieldActions" label="Expedition" keytip="E">
+        <button id="labStep" label="Next waypoint" keytip="S" onAction="FieldStep"/>
+        <toggleButton id="labLock" label="Read only" keytip="L" onAction="FieldLock"/>
+        <button id="labReset" label="Reset plan" keytip="R" onAction="FieldReset"/>
+      </group>
+      <group id="motion" label="Animation" keytip="A">
+        <button id="egPlay" label="Play" keytip="P" onAction="Execute"/><button id="egPause" label="Pause" keytip="A" onAction="Execute"/>
+        <button id="egResume" label="Resume" keytip="R" onAction="Execute"/><button id="egSeek" label="Seek to midpoint" keytip="M" onAction="Execute"/>
+        <button id="egStop" label="Stop" keytip="S" onAction="Execute"/><button id="egPose" label="Marker position" keytip="I" onAction="Execute"/>
+      </group>
+    </tab>
+    <contextGroup visible="true" id="pictureTools" label="Card" accent="#527D96"><tab id="picture" label="Illustration" keytip="P" onAction="SelectPage"><group id="pictureArt" label="Card illustration" keytip="I">
+      <gallery id="studyGallery" label="Samples" keytip="G" onAction="UseStudy" inline="true" columns="3" itemWidth="93" itemHeight="62" menuResize="both" defaultCommand="true">
+        <item id="alpine" label="Alpine dusk" tag="alpine"/><item id="dunes" label="Copper dunes" tag="dunes"/>
+        <item id="tidal" label="Tidal pool" tag="tidal"/><item id="midnight" label="Midnight" tag="midnight"/>
+        <item id="mesa" label="Rose mesa" tag="mesa"/><item id="polar" label="Polar lake" tag="polar"/>
+      </gallery>
+      <button id="ctxImport" label="Import PNG" keytip="I" onAction="Execute"/><button id="returnAtlas" label="Back to card" keytip="B" onAction="Execute"/>
+    </group></tab></contextGroup>
+  </tabs>
+  <backstage id="atlas_file" label="File" keytip="F">
+    <page id="atlas_files" label="Document"><label id="fileFeedback" label="Choose a document action."/><group id="fileActions" label="Field Atlas" keytip="D">
+      <button id="btnNew" label="New atlas" keytip="N" onAction="Execute"/><button id="btnOpen" label="Open…" keytip="O" onAction="Execute"/><button id="btnSave" label="Save As…" keytip="S" onAction="Execute"/>
+    </group><label id="filePathNote" label="Enter a path above the document or leave it blank to open the file dialog."/></page>
+    <page id="atlas_media" label="Images">
+      <label id="mediaFeedback" label="Choose an image action."/><button id="btnImport" label="Import PNG…" keytip="I" onAction="Execute"/><button id="btnExport" label="Export snapshot as PNG…" keytip="E" onAction="Execute"/>
+      <label id="exportDescription" label="Capture the workspace at its design size without the File menu."/>
+    </page>
+  </backstage>
+</ribbon></customUI>
