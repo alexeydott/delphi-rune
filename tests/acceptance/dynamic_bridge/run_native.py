@@ -3,6 +3,7 @@ import argparse, os, sys, json, shutil, subprocess, hashlib, traceback, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from contract_fixtures import build as build_contract_fixtures
+from snapshot_shape import cases as snapshot_shape_cases
 w = os.name == 'nt'
 here = Path(__file__).resolve().parent
 libname = 'rune_bridge.dll' if w else 'librune_bridge.so'
@@ -69,7 +70,7 @@ def run(cmd, *, cwd=here, env=None, ok=True, timeout=60):
     if ok and p.returncode: raise RuntimeError(f'{cmd[0]} returned {p.returncode}\n{out[-2700:]}')
     return out, p.returncode
 def source_input_hashes():
-    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneWireUtf8.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Contract.inc','RuneSdkContract.inc','RuneBridge.Forwards.inc')}
+    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneWireUtf8.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Contract.inc','RuneSdkContract.inc','RuneBridge.Forwards.inc','RuneRibbon.pas','RuneRibbon.SurfaceTypes.inc','RuneRibbon.SurfaceWire.inc')}
 def ensure(a, reason):
     if not a: raise AssertionError(str(reason))
 def hardlink_or_copy(src,dest):
@@ -216,6 +217,15 @@ def suite():
     def bad_theme():
         v=invoke('theme-malformed',fixtures['bad-theme']);ensure(v.get('protocol_error')=='1',v);return v
     test('current contract still rejects contradictory theme readback',bad_theme)
+    def snapshot_shapes():
+        real=invoke('snapshot-capture',good,repo/'tests/acceptance/RibbonSurfaceConsumer.xml')
+        original=json.loads(bytes.fromhex(real['snapshot']).decode('utf8'))
+        rows_path=base/'snapshot-shapes.tsv'
+        count=snapshot_shape_cases(original,rows_path)
+        v=invoke('snapshot-shapes',fixtures['snapshot-readback'],rows_path)
+        ensure(v.get('accepted')=='2' and v.get('rejected')==str(count),v)
+        return {'real_shape_mutations_rejected':count,'real_and_explicit_null_accepted':2}
+    test('strict Ribbon snapshots use the actual serialized schema, not older defaults',snapshot_shapes)
     for name in ('layout','ribbon','theme'):
         def current(name=name,static=False):
             v=invoke(name+'-current',*(() if static else (good,)),app=base/'static'/exe if static else None)

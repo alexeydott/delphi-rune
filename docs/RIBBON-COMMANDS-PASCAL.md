@@ -226,3 +226,7 @@ Changing the OS, rebuilding the view, or installing a font is unnecessary.
 
 [Portable Delphi/FPC client](../tests/acceptance/RuneRibbonUtilitiesTests.dpr) ·
 [working markup](../tests/acceptance/RibbonUtilitiesConsumer.xml).
+
+### Snapshot fields and event payloads
+
+`ReadState` expects the current complete snapshot. A toolbar or other optional surface not declared in XML is reported as an explicit JSON `null`; an empty font catalog is `[]` with an empty source map. A missing required field, contradictory type or invalid counter raises `ERuneProtocolError` rather than producing a fabricated default. Event payloads are intentionally sparse and keep their own per-action rules; an ordinary button does not need a made-up phase.

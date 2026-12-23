@@ -113,9 +113,11 @@ begin
   else if K='png' then begin Result.Kind:=rikPng;Result.PngBytes:=SurfaceDecodeBytes(Str(N,'png')) end
   else InvalidJson('icon.kind');
 end;
-function SurfaceOptColor(N:TNode; const Key:string):TRuneRibbonOptionalColor;
+function SurfaceOptColor(N:TNode; const Key:string; InSnapshot:Boolean=False):TRuneRibbonOptionalColor;
 var C:TRuneRibbonColor; V:TNode;
-begin Result:=TRuneRibbonOptionalColor.None;V:=Field(N,Key);if IsNull(V) then Exit;
+begin Result:=TRuneRibbonOptionalColor.None;
+  if InSnapshot then V:=SnapshotField(N,Key) else V:=Field(N,Key);
+  if IsNull(V) then Exit;
   if not SurfaceTryColor(StrNode(V,Key,False),C) then InvalidJson(Key);
   Result:=TRuneRibbonOptionalColor.Some(C);
 end;
@@ -129,48 +131,51 @@ function SurfaceResizeName(R:TRuneRibbonMenuResize):string;
 begin case R of rmrNone:Result:='none';rmrVertical:Result:='vertical';rmrBoth:Result:='both';else begin Bad('ribbon menu','Unknown resize mode');Result:='' end end end;
 function SurfaceEntry(N:TNode):TRuneRibbonCollectionEntry;
 begin
-  Result:=TRuneRibbonCollectionEntry.Make(Str(N,'id'),Str(N,'label'));
-  Result.Tag:=Str(N,'tag',True);Result.GroupId:=Str(N,'group_id',True);
-  Result.Visible:=Bool(N,'visible');Result.Enabled:=Bool(N,'enabled');Result.Color:=SurfaceOptColor(N,'color');
-  Result.ResourceRef:=Str(N,'resource_ref',True);Result.ImageMso:=Str(N,'image_mso',True);Result.Icon:=SurfaceIcon(Field(N,'icon'));
+  Result:=TRuneRibbonCollectionEntry.Make(SnapshotStr(N,'id'),SnapshotStr(N,'label'));
+  Result.Tag:=SnapshotStr(N,'tag');Result.GroupId:=SnapshotStr(N,'group_id',True);
+  Result.Visible:=Bool(N,'visible');Result.Enabled:=Bool(N,'enabled');Result.Color:=SurfaceOptColor(N,'color',True);
+  Result.ResourceRef:=SnapshotStr(N,'resource_ref',True);Result.ImageMso:=SnapshotStr(N,'image_mso',True);Result.Icon:=SurfaceIcon(SnapshotField(N,'icon'));
   if (Result.ImageMso<>'') and (Result.Icon.Kind<>rikNone) then InvalidJson('collection.entries.icon and image_mso');
 end;
 function SurfaceInt(N:TNode;const Key:string):Integer;
-begin if not SignedNumber(N,Key,Result) then Result:=0 else if Result<0 then InvalidJson(Key) end;
+begin
+  if not SignedNumber(N,Key,Result,True) then InvalidJson(Key);
+  if (Result<0) or (Result>High(Word)) then InvalidJson(Key);
+end;
 function SurfaceCollection(N:TNode):TRuneRibbonCollection;
 var I:Integer; A,G:TNode;S:string;
 begin
   Result:=Default(TRuneRibbonCollection);if IsNull(N) then Exit;
-  A:=Field(N,'groups');SetLength(Result.Groups,ArraySize(A,'collection.groups'));
-  for I:=0 to High(Result.Groups) do begin G:=TJSONArray(A).Items[I];Result.Groups[I]:=TRuneRibbonCollectionGroup.Make(Str(G,'id'),Str(G,'label')) end;
-  A:=Field(N,'entries');SetLength(Result.Entries,ArraySize(A,'collection.entries'));
+  A:=SnapshotField(N,'groups');SetLength(Result.Groups,ArraySize(A,'collection.groups'));
+  for I:=0 to High(Result.Groups) do begin G:=TJSONArray(A).Items[I];Result.Groups[I]:=TRuneRibbonCollectionGroup.Make(SnapshotStr(G,'id'),SnapshotStr(G,'label')) end;
+  A:=SnapshotField(N,'entries');SetLength(Result.Entries,ArraySize(A,'collection.entries'));
   for I:=0 to High(Result.Entries) do Result.Entries[I]:=SurfaceEntry(TJSONArray(A).Items[I]);
-  Result.SelectedId:=Str(N,'selected_id',True);Result.Color:=SurfaceOptColor(N,'color');Result.Automatic:=Bool(N,'automatic');
-  Result.DefaultCommand:=OptionalFlag(N,'default_command');
-  Result.NoColor:=OptionalFlag(N,'no_color');Result.NoneLabel:=Str(N,'none_label',True);Result.NoneTooltip:=Str(N,'none_tooltip',True);
+  Result.SelectedId:=SnapshotStr(N,'selected_id',True);Result.Color:=SurfaceOptColor(N,'color',True);Result.Automatic:=Bool(N,'automatic');
+  Result.DefaultCommand:=Bool(N,'default_command');
+  Result.NoColor:=Bool(N,'no_color');Result.NoneLabel:=SnapshotStr(N,'none_label',True);Result.NoneTooltip:=SnapshotStr(N,'none_tooltip',True);
   if (Result.SelectedId<>'') and (Result.EntryIndex(Result.SelectedId)<0) then InvalidJson('collection.selected_id');
   Result.Columns:=SurfaceInt(N,'columns');Result.ItemWidth:=SurfaceInt(N,'item_width');Result.ItemHeight:=SurfaceInt(N,'item_height');
-  Result.InlineMode:=OptionalFlag(N,'inline');Result.ResourceRef:=Str(N,'resource_ref',True);
-  Result.AutomaticLabel:=Str(N,'automatic_label',True);Result.AutomaticColor:=SurfaceOptColor(N,'automatic_color');
-  Result.AutomaticTooltip:=Str(N,'automatic_tooltip',True);Result.OtherLabel:=Str(N,'other_label',True);Result.OtherTooltip:=Str(N,'other_tooltip',True);
-  Result.AutomaticTop:=OptionalFlag(N,'automatic_top');Result.AutomaticBorder:=OptionalFlag(N,'automatic_border');Result.SimpleLook:=OptionalFlag(N,'simple_look');
-  S:=Str(N,'menu_resize',True);if (S='') or (S='none') then Result.MenuResize:=rmrNone
+  Result.InlineMode:=Bool(N,'inline');Result.ResourceRef:=SnapshotStr(N,'resource_ref',True);
+  Result.AutomaticLabel:=SnapshotStr(N,'automatic_label',True);Result.AutomaticColor:=SurfaceOptColor(N,'automatic_color',True);
+  Result.AutomaticTooltip:=SnapshotStr(N,'automatic_tooltip',True);Result.OtherLabel:=SnapshotStr(N,'other_label',True);Result.OtherTooltip:=SnapshotStr(N,'other_tooltip',True);
+  Result.AutomaticTop:=Bool(N,'automatic_top');Result.AutomaticBorder:=Bool(N,'automatic_border');Result.SimpleLook:=Bool(N,'simple_look');
+  S:=SnapshotStr(N,'menu_resize');if S='none' then Result.MenuResize:=rmrNone
     else if S='vertical' then Result.MenuResize:=rmrVertical else if S='both' then Result.MenuResize:=rmrBoth else InvalidJson('collection.menu_resize');
 end;
 function DecodeUtilities(N: TNode): TRuneRibbonUtilities;
 var A, Row: TNode; I, J, Count: Integer;
 begin
   Result := Default(TRuneRibbonUtilities);
-  if IsNull(N) then Exit;  { Absent on older v1 libraries. }
-  Result.Id := Str(N, 'id'); Result.LabelText := Str(N, 'label');
-  Result.Keytip := Str(N, 'keytip'); Result.Visible := Bool(N, 'visible');
-  A := Field(N, 'items'); Count := ArraySize(A, 'utilities.items');
+  if IsNull(N) then Exit;  { No utilities were authored. }
+  Result.Id := SnapshotStr(N, 'id'); Result.LabelText := SnapshotStr(N, 'label');
+  Result.Keytip := SnapshotStr(N, 'keytip'); Result.Visible := Bool(N, 'visible');
+  A := SnapshotField(N, 'items'); Count := ArraySize(A, 'utilities.items');
   if (Result.Id = '') or (Trim(Result.LabelText) = '') or (Count < 1) or (Count > 256) then
     InvalidJson('utilities');
   SetLength(Result.Items, Count);
   for I := 0 to Count-1 do begin
     Row := TJSONArray(A).Items[I];
-    Result.Items[I].Id := Str(Row, 'id'); Result.Items[I].CommandId := Str(Row, 'command_id');
+    Result.Items[I].Id := SnapshotStr(Row, 'id'); Result.Items[I].CommandId := SnapshotStr(Row, 'command_id');
     if (Result.Items[I].Id = '') or (Result.Items[I].Id = Result.Id) or
        (Result.Items[I].CommandId = '') or (Result.Items[I].CommandId = Result.Items[I].Id) then
       InvalidJson('utilities.items identity');
@@ -184,19 +189,19 @@ procedure SurfaceRoots(N:TNode; var S:TRuneRibbonSnapshot);
 var Q,A,V:TNode;I:Integer;P:string;
 begin
   S.Qat:=Default(TRuneRibbonQat);S.Backstage:=Default(TRuneRibbonBackstage);S.ContextGroups:=nil;
-  S.Utilities:=DecodeUtilities(Field(N,'utilities'));
-  Q:=Field(N,'qat');
+  S.Utilities:=DecodeUtilities(SnapshotField(N,'utilities'));
+  Q:=SnapshotField(N,'qat');
   if not IsNull(Q) then begin
-    S.Qat.Present:=True;S.Qat.Id:=Str(Q,'id');S.Qat.LabelText:=Str(Q,'label',True);
-    S.Qat.OnAction:=Str(Q,'on_action',True);S.Qat.Visible:=Bool(Q,'visible');P:=Str(Q,'position');
+    S.Qat.Present:=True;S.Qat.Id:=SnapshotStr(Q,'id');S.Qat.LabelText:=SnapshotStr(Q,'label');
+    S.Qat.OnAction:=SnapshotStr(Q,'on_action',True);S.Qat.Visible:=Bool(Q,'visible');P:=SnapshotStr(Q,'position');
     if P='above' then S.Qat.Position:=rqpAbove else if P='below' then S.Qat.Position:=rqpBelow else InvalidJson('qat.position');
-    A:=Field(Q,'items');SetLength(S.Qat.Items,ArraySize(A,'qat.items'));
-    for I:=0 to High(S.Qat.Items) do begin V:=TJSONArray(A).Items[I];S.Qat.Items[I]:=TRuneRibbonQatItem.Make(Str(V,'id'),Str(V,'command_id'),Bool(V,'pinned')) end;
+    A:=SnapshotField(Q,'items');SetLength(S.Qat.Items,ArraySize(A,'qat.items'));
+    for I:=0 to High(S.Qat.Items) do begin V:=TJSONArray(A).Items[I];S.Qat.Items[I]:=TRuneRibbonQatItem.Make(SnapshotStr(V,'id'),SnapshotStr(V,'command_id'),Bool(V,'pinned')) end;
   end;
-  V:=Field(N,'backstage');if not IsNull(V) then begin S.Backstage.Present:=True;S.Backstage.Id:=Str(V,'id');
-    S.Backstage.Open:=Bool(V,'open');S.Backstage.ActivePage:=Str(V,'active_page',True);S.Backstage.Pages:=Ids(V,'pages') end;
-  if not IsNull(Field(N,'context_groups')) then S.ContextGroups:=Ids(N,'context_groups');
-  S.Commands:=nil;if not IsNull(Field(N,'commands')) then S.Commands:=Ids(N,'commands');
+  V:=SnapshotField(N,'backstage');if not IsNull(V) then begin S.Backstage.Present:=True;S.Backstage.Id:=SnapshotStr(V,'id');
+    S.Backstage.Open:=Bool(V,'open');S.Backstage.ActivePage:=SnapshotStr(V,'active_page',True);S.Backstage.Pages:=Ids(V,'pages') end;
+  S.ContextGroups:=Ids(N,'context_groups');
+  S.Commands:=Ids(N,'commands');
 end;
 procedure SurfacePair(B:TRibbonBuilder; var First:Boolean; const Key,Value:string);
 begin

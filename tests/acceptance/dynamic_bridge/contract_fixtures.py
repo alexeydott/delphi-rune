@@ -1,8 +1,8 @@
 """Compile tiny local, non-rendering fixtures for SDK contract rejection tests.
 
 The application exports here are inert names for loader inspection. Only the
-explicitly typed bootstrap, diagnostic host-call counter, and malformed-theme
-fixture's three host/theme calls are ever invoked. Never ship these fixtures.
+explicitly typed bootstrap, host, theme and snapshot-readback functions are
+ever invoked. Never ship these fixtures.
 """
 from pathlib import Path
 import argparse
@@ -32,7 +32,7 @@ def build(core, out, msvc=None):
             if not (msvc / name).is_file():
                 raise FileNotFoundError(msvc / name)
     receipt = {}
-    for case in ("missing-marker", "wrong-stamp", "missing-required", "bad-marker-status", "bad-theme"):
+    for case in ("missing-marker", "wrong-stamp", "missing-required", "bad-marker-status", "bad-theme", "snapshot-readback"):
         directory = out / case
         directory.mkdir(exist_ok=True)
         lib, src = directory / leaf, directory / "fixture.c"
@@ -57,7 +57,16 @@ def build(core, out, msvc=None):
                 continue
             if case == "missing-required" and symbol == "rune_bridge_control_get_v1":
                 continue
-            if case == "bad-theme" and symbol == "rune_bridge_get_theme_v1":
+            if case == "snapshot-readback" and symbol == "rune_bridge_ribbon_get_v1":
+                # Deliberately deterministic test oracle: the bound name carries the test JSON.
+                # It honors the real size/read contract; no external state, files or OS calls.
+                body += [
+                    "FN int rune_bridge_ribbon_get_v1(void *h,const char *name,char *out,unsigned cap,unsigned *need) {",
+                    "  unsigned i,n=0; if(!h||!name||!need) { return -1; }",
+                    "  while(name[n]!=0) { if(n>=1048576u) { return -6; } ++n; } ++n; *need=n;",
+                    "  if(!out) { return cap==0 ? 0 : -1; } if(cap<n) { return -8; }",
+                    "  for(i=0;i<n;++i) { out[i]=name[i]; } return 0; }"]
+            elif case == "bad-theme" and symbol == "rune_bridge_get_theme_v1":
                 body.append("FN int rune_bridge_get_theme_v1(void *h,unsigned *r,unsigned *e,unsigned *s) "
                             "{if(!h||!r||!e||!s)return -1;*r=1;*e=2;*s=0;return 0;}")
             else:

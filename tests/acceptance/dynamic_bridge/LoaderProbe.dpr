@@ -10,7 +10,7 @@ uses
 {$ELSE}
   System.SysUtils, System.Classes, System.SyncObjs, Winapi.Windows,
 {$ENDIF}
-  RuneBridge, RuneTheme, RuneErrors;
+  RuneBridge, RuneTheme, RuneRibbon, RuneErrors;
 
 const
   Scene: UTF8String = '{"kind":"form","name":"Root","w":180,"h":96,"children":[{"kind":"edit","name":"Entry","text":"initial","w":100,"h":33}]}';
@@ -132,6 +132,43 @@ begin
   finally rune_host_destroy(H) end;
   Writeln('ribbon_status=',Code);
 end;
+procedure SnapshotCapture(const P,Fixture:string);
+var H:PRuneHost; R:TRuneRibbon; Stream:TFileStream;
+begin
+  LoadBridgeLib(P); H:=rune_host_create(nil,nil);
+  try
+    TRuneRibbon.PrepareStandalone(H,'tools',800,480);R:=TRuneRibbon.Create(H,'tools');
+    try Stream:=TFileStream.Create({$IFDEF FPC}UTF8Encode(Fixture){$ELSE}Fixture{$ENDIF},fmOpenRead or fmShareDenyWrite);
+      try R.LoadXml(Stream) finally Stream.Free end;
+      Show('snapshot',ReadRuneRibbonJson(H,'tools'))
+    finally R.Free end
+  finally rune_host_destroy(H) end
+end;
+procedure ProbeSnapshotShapes(const P,Fixture:string);
+var H:PRuneHost; R:TRuneRibbon; State:TRuneRibbonSnapshot;
+    Lines:TStringList; I,Sep,Accepted,Rejected:Integer; Row,Expected,Detail:string;
+begin
+  LoadBridgeLib(P);H:=rune_host_create(nil,nil);Lines:=TStringList.Create;
+  try
+    Accepted:=0;Rejected:=0;Lines.LoadFromFile({$IFDEF FPC}UTF8Encode(Fixture){$ELSE}Fixture{$ENDIF});
+    for I:=0 to Lines.Count-1 do begin
+      Row:=string(Lines[I]);Sep:=Pos(#9,Row);if Sep<2 then raise Exception.Create('Invalid fixture row');
+      Expected:=Copy(Row,1,Sep-1);R:=TRuneRibbon.Create(H,Copy(Row,Sep+1,MaxInt));
+      try
+        try State:=R.ReadState;
+          if Expected<>'-' then raise Exception.Create({$IFDEF FPC}UTF8Encode('Incomplete snapshot accepted: '+Expected){$ELSE}'Incomplete snapshot accepted: '+Expected{$ENDIF});
+          if Length(State.Tabs)=0 then raise Exception.Create('Positive fixture must contain a tab');
+          Inc(Accepted);
+        except on E:ERuneProtocolError do begin
+          Detail:=ExceptionText(E);
+          if (Expected='-') or (Pos(Expected,Detail)=0) then raise Exception.Create({$IFDEF FPC}UTF8Encode('Unexpected snapshot diagnostic for '+Expected+': '+Detail){$ELSE}'Unexpected snapshot diagnostic for '+Expected+': '+Detail{$ENDIF});
+          Inc(Rejected)
+        end end;
+      finally R.Free end;
+    end;
+    Writeln('accepted=',Accepted);Writeln('rejected=',Rejected)
+  finally Lines.Free;rune_host_destroy(H) end
+end;
 procedure ProbeMalformedTheme(const P:string);
 var H:PRuneHost; S:TRuneThemeState;
 begin
@@ -222,6 +259,8 @@ begin
     else if M='layout-current' then ProbeLayout(P)
     else if M='theme-malformed' then ProbeMalformedTheme(P)
     else if M='theme-current' then ProbeTheme(P)
+    else if M='snapshot-capture' then SnapshotCapture(P,Arg(3))
+    else if M='snapshot-shapes' then ProbeSnapshotShapes(P,Arg(3))
     else if M='ribbon-current' then ProbeRibbon(P)
     else if M='contract' then ProbeContract(P)
     else if M='static' then RealCall

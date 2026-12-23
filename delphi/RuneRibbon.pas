@@ -129,7 +129,7 @@ type
     Controls: TRuneRibbonControls;
     /// <summary>A model-wide font list captured at import, not an operating-system install or a live polling API.</summary>
     FontFamilies: TRuneRibbonFontFamilies;
-    /// <summary>Declared toolbars and navigation state. Older libraries report both as absent, not a fabricated empty toolbar.</summary>
+    /// <summary>Declared toolbars and navigation state. A null surface means it was not authored; missing snapshot fields are protocol errors.</summary>
     Qat: TRuneRibbonQat;
     Backstage: TRuneRibbonBackstage;
     /// <summary>Fixed utility placements; Present=False for markup without a utilities group.</summary>
@@ -663,6 +663,14 @@ begin
 {$ENDIF}
 end;
 
+// Unlike a sparse event, every member of a current snapshot is emitted by serde.
+// Nullable metadata uses an explicit JSON null; a missing member is a protocol error.
+function SnapshotField(N:TNode; const Key:string):TNode;
+begin
+  Result:=Field(N,Key);
+  if Result=nil then InvalidJson(Key);
+end;
+
 function IsNull(N: TNode): Boolean;
 begin
 {$IFDEF FPC}
@@ -686,6 +694,11 @@ end;
 function Str(N: TNode; const Key: string; Optional: Boolean = False): string;
 begin
   Result := StrNode(Field(N,Key),Key,Optional);
+end;
+
+function SnapshotStr(N:TNode;const Key:string; Nullable:Boolean=False):string;
+begin
+  Result:=StrNode(SnapshotField(N,Key),Key,Nullable)
 end;
 
 function Bool(N: TNode; const Key: string): Boolean;
@@ -715,10 +728,11 @@ begin
   if (S='') or (S[1]<'0') or (S[1]>'9') or not TryStrToUInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF},Result) then InvalidJson(Key);
 end;
 
-function SignedNumber(N:TNode; const Key:string; out Value:Integer):Boolean;
+function SignedNumber(N:TNode; const Key:string; out Value:Integer; InSnapshot:Boolean=False):Boolean;
 var V:TNode; S:string; Wide:Int64; I:Integer;
 begin
-  V:=Field(N,Key); Value:=0;
+  if InSnapshot then V:=SnapshotField(N,Key) else V:=Field(N,Key);
+  Value:=0;
   if IsNull(V) then Exit(False);
 {$IFDEF FPC}
   if V.JSONType<>jtNumber then InvalidJson(Key);
@@ -737,17 +751,11 @@ begin
   Value:=Integer(Wide); Result:=True;
 end;
 
-function OptionalFlag(N:TNode; const Key:string):Boolean;
+function OptIndex(N:TNode; const Key:string; InSnapshot:Boolean=False):Integer;
+var U:UInt64; V:TNode;
 begin
-  // Older compatible snapshots do not contain the new flags.
-  if Field(N,Key)=nil then Exit(False);
-  Result:=Bool(N,Key);
-end;
-
-function OptIndex(N: TNode; const Key: string): Integer;
-var U: UInt64;
-begin
-  if IsNull(Field(N,Key)) then Exit(-1);
+  if InSnapshot then V:=SnapshotField(N,Key) else V:=Field(N,Key);
+  if IsNull(V) then Exit(-1);
   U := Number(N,Key); if U > UInt64(MaxInt) then InvalidJson(Key);
   Result := Integer(U);
 end;
@@ -785,16 +793,9 @@ var A,AnySources,V:TNode; Sources:TJSONObject;
 {$ENDIF}
     I,Count:Integer; K:string; Source:TRuneRibbonFontSource;
 begin
-  Result:=nil; A:=Field(N,'font_families'); AnySources:=Field(N,'font_sources');
-  // Earlier v1 libraries have neither field. No editor-dependent reads or
-  // operating-system font scans are performed by this Pascal wrapper.
-  if IsNull(A) then begin
-    if not IsNull(AnySources) and (not (AnySources is TJSONObject) or (TJSONObject(AnySources).Count<>0)) then InvalidJson('font_families');
-    Exit
-  end;
+  Result:=nil; A:=SnapshotField(N,'font_families'); AnySources:=SnapshotField(N,'font_sources');
   Count:=ArraySize(A,'font_families');
   if Count>4096 then InvalidJson('font_families length');
-  if IsNull(AnySources) and (Count=0) then Exit;
   if not (AnySources is TJSONObject) then InvalidJson('font_sources');
   Sources:=TJSONObject(AnySources); if Sources.Count<>Count then InvalidJson('font_sources length');
   SetLength(Result,Count);
@@ -844,17 +845,17 @@ function DecodeControl(N: TNode): TRuneRibbonControl;
 var A, Item: TNode; I: Integer; Editor:TRuneRibbonEditorKind;
 begin
   Result:=Default(TRuneRibbonControl);
-  Result.Id := Str(N,'id'); Result.Parent := Str(N,'parent',True);
-  Result.Kind := Str(N,'kind'); Result.LabelText := Str(N,'label');
+  Result.Id := SnapshotStr(N,'id'); Result.Parent := SnapshotStr(N,'parent',True);
+  Result.Kind := SnapshotStr(N,'kind'); Result.LabelText := SnapshotStr(N,'label');
   Editor:=Result.EditorKind;
-  Result.HasText:=not IsNull(Field(N,'text')); Result.Text:=Str(N,'text',True);
-  Result.HasWidth:=SignedNumber(N,'width',Result.Width);
-  Result.HasMaxLength:=SignedNumber(N,'max_length',Result.MaxLength);
-  Result.HasEditable:=not IsNull(Field(N,'editable'));
+  Result.HasText:=not IsNull(SnapshotField(N,'text')); Result.Text:=SnapshotStr(N,'text',True);
+  Result.HasWidth:=SignedNumber(N,'width',Result.Width,True);
+  Result.HasMaxLength:=SignedNumber(N,'max_length',Result.MaxLength,True);
+  Result.HasEditable:=not IsNull(SnapshotField(N,'editable'));
   if Result.HasEditable then Result.Editable:=Bool(N,'editable');
-  Result.HasFontAvailable:=not IsNull(Field(N,'font_available'));
+  Result.HasFontAvailable:=not IsNull(SnapshotField(N,'font_available'));
   if Result.HasFontAvailable then Result.FontAvailable:=Bool(N,'font_available');
-  Result.FontSource:=DecodeFontSource(Str(N,'font_source',True),True);
+  Result.FontSource:=DecodeFontSource(SnapshotStr(N,'font_source',True),True);
   if Editor<>rekNone then begin
     if not Result.HasWidth or (Result.Width<24) or (Result.Width>2048) then InvalidJson('editor width');
     if Result.HasText<>(Editor in [rekEdit,rekCombo,rekFont]) then InvalidJson('editor text');
@@ -864,13 +865,11 @@ begin
     if Result.HasFontAvailable<>(Editor=rekFont) then InvalidJson('font availability');
     if Result.FontAvailable<>(Result.FontSource<>rfsUnavailable) then InvalidJson('font_source');
   end;
-  Result.HasMin:=SignedNumber(N,'min',Result.Min); Result.HasMax:=SignedNumber(N,'max',Result.Max);
-  Result.HasStep:=SignedNumber(N,'step',Result.Step); Result.HasValue:=SignedNumber(N,'value',Result.Value);
-  if Result.Kind='progress' then Result.Indeterminate:=Bool(N,'indeterminate')
-  else Result.Indeterminate:=OptionalFlag(N,'indeterminate');
-  if Result.Kind='slider' then Result.ZoomButtons:=Bool(N,'zoom_buttons')
-  else Result.ZoomButtons:=OptionalFlag(N,'zoom_buttons');
-  Result.Tooltip:=Str(N,'tooltip',True); Result.Href:=Str(N,'href',True);
+  Result.HasMin:=SignedNumber(N,'min',Result.Min,True); Result.HasMax:=SignedNumber(N,'max',Result.Max,True);
+  Result.HasStep:=SignedNumber(N,'step',Result.Step,True); Result.HasValue:=SignedNumber(N,'value',Result.Value,True);
+  Result.Indeterminate:=Bool(N,'indeterminate');
+  Result.ZoomButtons:=Bool(N,'zoom_buttons');
+  Result.Tooltip:=SnapshotStr(N,'tooltip',True); Result.Href:=SnapshotStr(N,'href',True);
   if (Result.Kind='slider') or (Result.Kind='progress') or (Editor=rekSpin) then begin
     if not (Result.HasMin and Result.HasMax and Result.HasValue) then InvalidJson('numeric bounds/value');
     if (Result.Min>=Result.Max) or (Result.Value<Result.Min) or (Result.Value>Result.Max) then InvalidJson('numeric range');
@@ -880,35 +879,35 @@ begin
     end else if Result.HasStep then InvalidJson('progress step');
   end;
   if (Result.Kind='hyperlink') and (Result.Href='') then InvalidJson('href');
-  Result.Tag := Str(N,'tag',True); Result.Keytip := Str(N,'keytip',True);
-  Result.ImageMso := Str(N,'image_mso',True); Result.Size := Str(N,'size',True);
-  Result.Icon:=SurfaceIcon(Field(N,'icon'));
+  Result.Tag := SnapshotStr(N,'tag'); Result.Keytip := SnapshotStr(N,'keytip');
+  Result.ImageMso := SnapshotStr(N,'image_mso',True); Result.Size := SnapshotStr(N,'size');
+  Result.Icon:=SurfaceIcon(SnapshotField(N,'icon'));
   if (Result.Icon.Kind<>rikNone) and (Result.ImageMso<>'') then InvalidJson('icon and image_mso');
-  Result.HasCollection:=not IsNull(Field(N,'collection'));
-  Result.Collection:=SurfaceCollection(Field(N,'collection')); Result.Accent:=SurfaceOptColor(N,'accent');
-  Result.Recent:=OptionalFlag(N,'recent'); Result.RecentWidth:=SurfaceInt(N,'recent_width');
-  Result.RecentLabel:=Str(N,'recent_label',True);
+  Result.HasCollection:=not IsNull(SnapshotField(N,'collection'));
+  Result.Collection:=SurfaceCollection(SnapshotField(N,'collection')); Result.Accent:=SurfaceOptColor(N,'accent',True);
+  Result.Recent:=Bool(N,'recent'); Result.RecentWidth:=SurfaceInt(N,'recent_width');
+  Result.RecentLabel:=SnapshotStr(N,'recent_label',True);
   Result.Visible := Bool(N,'visible'); Result.Enabled := Bool(N,'enabled');
-  Result.Pressed := Bool(N,'pressed'); Result.SelectedIndex := OptIndex(N,'selected_index');
+  Result.Pressed := Bool(N,'pressed'); Result.SelectedIndex := OptIndex(N,'selected_index',True);
   Result.Children := Ids(N,'children');
-  A := Field(N,'items'); SetLength(Result.Items,ArraySize(A,'items'));
+  A := SnapshotField(N,'items'); SetLength(Result.Items,ArraySize(A,'items'));
   for I := 0 to High(Result.Items) do begin
-    Item := TJSONArray(A).Items[I]; Result.Items[I].Id := Str(Item,'id');
-    Result.Items[I].LabelText := Str(Item,'label'); Result.Items[I].Visible := Bool(Item,'visible');
+    Item := TJSONArray(A).Items[I]; Result.Items[I].Id := SnapshotStr(Item,'id');
+    Result.Items[I].LabelText := SnapshotStr(Item,'label'); Result.Items[I].Visible := Bool(Item,'visible');
     Result.Items[I].Enabled := Bool(Item,'enabled');
   end;
   if Result.SelectedIndex>=Length(Result.Items) then InvalidJson('selected_index');
-  Result.Callbacks.OnChange:=Str(N,'on_change',True); Result.Callbacks.GetText:=Str(N,'get_text',True);
-  Result.Callbacks.OnAction := Str(N,'on_action',True);
-  Result.Callbacks.OnPreview:=Str(N,'on_preview',True);
-  Result.Callbacks.GetValue:=Str(N,'get_value',True); Result.Callbacks.GetIndeterminate:=Str(N,'get_indeterminate',True);
-  Result.Callbacks.GetLabel := Str(N,'get_label',True);
-  Result.Callbacks.GetVisible := Str(N,'get_visible',True);
-  Result.Callbacks.GetEnabled := Str(N,'get_enabled',True);
-  Result.Callbacks.GetPressed := Str(N,'get_pressed',True);
-  Result.Callbacks.GetItemCount := Str(N,'get_item_count',True);
-  Result.Callbacks.GetItemLabel := Str(N,'get_item_label',True);
-  Result.Callbacks.GetSelectedItemIndex := Str(N,'get_selected_item_index',True);
+  Result.Callbacks.OnChange:=SnapshotStr(N,'on_change',True); Result.Callbacks.GetText:=SnapshotStr(N,'get_text',True);
+  Result.Callbacks.OnAction := SnapshotStr(N,'on_action',True);
+  Result.Callbacks.OnPreview:=SnapshotStr(N,'on_preview',True);
+  Result.Callbacks.GetValue:=SnapshotStr(N,'get_value',True); Result.Callbacks.GetIndeterminate:=SnapshotStr(N,'get_indeterminate',True);
+  Result.Callbacks.GetLabel := SnapshotStr(N,'get_label',True);
+  Result.Callbacks.GetVisible := SnapshotStr(N,'get_visible',True);
+  Result.Callbacks.GetEnabled := SnapshotStr(N,'get_enabled',True);
+  Result.Callbacks.GetPressed := SnapshotStr(N,'get_pressed',True);
+  Result.Callbacks.GetItemCount := SnapshotStr(N,'get_item_count',True);
+  Result.Callbacks.GetItemLabel := SnapshotStr(N,'get_item_label',True);
+  Result.Callbacks.GetSelectedItemIndex := SnapshotStr(N,'get_selected_item_index',True);
 end;
 
 function TRuneRibbon.ReadState: TRuneRibbonSnapshot;
@@ -923,7 +922,7 @@ begin
   try
     Result.Generation := Number(Root,'generation'); Result.Revision := Number(Root,'revision');
     Result.FontFamilies:=DecodeFontCatalog(Root); SurfaceRoots(Root,Result);
-    Result.ActiveTab := Str(Root,'active_tab',True); Result.Tabs := Ids(Root,'tabs');
+    Result.ActiveTab := SnapshotStr(Root,'active_tab',True); Result.Tabs := Ids(Root,'tabs');
     Controls := Field(Root,'controls'); if not (Controls is TJSONObject) then InvalidJson('controls');
     Obj := TJSONObject(Controls); SetLength(Result.Controls,Obj.Count);
     for I := 0 to High(Result.Controls) do begin
