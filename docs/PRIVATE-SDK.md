@@ -28,7 +28,7 @@ On either system the expected output is `OK: one Accept/press callback, light th
 
 ## Use a Pascal controller for application code
 
-The minimal [counter](../examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr) uses `TRuneApplication` and `TRuneHostController`, without C callbacks, native toolkit dependencies or a global idle event. See [host controller](HOST-CONTROLLER.md) for registered control and Ribbon events, error handling, and the native application bindings. The SDK includes small VCL, FMX and LCL binding examples and trusted compiled DFM/LFM projection examples. Use [projection](PROJECTION.md) when Rune should draw the compatible form tree, and [embedded controls](EMBEDDED-CONTROLS.md) when real toolkit controls should remain visible alongside Rune.
+The minimal [counter](../examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr) uses `TRuneApplication` and `TRuneHostController`, without C callbacks, native toolkit dependencies or a global idle event. See [host controller](HOST-CONTROLLER.md) for registered control and Ribbon events, error handling, and the native application bindings. The SDK includes small VCL, FMX and LCL binding examples and trusted compiled DFM/LFM projection examples. For adapting an existing VCL application, start with the [migration guide](VCL-MIGRATION.md). Use [projection](PROJECTION.md) when Rune should draw the compatible form tree, and [embedded controls](EMBEDDED-CONTROLS.md) when real toolkit controls should remain visible alongside Rune.
 
 ## Which files to keep
 

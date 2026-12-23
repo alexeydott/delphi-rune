@@ -1,0 +1,89 @@
+# Migrate an existing VCL application to Rune
+
+Do not start by converting every form. The SDK offers two different integration paths. The most useful path for a large existing application is often mixed: migrate a self-contained toolbar or Ribbon first, keep existing VCL editors and data-aware controls, and project only the forms with supported controls.
+
+## 1. Choose the integration per form
+
+| Existing form | Use | Who draws and owns input? |
+| --- | --- | --- |
+| Forms with DB grids, custom controls, native menus, native keyboard filters, or other VCL-specific behavior | [Embed a Rune surface](EMBEDDED-CONTROLS.md) into the existing form | VCL keeps its existing controls and `Application.Run`; Rune draws only the embedded surface. |
+| A normal trusted DFM containing supported panels, labels, buttons, plain single-line edits and two-state checkboxes | [Project the form](PROJECTION.md) with `LoadVclForm` | Rune draws a separate window; the hidden blueprint owns business logic and receives supported typed actions. |
+| A screen that needs richer Rune widgets, custom layout or new interactions | Build a new Rune tree with `TRuneHostController` and the [control APIs](CONTROLS-PASCAL.md) | Rune draws the entire tree; Pascal explicitly owns state and routes events. |
+
+A projection is not VCL emulation. Never ship a form that accepted a JSON snapshot but lost behavior the application depends on. Check diagnostics and use native embedding for unsupported controls and behavior rather than removing validation or authorization logic.
+
+## 2. Add the SDK to a Delphi project
+
+Build for **Win64** using a Pascal SDK and `rune_bridge.dll` from the same build. Place the DLL next to the executable or explicitly load a trusted absolute path. Add the repository's `delphi/` directory to the Delphi unit and include search paths; the reusable SDK is not located under `examples/pascal/`. If using the private SDK archive, use its own `delphi/` and `bin/win64/` directories. See [SDK quick start](PRIVATE-SDK.md) for loading, ABI verification and failure handling.
+
+Open [RuneControllerVclExample.dproj](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dproj) in RAD Studio, select Win64 Release, then build. In the example source, `TRuneVclHost` is an ordinary VCL control parented to the document form; `BindRuneVcl` creates an owned binding. It demonstrates both directions: the actual VCL editor changes a Ribbon command label, and the Ribbon changes the actual VCL editor. Existing native keyboard filtering, focus, menu and application lifecycle events remain the responsibility of VCL, not the bridge.
+
+## 3. Project a simple existing DFM
+
+Keep the original DFM in the project, normally constructed by VCL. Its source form remains hidden. Do not feed untrusted DFM data to `LoadVclForm` or the Delphi streaming system. For example, assume `DocumentForm.pas` declares `TDocumentForm` and references its trusted compiled DFM:
+
+```pascal
+uses
+  Vcl.Forms, DocumentForm, RuneProjection, VclToRuneJson,
+  RuneHostController;
+
+var
+  Blueprint: TDocumentForm;
+  Doc: TRuneHostController;
+begin
+  Application.Initialize;
+  Blueprint := TDocumentForm.Create(nil);
+  try
+    Doc := TRuneHostController.Create(nil);
+    try
+      PrepareVclProjectionLayout(Blueprint);
+      LoadVclForm(Doc, Blueprint, '', rpmResponsive);
+      Doc.RunStandalone(Blueprint.Caption, 640, 480);
+    finally
+      Doc.Free;
+    end;
+  finally
+    Blueprint.Free;
+  end;
+end.
+```
+
+This path deliberately does not call `Application.CreateForm` or `Application.Run` for the hidden source. `RunStandalone` owns the native blocking window on the current thread. `PrepareVclProjectionLayout` can create hidden VCL handles and run ordinary sizing callbacks; the blueprint must remain alive and unshown. To use fixed reference geometry instead, omit preparation and request `rpmFixed` (the default).
+
+Inspect [RuneProjectionVcl.dpr](../examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dpr) for an actual form with existing VCL handlers, expected layout and error checks. An altered control hierarchy requires a new projection; do not keep sending events to an obsolete snapshot. The application still owns the source form; free the controller before freeing the form.
+
+## 4. Explicit state updates and events
+
+VCL callbacks are invoked on the source control for supported events; the source remains an ordinary Delphi object. A snapshot is not a two-way data binding. For a label, a native business callback can still change its `Caption`; publish the resulting value to the visible Rune tree with `Doc.SetText('StatusLabel', Blueprint.StatusLabel.Caption)`. The example's `ModelChanged` handler shows that pattern. Likewise `SetEnabled`, or another typed Rune control API, updates the projected view when application state changes. Use stable named controls and distinct scopes for independent projections, not guessed names for newly created controls. One scope prefixes the entire document; it cannot resolve duplicate component names within the same snapshot. The helper projects the full form, not a subtree beside another native control.
+
+An edit event already changed Rune's visible edit buffer when the Pascal handler runs. A rejected projection event is not a transactional rollback. If the source normalizes or rejects text, explicitly publish the accepted value back to Rune. For example, an existing model change notification can synchronize the text without generating another edit callback:
+
+```pascal
+procedure TDocumentForm.DraftChange(Sender: TObject);
+begin
+  if FUpdatingDraft then
+    Exit;
+  FUpdatingDraft := True;
+  try
+    Draft.Text := UpperCase(Draft.Text);
+    Doc.SetText('Draft', Draft.Text);
+  finally
+    FUpdatingDraft := False;
+  end;
+end;
+```
+
+Here FUpdatingDraft is a Boolean field, Doc is the form's reference to its controller, and the guard prevents re-entering the native OnChange handler. Do not call SetFocus on the hidden blueprint: Rune owns the focus of the visible window. Use native embedding if existing handlers depend on native dialogs or native focus behavior.
+
+Use [the controller guide](HOST-CONTROLLER.md) for typed routes and owner-thread rules. Don't free or replace the controller inside a native callback. For structural changes after a callback, arrange an owner-thread action after the window/callback has returned. Rune and VCL may have different focus/tab, validation, resize, editing and window lifecycle semantics; unsupported behavior must remain native or be explicitly implemented using the Rune APIs. Testing only accepted JSON is insufficient; test the authored handlers, user-visible state, and closure behavior.
+
+## 5. Acceptance checklist
+
+- Build from a fresh checkout or SDK archive with no search paths into an old checkout.
+- Ensure the correct DLL is loaded and the original form is not unexpectedly shown.
+- For each command, verify the original handler runs once and updates the actual application model.
+- Exercise malformed or rejected changes, disabled/hidden controls, focus, resizing, and closing with unsaved changes.
+- Rebuild or reload the projection after moving, freeing or replacing controls; old event targets must not dispatch.
+- In a mixed form, verify the original application event loop still owns the native windows and closes them safely.
+
+For reproducible checks, use [projection acceptance](../tests/acceptance/projection/vcl/README.md), [binding acceptance](../tests/acceptance/controller/README-WIN-BINDINGS.md), and the [development guide](DEVELOPMENT.md). The complete example catalog is [examples/pascal](../examples/pascal/README.md).

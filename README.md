@@ -23,6 +23,8 @@ The native library is built with Rust 1.99.1. To run a first client, follow the 
 
 ## Examples
 
+Migrating an existing application? Start with [VCL migration](docs/VCL-MIGRATION.md) to choose between native embedding and form projection.
+
 Browse the [examples directory](examples/README.md): all runnable Pascal, C and Rust sample applications are grouped by language. The [development guide](docs/DEVELOPMENT.md) explains how to build and run them.
 
 ## Windows and Linux screenshots

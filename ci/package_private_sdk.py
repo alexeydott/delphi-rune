@@ -25,6 +25,9 @@ APP = "rune_bridge"
 C = ("include/rune_bridge.h","include/rune_bridge_contract.h","include/rune_bridge_exports.inc")
 C_EXAMPLE = ("README.md","rune_example.c","rune_loader.c","rune_loader.h")
 P_EXAMPLES = {
+    "examples/pascal/RuneProjectionLcl/README.md",
+    "examples/pascal/RuneProjectionVcl/README.md",
+    "examples/pascal/RuneControllerLclExample/README.md",
     "examples/pascal/RuneSdkExample.dpr",
     "examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr",
     "examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj",
@@ -52,7 +55,7 @@ WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControlle
 LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER VCL-MIGRATION""".split()
 PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
 RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
 WIN = "bin/win64/rune_bridge.dll"
@@ -126,7 +129,7 @@ def src_payload(rev):
         # Do not publish broken local links or pretend that repo-only demos and
         # test runners ship with this SDK. The native source commit is in the manifest.
         return f"{title} (source repository: `{rel}`)"
-    for key in sorted(docs):
+    for key in sorted(k for k in bundled if k.endswith(".md")):
         s=items[key].decode("utf-8-sig")
         items[key]=re.sub(r"\[([^\[\]\n]+)\]\(([^ )\n]+)\)",lambda m:link(key,m),s).encode()
     return items
@@ -308,7 +311,7 @@ def assemble(a):
          "SDK commit must contain the native build commit")
     changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
                 "benchmarks/rune-compare/*.patch", "examples/rust/render-stress/main.rs",
-                "examples/rust/rune-compare-native/live.rs", "examples/pascal/RuneGuiDemo/assets",
+                "examples/rust/rune-compare-native/live.rs", "crates/rune-frame-meter", "examples/pascal/RuneGuiDemo/assets",
                 "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs", "delphi/demo/RuneGuiDemo/assets").decode().splitlines()
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}

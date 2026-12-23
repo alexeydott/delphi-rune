@@ -63,15 +63,19 @@ try {
     }
     & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot
     [void][IO.Directory]::CreateDirectory((Join-Path $stage 'docs'))
-    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','CONTROLS-WAVE5.md','CONTROLS-RICH-PASCAL.md','OBSERVATORY.md','THEMES.md','EMBEDDED-CONTROLS.md','HOST-CONTROLLER.md','PROJECTION.md')){
+    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','CONTROLS-WAVE5.md','CONTROLS-RICH-PASCAL.md','OBSERVATORY.md','THEMES.md','EMBEDDED-CONTROLS.md','HOST-CONTROLLER.md','PROJECTION.md','VCL-MIGRATION.md')){
         $from=Join-Path $root "docs\$doc"; $to=Join-Path $stage "docs\$doc"
-        if($doc -in @('HOST-CONTROLLER.md','PROJECTION.md')){
+        if($doc -in @('HOST-CONTROLLER.md','PROJECTION.md','VCL-MIGRATION.md')){
             # The retail runtime has no Pascal source tree. Keep the exact repository path
             # for source-only references instead of shipping broken relative Markdown links.
             $guide=[IO.File]::ReadAllText($from)
             $guide=[regex]::Replace($guide,'\[([^\]\r\n]+)\]\(\.\./((?:delphi|tests|examples)/[^ )\r\n]+)\)',{
                 param($m)
                 $m.Groups[1].Value+' (source repository: '+[char]96+$m.Groups[2].Value+[char]96+')'
+            })
+            $guide=[regex]::Replace($guide,'\[([^\]\r\n]+)\]\((PRIVATE-SDK\.md|DEVELOPMENT\.md)\)',{
+                param($m)
+                $m.Groups[1].Value+' (source repository: '+[char]96+'docs/'+$m.Groups[2].Value+[char]96+')'
             })
             [IO.File]::WriteAllText($to,$guide,[Text.UTF8Encoding]::new($false))
         }else{Copy-Item -LiteralPath $from -Destination $to -Force}
