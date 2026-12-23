@@ -46,51 +46,67 @@ def repo_git():
     return ["git","--no-optional-locks","-C",str(ROOT)]
 
 
+def checked_test_leaf(m, name, package, manifest, features, final, shared, target):
+    """Match the actual harness, not a regular rlib or a similarly named cached binary."""
+    t=m["target"]; kinds=["lib"] if name=="rune_frame_meter" else ["cdylib","rlib"]
+    checks={
+        "package":m.get("package_id")==package,
+        "manifest":Path(m["manifest_path"]).resolve(strict=True)==manifest,
+        "source":Path(t["src_path"]).resolve(strict=True)==manifest.parent/"src/lib.rs",
+        "target":t["name"]==name and sorted(t["kind"])==sorted(kinds) and sorted(t["crate_types"])==sorted(kinds),
+        "test-profile":m["profile"]["test"] is True,
+        "features":set(m["features"])==features,
+        "fresh":m.get("fresh") is False,
+        "executable":bool(m.get("executable")),
+    }
+    bad=[k for k,ok in checks.items() if not ok]
+    require(not bad, f"Unverified {name} Cargo harness ({', '.join(bad)}): {json.dumps(m)}")
+    exe=Path(m["executable"])
+    require(exe==exe.resolve(strict=True) and exe.is_file() and
+            exe.parent in (final/target/"release/deps",shared/target/"release/deps") and
+            re.fullmatch(re.escape(name)+r"-[0-9a-f]{16}"+(r"\.exe" if os.name=="nt" else ""),exe.name) and
+            sum(Path(f)==exe for f in m["filenames"])==1, f"Unexpected {name} harness: {exe}")
+    return exe
+
+
 def run_test_binaries(cargo, options, stage, shared, pkg, meter_pkg, env, target, out):
-    final=out/"test-final"
+    attempt=Path(tempfile.mkdtemp(prefix="test-proof-",dir=out))
+    final=attempt/"test-final"
     cmd=[*cargo,"test","--lib","--no-run","-p","rune_bridge","-p","rune-frame-meter",*options,"--target-dir",str(final),"--message-format=json"]
-    leaves=[]; meter_leaves=[]; complete=False;script=False
-    os.utime(stage/"build.rs", None)
-    with (out/"test-compiler.log").open("w",encoding="utf-8") as compiler, \
-         (out/"test-issues.log").open("w",encoding="utf-8") as issues, \
+    complete=False; scripts=[]; harnesses={pkg:[],meter_pkg:[]}
+    # The private source stage uses copy2. Cargo shares a dependency build-dir and
+    # may report a byte-identical helper's *test* as fresh even for a new stage.
+    # Touch its actual compilation input, not a Cargo.lock or the shared cache.
+    # Only the private stage's mtime changes; still require fresh=False below.
+    os.utime(stage/"crates/rune-frame-meter/src/lib.rs",None)
+    os.utime(stage/"build.rs",None)
+    env=dict(env,RUNE_BRIDGE_BUILD_INPUT_ID=hashlib.sha256(
+        (env["RUNE_BRIDGE_BUILD_INPUT_ID"]+" tests "+attempt.name).encode()).hexdigest())
+    with (attempt/"compiler.log").open("x",encoding="utf-8") as compiler, \
+         (attempt/"issues.log").open("x",encoding="utf-8") as issues, \
+         (attempt/"selected-artifacts.jsonl").open("x",encoding="utf-8") as records, \
          subprocess.Popen(cmd,cwd=stage,env=env,stdout=subprocess.PIPE,stderr=compiler,text=True,encoding="utf-8") as process:
         assert process.stdout is not None
         for line in process.stdout:
-            m=json.loads(line)
-            if m["reason"]=="build-finished": complete=m["success"] is True
-            if m.get("package_id")==meter_pkg:
-                if m["reason"]=="compiler-message":
-                    issues.write(m["message"].get("rendered") or str(m["message"]))
-                elif m["reason"]=="compiler-artifact" and m["profile"]["test"]:
-                    helper=stage/"crates/rune-frame-meter"
-                    require(m["target"]["name"]=="rune_frame_meter" and m["target"]["kind"]==["lib"]
-                            and Path(m["manifest_path"]).resolve()==helper/"Cargo.toml"
-                            and Path(m["target"]["src_path"]).resolve()==helper/"src/lib.rs"
-                            and m["fresh"] is False, "Wrong private frame-meter test crate")
-                    meter_leaves.append(Path(m["executable"]).resolve(strict=True))
-                continue
-            if m.get("package_id")!=pkg: continue
-            if m["reason"]=="compiler-message":
+            m=json.loads(line); reason=m["reason"]; ident=m.get("package_id")
+            if reason=="build-finished": complete=m["success"] is True
+            if ident not in harnesses: continue
+            if reason=="compiler-message":
                 issues.write(m["message"].get("rendered") or str(m["message"]))
-            elif m["reason"]=="build-script-executed":
-                witness.checked_script(m,shared,env["RUNE_BRIDGE_BUILD_INPUT_ID"]);script=True
-            elif m["reason"]=="compiler-artifact" and m["target"]["name"]=="rune_bridge" and m["profile"]["test"]:
-                require(m["fresh"] is False and Path(m["manifest_path"]).resolve()==stage/"Cargo.toml"
-                        and Path(m["target"]["src_path"]).resolve()==stage/"src/lib.rs"
-                        and set(m["features"])==witness.FEATURES, "Wrong test crate")
-                leaves.append(Path(m["executable"]).resolve(strict=True))
+            elif reason=="build-script-executed" and ident==pkg:
+                scripts.append(m)
+            elif reason=="compiler-artifact" and m["profile"]["test"]:
+                records.write(line); records.flush(); harnesses[ident].append(m)
         rc=process.wait()
-    require(rc==0 and complete and script and len(leaves)==1 and len(meter_leaves)==1, "Cargo failed the current root/meter test attestation")
-    leaf=leaves[0]
-    require(leaf.is_relative_to(final) or (leaf.parent==shared/target/"release/deps" and
-            re.fullmatch(r"rune_bridge-[0-9a-f]{16}(?:\.exe)?", leaf.name)), "Unexpected root test artifact location")
+    require(rc==0 and complete and len(scripts)==1 and all(len(v)==1 for v in harnesses.values()),
+            f"Cargo did not finish one root and one meter test harness; see {attempt}")
+    witness.checked_script(scripts[0],shared,env["RUNE_BRIDGE_BUILD_INPUT_ID"])
+    leaf=checked_test_leaf(harnesses[pkg][0],"rune_bridge",pkg,stage/"Cargo.toml",witness.FEATURES,final,shared,target)
+    meter=checked_test_leaf(harnesses[meter_pkg][0],"rune_frame_meter",meter_pkg,
+                            stage/"crates/rune-frame-meter/Cargo.toml",set(),final,shared,target)
     dest=out/("verified-tests.exe" if os.name=="nt" else "verified-tests")
-    sha=witness.freeze(leaf,dest)
-    meter=meter_leaves[0]
-    require(meter.is_relative_to(final) or (meter.parent==shared/target/"release/deps" and
-            re.fullmatch(r"rune_frame_meter-[0-9a-f]{16}(?:\.exe)?", meter.name)), "Unexpected meter test artifact location")
     meter_dest=out/("verified-meter-tests.exe" if os.name=="nt" else "verified-meter-tests")
-    meter_sha=witness.freeze(meter,meter_dest)
+    sha=witness.freeze(leaf,dest); meter_sha=witness.freeze(meter,meter_dest)
     if os.name!="nt":
         dest.chmod(0o755)
         meter_dest.chmod(0o755)
@@ -106,7 +122,53 @@ def suite(cmd,env,log):
     return matches[0]
 
 
-def build(target,shared,upstream,pin,oracle):
+def native_source_manifest(stage,config):
+    files=[p for p in stage.rglob("*") if p.is_file() and p!=config]
+    pairs=sorted((p.relative_to(stage).as_posix(),inventory.sha(p)) for p in files)
+    for name,value in pairs:
+        require(inventory.sha(ROOT/name)==value,"Staged source mismatch "+name)
+    return dict(pairs),hashlib.sha256(json.dumps(pairs,separators=(",",":")).encode()).hexdigest()
+
+
+def resume_source_inventory(stage, sources, reference_cfg):
+    # Compile only the canonical project files, never a modified or injected
+    # Cargo input. Exclude only the builder's *known* top-level output names.
+    allowed_outputs={"release-artifacts.jsonl"}
+    if os.name=="nt": allowed_outputs.update(("verified-native","cargo-finals"))
+    observed=set()
+    for entry in stage.iterdir():
+        if entry.name in allowed_outputs: continue
+        paths=[entry]
+        if entry.is_dir():
+            paths.extend(entry.rglob("*"))
+        for path in paths:
+            require(path==path.resolve(strict=True),"Redirected stage entry: "+str(path))
+            if path.is_file(): observed.add(path.relative_to(stage).as_posix())
+    expected=set(sources)|{"rune-patch.toml"}
+    require(observed==expected,"Staged input closure changed: "+repr(sorted(expected^observed)))
+    for name,value in sources.items():
+        # Cargo normalized references to the local Rune tree when it ran locked
+        # metadata on the frozen stage. Compare exact canonicalized bytes below.
+        if name!="Cargo.lock": require(inventory.sha(stage/name)==value,"Changed frozen source: "+name)
+    require((stage/"rune-patch.toml").read_bytes()==reference_cfg.read_bytes(),"Changed Cargo patch configuration")
+
+
+def verified_resume_leaves(frozen,out,stage,roots):
+    target_files=({"rune_bridge":stage/"verified-native/rune_bridge.dll",
+                   "RuneRenderStress":stage/"verified-native/RuneRenderStress.exe"} if os.name=="nt" else
+                  {"rune_bridge":out/"verified-native/librune_bridge.so"})
+    leaves=frozen["leaves"]; privacy={}
+    require(isinstance(leaves,dict) and set(leaves)==set(target_files),"Unexpected frozen release targets")
+    for name,path in target_files.items():
+        require(path.resolve(strict=True)==path and Path(leaves[name]["path"])==path and path.is_file() and
+                inventory.sha(path)==leaves[name]["sha256"],"Frozen native leaf changed: "+name)
+        privacy[name]=native_paths.verify_binary(path,roots)
+    return leaves,privacy
+
+
+def build(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_only=False):
+    require((resume is None)==(frozen_sha is None) and (not verify_only or resume is not None),
+            "Use --resume-frozen and its independently recorded --frozen-sha256 together")
     shared=shared.resolve(strict=True);upstream=upstream.resolve(strict=True);oracle=oracle.resolve(strict=True)
     require(target==(witness.TARGET if os.name=="nt" else fpc.TARGET),"Must build on the named x64 host")
     require(re.fullmatch(r"[a-f0-9]{40}",pin) and
@@ -128,22 +190,53 @@ def build(target,shared,upstream,pin,oracle):
                   "build-win64-common.ps1", "tests/acceptance/check_exports_win64.ps1",
                   "tests/acceptance/check_runtime_win64.ps1"]
     status=checked([*repo_git(),"status","--porcelain","--untracked-files=all","--",*input_spec],cwd=ROOT)
-    changed=checked([*repo_git(),"diff","--name-only",pin,"--",*input_spec],cwd=ROOT)
+    # A test-verifier repair may resume an older native pin. All compiler
+    # inputs and all other verification tools remain exactly pinned, and even
+    # this script must be committed and free of working-tree changes.
+    pinned=[n for n in input_spec if resume is None or n!="ci/verify_private_candidate.py"]
+    changed=checked([*repo_git(),"diff","--name-only",pin,"--",*pinned],cwd=ROOT)
     require(not changed,"Native input differs from the requested commit:\n"+changed)
     require(not status,"Native sources or their verification tools differ from the pin:\n"+status)
     subprocess.run([sys.executable,"-B",str(ROOT/"tools/generate_sdk_contract.py"),"--check"],check=True,cwd=ROOT)
     parent=ROOT/"target";parent.mkdir(exist_ok=True)
-    out=Path(tempfile.mkdtemp(prefix="sdk-final-"+("windows-" if os.name=="nt" else "linux-"),dir=parent))
+    family="sdk-final-"+("windows-" if os.name=="nt" else "linux-")
+    frozen=None
+    if resume is None:
+        out=Path(tempfile.mkdtemp(prefix=family,dir=parent))
+        (parent/(family+"stage.txt")).write_text(str(out),"utf-8")
+    else:
+        require(resume.is_absolute() and resume==resume.resolve(strict=True) and resume.is_file() and
+                resume.name=="frozen-native.json" and resume.parent.parent==parent and
+                resume.parent.name.startswith(family),"Expected this checkout's original frozen native stage")
+        require(re.fullmatch(r"[a-fA-F0-9]{64}",frozen_sha) and inventory.sha(resume)==frozen_sha.lower(),
+                "Frozen native receipt differs from the independently recorded digest")
+        out=resume.parent; frozen=json.loads(resume.read_bytes())
+        require(frozen["source"]==pin and frozen["target"]==target,"The frozen receipt is for another native pin or target")
+        forbidden=("candidate.json","candidate-complete.json","verified-tests","verified-tests.exe",
+                   "verified-meter-tests","verified-meter-tests.exe")
+        require(not any((out/n).exists() or (out/n).is_symlink() for n in forbidden),
+                "Refusing to overwrite an existing complete or partially frozen test witness")
     print(f"Native {target} verified stage {out}, source {pin}",flush=True)
-    (parent/("sdk-final-windows-stage.txt" if os.name=="nt" else "sdk-final-linux-stage.txt")).write_text(str(out),"utf-8")
-    if os.name!="nt":
-        with tempfile.TemporaryDirectory(prefix="upstream-proof-",dir=out) as d:
+    # The receipt is never rewritten on resume. Recreate every pre-test record
+    # in scratch and compare it to its original before compiling any test.
+    with tempfile.TemporaryDirectory(prefix="native-audit-",dir=out) as d:
+        return check_stage(target,shared,upstream,pin,oracle,out,Path(d),frozen,verify_only)
+
+
+def check_stage(target,shared,upstream,pin,oracle,out,scratch,frozen,verify_only):
+    evidence=scratch if frozen is not None else out
+    if os.name!="nt" or frozen is not None:
+        with tempfile.TemporaryDirectory(prefix="upstream-proof-",dir=scratch) as d:
             fpc.verify_tree(upstream,Path(d))
-    stage,cfg=release.stage_bridge(out,upstream)
-    source_files=[p for p in stage.rglob("*") if p.is_file() and p!=cfg]
-    names=sorted((p.relative_to(stage).as_posix(),inventory.sha(p)) for p in source_files)
-    for name,h in names:require(inventory.sha(ROOT/name)==h,"Staged source mismatch "+name)
-    digest=hashlib.sha256(json.dumps(names,separators=(",",":")).encode()).hexdigest()
+    reference,reference_cfg=release.stage_bridge(evidence,upstream)
+    sources,digest=native_source_manifest(reference,reference_cfg)
+    if frozen is None:
+        stage,cfg=reference,reference_cfg
+    else:
+        stage=out/"bridge";cfg=stage/"rune-patch.toml"
+        require(stage==stage.resolve(strict=True) and digest==frozen["source_manifest_sha256"],
+                "Current compiler inputs differ from the frozen source manifest")
+        resume_source_inventory(stage,sources,reference_cfg)
     toolchain=tomllib.loads((ROOT/"Cargo.toml").read_text("utf-8"))["package"]["rust-version"]+"-"+target
     if os.name=="nt":cargo=["rustup","run",toolchain,"cargo","--config",str(cfg)]
     else:
@@ -154,17 +247,22 @@ def build(target,shared,upstream,pin,oracle):
     env,roots=native_paths.release_environment(target,shared,upstream)
     env.update(CARGO_BUILD_BUILD_DIR=str(shared), CARGO_NET_OFFLINE="true")
     md=[*cargo,"metadata","--offline","--format-version","1","--filter-platform",target,"--features",release.FEATURES]
-    checked(md,cwd=stage,env=env)
+    checked(md,cwd=reference,env=env)
+    if frozen is not None:
+        require((reference/"Cargo.lock").read_bytes()==(stage/"Cargo.lock").read_bytes(),
+                "Normalized frozen Cargo.lock differs from independently resolved staged inputs")
     require(release.registry_entries(ROOT/"Cargo.lock")==release.registry_entries(stage/"Cargo.lock"),"Registry/lock drift")
     metadata=json.loads(checked([*md,"--locked"],cwd=stage,env=env))
-    inventory.write_json(out/"locked-metadata-local.json",metadata)
-    engine=release.resolved_media(metadata,upstream); inventory.write_json(out/"media-resolution.json",engine)
+    inventory.write_json(evidence/"locked-metadata-local.json",metadata)
+    engine=release.resolved_media(metadata,upstream); inventory.write_json(evidence/"media-resolution.json",engine)
     for name,value in release.PATCHES.items():
         require(inventory.sha(ROOT/"benchmarks/rune-compare"/name)==value,"Changed dependency patch "+name)
     pkg=metadata["resolve"]["root"]
     opts=["--locked","--offline","--release","--target",target,"--features",release.FEATURES]
-    env["RUNE_BRIDGE_BUILD_INPUT_ID"]=witness.build_input_id(stage/"Cargo.toml",[p for p in stage.rglob("*") if p.is_file()])
-    if os.name=="nt":
+    env["RUNE_BRIDGE_BUILD_INPUT_ID"]=witness.build_input_id(stage/"Cargo.toml",[*(stage/name for name in sources),cfg])
+    if frozen is not None:
+        leaves,privacy=verified_resume_leaves(frozen,out,stage,roots)
+    elif os.name=="nt":
         linked=witness.build(stage/"Cargo.toml",shared,toolchain,cfg)
         leaves=linked["leaves"];privacy=linked["privacy"]
         checked(["pwsh","-NoProfile","-File",str(ROOT/"tests/acceptance/check_runtime_win64.ps1"),
@@ -176,28 +274,35 @@ def build(target,shared,upstream,pin,oracle):
         privacy={"rune_bridge":native_paths.verify_binary(leaf,roots)}
     lib=Path(leaves["rune_bridge"]["path"])
     if os.name=="nt":
-        report=out/"native-contract.json"
+        report=evidence/"native-contract.json"
         subprocess.run(["pwsh","-NoProfile","-File",str(ROOT/"ci/verify_bridge_win64.ps1"),
                         "-Dll",str(lib),"-ContractReceipt",str(report)],check=True)
         proof=json.loads(report.read_bytes())
     else:
-        proof=sdk.verify(lib,source_check=False);inventory.write_json(out/"native-contract.json",proof)
+        proof=sdk.verify(lib,source_check=False);inventory.write_json(evidence/"native-contract.json",proof)
     require(proof["binary_sha256"]==leaves["rune_bridge"]["sha256"],"The ABI gate did not load the frozen leaf")
     messages=[json.loads(line) for line in (stage/"release-artifacts.jsonl").read_text("utf-8").splitlines()]
-    normal=inventory.collect(metadata,messages,stage,upstream,release.PIN,target,out)
+    normal=inventory.collect(metadata,messages,stage,upstream,release.PIN,target,evidence)
     dep=[m for m in messages if m["package_id"]==engine["package_id"] and "lib" in m["target"]["kind"] and not m["profile"]["test"]]
     require(len(dep)==1 and Path(dep[0]["manifest_path"]).resolve()==Path(engine["manifest"]).resolve(),"Missing the selected media dependency in the live link")
     engine_artifacts=[{"name":Path(f).name,"sha256":inventory.sha(f)} for f in dep[0]["filenames"] if Path(f).suffix in (".rlib",".rmeta")]
     require(any(a["name"].endswith(".rlib") for a in engine_artifacts),"Missing linked media rlib")
-    inventory.write_json(out/"media-compiler.json",{"fresh":dep[0]["fresh"],"artifacts":engine_artifacts,"source_sha256":engine["source_sha256"]})
+    inventory.write_json(evidence/"media-compiler.json",{"fresh":dep[0]["fresh"],"artifacts":engine_artifacts,"source_sha256":engine["source_sha256"]})
     candidate=dict(source=pin,source_manifest_sha256=digest,features=sorted(witness.FEATURES),
                    target=target,toolchain=toolchain,leaves=leaves,engine=engine,privacy=privacy,
                    sdk_contract_sha256=proof["abi_sha256"],app_exports=proof["app_exports"],
-                   diagnostic_exports=proof["diagnostic_exports"],native_contract_sha256=inventory.sha(out/"native-contract.json"),**normal)
-    inventory.write_json(out/"frozen-native.json",candidate)
+                   diagnostic_exports=proof["diagnostic_exports"],native_contract_sha256=inventory.sha(evidence/"native-contract.json"),**normal)
+    if frozen is not None:
+        require(candidate==frozen,"Current native pre-test evidence differs from the pinned frozen receipt")
+        for name in ("native-contract.json","normal-dependencies.json","normal-dependencies-portable.json",
+                     "media-resolution.json","media-compiler.json","locked-metadata-local.json"):
+            require(inventory.sha(out/name)==inventory.sha(evidence/name),"Changed frozen evidence: "+name)
+        if verify_only:
+            print("Frozen native inputs, leaves and receipts independently reverified; no tests compiled.",flush=True)
+            return out
+    else:
+        inventory.write_json(out/"frozen-native.json",candidate)
     print("Frozen "+target+": "+json.dumps({k:v["sha256"] for k,v in leaves.items()}),flush=True)
-    # A separate compile signal keeps test-leaf provenance independent of --lib.
-    env["RUNE_BRIDGE_BUILD_INPUT_ID"]=hashlib.sha256((env["RUNE_BRIDGE_BUILD_INPUT_ID"]+"tests").encode()).hexdigest()
     meter_manifest=stage/"crates/rune-frame-meter/Cargo.toml"
     meter_ids=[p["id"] for p in metadata["packages"] if p["name"]=="rune-frame-meter"
                and p["source"] is None and Path(p["manifest_path"]).resolve()==meter_manifest]
@@ -221,4 +326,8 @@ if __name__=="__main__":
     parser.add_argument("--upstream",type=Path,required=True)
     parser.add_argument("--pin",required=True)
     parser.add_argument("--oracle",type=Path,required=True)
-    args=parser.parse_args();build(args.target,args.shared,args.upstream,args.pin,args.oracle)
+    parser.add_argument("--resume-frozen",type=Path,help="Complete only the tests for this exact frozen-native.json")
+    parser.add_argument("--frozen-sha256",help="Independently recorded SHA-256 of the original frozen-native.json")
+    parser.add_argument("--verify-frozen-only",action="store_true",help="Perform resume preflight without compiling tests")
+    a=parser.parse_args()
+    build(a.target,a.shared,a.upstream,a.pin,a.oracle,a.resume_frozen,a.frozen_sha256,a.verify_frozen_only)
