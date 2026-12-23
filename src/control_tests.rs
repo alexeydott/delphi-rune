@@ -63,10 +63,11 @@ fn send(root: *mut RuneHost, id: &str, patch: Value) -> Code {
 
 #[test]
 fn exact_public_schema_defaults_constraints_and_buffer_contract() {
+    const BADGE_LABEL: &str = "\u{0413}\u{043e}\u{0442}\u{043e}\u{0432}\u{043e}";
     let h = Host::new();
     let specs = vec![
         json!({"type":"link","label":"A","href":"app:help"}),
-        json!({"type":"badge","label":"Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В Р вЂ№Р В Р Р‹Р РЋРІвЂћСћР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’Вµ"}),
+        json!({"type":"badge","label":BADGE_LABEL}),
         json!({"type":"divider"}),
         json!({"type":"card","title":"A"}),
         json!({"type":"accordion","label":"A","sections":[]}),
@@ -101,6 +102,7 @@ fn exact_public_schema_defaults_constraints_and_buffer_contract() {
         assert_eq!(h.patch(id, json!({})), OK);
         assert_eq!(h.state(id), m);
     }
+    assert_eq!(h.state("badge")["widget"]["label"], BADGE_LABEL);
     assert_eq!(h.state("badge")["widget"]["tone"], "neutral");
     assert_eq!(h.state("drawer")["widget"]["edge"], "left");
     assert_eq!(h.state("time")["widget"]["min"], Value::Null);
