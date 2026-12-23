@@ -31,9 +31,9 @@ var Root:TJSONValue;
       MatchStr(Kind,['image','svg','canvas','color']) then Exit;
     if Kind='form' then SetRole(O,'fill','@window')
     else if Kind='rect' then begin
-      if MatchStr(Id,['TopNav','Foot','DockFooter']) then Role:='@tab'
+      if MatchStr(Id,['AddressBar','Foot','DockFooter']) then Role:='@tab'
       else if MatchStr(Id,['LayoutPage','GallerySurface','inpPageBody','DockMain']) then Role:='@window'
-      else if StartsStr('markTab',Id) or (Id='ProofRule') then Role:='@focus'
+      else if Id='ProofRule' then Role:='@focus'
       else if MatchStr(Id,['DockEast','DockWest','egDrop','DragDropA','DragDropB']) then Role:='@selected'
       else Role:='@panel';
       SetRole(O,'fill',Role);

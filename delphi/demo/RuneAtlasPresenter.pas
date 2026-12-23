@@ -1,8 +1,8 @@
-unit RuneAtlasPresenter;
+﻿unit RuneAtlasPresenter;
 
 interface
 
-uses System.SysUtils, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
+uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
 
 type
   /// <summary>Delphi controller for the editable Field Atlas. Rune owns only presentation and input.</summary>
@@ -13,17 +13,31 @@ type
     FView: TAtlasForm;
     FHost: PRuneHost;
     FDispatch: TRuneDispatcher;
+    FRibbon: TAtlasRibbon;
+    FInputs: TInputGalleryFrame;
+    FData: TDataShowcaseFrame;
+    FTrace: TStream;
     FGallery: TControlsGallery;
     FEvents: TEventGraphicsDemo;
     FPage: TPage;
-    FLayoutAccent: Boolean;
+    FLayoutAccent, FManualWidthKnown:Boolean;
+    FIndexRatio,FProofRatio,FManualIndex,FManualProof:Single;
+    FWorkingView:string;
     FDoc: TAtlasDocument;
     FIndex: Integer;
     FDraft: TAtlasCard;
     FModified, FPending, FConfirming: Boolean;
-    FApplyEnabled, FRevertEnabled: Boolean;
+    FPublishedPending: Boolean;
     FPath, FFile, FMessage, FAssets: string;
     procedure Bind;
+    procedure RibbonEvent(const E: TRuneRibbonEvent);
+    procedure TraceEvent(const E: TRuneRibbonEvent);
+    procedure ShowSheet(const Key:string);
+    procedure ReplaceArtwork(const Bytes:TBytes);
+    procedure SetWorkspace(const Key:string);
+    procedure SplitMoved(First:Boolean; const Payload:string);
+    procedure FileFeedback(const Text:string);
+    procedure CloseFile;
     procedure SwitchPage(ARequestedPage: TPage);
     procedure SelectFeature(const APayload: string);
     procedure ToggleLayoutAccent;
@@ -45,21 +59,20 @@ type
     function Filename(const Id: string; out NeedsOverwrite: Boolean): string;
     procedure Apply;
   public
-    constructor Create(const Assets: string);
+    constructor Create(const Assets: string; Trace: TStream = nil);
     destructor Destroy; override;
     procedure Run;
   end;
 
 implementation
 
-uses System.IOUtils, System.JSON, System.Types, System.Classes, System.StrUtils,
+uses System.IOUtils, System.JSON, System.Types, System.StrUtils, RuneTheme, RuneRibbonFmx,
   Winapi.Windows, Winapi.CommDlg, RuneErrors, FmxToRuneJson,
-  FMX.Types, FMX.Forms, FMX.TabControl, RuneControlsView, RuneInputGallery, RuneDataShowcase,
+  FMX.Types, FMX.Forms, FMX.TabControl, RuneControlsView,
   RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance;
 
 const
-  Keys: array [0 .. 5] of string = ('alpine', 'dunes', 'tidal', 'midnight', 'mesa', 'polar');
-  DraftChangedStatus = 'Draft changed. Apply keeps this card; Save as writes the collection.';
+  DraftChangedStatus = 'Черновик изменён. «Применить» обновит карточку; «Сохранить как…» запишет коллекцию.';
 
 function IsOwnRuneWindow(H: HWND): Boolean;
 var
@@ -130,14 +143,12 @@ begin
   Result := TJSONObject(V);
 end;
 
-constructor TAtlasPresenter.Create(const Assets: string);
+constructor TAtlasPresenter.Create(const Assets: string; Trace:TStream);
 var
   Tree: UTF8String;
   InitialMessage: string;
   D: TAtlasDocument;
   GalleryView: TControlsView;
-  Inputs: TInputGalleryFrame;
-  Data: TDataShowcaseFrame;
   Overlays: TRuneOverlayDemoFrame;
   Events: TEventGraphicsView;
   procedure Mount(AFrame: TFrame; const AName: string; Page: TTabItem);
@@ -149,8 +160,14 @@ var
   end;
 begin
   inherited Create;
+  FTrace:=Trace;
   FAssets := TPath.GetFullPath(Assets);
   FView := TAtlasForm.Create(nil);
+  // TVertScrollBox.TagString is public, not a streamed RAD 23 published property.
+  FView.Inspector.TagString:='rune-fmx/scroll-width';
+  ConfigureRuneRibbon(FView.AtlasRibbon);
+  ConfigureRuneSplitPane(FView.Workspace,0.18,sdHorizontal,'Указатель и документ');
+  ConfigureRuneSplitPane(FView.ProofInspector,0.70,sdHorizontal,'Лист и редактор');
   ConfigureRuneTabStrip(FView.FeatureTabs);
   FView.FeatureTabs.TabIndex := 0;
   GalleryView := TControlsView.Create(FView);
@@ -161,10 +178,10 @@ begin
   // FMX exposes TListBoxItem.Enabled in code, not in the Designer stream.
   GalleryView.GalleryLocked.Enabled := False;
   GalleryView.Visible := False;
-  Inputs := TInputGalleryFrame.Create(FView);
-  Mount(Inputs, 'InputGalleryPage', FView.TabInputs);
-  Data := TDataShowcaseFrame.Create(FView);
-  Mount(Data, 'DataShowcasePage', FView.TabData);
+  FInputs := TInputGalleryFrame.Create(FView);
+  Mount(FInputs, 'InputGalleryPage', FView.TabInputs);
+  FData := TDataShowcaseFrame.Create(FView);
+  Mount(FData, 'DataShowcasePage', FView.TabData);
   Overlays := TRuneOverlayDemoFrame.Create(FView);
   Mount(Overlays, 'OverlayShowcasePage', FView.TabOverlays);
   Events := TEventGraphicsView.Create(FView);
@@ -175,26 +192,27 @@ begin
     raise ERuneBridgeError.CreateStatus('create atlas host', RUNE_RUNTIME_ERROR);
   Tree := UTF8Encode(AtlasAppearanceTree(SerializeFormToRuneJson(FView, True)));
   CheckRune('load atlas design', rune_bridge_load_tree(FHost, PAnsiChar(Tree)));
-  SyncDemoThemeButtons(FHost);
-  // Seed the last published values from the accepted designer snapshot.
-  FApplyEnabled := FView.btnApply.Enabled;
-  FRevertEnabled := FView.btnRevert.Enabled;
+  FRibbon:=TAtlasRibbon.Create(FHost,'AtlasRibbon');
+  FRibbon.LoadAssets(FAssets);
+  FIndexRatio:=0.18; FProofRatio:=0.70; FWorkingView:='balanced';
+  FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
+  if not TRuneAnimation.Supported then FRibbon.SetEnabled('motion',False);
   FMessage := FView.lblStatus.Text;
   Bind;
   FGallery := TControlsGallery.Create(FHost, FDispatch, FAssets);
-  Inputs.Bind(FHost, FDispatch);
-  Data.Bind(FHost, FDispatch);
+  FInputs.Bind(FHost, FDispatch);
+  FData.Bind(FHost, FDispatch);
   Overlays.Bind(FHost, FDispatch);
   FEvents := TEventGraphicsDemo.Create(FHost, FDispatch);
-  InitialMessage := 'Sample collection. Select a card, change its title or image, then Save as.';
+  InitialMessage := 'Пример атласа. Выберите карточку и измените название или иллюстрацию.';
   try
     D := TAtlasDocument.Load(TPath.Combine(FAssets, 'sample.atlas.json'));
   except
     on E: Exception do
     begin
-      InitialMessage := 'Sample unavailable: ' + E.Message;
+      InitialMessage := 'Нет примера: ' + E.Message;
       D := TAtlasDocument.Create;
-      D.Add('Untitled');
+      D.Add('Без названия');
     end
   end;
   UseDocument(D, '');
@@ -205,6 +223,7 @@ destructor TAtlasPresenter.Destroy;
 begin
   if FHost <> nil then
     rune_host_destroy(FHost);
+  FRibbon.Free;
   FDispatch.Free;
   FGallery.Free;
   FEvents.Free;
@@ -214,22 +233,6 @@ begin
 end;
 
 procedure TAtlasPresenter.Bind;
-const
-  Ids: array [0 .. 13] of string = ('btnNew', 'btnOpen', 'btnSave', 'btnImport', 'btnExport', 'btnApply', 'btnRevert', 'btnAdd', 'btnStudy0', 'btnStudy1', 'btnStudy2', 'btnStudy3', 'btnStudy4',
-    'btnStudy5');
-var
-  Id: string;
-  procedure Button(const Name: string);
-  var
-    CopyId: string;
-  begin
-    CopyId := Name;
-    FDispatch.RegisterHandler(Name, 'press',
-      procedure(const P: string)
-      begin
-        Command(CopyId)
-      end);
-  end;
   procedure Field(const Name: string);
   var
     CopyId: string;
@@ -243,9 +246,8 @@ var
   end;
 
 begin
-  for Id in Ids do
-    Button(Id);
-  for Id in DemoThemeIds do Button(Id);
+  FRibbon.OnAction:=RibbonEvent; FRibbon.OnChange:=RibbonEvent; FRibbon.OnNavigation:=RibbonEvent;
+  FRibbon.BindTo(FDispatch);
   Field('edtPath');
   Field('edtTitle');
   Field('edtCaption');
@@ -255,38 +257,14 @@ begin
     begin
       Select(P)
     end);
-  FDispatch.RegisterHandler('btnTabAtlas', 'press',
-    procedure(const P: string)
-    begin
-      SwitchPage(apAtlas)
-    end);
-  FDispatch.RegisterHandler('btnTabControls', 'press',
-    procedure(const P: string)
-    begin
-      SwitchPage(apControls)
-    end);
-  FDispatch.RegisterHandler('btnTabLayout', 'press',
-    procedure(const P: string)
-    begin
-      SwitchPage(apLayout)
-    end);
-  FDispatch.RegisterHandler('btnTabFeatures', 'press',
-    procedure(const P: string)
-    begin
-      SwitchPage(apFeatures)
-    end);
   FDispatch.RegisterHandler('FeatureTabs', 'select', SelectFeature);
-  FDispatch.RegisterHandler('btnLayoutAccent', 'press',
-    procedure(const P: string)
-    begin
-      ToggleLayoutAccent
-    end);
+  FDispatch.RegisterHandler('Workspace','split',procedure(const P:string) begin SplitMoved(True,P) end);
+  FDispatch.RegisterHandler('ProofInspector','split',procedure(const P:string) begin SplitMoved(False,P) end);
 end;
 
 procedure TAtlasPresenter.SwitchPage(ARequestedPage: TPage);
 const
   Pages: array [TPage] of string = ('AtlasPage', 'ControlsPage', 'LayoutPage', 'FeaturesPage');
-  Marks: array [TPage] of string = ('markTabAtlas', 'markTabControls', 'markTabLayout', 'markTabFeatures');
 var
   Patch: TJSONArray;
   Page: TPage;
@@ -309,13 +287,14 @@ begin
     for Page := Low(TPage) to High(TPage) do
     begin
       AddFlag(Pages[Page], Page = ARequestedPage);
-      AddFlag(Marks[Page], Page = ARequestedPage);
     end;
     Wire := UTF8String(Patch.ToJSON);
   finally
     Patch.Free;
   end;
   CheckRune('switch demo page', rune_bridge_patch_visibility(FHost, PAnsiChar(Wire)));
+  if (FPage=apAtlas) <> (ARequestedPage=apAtlas) then
+    FRibbon.SetContextVisible('pictureTools',ARequestedPage=apAtlas);
   FPage := ARequestedPage;
 end;
 
@@ -330,10 +309,175 @@ begin
       if FView.FeatureTabs.Tabs[I].Name = Key then begin
         // Keep the hidden Delphi blueprint ready for re-serialization. Rune already switched pages.
         FView.FeatureTabs.TabIndex := I;
+        FRibbon.SelectItem('featureSheet',Key);
         Exit;
       end;
     raise ERuneProtocolError.Create('Unknown demo feature key');
   finally Payload.Free end;
+end;
+
+procedure TAtlasPresenter.FileFeedback(const Text:string);
+var D:TRuneRibbonModelDelta; I:Integer; Brief:string;
+const Ids:array[0..1] of string=('fileFeedback','mediaFeedback');
+begin
+  // File owns a modal scope; the same feedback must also be visible from any ordinary QAT tab.
+  Status(Text);
+  Brief:=Copy(Text,1,240);
+  if (Brief<>'') and (Ord(Brief[Length(Brief)])>=$D800) and (Ord(Brief[Length(Brief)])<=$DBFF) then
+    SetLength(Brief,Length(Brief)-1);
+  D:=Default(TRuneRibbonModelDelta); D.Fields:=[rmfControls]; SetLength(D.Controls,Length(Ids));
+  for I:=0 to High(Ids) do with D.Controls[I] do begin
+    Id:=Ids[I]; Delta.Fields:=[rrLabel]; Delta.LabelText:=Brief;
+  end;
+  FRibbon.ApplyModel(D);
+end;
+
+procedure TAtlasPresenter.CloseFile;
+var D:TRuneRibbonModelDelta;
+begin
+  D:=Default(TRuneRibbonModelDelta); D.Fields:=[rmfBackstageOpen]; D.BackstageOpen:=False;
+  FRibbon.ApplyModel(D);
+end;
+
+procedure TAtlasPresenter.ShowSheet(const Key:string);
+var I:Integer;
+begin
+  for I:=0 to FView.FeatureTabs.TabCount-1 do if FView.FeatureTabs.Tabs[I].Name=Key then begin
+    if FView.FeatureTabs.TabIndex<>I then begin
+      SetRuneActiveTab(FHost,'FeatureTabs',Key); FView.FeatureTabs.TabIndex:=I;
+    end;
+    if FRibbon.ReadControl('featureSheet').SelectedItemId<>Key then FRibbon.SelectItem('featureSheet',Key);
+    Exit;
+  end;
+  raise ERuneProtocolError.Create('Unknown Atlas worksheet: '+Key);
+end;
+
+procedure TAtlasPresenter.SetWorkspace(const Key:string);
+var IndexRatio,ProofRatio:Single;
+begin
+  IndexRatio:=0.18; ProofRatio:=0.70;
+  if Key='indexOnly' then IndexRatio:=1
+  else if Key='proofOnly' then begin IndexRatio:=0; ProofRatio:=1 end
+  else if Key='inspectorOnly' then begin IndexRatio:=0; ProofRatio:=0 end
+  else if (Key='custom') and FManualWidthKnown then begin IndexRatio:=FManualIndex; ProofRatio:=FManualProof end
+  else if Key<>'balanced' then raise ERuneProtocolError.Create('Unknown Atlas pane: '+Key);
+  try
+    if FIndexRatio<>IndexRatio then SetRuneSplitRatio(FHost,'Workspace',IndexRatio);
+    if FProofRatio<>ProofRatio then SetRuneSplitRatio(FHost,'ProofInspector',ProofRatio);
+  except
+    SetRuneSplitRatio(FHost,'Workspace',FIndexRatio); SetRuneSplitRatio(FHost,'ProofInspector',FProofRatio);
+    FRibbon.SelectItem('workingView',FWorkingView); raise;
+  end;
+  FIndexRatio:=IndexRatio; FProofRatio:=ProofRatio; FWorkingView:=Key;
+end;
+
+procedure TAtlasPresenter.SplitMoved(First:Boolean; const Payload:string);
+var J:TJSONObject; Ratio:Single; Key:string; Items:TRuneRibbonItems; I:Integer;
+const Epsilon=0.0001;
+begin
+  J:=Event(Payload);
+  try Ratio:=J.GetValue<Double>('ratio') finally J.Free end;
+  if not ((Ratio>=0) and (Ratio<=1)) then raise ERuneProtocolError.Create('Invalid Atlas splitter position');
+  if First then FIndexRatio:=Ratio else FProofRatio:=Ratio;
+  if Abs(FIndexRatio-1)<Epsilon then Key:='indexOnly'
+  else if (FIndexRatio<Epsilon) and (Abs(FProofRatio-1)<Epsilon) then Key:='proofOnly'
+  else if (FIndexRatio<Epsilon) and (FProofRatio<Epsilon) then Key:='inspectorOnly'
+  else if (Abs(FIndexRatio-0.18)<Epsilon) and (Abs(FProofRatio-0.70)<Epsilon) then Key:='balanced'
+  else Key:='custom';
+  if Key='custom' then begin
+    FManualIndex:=FIndexRatio; FManualProof:=FProofRatio;
+    if not FManualWidthKnown then begin
+      Items:=FRibbon.ReadControl('workingView').Items;
+      for I:=0 to High(Items) do if Items[I].Id='custom' then Items[I].Enabled:=True;
+      FRibbon.SetItems('workingView',Items,Key); FManualWidthKnown:=True; FWorkingView:=Key;
+    end;
+  end;
+  // Rune already positioned the divider. Never feed an owner geometry patch back into a drag.
+  if Key<>FWorkingView then begin FRibbon.SelectItem('workingView',Key); FWorkingView:=Key end;
+end;
+
+procedure TAtlasPresenter.ReplaceArtwork(const Bytes:TBytes);
+var Old:TBytes; WasPending:Boolean;
+begin
+  Old:=FDraft.Png; WasPending:=FPending;
+  if (Length(Bytes)=Length(Old)) and (Length(Bytes)>0) and CompareMem(@Bytes[0],@Old[0],Length(Bytes)) then Exit;
+  try
+    Image('imgCard',Bytes); Image('imgMini',Bytes); FDraft.Png:=Bytes;
+    FRibbon.SyncArtwork(Bytes);
+    MarkPending; Status(DraftChangedStatus);
+  except
+    FDraft.Png:=Old; FPending:=WasPending;
+    Image('imgCard',Old); Image('imgMini',Old); FRibbon.SyncArtwork(Old); UpdatePendingButtons;
+    raise;
+  end;
+end;
+
+procedure TAtlasPresenter.TraceEvent(const E:TRuneRibbonEvent);
+var J:TJSONObject; B:TBytes;
+begin
+  if FTrace=nil then Exit;
+  J:=TJSONObject.Create;
+  try
+    J.AddPair('event',E.EventKind); J.AddPair('id',E.Id); J.AddPair('source',E.SourceName);
+    J.AddPair('source_id',E.SourceId); J.AddPair('action',E.Action);
+    J.AddPair('item_id',E.ItemId); J.AddPair('revision',TJSONNumber.Create(E.Revision));
+    J.AddPair('generation',TJSONNumber.Create(E.Generation));
+    B:=TEncoding.UTF8.GetBytes(J.ToJSON+#10); FTrace.WriteBuffer(B[0],Length(B));
+  finally J.Free end;
+end;
+
+procedure TAtlasPresenter.RibbonEvent(const E:TRuneRibbonEvent);
+var M,Previous:TRuneThemeMode; Key:string;
+begin
+  // Only copied, committed native inputs reach the document. No callbacks are fabricated when reflecting state.
+  TraceEvent(E);
+  if E.EventKind='ribbon_navigation' then Exit;
+  if E.Phase in [repPreview,repCancel] then Exit;
+  try
+    if E.EventKind='ribbon_select_tab' then begin
+      if (E.Id='atlas') or (E.Id='picture') then SwitchPage(apAtlas)
+      else if E.Id='controls' then SwitchPage(apControls)
+      else if E.Id='layout' then SwitchPage(apLayout)
+      else if E.Id='features' then SwitchPage(apFeatures)
+      else raise ERuneProtocolError.Create('Unknown Atlas tab: '+E.Id);
+      Exit;
+    end;
+    for M:=Low(M) to High(M) do if E.Id=DemoThemeIds[M] then begin
+      Previous:=GetRuneTheme(FHost).Requested;
+      try
+        if Previous<>M then SetRuneTheme(FHost,M); FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
+      except
+        SetRuneTheme(FHost,Previous); FRibbon.PublishTheme(Previous); raise;
+      end;
+      Exit;
+    end;
+    if E.Id='studyGallery' then begin
+      Key:=E.ItemId;
+      if (Key='') and (E.SurfaceAction=rsaApplyCurrent) then Key:=FRibbon.ReadControl(E.Id).Collection.SelectedId;
+      if Key<>'' then ReplaceArtwork(FRibbon.Original(Key)); Exit;
+    end;
+    if E.Id='workingView' then SetWorkspace(E.ItemId)
+    else if E.Id='featureSheet' then ShowSheet(E.ItemId)
+    else if E.Id='openPicture' then FRibbon.SetActiveTab('picture')
+    else if E.Id='returnAtlas' then FRibbon.SetActiveTab('atlas')
+    else if E.Id='btnLayoutAccent' then ToggleLayoutAccent
+    else if MatchStr(E.Id,['galleryCaption','moveA','moveB','resetDrag']) then FGallery.ExecuteCommand(E.Id)
+    else if E.Id='resetInputs' then begin ShowSheet('TabInputs'); FInputs.Reset end
+    else if E.Id='resetData' then begin ShowSheet('TabData'); FData.ResetView end
+    else if MatchStr(E.Id,['showToast','showModal']) then begin
+      ShowSheet('TabOverlays');
+      if E.Id='showToast' then CheckRune('notification',rune_bridge_set_overlay_open(FHost,'ovpToast',1))
+      else CheckRune('publish dialog',rune_bridge_set_overlay_open(FHost,'ovpDialog',1));
+    end
+    else if MatchStr(E.Id,['eventDraw','eventMove','egPlay','egPause','egResume','egSeek','egStop','egPose']) then begin
+      ShowSheet('TabEvents'); FEvents.ExecuteCommand(E.Id);
+    end
+    else if E.Id='ctxImport' then Command('btnImport')
+    else if MatchStr(E.Id,['btnNew','btnOpen','btnSave','btnImport','btnExport','btnApply','btnRevert','btnAdd']) then Command(E.Id)
+    else raise ERuneProtocolError.Create('Unknown Atlas command: '+E.Id);
+  except
+    on Err:Exception do Status('Не выполнено: '+Err.Message);
+  end;
 end;
 
 procedure TAtlasPresenter.ToggleLayoutAccent;
@@ -419,24 +563,24 @@ begin
       if Row.Ready then
       begin
         Inc(Ready);
-        O.AddPair('detail', 'Print ready');
+        O.AddPair('detail', 'Готова к печати');
       end
       else
-        O.AddPair('detail', 'In progress');
+        O.AddPair('detail', 'В работе');
       O.AddPair('selected', TJSONBool.Create(I = FIndex));
     end;
     O := TJSONObject.Create;
     A.AddElement(O);
     O.AddPair('key', '::atlas-index-footer');
-    O.AddPair('text', 'End of index');
+    O.AddPair('text', 'Конец указателя');
     O.AddPair('enabled', TJSONBool.Create(False));
     Bytes := UTF8String(A.ToJSON);
   finally
     A.Free
   end;
   CheckRune('list', rune_bridge_patch_list_items(FHost, 'lstCards', PAnsiChar(Bytes)));
-  SetLabel('lblCount', IntToStr(FDoc.Count) + ' cards');
-  SetLabel('lblProgress', Format('%d / %d ready', [Ready, FDoc.Count]));
+  SetLabel('lblCount', 'Карточек: '+IntToStr(FDoc.Count));
+  SetLabel('lblProgress', Format('Готово: %d / %d', [Ready, FDoc.Count]));
   CheckRune('progress', rune_bridge_set_value(FHost, 'progressReady', Ready / FDoc.Count));
 end;
 
@@ -450,23 +594,15 @@ begin
   Image('imgMini', FDraft.Png);
   SetLabel('lblCard', FDraft.Title);
   SetLabel('lblCaption', FDraft.Caption);
+  FRibbon.SyncArtwork(FDraft.Png);
   UpdatePendingButtons;
 end;
 
 procedure TAtlasPresenter.UpdatePendingButtons;
 begin
-  // Each flag describes the last successful bridge write, not just the desired
-  // draft state. A later publish or rollback can repair a partial update.
-  if FApplyEnabled <> FPending then
-  begin
-    CheckRune('apply', rune_bridge_set_enabled(FHost, 'btnApply', Ord(FPending)));
-    FApplyEnabled := FPending;
-  end;
-  if FRevertEnabled <> FPending then
-  begin
-    CheckRune('revert', rune_bridge_set_enabled(FHost, 'btnRevert', Ord(FPending)));
-    FRevertEnabled := FPending;
-  end;
+  if FPublishedPending=FPending then Exit;
+  FRibbon.PublishPending(FPending);
+  FPublishedPending:=FPending;
 end;
 
 procedure TAtlasPresenter.MarkPending;
@@ -525,13 +661,13 @@ begin
         if FPending then
         begin
           RefreshList;
-          Status('Apply or revert the current card before selecting another.');
+          Status('Примените или отмените правки, прежде чем выбрать другую карточку.');
           Exit
         end;
         FIndex := I;
         FDraft := FDoc[I];
         Publish;
-        Status('Selected: ' + FDraft.Title);
+        Status('Выбрана карточка: ' + FDraft.Title);
         Exit
       end;
   finally
@@ -586,7 +722,7 @@ begin
   FPending := False;
   FModified := True;
   Publish;
-  Status('Applied to collection. Save as to write the atlas.');
+  Status('Правки применены. Выберите «Сохранить как…», чтобы записать атлас.');
 end;
 
 function TAtlasPresenter.PermitDiscard: Boolean;
@@ -597,7 +733,7 @@ begin
     Exit(False);
   FConfirming := True;
   try
-    Result := Ask('Discard unsaved changes to this atlas?');
+    Result := Ask('Отказаться от несохранённых изменений атласа?');
   finally
     FConfirming := False
   end;
@@ -642,13 +778,13 @@ begin
     O.nMaxFile := Length(Buf);
     O.lpstrDefExt := PChar(Ext);
     if Id = 'btnSave' then
-      Title := 'Save atlas as'
+      Title := 'Сохранить атлас как'
     else if Id = 'btnOpen' then
-      Title := 'Open atlas'
+      Title := 'Открыть атлас'
     else if Id = 'btnImport' then
-      Title := 'Import a PNG'
+      Title := 'Импорт PNG'
     else
-      Title := 'Export current view';
+      Title := 'Экспорт снимка';
     O.lpstrTitle := PChar(Title);
     O.Flags := OFN_EXPLORER or OFN_NOCHANGEDIR or OFN_PATHMUSTEXIST or OFN_HIDEREADONLY;
     if Saving then
@@ -665,15 +801,15 @@ begin
     begin
       Err := CommDlgExtendedError;
       if Err <> 0 then
-        raise EAtlasDocument.CreateFmt('Windows file chooser error %d.', [Err]);
+        raise EAtlasDocument.CreateFmt('Ошибка диалога Windows: %d.', [Err]);
       Exit('')
     end;
     Result := PChar(Buf);
   end;
   if not EndsText('.' + Ext, Result) then
-    raise EAtlasDocument.Create('Expected a file ending in .' + Ext);
+    raise EAtlasDocument.Create('Требуется файл с расширением .' + Ext);
   if Saving and StartsText(IncludeTrailingPathDelimiter(FAssets), Result) then
-    raise EAtlasDocument.Create('Choose a destination outside the bundled samples.');
+    raise EAtlasDocument.Create('Выберите путь вне папки примеров.');
 end;
 
 procedure TAtlasPresenter.Command(const Id: string);
@@ -682,7 +818,8 @@ begin
     RunCommand(Id);
   except
     on E: Exception do
-      Status('Not completed: ' + E.Message);
+      if MatchStr(Id,['btnOpen','btnNew','btnSave','btnImport','btnExport']) then FileFeedback('Не выполнено: '+E.Message)
+      else Status('Не выполнено: '+E.Message);
   end;
 end;
 
@@ -691,35 +828,34 @@ var
   Path: string;
   Data: TBytes;
   NewDoc: TAtlasDocument;
-  Prev: TAtlasCard;
+  Prev:TAtlasCard;
+  PreviousFile:TRuneRibbonBackstage;
   NeedsOverwrite: Boolean;
-  I: Integer;
   Dest: UTF8String;
 begin
-  if HandleDemoTheme(FHost,Id,'press') then Exit;
   if Id = 'btnNew' then
   begin
-    if not PermitDiscard then
-      Exit;
+    if not PermitDiscard then begin FileFeedback('Текущий атлас сохранён в окне.'); Exit end;
     NewDoc := TAtlasDocument.Create;
-    NewDoc.Add('Untitled');
+    NewDoc.Add('Без названия');
     UseDocument(NewDoc, '');
+    CloseFile; FRibbon.SetActiveTab('atlas'); SwitchPage(apAtlas);
     ClearPath;
-    Status('New atlas. Import a PNG or choose a study below.');
+    FileFeedback('Новый атлас. Во вкладке «Иллюстрация» выберите образец или импортируйте PNG.');
     Exit
   end;
   if Id = 'btnAdd' then
   begin
     if FPending then
     begin
-      Status('Apply or revert the draft before adding a card.');
+      Status('Примените или отмените правки перед добавлением карточки.');
       Exit
     end;
-    FIndex := FDoc.Add('New card ' + IntToStr(FDoc.Count + 1));
+    FIndex := FDoc.Add('Карточка ' + IntToStr(FDoc.Count + 1));
     FDraft := FDoc[FIndex];
     FModified := True;
     Publish;
-    Status('New card added. Edit the title and import an illustration.');
+    Status('Добавлена карточка. Измените название и выберите иллюстрацию.');
     Exit
   end;
   if Id = 'btnApply' then
@@ -732,52 +868,42 @@ begin
     FDraft := FDoc[FIndex];
     FPending := False;
     Publish;
-    Status('Draft reverted.');
+    Status('Правки отменены.');
     Exit
   end;
-  if StartsText('btnStudy', Id) then
-  begin
-    I := StrToInt(Copy(Id, 9, 2));
-    Data := ReadLimited(TPath.Combine(FAssets, Keys[I] + '.png'), MaxPngBytes);
-    ValidateAtlasPng(Data);
-    FDraft.Png := Data;
-    Image('imgCard', Data);
-    Image('imgMini', Data);
-    MarkPending;
-    Status(DraftChangedStatus);
-    Exit
-  end;
+  if not MatchStr(Id,['btnOpen','btnSave','btnImport','btnExport']) then
+    raise ERuneProtocolError.Create('Unknown Atlas file command: '+Id);
   Path := Filename(Id, NeedsOverwrite);
   if Path = '' then
   begin
-    Status('Cancelled. No changes were made.');
+    FileFeedback('Отменено. Ничего не изменилось.');
     Exit
   end;
-  if NeedsOverwrite and not Ask('Replace ' + ExtractFileName(Path) + '?') then
-    Exit;
+  if NeedsOverwrite and not Ask('Заменить ' + ExtractFileName(Path) + '?') then begin
+    FileFeedback('Замена отменена. Исходный файл сохранён.'); Exit;
+  end;
   if Id = 'btnOpen' then
   begin
     NewDoc := TAtlasDocument.Load(Path);
     if not PermitDiscard then
     begin
       NewDoc.Free;
-      Exit
+      FileFeedback('Текущий атлас сохранён в окне.'); Exit
     end;
     UseDocument(NewDoc, Path);
+    CloseFile; FRibbon.SetActiveTab('atlas'); SwitchPage(apAtlas);
     ClearPath;
-    Status('Opened ' + ExtractFileName(Path));
+    FileFeedback('Открыт файл: ' + ExtractFileName(Path));
     Exit
   end;
   if Id = 'btnImport' then
   begin
     Data := ReadLimited(Path, MaxPngBytes);
     ValidateAtlasPng(Data);
-    FDraft.Png := Data;
-    Image('imgCard', Data);
-    Image('imgMini', Data);
-    MarkPending;
+    ReplaceArtwork(Data);
+    CloseFile;
     ClearPath;
-    Status('Imported ' + ExtractFileName(Path) + '. Apply or Save as to keep it.');
+    FileFeedback('Импортирован файл: ' + ExtractFileName(Path) + '. Примените или сохраните изменения.');
     Exit
   end;
   if Id = 'btnSave' then
@@ -794,16 +920,26 @@ begin
     FPending := False;
     FModified := False;
     Publish;
+    CloseFile;
     ClearPath;
-    Status('Saved ' + ExtractFileName(Path));
+    FileFeedback('Сохранено: ' + ExtractFileName(Path));
     Exit
   end;
   if Id = 'btnExport' then
   begin
-    Dest := UTF8String(Path);
-    CheckRune('export snapshot', rune_bridge_render_headless_png(FHost, FView.ClientWidth, FView.ClientHeight, PAnsiChar(Dest)));
+    // Export the normal document chrome, not the inactive Ribbon face under File.
+    // Transient popup layers are not part of the design-size preview.
+    PreviousFile:=FRibbon.ReadState.Backstage;
+    if PreviousFile.Open then CloseFile;
+    Dest:=UTF8String(Path);
+    try
+      CheckRune('export snapshot',rune_bridge_render_headless_png(FHost,FView.ClientWidth,FView.ClientHeight,PAnsiChar(Dest)));
+    except
+      if PreviousFile.Open then FRibbon.NavigateBackstage(PreviousFile.ActivePage,True);
+      raise;
+    end;
     ClearPath;
-    Status('Exported design-size snapshot: ' + ExtractFileName(Path));
+    FileFeedback('Экспортирован снимок: ' + ExtractFileName(Path));
     Exit
   end;
 end;

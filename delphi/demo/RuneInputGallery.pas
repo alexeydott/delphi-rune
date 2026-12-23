@@ -27,8 +27,9 @@ type
     procedure Changed(C: TControl; const Payload: string);
     procedure SetStatus(const S: string);
     procedure Defaults;
-    procedure Reset;
   public
+    /// <summary>Reset this worksheet using the same owner path as its in-page control.</summary>
+    procedure Reset;
     /// <summary>Read the FMX resource, then set the reproducible starting values of the worksheet.</summary>
     constructor Create(AOwner: TComponent); override;
     /// <summary>Connect the live host and dispatcher on their owning thread. They must outlive the frame.</summary>

@@ -4,20 +4,9 @@ uses System.Classes, FMX.Types, FMX.Controls, FMX.Forms, FMX.Layouts, FMX.StdCtr
 type
   /// <summary>Designer-authored hidden blueprint for the native Rune Field Atlas window.</summary>
   TAtlasForm = class(TForm)
-    AppearanceBar: TLayout;
-    AppearanceCaption: TLabel;
-    ThemeSystem: TButton;
-    ThemeLight: TButton;
-    ThemeDark: TButton;
-    TopNav: TRectangle;
-    btnTabAtlas: TButton;
-    btnTabControls: TButton;
-    btnTabLayout: TButton;
-    btnTabFeatures: TButton;
-    markTabAtlas: TRectangle;
-    markTabControls: TRectangle;
-    markTabLayout: TRectangle;
-    markTabFeatures: TRectangle;
+    AtlasRibbon: TLayout;
+    AddressBar: TRectangle;
+    ProofInspector: TLayout;
     PageHost: TLayout;
     FeaturesPage: TLayout;
     FeatureTabs: TTabControl;
@@ -26,37 +15,13 @@ type
     TabOverlays: TTabItem;
     TabEvents: TTabItem;
     AtlasPage: TLayout;
-    Brand: TLabel;
-    Subtitle: TLabel;
     FileHint: TLabel;
     edtPath: TEdit;
-    btnNew: TButton;
-    btnOpen: TButton;
-    btnSave: TButton;
-    btnImport: TButton;
-    btnExport: TButton;
-    Masthead: TRectangle;
     lblStatus: TLabel;
-    lblHelp: TLabel;
     Foot: TRectangle;
-    StripHint: TLabel;
-    btnStudy0: TButton;
-    Swatch0: TRectangle;
-    btnStudy1: TButton;
-    Swatch1: TRectangle;
-    btnStudy2: TButton;
-    Swatch2: TRectangle;
-    btnStudy3: TButton;
-    Swatch3: TRectangle;
-    btnStudy4: TButton;
-    Swatch4: TRectangle;
-    btnStudy5: TButton;
-    Swatch5: TRectangle;
-    Ribbon: THorzScrollBox;
     LibraryLabel: TLabel;
     lblCount: TLabel;
     lstCards: TListBox;
-    btnAdd: TButton;
     LibraryPanel: TRectangle;
     InspectorLabel: TLabel;
     TitleLabel: TLabel;
@@ -64,8 +29,6 @@ type
     CaptionLabel: TLabel;
     edtCaption: TEdit;
     chkReady: TCheckBox;
-    btnApply: TButton;
-    btnRevert: TButton;
     ProgressLabel: TLabel;
     progressReady: TProgressBar;
     lblProgress: TLabel;
@@ -106,7 +69,6 @@ type
     LayoutCenterMark: TRectangle;
     LayoutCenterLabel: TLabel;
     LayoutActionHint: TLabel;
-    btnLayoutAccent: TButton;
   end;
 implementation
 {$R *.fmx}

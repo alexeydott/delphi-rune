@@ -1,4 +1,4 @@
-program RuneGuiDemo;
+﻿program RuneGuiDemo;
 
 {$APPTYPE GUI}
 
@@ -7,7 +7,7 @@ program RuneGuiDemo;
 {$ENDIF}
 
 uses
-  System.SysUtils, System.IOUtils, Winapi.Windows, FMX.Forms, FMX.Platform.Win,
+  System.SysUtils, System.Classes, System.IOUtils, Winapi.Windows, FMX.Forms, FMX.Platform.Win,
   RuneDemoRenderMode in 'RuneDemoRenderMode.pas',
   RuneAtlasPresenter in 'RuneAtlasPresenter.pas',
   RuneAtlasDocument in 'RuneAtlasDocument.pas',
@@ -41,17 +41,39 @@ end;
 
 procedure RunDemo;
 var
-  Atlas: TAtlasPresenter;
+  Atlas:TAtlasPresenter; Trace:THandleStream; TracePath,Arg:string; Mode:TDemoRenderer;
+  H:THandle; I:Integer;
 begin
-  try ConfigureRuneRenderer(ReadRuneRenderer)
+  Mode:=drDefault; TracePath:=''; I:=1;
+  try
+    while I<=ParamCount do begin
+      Arg:=ParamStr(I);
+      if SameText(Arg,'--trace') then begin
+        Inc(I);
+        if (TracePath<>'') or (I>ParamCount) then raise EArgumentException.Create('Expected a new absolute trace filename');
+        TracePath:=ParamStr(I);
+        if (TracePath='') or not TPath.IsPathRooted(TracePath) or (ExpandFileName(TracePath)<>TracePath) then
+          raise EArgumentException.Create('Trace must be an absolute filename');
+      end else if not TryRendererSwitch(Arg,Mode) then raise EArgumentException.Create('Unknown switch: '+Arg);
+      Inc(I);
+    end;
+    if Mode=drDefault then Mode:=drCpu;
+    ConfigureRuneRenderer(Mode);
   except on E:EArgumentException do begin ExitCode:=2; Exit end end;
   Application.Initialize;
   HideFmxTaskbarWindow;
-  Atlas := TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)), 'atlas-samples'));
+  H:=INVALID_HANDLE_VALUE; Trace:=nil;
   try
-    Atlas.Run;
+    if TracePath<>'' then begin
+      H:=CreateFileW(PWideChar(TracePath),GENERIC_WRITE,FILE_SHARE_READ,nil,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
+      if H=INVALID_HANDLE_VALUE then begin ExitCode:=2; Exit end;
+      Trace:=THandleStream.Create(H);
+    end;
+    Atlas:=TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)),'atlas-samples'),Trace);
+    try Atlas.Run finally Atlas.Free end;
   finally
-    Atlas.Free;
+    Trace.Free;
+    if H<>INVALID_HANDLE_VALUE then CloseHandle(H);
   end;
 end;
 

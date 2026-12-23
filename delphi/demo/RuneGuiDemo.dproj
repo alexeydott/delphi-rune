@@ -29,6 +29,9 @@
       <FormType>fmx</FormType>
       <DesignClass>TForm</DesignClass>
     </DCCReference>
+    <DCCReference Include="RuneAtlasRibbon.pas"/>
+    <DCCReference Include="..\RuneRibbon.pas"/>
+    <DCCReference Include="..\RuneRibbonFmx.pas"/>
     <DCCReference Include="RuneControlsView.pas">
       <Form>ControlsView</Form>
       <FormType>fmx</FormType>

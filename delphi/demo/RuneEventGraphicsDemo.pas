@@ -18,6 +18,8 @@ type
     procedure FilesDropped(const Payload:string);
     procedure SetLabel(const Name:UTF8String;const Caption:string);
   public
+    /// <summary>Invoke an animation or canvas action from either the worksheet or Ribbon.</summary>
+    procedure ExecuteCommand(const Id:string);
     /// <summary>Connect the frame to a live, initialized Rune snapshot and dispatcher.</summary>
     constructor Create(Host:PRuneHost;Dispatch:TRuneDispatcher);
   end;
@@ -67,25 +69,36 @@ begin
   finally O.Free end;
 end;
 
+procedure TEventGraphicsDemo.ExecuteCommand(const Id:string);
+var Dest:Single;
+begin
+  if Id='eventMove' then begin MoveMarker('команда'); Exit end;
+  if Id='eventDraw' then begin Draw; Exit end;
+  if not TRuneAnimation.Supported then raise ERuneProtocolError.Create('Animation commands are unavailable');
+  if Id='egPlay' then begin if FMarker.ReadState.Target>=1 then Dest:=0 else Dest:=1;
+    FMarker.PlayTo(Dest,2500); FMoved:=Dest=1 end
+  else if Id='egPause' then FMarker.Pause
+  else if Id='egResume' then FMarker.Resume
+  else if Id='egSeek' then FMarker.Seek(0.5)
+  else if Id='egStop' then begin FMarker.Stop; FMoved:=False end
+  else if Id<>'egPose' then raise ERuneProtocolError.Create('Unknown animation command: '+Id);
+  DescribeMarker;
+end;
+
 constructor TEventGraphicsDemo.Create(Host:PRuneHost;Dispatch:TRuneDispatcher);
+  procedure BindMotion(const Id:string);
+  var Stable:string;
+  begin
+    Stable:=Id;
+    Dispatch.RegisterHandler(Stable,'press',procedure(const P:string) begin ExecuteCommand(Stable) end);
+  end;
 begin
   inherited Create;
   FHost:=Host;
-  if TRuneAnimation.Supported then
-  begin
+  if TRuneAnimation.Supported then begin
     FMarker:=TRuneAnimation.Bind(Host,'egMotion');
-    Dispatch.RegisterHandler('egPlay','press',
-      procedure(const P:string)
-      var Destination:Single;
-      begin
-        if FMarker.ReadState.Target>=1 then Destination:=0 else Destination:=1;
-        FMarker.PlayTo(Destination,2500);FMoved:=Destination=1;DescribeMarker
-      end);
-    Dispatch.RegisterHandler('egPause','press',procedure(const P:string) begin FMarker.Pause;DescribeMarker end);
-    Dispatch.RegisterHandler('egResume','press',procedure(const P:string) begin FMarker.Resume;DescribeMarker end);
-    Dispatch.RegisterHandler('egSeek','press',procedure(const P:string) begin FMarker.Seek(0.5);DescribeMarker end);
-    Dispatch.RegisterHandler('egStop','press',procedure(const P:string) begin FMarker.Stop;FMoved:=False;DescribeMarker end);
-    Dispatch.RegisterHandler('egPose','press',procedure(const P:string) begin DescribeMarker end);
+    BindMotion('egPlay'); BindMotion('egPause'); BindMotion('egResume');
+    BindMotion('egSeek'); BindMotion('egStop'); BindMotion('egPose');
   end;
   Dispatch.RegisterHandler('egDrop','file_drop',procedure(const P:string) begin FilesDropped(P) end);
   Dispatch.RegisterHandler('egMove','press',procedure(const P:string) begin MoveMarker('кнопка') end);

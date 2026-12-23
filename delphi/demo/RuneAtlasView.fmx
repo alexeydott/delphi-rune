@@ -2,382 +2,72 @@ object AtlasForm: TAtlasForm
   Caption = 'Rune FMX - Field Atlas'
   ClientWidth = 940
   ClientHeight = 640
-  object TopNav: TRectangle
-    Size.Width = 940.0
-    Size.Height = 34.0
-    Size.PlatformDefault = False
-    Fill.Color = xFF1F3147
-    Stroke.Kind = None
+  object AtlasRibbon: TLayout
     Align = Top
-    object Brand: TLabel
-      Position.X = 14.0
-      Position.Y = 3.0
-      Size.Width = 177.0
-      Size.Height = 28.0
-      Size.PlatformDefault = False
-      HitTest = False
-      StyledSettings = [Family, Style, Other]
-      TextSettings.Font.Size = 21.0
-      TextSettings.FontColor = xFFF5F7FA
-      Text = 'FIELD ATLAS'
-    end
-    object btnTabAtlas: TButton
-      Position.X = 196.0
-      Position.Y = 4.0
-      Size.Width = 95.0
-      Size.Height = 25.0
-      Size.PlatformDefault = False
-      Text = #1040#1090#1083#1072#1089
-    end
-    object btnTabControls: TButton
-      Position.X = 302.0
-      Position.Y = 4.0
-      Size.Width = 108.0
-      Size.Height = 25.0
-      Size.PlatformDefault = False
-      Text = #1050#1086#1085#1090#1088#1086#1083#1099
-    end
-    object btnTabLayout: TButton
-      Position.X = 422.0
-      Position.Y = 4.0
-      Size.Width = 92.0
-      Size.Height = 25.0
-      Size.PlatformDefault = False
-      Text = #1052#1072#1082#1077#1090
-    end
-    object markTabAtlas: TRectangle
-      Position.X = 196.0
-      Position.Y = 31.0
-      Size.Width = 95.0
-      Size.Height = 3.0
-      Size.PlatformDefault = False
-      Fill.Color = xFF75D9C9
-      Stroke.Kind = None
-    end
-    object markTabControls: TRectangle
-      Position.X = 302.0
-      Position.Y = 31.0
-      Size.Width = 108.0
-      Size.Height = 3.0
-      Size.PlatformDefault = False
-      Fill.Color = xFF75D9C9
-      Stroke.Kind = None
-      Visible = False
-    end
-    object markTabLayout: TRectangle
-      Position.X = 422.0
-      Position.Y = 31.0
-      Size.Width = 92.0
-      Size.Height = 3.0
-      Size.PlatformDefault = False
-      Fill.Color = xFF75D9C9
-      Stroke.Kind = None
-      Visible = False
-    end
-    object btnTabFeatures: TButton
-      Position.X = 526.0
-      Position.Y = 4.0
-      Size.Width = 105.0
-      Size.Height = 25.0
-      Size.PlatformDefault = False
-      Text = #1045#1097#1105
-    end
-    object markTabFeatures: TRectangle
-      Position.X = 526.0
-      Position.Y = 31.0
-      Size.Width = 105.0
-      Size.Height = 3.0
-      Size.PlatformDefault = False
-      Fill.Color = xFF75D9C9
-      Stroke.Kind = None
-      Visible = False
-    end
-    object Subtitle: TLabel
-      Position.X = 646.0
-      Position.Y = 8.0
-      Size.Width = 280.0
-      Size.Height = 20.0
-      Size.PlatformDefault = False
-      HitTest = False
-      StyledSettings = [Family, Style, Other]
-      TextSettings.Font.Size = 12.0
-      TextSettings.FontColor = xFFB4CAD9
-      Text = 'FMX '#8594' Rune'
-      Anchors = [akLeft, akTop, akRight]
-    end
-  end
-  object AppearanceBar: TLayout
-    Align = Bottom
-    Size.Width = 940.0
-    Size.Height = 34.0
+    Size.Width = 940
+    Size.Height = 142
     Size.PlatformDefault = False
-    object AppearanceCaption: TLabel
+  end
+  object Foot: TRectangle
+    Size.Width = 940.0
+    Size.Height = 26.0
+    Size.PlatformDefault = False
+    Fill.Color = xFF223247
+    Stroke.Kind = None
+    Align = Bottom
+    object lblStatus: TLabel
       Position.X = 14.0
       Position.Y = 2.0
-      Size.Width = 64.0
-      Size.Height = 30.0
+      Size.Width = 912.0
+      Size.Height = 22.0
       Size.PlatformDefault = False
       HitTest = False
-      Text = 'Theme'
-    end
-    object ThemeSystem: TButton
-      Position.X = 85.0
-      Position.Y = 2.0
-      Size.Width = 72.0
-      Size.Height = 30.0
-      Size.PlatformDefault = False
-      Text = 'System'
-    end
-    object ThemeLight: TButton
-      Position.X = 163.0
-      Position.Y = 2.0
-      Size.Width = 64.0
-      Size.Height = 30.0
-      Size.PlatformDefault = False
-      Text = 'Light'
-    end
-    object ThemeDark: TButton
-      Position.X = 233.0
-      Position.Y = 2.0
-      Size.Width = 62.0
-      Size.Height = 30.0
-      Size.PlatformDefault = False
-      Text = 'Dark'
+      StyledSettings = [Family, Style, Other]
+      TextSettings.Font.Size = 14.0
+      TextSettings.FontColor = xFFECF1F4
+      Text = #1043#1086#1090#1086#1074#1086
+      Anchors = [akLeft, akTop, akRight]
     end
   end
   object PageHost: TLayout
     Align = Client
-    Position.Y = 34.0
+    Position.Y = 142.0
     Size.Width = 940.0
-    Size.Height = 606.0
+    Size.Height = 472.0
     Size.PlatformDefault = False
     object AtlasPage: TLayout
       Align = Contents
       Size.Width = 940.0
-      Size.Height = 606.0
+      Size.Height = 472.0
       Size.PlatformDefault = False
-      object Masthead: TRectangle
+      object AddressBar: TRectangle
         Size.Width = 940.0
-        Size.Height = 104.0
+        Size.Height = 42.0
         Size.PlatformDefault = False
         Fill.Color = xFF213248
         Stroke.Kind = None
         Align = Top
         object FileHint: TLabel
           Position.X = 14.0
-          Position.Y = 1.0
-          Size.Width = 800.0
+          Position.Y = 9.0
+          Size.Width = 146.0
           Size.Height = 18.0
           Size.PlatformDefault = False
           HitTest = False
           StyledSettings = [Family, Style, Other]
           TextSettings.Font.Size = 12.0
           TextSettings.FontColor = xFFA1DACB
-          Text = 'File path (optional). Leave empty to use a Windows file dialog.'
-          Anchors = [akLeft, akTop, akRight]
+          Text = #1055#1091#1090#1100#32#40#1085#1077#1086#1073#1103#1079#1072#1090#1077#1083#1100#1085#1086#41
+          Anchors = [akLeft, akTop]
         end
         object edtPath: TEdit
-          Position.X = 14.0
-          Position.Y = 23.0
-          Size.Width = 912.0
-          Size.Height = 32.0
+          Position.X = 166.0
+          Position.Y = 5.0
+          Size.Width = 760.0
+          Size.Height = 30.0
           Size.PlatformDefault = False
-          TextPrompt = 'Type a local file path, or use a file command below'
+          TextPrompt = #1055#1091#1090#1100#32#1082#32#1092#1072#1081#1083#1091#46#32#1055#1091#1089#1090#1086#1077#32#1087#1086#1083#1077#32#1086#1090#1082#1088#1099#1074#1072#1077#1090#32#1076#1080#1072#1083#1086#1075#32#1074#1099#1073#1086#1088#1072#46
           Anchors = [akLeft, akTop, akRight]
-        end
-        object btnNew: TButton
-          Position.X = 14.0
-          Position.Y = 62.0
-          Size.Width = 83.0
-          Size.Height = 30.0
-          Size.PlatformDefault = False
-          Text = 'New atlas'
-        end
-        object btnOpen: TButton
-          Position.X = 105.0
-          Position.Y = 62.0
-          Size.Width = 82.0
-          Size.Height = 30.0
-          Size.PlatformDefault = False
-          Text = 'Open...'
-        end
-        object btnSave: TButton
-          Position.X = 195.0
-          Position.Y = 62.0
-          Size.Width = 83.0
-          Size.Height = 30.0
-          Size.PlatformDefault = False
-          Text = 'Save as...'
-        end
-        object btnImport: TButton
-          Position.X = 286.0
-          Position.Y = 62.0
-          Size.Width = 105.0
-          Size.Height = 30.0
-          Size.PlatformDefault = False
-          Text = 'Import PNG'
-        end
-        object btnExport: TButton
-          Position.X = 399.0
-          Position.Y = 62.0
-          Size.Width = 99.0
-          Size.Height = 30.0
-          Size.PlatformDefault = False
-          Text = 'Export view'
-        end
-      end
-      object Foot: TRectangle
-        Size.Width = 940.0
-        Size.Height = 46.0
-        Size.PlatformDefault = False
-        Fill.Color = xFF223247
-        Stroke.Kind = None
-        Align = Bottom
-        object lblStatus: TLabel
-          Position.X = 14.0
-          Position.Y = 2.0
-          Size.Width = 912.0
-          Size.Height = 22.0
-          Size.PlatformDefault = False
-          HitTest = False
-          StyledSettings = [Family, Style, Other]
-          TextSettings.Font.Size = 14.0
-          TextSettings.FontColor = xFFECF1F4
-          Text = 'Ready'
-          Anchors = [akLeft, akTop, akRight]
-        end
-        object lblHelp: TLabel
-          Position.X = 14.0
-          Position.Y = 24.0
-          Size.Width = 912.0
-          Size.Height = 18.0
-          Size.PlatformDefault = False
-          HitTest = False
-          StyledSettings = [Family, Style, Other]
-          TextSettings.Font.Size = 12.0
-          TextSettings.FontColor = xFF9ECBBE
-          Text = 'Edit a card, then Apply. Scroll the studies below for more images.'
-          Anchors = [akLeft, akTop, akRight]
-        end
-      end
-      object Ribbon: THorzScrollBox
-        Size.Width = 940.0
-        Size.Height = 60.0
-        Size.PlatformDefault = False
-        Align = Bottom
-        object StripHint: TLabel
-          Position.X = 14.0
-          Position.Y = 11.0
-          Size.Width = 166.0
-          Size.Height = 28.0
-          Size.PlatformDefault = False
-          HitTest = False
-          StyledSettings = [Family, Style, Other]
-          TextSettings.Font.Size = 12.0
-          TextSettings.FontColor = xFFA5D7CC
-          Text = 'STUDIES / wheel for more'
-        end
-        object Swatch0: TRectangle
-          Position.X = 188.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFF49768D
-          Stroke.Kind = None
-          object btnStudy0: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Alpine dusk'
-          end
-        end
-        object Swatch1: TRectangle
-          Position.X = 340.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFFB78460
-          Stroke.Kind = None
-          object btnStudy1: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Copper dunes'
-          end
-        end
-        object Swatch2: TRectangle
-          Position.X = 492.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFF70A59A
-          Stroke.Kind = None
-          object btnStudy2: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Tidal pool'
-          end
-        end
-        object Swatch3: TRectangle
-          Position.X = 644.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFF696790
-          Stroke.Kind = None
-          object btnStudy3: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Midnight'
-          end
-        end
-        object Swatch4: TRectangle
-          Position.X = 796.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFFB97B8C
-          Stroke.Kind = None
-          object btnStudy4: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Pink mesa'
-          end
-        end
-        object Swatch5: TRectangle
-          Position.X = 948.0
-          Position.Y = 8.0
-          Size.Width = 142.0
-          Size.Height = 40.0
-          Size.PlatformDefault = False
-          Fill.Color = xFF729DB0
-          Stroke.Kind = None
-          object btnStudy5: TButton
-            Position.X = 4.0
-            Position.Y = 4.0
-            Size.Width = 134.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Polar lake'
-          end
         end
       end
       object Workspace: TLayout
@@ -391,7 +81,6 @@ object AtlasForm: TAtlasForm
           Size.PlatformDefault = False
           Fill.Color = xFF233247
           Stroke.Kind = None
-          Align = Left
           Padding.Left = 8.0
           Padding.Top = 8.0
           Padding.Right = 8.0
@@ -407,7 +96,7 @@ object AtlasForm: TAtlasForm
             StyledSettings = [Family, Style, Other]
             TextSettings.Font.Size = 12.0
             TextSettings.FontColor = xFF9FD7C8
-            Text = '01 / CARD INDEX'
+            Text = #48#49#32#47#32#1059#1050#1040#1047#1040#1058#1045#1051#1068
           end
           object lblCount: TLabel
             Align = Top
@@ -421,7 +110,7 @@ object AtlasForm: TAtlasForm
             StyledSettings = [Family, Style, Other]
             TextSettings.Font.Size = 15.0
             TextSettings.FontColor = xFFF0F5F8
-            Text = '0 cards'
+            Text = #48#32#1082#1072#1088#1090#1086#1095#1077#1082
           end
           object lstCards: TListBox
             Align = Client
@@ -434,251 +123,241 @@ object AtlasForm: TAtlasForm
             Size.PlatformDefault = False
             ItemHeight = 48.0
           end
-          object btnAdd: TButton
-            Align = Bottom
-            Position.X = 8.0
-            Position.Y = 347.0
-            Size.Width = 150.0
-            Size.Height = 33.0
-            Size.PlatformDefault = False
-            Text = 'Add card'
-          end
         end
-        object Inspector: TVertScrollBox
-          Size.Width = 218.0
-          Size.Height = 440.0
+        object ProofInspector: TLayout
+          Size.Width = 764
+          Size.Height = 456
           Size.PlatformDefault = False
-          Align = Right
-          object InspectorLabel: TLabel
-            Position.X = 12.0
-            Position.Y = 8.0
-            Size.Width = 192.0
-            Size.Height = 18.0
+          object CanvasView: TScrollBox
+            Size.Width = 556.0
+            Size.Height = 440.0
             Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 12.0
-            TextSettings.FontColor = xFF9FD7C8
-            Text = '03 / INSPECTOR'
+            object Sheet: TRectangle
+              Size.Width = 820.0
+              Size.Height = 570.0
+              Size.PlatformDefault = False
+              Fill.Color = xFF24374B
+              Stroke.Kind = None
+              object ProofLabel: TLabel
+                Position.X = 16.0
+                Position.Y = 10.0
+                Size.Width = 260.0
+                Size.Height = 18.0
+                Size.PlatformDefault = False
+                HitTest = False
+                StyledSettings = [Family, Style, Other]
+                TextSettings.Font.Size = 12.0
+                TextSettings.FontColor = xFF9FD7C8
+                Text = #48#50#32#47#32#1055#1045#1063#1040#1058#1053#1067#1049#32#1051#1048#1057#1058
+              end
+              object imgCard: TImage
+                Position.X = 16.0
+                Position.Y = 42.0
+                Size.Width = 480.0
+                Size.Height = 250.0
+                Size.PlatformDefault = False
+                WrapMode = Fit
+              end
+              object lblCard: TLabel
+                Position.X = 16.0
+                Position.Y = 306.0
+                Size.Width = 670.0
+                Size.Height = 34.0
+                Size.PlatformDefault = False
+                HitTest = False
+                StyledSettings = [Family, Style, Other]
+                TextSettings.Font.Size = 23.0
+                TextSettings.FontColor = xFFF0F5F8
+                Text = 'Card'
+              end
+              object lblCaption: TLabel
+                Position.X = 16.0
+                Position.Y = 351.0
+                Size.Width = 770.0
+                Size.Height = 30.0
+                Size.PlatformDefault = False
+                HitTest = False
+                StyledSettings = [Family, Style, Other]
+                TextSettings.Font.Size = 15.0
+                TextSettings.FontColor = xFFABBDCA
+                Text = #1055#1086#1076#1087#1080#1089#1100
+              end
+              object PanLegend: TLabel
+                Position.X = 16.0
+                Position.Y = 410.0
+                Size.Width = 660.0
+                Size.Height = 23.0
+                Size.PlatformDefault = False
+                HitTest = False
+                StyledSettings = [Family, Style, Other]
+                TextSettings.Font.Size = 13.0
+                TextSettings.FontColor = xFF92B4BC
+                Text = #1051#1080#1089#1090#32#1084#1086#1078#1085#1086#32#1087#1088#1086#1082#1088#1091#1095#1080#1074#1072#1090#1100#32#1087#1086#32#1075#1086#1088#1080#1079#1086#1085#1090#1072#1083#1080#32#1080#32#1074#1077#1088#1090#1080#1082#1072#1083#1080#46
+              end
+              object ProofRule: TRectangle
+                Position.X = 16.0
+                Position.Y = 455.0
+                Size.Width = 778.0
+                Size.Height = 2.0
+                Size.PlatformDefault = False
+                Fill.Color = xFF6CA99E
+                Stroke.Kind = None
+              end
+              object ProofFooter: TLabel
+                Position.X = 582.0
+                Position.Y = 523.0
+                Size.Width = 230.0
+                Size.Height = 25.0
+                Size.PlatformDefault = False
+                HitTest = False
+                StyledSettings = [Family, Style, Other]
+                TextSettings.Font.Size = 12.0
+                TextSettings.FontColor = xFFA9C6CB
+                Text = #1055#1054#1051#1045#1042#1054#1049#32#1040#1058#1051#1040#1057#32#47#32#1051#1048#1057#1058
+              end
+            end
           end
-          object TitleLabel: TLabel
-            Position.X = 12.0
-            Position.Y = 38.0
-            Size.Width = 190.0
-            Size.Height = 20.0
+          object Inspector: TVertScrollBox
+            Size.Width = 218.0
+            Size.Height = 440.0
             Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 14.0
-            TextSettings.FontColor = xFFF0F5F8
-            Text = 'Title'
-          end
-          object edtTitle: TEdit
-            Position.X = 12.0
-            Position.Y = 62.0
-            Size.Width = 190.0
-            Size.Height = 34.0
-            Size.PlatformDefault = False
-            TextPrompt = 'Card title'
-          end
-          object CaptionLabel: TLabel
-            Position.X = 12.0
-            Position.Y = 111.0
-            Size.Width = 190.0
-            Size.Height = 20.0
-            Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 14.0
-            TextSettings.FontColor = xFFF0F5F8
-            Text = 'Caption'
-          end
-          object edtCaption: TEdit
-            Position.X = 12.0
-            Position.Y = 135.0
-            Size.Width = 190.0
-            Size.Height = 34.0
-            Size.PlatformDefault = False
-            TextPrompt = 'Single-line caption'
-          end
-          object chkReady: TCheckBox
-            Position.X = 12.0
-            Position.Y = 187.0
-            Size.Width = 190.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Ready for print'
-          end
-          object btnApply: TButton
-            Position.X = 12.0
-            Position.Y = 234.0
-            Size.Width = 91.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Apply'
-          end
-          object btnRevert: TButton
-            Position.X = 111.0
-            Position.Y = 234.0
-            Size.Width = 91.0
-            Size.Height = 32.0
-            Size.PlatformDefault = False
-            Text = 'Revert'
-          end
-          object ProgressLabel: TLabel
-            Position.X = 12.0
-            Position.Y = 292.0
-            Size.Width = 190.0
-            Size.Height = 17.0
-            Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 12.0
-            TextSettings.FontColor = xFF9FD7C8
-            Text = 'COLLECTION / READY'
-          end
-          object progressReady: TProgressBar
-            Position.X = 12.0
-            Position.Y = 318.0
-            Size.Width = 190.0
-            Size.Height = 10.0
-            Size.PlatformDefault = False
-            Min = 0.0
-            Max = 1.0
-            Value = 0.0
-          end
-          object lblProgress: TLabel
-            Position.X = 12.0
-            Position.Y = 338.0
-            Size.Width = 190.0
-            Size.Height = 22.0
-            Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 14.0
-            TextSettings.FontColor = xFFF0F5F8
-            Text = '0 / 0'
-          end
-          object MiniLabel: TLabel
-            Position.X = 12.0
-            Position.Y = 387.0
-            Size.Width = 190.0
-            Size.Height = 18.0
-            Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 12.0
-            TextSettings.FontColor = xFF9FD7C8
-            Text = 'CURRENT IMAGE'
-          end
-          object imgMini: TImage
-            Position.X = 12.0
-            Position.Y = 414.0
-            Size.Width = 190.0
-            Size.Height = 110.0
-            Size.PlatformDefault = False
-            WrapMode = Fit
-          end
-          object InspectEnd: TLabel
-            Position.X = 12.0
-            Position.Y = 544.0
-            Size.Width = 190.0
-            Size.Height = 18.0
-            Size.PlatformDefault = False
-            HitTest = False
-            StyledSettings = [Family, Style, Other]
-            TextSettings.Font.Size = 12.0
-            TextSettings.FontColor = xFFABC0D2
-            Text = 'End of inspector'
-          end
-        end
-        object CanvasView: TScrollBox
-          Size.Width = 556.0
-          Size.Height = 440.0
-          Size.PlatformDefault = False
-          Align = Client
-          object Sheet: TRectangle
-            Size.Width = 820.0
-            Size.Height = 570.0
-            Size.PlatformDefault = False
-            Fill.Color = xFF24374B
-            Stroke.Kind = None
-            object ProofLabel: TLabel
-              Position.X = 16.0
-              Position.Y = 10.0
-              Size.Width = 260.0
+            object InspectorLabel: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 8.0
+              Size.Width = 192.0
               Size.Height = 18.0
               Size.PlatformDefault = False
               HitTest = False
               StyledSettings = [Family, Style, Other]
               TextSettings.Font.Size = 12.0
               TextSettings.FontColor = xFF9FD7C8
-              Text = '02 / PRINT PROOF'
+              Text = #48#51#32#47#32#1056#1045#1044#1040#1050#1058#1054#1056
             end
-            object imgCard: TImage
-              Position.X = 16.0
-              Position.Y = 42.0
-              Size.Width = 480.0
-              Size.Height = 250.0
+            object TitleLabel: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 38.0
+              Size.Width = 190.0
+              Size.Height = 20.0
               Size.PlatformDefault = False
-              WrapMode = Fit
+              HitTest = False
+              StyledSettings = [Family, Style, Other]
+              TextSettings.Font.Size = 14.0
+              TextSettings.FontColor = xFFF0F5F8
+              Text = #1053#1072#1079#1074#1072#1085#1080#1077
             end
-            object lblCard: TLabel
-              Position.X = 16.0
-              Position.Y = 306.0
-              Size.Width = 670.0
+            object edtTitle: TEdit
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 62.0
+              Size.Width = 190.0
               Size.Height = 34.0
               Size.PlatformDefault = False
+              TextPrompt = #1053#1072#1079#1074#1072#1085#1080#1077#32#1082#1072#1088#1090#1086#1095#1082#1080
+            end
+            object CaptionLabel: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 111.0
+              Size.Width = 190.0
+              Size.Height = 20.0
+              Size.PlatformDefault = False
               HitTest = False
               StyledSettings = [Family, Style, Other]
-              TextSettings.Font.Size = 23.0
+              TextSettings.Font.Size = 14.0
               TextSettings.FontColor = xFFF0F5F8
-              Text = 'Card'
+              Text = #1055#1086#1076#1087#1080#1089#1100
             end
-            object lblCaption: TLabel
-              Position.X = 16.0
-              Position.Y = 351.0
-              Size.Width = 770.0
-              Size.Height = 30.0
+            object edtCaption: TEdit
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 135.0
+              Size.Width = 190.0
+              Size.Height = 34.0
               Size.PlatformDefault = False
-              HitTest = False
-              StyledSettings = [Family, Style, Other]
-              TextSettings.Font.Size = 15.0
-              TextSettings.FontColor = xFFABBDCA
-              Text = 'Caption'
+              TextPrompt = #1055#1086#1076#1087#1080#1089#1100#32#1082#32#1080#1083#1083#1102#1089#1090#1088#1072#1094#1080#1080
             end
-            object PanLegend: TLabel
-              Position.X = 16.0
-              Position.Y = 410.0
-              Size.Width = 660.0
-              Size.Height = 23.0
+            object chkReady: TCheckBox
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 187.0
+              Size.Width = 190.0
+              Size.Height = 32.0
               Size.PlatformDefault = False
-              HitTest = False
-              StyledSettings = [Family, Style, Other]
-              TextSettings.Font.Size = 13.0
-              TextSettings.FontColor = xFF92B4BC
-              Text = 'PAN BOARD / use both scroll axes to inspect the print sheet'
+              Text = #1043#1086#1090#1086#1074#1072#32#1082#32#1087#1077#1095#1072#1090#1080
             end
-            object ProofRule: TRectangle
-              Position.X = 16.0
-              Position.Y = 455.0
-              Size.Width = 778.0
-              Size.Height = 2.0
-              Size.PlatformDefault = False
-              Fill.Color = xFF6CA99E
-              Stroke.Kind = None
-            end
-            object ProofFooter: TLabel
-              Position.X = 582.0
-              Position.Y = 523.0
-              Size.Width = 230.0
-              Size.Height = 25.0
+            object ProgressLabel: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 243.0
+              Size.Width = 190.0
+              Size.Height = 17.0
               Size.PlatformDefault = False
               HitTest = False
               StyledSettings = [Family, Style, Other]
               TextSettings.Font.Size = 12.0
-              TextSettings.FontColor = xFFA9C6CB
-              Text = 'FIELD ATLAS / CONTACT SHEET'
+              TextSettings.FontColor = xFF9FD7C8
+              Text = #1043#1054#1058#1054#1042#1053#1054#1057#1058#1068#32#1050#1054#1051#1051#1045#1050#1062#1048#1048
+            end
+            object progressReady: TProgressBar
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 268.0
+              Size.Width = 190.0
+              Size.Height = 10.0
+              Size.PlatformDefault = False
+              Min = 0.0
+              Max = 1.0
+              Value = 0.0
+            end
+            object lblProgress: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 288.0
+              Size.Width = 190.0
+              Size.Height = 22.0
+              Size.PlatformDefault = False
+              HitTest = False
+              StyledSettings = [Family, Style, Other]
+              TextSettings.Font.Size = 14.0
+              TextSettings.FontColor = xFFF0F5F8
+              Text = '0 / 0'
+            end
+            object MiniLabel: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 332.0
+              Size.Width = 190.0
+              Size.Height = 18.0
+              Size.PlatformDefault = False
+              HitTest = False
+              StyledSettings = [Family, Style, Other]
+              TextSettings.Font.Size = 12.0
+              TextSettings.FontColor = xFF9FD7C8
+              Text = #1048#1051#1051#1070#1057#1058#1056#1040#1062#1048#1071
+            end
+            object imgMini: TImage
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 359.0
+              Size.Width = 190.0
+              Size.Height = 110.0
+              Size.PlatformDefault = False
+              WrapMode = Fit
+            end
+            object InspectEnd: TLabel
+              Anchors = [akLeft, akTop, akRight]
+              Position.X = 12.0
+              Position.Y = 488.0
+              Size.Width = 190.0
+              Size.Height = 18.0
+              Size.PlatformDefault = False
+              HitTest = False
+              StyledSettings = [Family, Style, Other]
+              TextSettings.Font.Size = 12.0
+              TextSettings.FontColor = xFFABC0D2
+              Text = #1050#1086#1085#1077#1094#32#1088#1077#1076#1072#1082#1090#1086#1088#1072
             end
           end
         end
@@ -687,13 +366,13 @@ object AtlasForm: TAtlasForm
     object FeaturesPage: TLayout
       Align = Contents
       Size.Width = 940.0
-      Size.Height = 606.0
+      Size.Height = 472.0
       Size.PlatformDefault = False
       Visible = False
       object FeatureTabs: TTabControl
         Align = Client
         Size.Width = 940.0
-        Size.Height = 606.0
+        Size.Height = 472.0
         Size.PlatformDefault = False
         TabHeight = 42.0
         TabIndex = 0
@@ -714,7 +393,7 @@ object AtlasForm: TAtlasForm
     object LayoutPage: TRectangle
       Align = Contents
       Size.Width = 940.0
-      Size.Height = 606.0
+      Size.Height = 472.0
       Size.PlatformDefault = False
       Fill.Color = xFF162335
       Stroke.Kind = None
@@ -985,15 +664,6 @@ object AtlasForm: TAtlasForm
           TextSettings.Font.Size = 13.0
           TextSettings.FontColor = xFFACC2D2
           Text = 'Anchors: Right + Bottom'
-        end
-        object btnLayoutAccent: TButton
-          Position.X = 494.0
-          Position.Y = 400.0
-          Size.Width = 160.0
-          Size.Height = 27.0
-          Size.PlatformDefault = False
-          Anchors = [akRight, akBottom]
-          Text = #1062#1074#1077#1090' '#1087#1086#1083#1086#1089#1099
         end
       end
     end

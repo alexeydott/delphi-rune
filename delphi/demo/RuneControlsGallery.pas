@@ -35,6 +35,8 @@ type
     procedure ChangeReady(const Payload: string);
     procedure SelectSample(const Payload: string);
   public
+    /// <summary>Execute a registered gallery action without synthesizing input events.</summary>
+    procedure ExecuteCommand(const Id: string);
     /// <summary>Connect the gallery's Rune events and load its bundled preview.</summary>
     constructor Create(Host: PRuneHost; Dispatch: TRuneDispatcher; const Assets: string);
   end;
@@ -85,6 +87,15 @@ begin
     end);
   BindDrag(Dispatch);
   ShowSample('GalleryAlpine');
+end;
+
+procedure TControlsGallery.ExecuteCommand(const Id:string);
+begin
+  if Id='galleryCaption' then UpdateCaption
+  else if Id='moveA' then PlaceIn(dzA,True)
+  else if Id='moveB' then PlaceIn(dzB,True)
+  else if Id='resetDrag' then ResetDrag
+  else raise ERuneProtocolError.Create('Unknown Atlas gallery command: '+Id);
 end;
 
 procedure TControlsGallery.BindDrag(Dispatch: TRuneDispatcher);

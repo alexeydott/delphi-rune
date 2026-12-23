@@ -22,8 +22,9 @@ type
     FHost:PRuneHost;
     procedure ReportEvent(const AKind,Payload:string);
     procedure SwitchTab(const Payload:string);
-    procedure ResetView;
   public
+    /// <summary>Reset this worksheet using the same owner path as its in-page control.</summary>
+    procedure ResetView;
     /// <summary>Load the unmodified stock FMX resource, mark the Rune roles and seed the catalog.</summary>
     constructor Create(AOwner:TComponent);override;
     /// <summary>Bind the visible window's events after loading its tree. Dispatcher and host outlive this frame.</summary>
