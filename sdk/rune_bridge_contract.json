@@ -1,0 +1,1483 @@
+{
+  "schema_version": 1,
+  "abi": {
+    "family": "rune-fmx/desktop-alpha",
+    "calling_convention": "C-cdecl",
+    "targets": [
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu"
+    ],
+    "byte_order": "little",
+    "pointer_bits": 64,
+    "size_bits": 64,
+    "float32": "IEEE-754 binary32",
+    "host_type": "opaque owned handle",
+    "identifier": "SHA-256 of UTF-8 compact recursively key-sorted manifest JSON; arrays preserve order, no BOM or trailing newline",
+    "bootstrap": {
+      "name": "rune_bridge_sdk_contract_v1",
+      "digest_bytes": 32,
+      "before": "host creation or application ABI use",
+      "null_output": -1,
+      "short_output": -8,
+      "short_writes": 0,
+      "success_writes": 32,
+      "application_group": "every app export mandatory; no partial groups or older-library fallback",
+      "shipping_group": "app and diagnostic exports",
+      "boundary": "Exact SDK identity; not executable provenance or availability of OS themes, codecs, fonts or rendering hardware."
+    }
+  },
+  "callbacks": {
+    "RuneEventCallback": {
+      "result": "void",
+      "args": [
+        [
+          "user_data",
+          "context"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "event_kind",
+          "utf8"
+        ],
+        [
+          "payload",
+          "utf8"
+        ]
+      ],
+      "nullable": true,
+      "lifetime": "Input strings borrowed for callback only. Copy before returning; do not throw across C or concurrently destroy the host."
+    },
+    "RuneCloseQuery": {
+      "result": "code",
+      "args": [
+        [
+          "context",
+          "context"
+        ]
+      ],
+      "nullable": true,
+      "lifetime": "Close confirmation on window owning thread; context valid until window entry returns; only 1 permits closing, all other results defer."
+    }
+  },
+  "structs": {
+    "RuneAnimationInfo": {
+      "repr": "C",
+      "size": 16,
+      "alignment": 4,
+      "fields": [
+        [
+          "phase",
+          "u32",
+          0
+        ],
+        [
+          "position",
+          "f32",
+          4
+        ],
+        [
+          "target",
+          "f32",
+          8
+        ],
+        [
+          "remaining_ms",
+          "u32",
+          12
+        ]
+      ]
+    }
+  },
+  "status": {
+    "OK": 0,
+    "NO_CALLBACK": 1,
+    "STALE": 2,
+    "BAD_ARGUMENT": -1,
+    "BAD_UTF8": -2,
+    "INVALID_SCHEMA": -3,
+    "IO_ERROR": -4,
+    "UNKNOWN_CONTROL": -5,
+    "OUT_OF_RANGE": -6,
+    "HOST_ERROR": -7,
+    "BUFFER_SHORT": -8
+  },
+  "exports": [
+    {
+      "name": "rune_bridge_animation_bench_stats_v1",
+      "group": "diagnostic",
+      "result": "code",
+      "args": [
+        [
+          "drawn",
+          "u64_out"
+        ],
+        [
+          "backend",
+          "bytes_out"
+        ],
+        [
+          "cap",
+          "u32"
+        ],
+        [
+          "needed",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_animation_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "op",
+          "u32"
+        ],
+        [
+          "value",
+          "f32"
+        ],
+        [
+          "duration_ms",
+          "u32"
+        ],
+        [
+          "output",
+          "animation_info"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_control_get_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_control_patch_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "patch_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_data_nav",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "action",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_edit_input",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "text_utf8",
+          "utf8"
+        ],
+        [
+          "caret",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_emit_test_event",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "event_kind",
+          "utf8"
+        ],
+        [
+          "payload_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_get_edit",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_get_theme_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "requested",
+          "u32_out"
+        ],
+        [
+          "effective",
+          "u32_out"
+        ],
+        [
+          "source",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_load_tree",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_canvas",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "scene_json",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_edit",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "patch_json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_fill",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "patch_json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_input",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "patch",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_layout_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_list_items",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "list_name",
+          "utf8"
+        ],
+        [
+          "items_json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_patch_visibility",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "patch_json_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_press",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_push_text",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "text_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_register_font_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "data",
+          "bytes"
+        ],
+        [
+          "len",
+          "size"
+        ],
+        [
+          "family",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_render_headless_png",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ],
+        [
+          "out_path_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_get_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_load_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "xml_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_patch_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "patch_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_run_stress",
+      "group": "diagnostic",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "title_utf8",
+          "utf8"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_run_stress_with_trace",
+      "group": "diagnostic",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "title_utf8",
+          "utf8"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32"
+        ],
+        [
+          "trace_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_run_window",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "title_utf8",
+          "utf8"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_run_window_checked",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "title",
+          "utf8"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ],
+        [
+          "query",
+          "close_query"
+        ],
+        [
+          "ctx",
+          "context"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_sdk_contract_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "digest32",
+          "bytes_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_select_item",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "list_name",
+          "utf8"
+        ],
+        [
+          "index",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_set_enabled",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "control_name",
+          "utf8"
+        ],
+        [
+          "enabled",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_set_image_png",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "data",
+          "bytes"
+        ],
+        [
+          "length",
+          "size"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_set_overlay_open",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "open",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_set_theme_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "requested",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_set_value",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "value",
+          "f32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_stress_protocol_version",
+      "group": "diagnostic",
+      "result": "u32",
+      "args": []
+    },
+    {
+      "name": "rune_bridge_validate_png",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "data",
+          "bytes"
+        ],
+        [
+          "length",
+          "size"
+        ]
+      ]
+    },
+    {
+      "name": "rune_host_create",
+      "group": "app",
+      "result": "host",
+      "args": [
+        [
+          "callback",
+          "event_callback"
+        ],
+        [
+          "user_data",
+          "context"
+        ]
+      ]
+    },
+    {
+      "name": "rune_host_destroy",
+      "group": "app",
+      "result": "void",
+      "args": [
+        [
+          "host",
+          "host"
+        ]
+      ]
+    }
+  ],
+  "wire": {
+    "host": {
+      "encoding": "All C strings are NUL-terminated UTF-8. Interior NUL is not data; typed clients reject unpaired UTF-16 surrogates as BAD_UTF8, not as lossy replacement. Binary blobs use explicit lengths.",
+      "ownership": "create gives one opaque host or NULL; destroy only after callers/window are done. No exception crosses ABI. FIFO mutations precede user callbacks. Host callbacks may issue checked updates, never concurrent self-destruction.",
+      "get": "get_edit, ribbon_get_v1, control_get_v1: NULL/0 measures bytes including trailing NUL; too small returns BUFFER_SHORT without partial writes; required is per call. Size/read are distinct snapshots and may change between calls.",
+      "input_bytes": 16777216,
+      "ownership_of_actions": "Controlled owner rebinds/patches are quiet. Genuine user input is filtered for current generation/revision and effective visibility, enabled state, modal scope and surface ownership."
+    },
+    "tree": {
+      "protocol": 1,
+      "root": "UiNode",
+      "geometries": "logical device-independent coordinates; explicit fmx_layout activates FMX alignment/anchor semantics",
+      "keys": "Named controls route to exact names. Tree replacement validates the whole candidate before installation; malformed inputs do not partially replace it.",
+      "layout": [
+        "name",
+        "kind",
+        "x",
+        "y",
+        "w",
+        "h",
+        "align",
+        "anchors",
+        "padding",
+        "margins",
+        "fmx_layout",
+        "layout_children",
+        "layout_adjust",
+        "visible",
+        "enabled",
+        "opacity",
+        "children"
+      ],
+      "widgets": [
+        "widget",
+        "ribbon"
+      ],
+      "raster": "PNG raw bytes with explicit length, intrinsic dimensions preserved; a successful validation never registers a file or URI",
+      "headless": "positive width,height each <=8192, product<=16777216; destination is an explicit UTF-8 output path",
+      "extensions": [
+        "widget",
+        "input",
+        "data_nav",
+        "event_graphics",
+        "overlay"
+      ],
+      "list_item_fields": [
+        "key",
+        "text",
+        "detail",
+        "selected",
+        "enabled"
+      ]
+    },
+    "editing": {
+      "read": [
+        "text",
+        "caret",
+        "rev",
+        "error"
+      ],
+      "user_change": [
+        "rev",
+        "text",
+        "caret"
+      ],
+      "owner_patch": [
+        "rev",
+        "text",
+        "caret",
+        "force",
+        "reset_undo",
+        "error"
+      ],
+      "caret_unit": "Unicode scalars for ordinary edit_input/get_edit, unlike UTF-16 offsets of code_editor",
+      "stale": "Without force only a revision lower than current is stale; equal and newer owner revisions are accepted. With force use max(current+1, supplied); UINT64_MAX is reserved.",
+      "native_command_routes": [
+        "press",
+        "select",
+        "change"
+      ]
+    },
+    "animation": {
+      "op": {
+        "query": 0,
+        "play_to": 1,
+        "pause": 2,
+        "resume": 3,
+        "seek": 4,
+        "stop": 5
+      },
+      "phase": {
+        "dormant": 0,
+        "playing": 1,
+        "paused": 2,
+        "at_target": 3,
+        "stopped": 4
+      },
+      "value": "PLAY and SEEK accept finite normalized [0,1] positions. Only PLAY accepts nonzero duration_ms; PAUSE, RESUME and STOP require zero value and duration. STOP returns the transport to normalized position 0."
+    },
+    "theme": {
+      "requested": {
+        "system": 0,
+        "light": 1,
+        "dark": 2
+      },
+      "effective": {
+        "light": 1,
+        "dark": 2
+      },
+      "source": {
+        "explicit": 0,
+        "native_os": 1,
+        "unavailable_fallback": 2
+      },
+      "get": "three distinct aligned outputs in a single snapshot; no system appearance mutation"
+    },
+    "ribbon": {
+      "input": "RibbonX UTF-8; tree mount identified by name; strings and icons are owner data",
+      "version": 1,
+      "identity": [
+        "generation",
+        "revision"
+      ],
+      "patch": "JSON object controls and optional root navigation; checked expected revision/generation when supplied; transactional and silent; stable item IDs govern replaced/reordered lists",
+      "controls": [
+        "tab",
+        "group",
+        "button",
+        "toggleButton",
+        "dropDown",
+        "menu",
+        "splitButton",
+        "separator",
+        "menuSeparator",
+        "label",
+        "slider",
+        "progress",
+        "hyperlink",
+        "editBox",
+        "comboBox",
+        "spinBox",
+        "fontComboBox",
+        "colorPalette",
+        "gallery",
+        "undoList",
+        "backstage",
+        "page",
+        "contextGroup"
+      ],
+      "root_chrome": [
+        "qat",
+        "backstage",
+        "utilities",
+        "commands",
+        "contextGroup"
+      ],
+      "events": [
+        "ribbon_action",
+        "ribbon_select_tab",
+        "ribbon_change",
+        "ribbon_preview",
+        "ribbon_navigation"
+      ],
+      "editor": "Draft+IME local. Valid close/Enter commits once; cancel/stale/unchanged does not commit. Editable text may clear selected item identity. Spin uses strict signed i32 decimal.",
+      "collections": "Stable IDs; previews/cancels not commits. Gallery entries are real assets. Undo selects ordered prefix, owner applies document changes. Automatic/no-color/explicit white are distinct.",
+      "utilities": "Fixed placement IDs reference original commands; event source=utilities, source_id=placement, id=original command. No duplicate theme model.",
+      "collection_fields": [
+        "groups",
+        "entries",
+        "selected_id",
+        "color",
+        "automatic",
+        "default_command",
+        "no_color",
+        "none_label",
+        "none_tooltip",
+        "columns",
+        "item_width",
+        "item_height",
+        "inline",
+        "resource_ref",
+        "menu_resize",
+        "simple_look",
+        "automatic_label",
+        "automatic_color",
+        "automatic_tooltip",
+        "automatic_top",
+        "automatic_border",
+        "other_label",
+        "other_tooltip"
+      ],
+      "bounds": {
+        "xml_or_patch_utf8": 1048576,
+        "controls": 4096,
+        "items": 4096,
+        "depth": 32,
+        "label_utf8": 2048,
+        "id_utf8": 256
+      },
+      "xml_label_alias": "labelControl imports as label"
+    },
+    "control": {
+      "protocol": 1,
+      "mount": {
+        "kind": "widget",
+        "descriptor": "widget",
+        "discriminator": "type"
+      },
+      "snapshot": [
+        "version",
+        "id",
+        "generation",
+        "revision",
+        "widget"
+      ],
+      "patch": [
+        "generation",
+        "revision",
+        "set"
+      ],
+      "cas": "Both identity numbers required; wrong kind/field, stale revisions, duplicate JSON patch keys and invalid values are rejected atomically. Owner patch does not echo as user input; same state does not advance revision.",
+      "event_common": [
+        "version",
+        "id",
+        "type",
+        "generation",
+        "revision",
+        "phase",
+        "action"
+      ],
+      "events": [
+        "control_action",
+        "control_change",
+        "control_status"
+      ],
+      "phase": [
+        "commit",
+        "status"
+      ],
+      "bounds": {
+        "rich_canonical_snapshot_including_NUL": 16777216,
+        "stable_key_utf8": 512,
+        "label_utf8": 4096,
+        "entries_per_top_level_list": 4096,
+        "rich_text_utf8": 1048576,
+        "media_decoded_bytes": 6291456,
+        "chart_sample_values": 262144,
+        "node_graph_total_ports": 16384
+      },
+      "children": "Real authored children for card/accordion and overlay panels. Hidden or disabled ancestry and modal withdrawal retire stale gestures; shell keeps identity and geometry in ordinary tree.",
+      "kinds": {
+        "link": "label:text,href:text",
+        "badge": "label:text,tone:neutral|accent|subtle|warning|danger|success",
+        "divider": "orientation:horizontal|vertical",
+        "card": "title:text,description:text,accent:color?",
+        "accordion": "label:text,multiple:bool,sections:section[]",
+        "segmented": "label:text,options:choice[],selected:key?",
+        "spinner": "label:text,running:bool",
+        "loader": "label:text,running:bool",
+        "skeleton": "lines:u32,circle:bool,running:bool",
+        "progress_circle": "label:text,value:finite-f32[0,1]",
+        "date_range": "label:text,start:date?,end:date?,min:date?,max:date?",
+        "time": "label:text,value:time?,min:time?,max:time?",
+        "date_time": "label:text,value:date_time?,min:date_time?,max:date_time?",
+        "hover_card": "label:text,title:text,body:text,open:bool",
+        "drawer": "label:text,title:text,body:text,open:bool,edge:left|right",
+        "sheet": "label:text,title:text,body:text,open:bool",
+        "chart": "label:text,selected_key:key?,chart_kind:line|bar,horizontal:bool,categories:category[],series:series[]",
+        "code_editor": "label:text,selection:{anchor:u32,focus:u32},text:text,language:text,read_only:bool,wrap:bool",
+        "markdown": "label:text,source:text",
+        "media": "label:text,source:local_mp4?,transport:stopped|playing|paused,position_ms:u64,status:unloaded|loading|ready|playing|paused|ended|error,duration_ms:u64?,error:text?",
+        "node_graph": "label:text,nodes:node[],edges:edge[],selected_nodes:key[],selected_edges:key[],read_only:bool,allow_cycles:bool,allow_parallel_edges:bool,allow_self_loops:bool"
+      },
+      "temporal": "Gregorian YYYY-MM-DD (years 0001..9999), HH:mm:ss and YYYY-MM-DDTHH:mm:ss local civil values only; no timezone conversion. Bounds inclusive. Committed range is empty or two ordered endpoints. Native first click is a local draft, two user clicks normalize order; owner reversed ranges rejected.",
+      "links": "Activation sends href to owner; no automatic OS/network/clipboard operation. Markdown targets limited to inert validated app:/HTTPS/mailto, with no external image resolver or link context menu.",
+      "chart": "Finite f32 samples keyed by stable category. Rectangular series; bar accepts one series; selecting on click/keyboard is a commit, pointer hover/readout is not.",
+      "code_editor": "Offsets are UTF-16 code units on scalar boundaries, possibly reversed. Native editable Unicode/IME draft commits on Ctrl+Enter or valid blur, Escape cancels. Read-only selection/copy stays local.",
+      "media": "An explicit local, canonical Base64 video/mp4 in memory, nonfragmented self-contained AVC, 6 MiB decoded. Source replacement initially stopped, no autoplay/network/device/audio. Transport is requested, decoder status/error/duration are observations only; position_ms is a checkpoint, not a realtime counter. Native video needs Auto/GPU and OS decoder; absence is reported at runtime.",
+      "node_graph": "Stable node/port/edge keys, distinct endpoint direction and optional value types; rules allow/reject cycles, self-loops and parallel connections separately. Atomic selection/move/topology changes only on commit; viewport action is transient. Max 16384 total ports.",
+      "records": {
+        "choice": [
+          "key",
+          "label",
+          "enabled",
+          "visible"
+        ],
+        "section": [
+          "key",
+          "label",
+          "child",
+          "expanded",
+          "enabled",
+          "visible"
+        ],
+        "chart_category": [
+          "key",
+          "label"
+        ],
+        "chart_series": [
+          "key",
+          "label",
+          "values",
+          "color"
+        ],
+        "node": [
+          "key",
+          "label",
+          "x",
+          "y",
+          "inputs",
+          "outputs"
+        ],
+        "port": [
+          "key",
+          "label",
+          "data_type"
+        ],
+        "edge": [
+          "key",
+          "from_node",
+          "from_port",
+          "to_node",
+          "to_port"
+        ],
+        "media_source": [
+          "mime",
+          "data_base64"
+        ],
+        "selection_utf16": [
+          "anchor",
+          "focus"
+        ]
+      },
+      "action_payloads": {
+        "link.activate": [
+          "href"
+        ],
+        "accordion.toggle": [
+          "key",
+          "expanded"
+        ],
+        "segmented.select": [
+          "key"
+        ],
+        "date_range.commit": [
+          "start",
+          "end"
+        ],
+        "time.commit": [
+          "value"
+        ],
+        "date_time.commit": [
+          "value"
+        ],
+        "panel.open_or_close": [
+          "open",
+          "reason"
+        ],
+        "chart.select": [
+          "key"
+        ],
+        "code_editor.commit": [
+          "text",
+          "selection"
+        ],
+        "markdown.link": [
+          "href"
+        ],
+        "media.play_pause_stop_seek": [
+          "transport",
+          "position_ms"
+        ],
+        "media.status": [
+          "status",
+          "duration_ms",
+          "position_ms",
+          "error"
+        ],
+        "node_graph.select": [
+          "selected_nodes",
+          "selected_edges"
+        ],
+        "node_graph.move": [
+          "moves"
+        ],
+        "node_graph.connect": [
+          "edge"
+        ],
+        "node_graph.delete": [
+          "node_keys",
+          "edge_keys"
+        ],
+        "node_graph.viewport": [
+          "pan_x",
+          "pan_y",
+          "zoom"
+        ]
+      }
+    },
+    "data_navigation": {
+      "kinds": [
+        "tree",
+        "table",
+        "tabs",
+        "split",
+        "disclosure"
+      ],
+      "tag": "op",
+      "actions": {
+        "select": [
+          "key"
+        ],
+        "expand": [
+          "key",
+          "open"
+        ],
+        "sort": [
+          "key",
+          "descending"
+        ],
+        "columns": [
+          "widths"
+        ],
+        "edit_cells": [
+          "edits"
+        ],
+        "split": [
+          "ratio"
+        ],
+        "disclosure": [
+          "open"
+        ]
+      }
+    },
+    "canvas": {
+      "scene": [
+        "size",
+        "paths"
+      ],
+      "path": [
+        "points",
+        "fill",
+        "stroke",
+        "width"
+      ],
+      "coordinates": "finite local f32 in logical units",
+      "event_graphics": [
+        "file_drop",
+        "shortcuts",
+        "motion",
+        "opacity_motion",
+        "canvas",
+        "svg"
+      ]
+    },
+    "input": {
+      "tag": "type",
+      "kinds": [
+        "slider",
+        "range",
+        "switch",
+        "radio",
+        "combo",
+        "number",
+        "date",
+        "color"
+      ],
+      "rules": "Replace the typed input atomically. User commits carry the routed control name and data; owner replacement does not synthesize interaction.",
+      "fields": {
+        "slider": [
+          "min",
+          "max",
+          "step",
+          "value"
+        ],
+        "range": [
+          "min",
+          "max",
+          "step",
+          "low",
+          "high"
+        ],
+        "switch": [
+          "checked"
+        ],
+        "radio": [
+          "options",
+          "selected"
+        ],
+        "combo": [
+          "options",
+          "selected"
+        ],
+        "number": [
+          "integer",
+          "min",
+          "max",
+          "step",
+          "value"
+        ],
+        "date": [
+          "value"
+        ],
+        "color": [
+          "value"
+        ]
+      },
+      "choice_fields": [
+        "key",
+        "label",
+        "enabled"
+      ]
+    },
+    "overlay": {
+      "kind": [
+        "context_menu",
+        "tooltip",
+        "popover",
+        "toast",
+        "modal"
+      ],
+      "fields": [
+        "kind",
+        "title",
+        "body",
+        "actions",
+        "dismiss_label",
+        "duration_ms"
+      ],
+      "action": [
+        "id",
+        "label"
+      ],
+      "duration_ms": "0 persistent or 1000..60000; default 5000."
+    },
+    "owner_mutations": {
+      "patch_visibility": {
+        "top": "array",
+        "entry": [
+          "name",
+          "visible"
+        ],
+        "max_entries": 256
+      },
+      "patch_fill": {
+        "top": "array",
+        "entry": [
+          "name",
+          "fill"
+        ],
+        "max_entries": 256,
+        "target": "rect"
+      },
+      "patch_layout_v1": {
+        "top": "array",
+        "entry": [
+          "name",
+          "x",
+          "y",
+          "w",
+          "h",
+          "font_size",
+          "text"
+        ],
+        "max_entries": 32768,
+        "semantics": "Named targets unique. At least one mutable field. Omitted fields unchanged; null is not no-op."
+      },
+      "set_enabled": "Only 0 and 1 are valid.",
+      "set_overlay_open": "Only 0 and 1 are valid; trigger resolves through current scope. Declarative programmatic open/close does not synthesize user activation.",
+      "register_font_v1": {
+        "single_face_bytes": 16777216,
+        "total_bytes": 67108864,
+        "max_faces": 32,
+        "scope": "Process-private single-face SFNT; exact family; no OS installation. Register before first renderer; byte-identical registration is idempotent."
+      },
+      "run_window": "Blocking owning-thread entry; one active native window per host. Do not reenter a window call or destroy the host from its callback."
+    }
+  }
+}

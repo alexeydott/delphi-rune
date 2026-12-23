@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Contract-driven source/packaged SDK drift tests; no Cargo, compiler or DLL needed."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("sdk_contract_gen", ROOT / "tools/generate_sdk_contract.py")
+gen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gen)
+
+
+class ContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.current = gen.parse_manifest(gen.MANIFEST.read_bytes())
+
+    def test_digest_ignores_json_layout_not_array_order_or_semantics(self):
+        left = gen.parse_manifest('{"я": [1, 2], "a": {"b": 0,"a": true}}\r\n'.encode("utf-8"))
+        right = gen.parse_manifest(' { "a":{"a":true,"b":0}, "\\u044f":[1,2]}'.encode("ascii"))
+        canonical = '{"a":{"a":true,"b":0},"я":[1,2]}'.encode("utf-8")
+        self.assertEqual(gen.digest(left), hashlib.sha256(canonical).digest())
+        self.assertEqual(gen.digest(left), gen.digest(right))
+        right["я"].reverse()
+        self.assertNotEqual(gen.digest(left), gen.digest(right))
+
+        edit = copy.deepcopy(self.current)
+        edit["wire"]["editing"]["caret_unit"] = "UTF-8 byte offset"
+        self.assertEqual(self.current["exports"], edit["exports"])
+        self.assertNotEqual(gen.digest(self.current), gen.digest(edit))
+        self.assertEqual(gen.files(self.current)["include/rune_bridge_exports.inc"],
+                         gen.files(edit)["include/rune_bridge_exports.inc"])
+
+    def test_invalid_fingerprint_inputs_are_not_normalized_away(self):
+        for raw in [b'{"x":[{"a":1,"a":2}]}',b'{"x":1.0}',b'{"x":1e4}',
+                    b'{"x":NaN}',b'{"x":Infinity}',b"\xef\xbb\xbf{}",b'{"x":"\xff"}']:
+            with self.subTest(raw=raw), self.assertRaises((ValueError, UnicodeDecodeError)):
+                gen.parse_manifest(raw)
+
+    def test_current_abi_and_real_serde_shapes(self):
+        gen.validate(self.current)
+        gen.source_check(self.current, ROOT)
+        gen.source_wire_check(self.current, ROOT)
+        rows = self.current["exports"]
+        self.assertEqual(35, sum(r["group"] == "app" for r in rows))
+        self.assertEqual({"rune_bridge_stress_protocol_version", "rune_bridge_run_stress",
+                          "rune_bridge_run_stress_with_trace", "rune_bridge_animation_bench_stats_v1"},
+                         {r["name"] for r in rows if r["group"] == "diagnostic"})
+        self.assertEqual(21, len(self.current["wire"]["control"]["kinds"]))
+
+    def test_missing_native_symbol_and_changed_signature_fail(self):
+        missing = copy.deepcopy(self.current)
+        missing["exports"] = [r for r in missing["exports"] if r["name"] != "rune_bridge_patch_layout_v1"]
+        with self.assertRaisesRegex(ValueError, "rune_bridge_patch_layout_v1"):
+            gen.source_check(missing, ROOT)
+
+        changed = copy.deepcopy(self.current)
+        row = next(r for r in changed["exports"] if r["name"] == "rune_bridge_get_theme_v1")
+        row["args"][-1][1] = "u64_out"
+        with self.assertRaisesRegex(ValueError, "rune_bridge_get_theme_v1"):
+            gen.source_check(changed, ROOT)
+
+    def test_wire_shape_drift_fails_despite_identical_c_abi(self):
+        bad = copy.deepcopy(self.current)
+        chart = bad["wire"]["control"]["kinds"]
+        chart["chart"] = chart["chart"].replace("horizontal:bool", "vertical:bool")
+        gen.source_check(bad, ROOT)
+        with self.assertRaisesRegex(ValueError, "chart"):
+            gen.source_wire_check(bad, ROOT)
+        bad = copy.deepcopy(self.current)
+        bad["wire"]["control"]["records"]["edge"].remove("from_port")
+        with self.assertRaisesRegex(ValueError, "GraphEdge"):
+            gen.source_wire_check(bad, ROOT)
+
+    def test_export_and_argument_identity_are_unambiguous(self):
+        for change in ("duplicate", "parameter", "group", "bootstrap"):
+            bad = copy.deepcopy(self.current)
+            row = bad["exports"][0]
+            if change == "duplicate":
+                bad["exports"].append(dict(row))
+            elif change == "parameter":
+                row["args"].append(row["args"][0])
+            elif change == "group":
+                row["group"] = "optional_compatibility"
+            else:
+                bad["exports"] = [r for r in bad["exports"] if r["name"] != "rune_bridge_sdk_contract_v1"]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gen.validate(bad)
+
+    def test_public_check_needs_no_source_and_never_repairs_files(self):
+        tmp = ROOT / "target/sdk-contract-tests"
+        tmp.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=tmp) as folder:
+            root = Path(folder)
+            gen.materialize(root, self.current, check=False)
+            (root / "src/sdk_contract_generated.rs").unlink()
+            self.assertEqual([], gen.materialize(root, self.current, check=True, public_only=True))
+            with self.assertRaisesRegex(ValueError, "sdk_contract_generated.rs"):
+                gen.materialize(root, self.current, check=True)
+            broken = root / "delphi/RuneSdkContract.inc"
+            broken.write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "RuneSdkContract.inc"):
+                gen.materialize(root, self.current, check=True, public_only=True)
+            self.assertEqual(b"stale", broken.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,6 +2,8 @@
 //! Inputs are NUL-terminated UTF-8. Callback strings are borrowed for the call.
 //! The caller owns the host lifetime and must serialize destruction against all calls.
 
+mod sdk_contract;
+pub use sdk_contract::rune_bridge_sdk_contract_v1;
 mod animation;
 pub use animation::AnimationInfo;
 mod data_nav;
