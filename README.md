@@ -18,15 +18,29 @@ Build native windows with Delphi or Free Pascal and the [Rune UI engine](https:/
 
 The native library is built with Rust 1.99.1. To run a first client, follow the [SDK quick start](docs/PRIVATE-SDK.md). To build from source, see [Windows](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux](docs/DEVELOPMENT.md#linux--free-pascal).
 
-## Running applications
+## Windows and Linux screenshots
 
-**Windows: Field Atlas.** The Ribbon and projected FireMonkey form share one Rune window.
+The same Pascal demos, with the same controls and application state on both platforms. Rune renders the windows; Pascal receives the callbacks and decides what to update.
 
-![The Illustration Ribbon shows six samples above the Alpine dusk preview and its editable title and caption](docs/images/windows-ribbon.png)
+**Ribbon Gallery — light theme:** after undoing two edits, choosing the Orbit cover and selecting an ink color. The document state and callback history are updated by Delphi/FPC.
 
-**Linux: Ribbon Gallery.** Free Pascal on X11, showing an imported MFC Ribbon from [Tulip](delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md).
+| Windows • Delphi | Linux • Free Pascal |
+| --- | --- |
+| ![Ribbon Gallery Studio on Windows, light theme](docs/images/windows-ribbon-studio-light.png) | ![Ribbon Gallery Studio on Linux, light theme](docs/images/linux-ribbon-studio-light.png) |
 
-![The Tulip ribbon shows Quick Access icons and contextual tabs above the Clipboard, Action and Object groups](docs/images/linux-ribbon.png)
+**Ribbon Gallery — dark theme:** the imported MFC RibbonGadgets sample displays sliders, hyperlinks, and a group with progress indicators.
+
+| Windows • Delphi | Linux • Free Pascal |
+| --- | --- |
+| ![Ribbon controls on Windows, dark theme](docs/images/windows-ribbon-other-dark.png) | ![Ribbon controls on Linux, dark theme](docs/images/linux-ribbon-other-dark.png) |
+
+**Theme Lab — dark theme:** editable draft, selected list row, checkbox and disabled button. The callback count and last event are updated by Pascal.
+
+| Windows • Delphi | Linux • Free Pascal |
+| --- | --- |
+| ![Theme Lab on Windows, dark theme](docs/images/windows-controls-dark.png) | ![Theme Lab on Linux, dark theme](docs/images/linux-controls-dark.png) |
+
+[Full screenshot gallery: both applications in Light and Dark](docs/SCREENSHOTS.md). See the [FMX Field Atlas example](docs/SCREENSHOTS.md#firemonkey-field-atlas-on-windows) for form projection.
 
 ## Benchmarks and stress tests
 
