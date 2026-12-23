@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Bind a finished native candidate to its verified upstream checkout and patch blobs."""
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+from native_inventory import sha
+from verify_private_candidate import repo_git
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def seal(candidate, upstream):
+    candidate = candidate.resolve(strict=True)
+    stage = candidate.parent
+    upstream = upstream.resolve(strict=True)
+    rec = json.loads(candidate.read_bytes())
+    native_pin = rec["source"]
+    repo = repo_git()
+    # Read the expected build manifest and patch bytes from that COMMIT rather
+    # than a later packaging checkout or a declared version in the artifact.
+    program = subprocess.check_output([*repo, "show", native_pin + ":ci/build_bridge_release.py"])
+    values = {}
+    for statement in ast.parse(program).body:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            name = statement.targets[0]
+            if isinstance(name, ast.Name) and name.id in {"PIN", "PATCHES", "MEDIA_SOURCE_SHA256"}:
+                values[name.id] = ast.literal_eval(statement.value)
+    require(set(values) == {"PIN", "PATCHES", "MEDIA_SOURCE_SHA256"}, "Missing upstream pin or patches")
+    observed = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+    require(observed == values["PIN"], "Wrong actual Rune HEAD")
+    for p, expected in values["PATCHES"].items():
+        obj = subprocess.check_output([*repo, "show", f"{native_pin}:benchmarks/rune-compare/{p}"])
+        require(hashlib.sha256(obj).hexdigest() == expected, "Pinned Rune patch mismatch: " + p)
+    engine = rec["engine"]
+    projection = json.loads((stage / "media-resolution.json").read_bytes())
+    require(all(engine[k] == projection[k] for k in ("manifest", "package_id", "source_path",
+                                                      "source_sha256", "patch_sha256")),
+            "Resolved media and candidate differ")
+    source = Path(engine["source_path"]).resolve(strict=True)
+    require(source == upstream / "crates/rune-media-av/src/video/linux/ffi/element.rs" and
+            sha(source) == values["MEDIA_SOURCE_SHA256"] == engine["source_sha256"], "Wrong actual media source")
+    compiler = json.loads((stage / "media-compiler.json").read_bytes())
+    require(compiler["source_sha256"] == engine["source_sha256"] and
+            any(a["name"].endswith(".rlib") for a in compiler["artifacts"]), "No compiler receipt for selected media")
+    own = json.loads((stage / "native-contract.json").read_bytes())
+    require(rec["native_contract_sha256"] == sha(stage / "native-contract.json") and
+            rec["sdk_contract_sha256"] == own["abi_sha256"] and
+            rec["leaves"]["rune_bridge"]["sha256"] == own["binary_sha256"], "Stale native ABI witness")
+    require(rec["normal_dependencies_sha256"] == sha(stage / "normal-dependencies-portable.json"),
+            "Stale resolved release-component inventory")
+    for leaf in rec["leaves"].values():
+        require(sha(leaf["path"]) == leaf["sha256"], "Native leaf differs from verified release")
+    require("0 failed" in rec["suite"] and "1 passed; 0 failed" in rec["oracle"], "Missing final tests")
+    rec["engine"] = {**engine, "engine_revision": observed, "patches": values["PATCHES"],
+                     "patch_order": list(values["PATCHES"])}
+    rec["compiled_media_sha256"] = sha(stage / "media-compiler.json")
+    rec["native_guard_receipt_sha256"] = sha(candidate)
+    # Keep the original result intact. Sealing the same bytes is idempotent.
+    final = stage / "candidate-complete.json"
+    payload = (json.dumps(rec, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if final.exists():
+        require(final.read_bytes() == payload, "Refusing to overwrite an existing different receipt")
+    else:
+        with final.open("xb") as f:
+            f.write(payload)
+    return final
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--upstream", required=True, type=Path)
+    args = parser.parse_args()
+    final = seal(args.candidate, args.upstream)
+    print(sha(final), final)

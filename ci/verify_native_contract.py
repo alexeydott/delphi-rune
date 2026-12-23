@@ -102,10 +102,15 @@ def check_marker(fn, digest):
         raise ContractError("Invalid null-buffer contract result")
     for cap in (0, 1, 31, 32, 39):
         fill = 0xa5
-        raw = (C.c_uint8 * 48)(*([fill] * 48))
+        initial = bytearray([fill] * 48)
+        # A future valid digest can contain any byte, including the guard or
+        # zero. Its required output must differ at every offset before calling.
+        if cap >= len(digest):
+            initial[4:4+len(digest)] = bytes(v ^ 0xff for v in digest)
+        raw = (C.c_uint8 * 48)(*initial)
         ptr = C.cast(C.byref(raw, 4), C.POINTER(C.c_uint8))
         code = fn(ptr, cap)
-        expected = bytearray([fill] * len(raw))
+        expected = bytearray(initial)
         if cap >= len(digest):
             expected[4:4+len(digest)] = digest
         if code != (0 if cap >= len(digest) else -8) or bytes(raw) != expected:

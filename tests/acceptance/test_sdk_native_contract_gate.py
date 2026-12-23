@@ -41,7 +41,7 @@ class NativeSdkGate(unittest.TestCase):
         with self.assertRaises(gate.ContractError):gate.elf_symbols("1: 4 8 OBJECT GLOBAL DEFAULT 1 data")
 
     def test_exact_capacity_and_no_host_marker(self):
-        digest=bytes(range(32))
+        digest=bytes([0xa5,0,*range(2,32)])
         proto=C.CFUNCTYPE(C.c_int32,C.POINTER(C.c_uint8),C.c_uint32)
         def make(case):
             @proto
@@ -50,13 +50,14 @@ class NativeSdkGate(unittest.TestCase):
                 if cap<32:
                     if case=="short":p[0]=201
                     return -8
-                for i,x in enumerate(digest):p[i]=x
+                for i,x in enumerate(digest):
+                    if case!="skip_guard_value" or i!=0:p[i]=x
                 if case=="wrong":p[9]=200
                 if case=="extra" and cap==39:p[32]=0
                 return 0
             return fn
         gate.check_marker(make("good"),digest)
-        for case in ("short","wrong","extra"):
+        for case in ("short","wrong","extra","skip_guard_value"):
             with self.assertRaises(gate.ContractError):gate.check_marker(make(case),digest)
 
     def test_private_paths_ascii_utf16_and_public_virtual_names(self):

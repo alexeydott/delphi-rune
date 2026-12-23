@@ -8,6 +8,8 @@ For a local bridge-only build, install the exact Rust toolchain from `Cargo.toml
 
 The shipping DLL/SO must define exactly the complete application and diagnostic export sets in `sdk/rune_bridge_contract.json`. The current digest is computed independently of the generated constants. Its fixed-capacity bootstrap is checked before any host creation. Both build paths remap local source and cache roots in the compilation itself and reject private paths in the finished bytes.
 
+For a paired private SDK build, run `python -B ci/verify_private_candidate.py --help` on each matching x64 host. After the complete Rust suite and FMX oracle, run `python -B ci/seal_native_receipt.py <stage>/candidate.json --upstream <verified-Rune-tree>`. Supply its separate `candidate-complete.json` to the SDK packager; sealing rechecks the actual native files, upstream commit, ordered patch blobs and the linked media compiler record without relinking or replacing any file.
+
 The Ribbon gallery additionally verifies every packaged RibbonX example through the actual DLL/SO XML import and PNG render, tests the local MFC-to-RibbonX converter, and compiles/runs the gallery selftest on Linux FPC.
 
 The Windows Field Atlas has a separate, authored Ribbon. Both hosted platforms validate its six stable gallery IDs, full PNGs and thumbnail pixels, then import its XML, bind and read back all six actual thumbnails by ID and render the illustration tab through the built library. This is not a Linux port of the Windows FMX application or a test of its live event routing. Run `python -B ci/atlas_assets.py --verify-stage build/win64/atlas-samples` to check a local Windows package.
