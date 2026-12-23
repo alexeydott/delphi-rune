@@ -1,0 +1,168 @@
+diff --git a/crates/rune-media-av/src/video/linux/ffi/element.rs b/crates/rune-media-av/src/video/linux/ffi/element.rs
+--- a/crates/rune-media-av/src/video/linux/ffi/element.rs
++++ b/crates/rune-media-av/src/video/linux/ffi/element.rs
+@@ -18,7 +18,7 @@
+ 
+ use super::{GstBusRef, GstCapsRef, GstSampleRef};
+ 
+-// Chunk bounds for `appsrc` reads.
++// Fallback for unspecified requests; per-call bound for reading a potentially fragmented source.
+ const APPSRC_DEFAULT_CHUNK: usize = 64 * 1024;
+ const APPSRC_MAX_CHUNK: usize = 256 * 1024;
+ 
+@@ -682,6 +682,50 @@
+     .ok();
+ }
+ 
++/// GStreamer random-access pulls require precisely the requested range (short only at EOF).
++/// The advertised size bounds even a huge demand; only an unspecified request uses a chunk.
++fn read_appsrc_range(
++    total: u64,
++    pos: u64,
++    length: c_uint,
++    mut read_at: impl FnMut(u64, &mut [u8]) -> std::io::Result<usize>,
++) -> std::io::Result<Vec<u8>> {
++    use std::io::{Error, ErrorKind};
++    let remaining = total.saturating_sub(pos);
++    let request = match length {
++        c_uint::MAX => APPSRC_DEFAULT_CHUNK as u64,
++        n => u64::from(n),
++    };
++    let count = usize::try_from(request.min(remaining))
++        .map_err(|_| Error::new(ErrorKind::InvalidInput, "media range does not fit memory"))?;
++    let mut buffer = Vec::new();
++    let mut done = 0;
++    while done < count {
++        // Never reserve or touch a giant caller-supplied length just because the
++        // source advertises it. Grow only after the previous bounded span was read.
++        if done == buffer.len() {
++            let span = (count - done).min(APPSRC_MAX_CHUNK);
++            buffer.try_reserve_exact(span).map_err(Error::other)?;
++            buffer.resize(done + span, 0);
++        }
++        // ByteStream::read_at may return a short, nonzero read without reaching EOF.
++        let chunk = buffer.len() - done;
++        match read_at(pos + done as u64, &mut buffer[done..]) {
++            Ok(0) => return Err(Error::new(ErrorKind::UnexpectedEof, "short media stream")),
++            Ok(n) if n <= chunk => done += n,
++            Ok(_) => {
++                return Err(Error::new(
++                    ErrorKind::InvalidData,
++                    "invalid media read length",
++                ));
++            }
++            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
++            Err(e) => return Err(e),
++        }
++    }
++    Ok(buffer)
++}
++
+ unsafe extern "C" fn on_appsrc_need_data(
+     appsrc: *mut c_void,
+     length: c_uint,
+@@ -705,22 +749,16 @@
+             let _flow = unsafe { (ctx.api.gst_app_src_end_of_stream)(appsrc) };
+             return;
+         }
+-        let want = if length == 0 {
+-            APPSRC_DEFAULT_CHUNK
+-        } else {
+-            (length as usize).clamp(4096, APPSRC_MAX_CHUNK)
+-        };
+-        let remaining = usize::try_from(total - pos).unwrap_or(APPSRC_MAX_CHUNK);
+-        let mut buf = vec![0u8; want.min(remaining)];
+-        let read = match stream.read_at(pos, &mut buf) {
+-            Ok(n) if n > 0 => n.min(buf.len()),
++        let buf = match read_appsrc_range(total, pos, length, |at, dst| stream.read_at(at, dst)) {
++            Ok(bytes) if !bytes.is_empty() || length == 0 => bytes,
+             _ => {
+                 // SAFETY: `appsrc` is a live `GstAppSrc*`.
+                 let _flow = unsafe { (ctx.api.gst_app_src_end_of_stream)(appsrc) };
+                 return;
+             }
+         };
+-        // SAFETY: `read <= buf.len()`; allocates a `GstBuffer` of `read` bytes, fills it from
++        let read = buf.len();
++        // SAFETY: the live appsrc and its allocator receive exactly the initialized bytes in
+         // `buf[..read]`, and transfers ownership to `gst_app_src_push_buffer` (which unrefs the
+         // buffer even on non-OK flow returns).
+         unsafe {
+@@ -760,3 +798,77 @@
+     }))
+     .unwrap_or(0)
+ }
++
++#[cfg(test)]
++mod appsrc_range_tests {
++    use super::{APPSRC_DEFAULT_CHUNK, APPSRC_MAX_CHUNK, read_appsrc_range};
++    use std::io::ErrorKind;
++    #[test]
++    fn exact_random_access_reads_and_eof() {
++        let data = (0..400_000).map(|i| (i % 251) as u8).collect::<Vec<_>>();
++        let mut feed = |pos: u64, dst: &mut [u8]| {
++            let at = pos as usize;
++            let n = 127.min(dst.len()).min(data.len() - at);
++            dst[..n].copy_from_slice(&data[at..at + n]);
++            Ok(n)
++        };
++        for (off, length, count) in [
++            (17, 0, 0),
++            (0, 16, 16),
++            (32, 1007, 1007),
++            (123, 300_000, 300_000),
++            (399_995, 32, 5),
++            (400_000, 32, 0),
++            (17, u32::MAX, APPSRC_DEFAULT_CHUNK),
++        ] {
++            let got = read_appsrc_range(data.len() as u64, off, length, &mut feed).unwrap();
++            assert_eq!(got, &data[off as usize..off as usize + count]);
++        }
++        let mut longest = 0;
++        let got = read_appsrc_range(350_000, 0, 349_999, |_, b| {
++            longest = longest.max(b.len());
++            Ok(b.len())
++        })
++        .unwrap();
++        assert_eq!((got.len(), longest), (349_999, APPSRC_MAX_CHUNK));
++    }
++    #[test]
++    fn truncated_and_misreported_sources_do_not_publish_short_buffers() {
++        assert_eq!(
++            read_appsrc_range(17, 0, 16, |_, _| Ok(0))
++                .unwrap_err()
++                .kind(),
++            ErrorKind::UnexpectedEof
++        );
++        assert_eq!(
++            read_appsrc_range(17, 0, 16, |_, b| Ok(b.len() + 1))
++                .unwrap_err()
++                .kind(),
++            ErrorKind::InvalidData
++        );
++        let mut interrupted = true;
++        let got = read_appsrc_range(u64::MAX, u64::MAX - 3, 10, |_, b| {
++            if std::mem::take(&mut interrupted) {
++                return Err(std::io::Error::from(ErrorKind::Interrupted));
++            }
++            b.fill(42);
++            Ok(b.len())
++        })
++        .unwrap();
++        assert_eq!(got, [42; 3]);
++        let mut first_request = 0;
++        assert!(
++            read_appsrc_range(u64::MAX, 0, u32::MAX - 1, |_, b| {
++                first_request = b.len();
++                Ok(0)
++            })
++            .is_err()
++        );
++        assert_eq!(first_request, APPSRC_MAX_CHUNK);
++        assert!(
++            read_appsrc_range(0, u64::MAX, u32::MAX, |_, _| unreachable!())
++                .unwrap()
++                .is_empty()
++        );
++    }
++}
