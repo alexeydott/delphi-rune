@@ -39,12 +39,24 @@ begin
   end;
 end;
 
+{$IFDEF FPC}
+function ExistingAbsolutePosixFile(const FilenameBytes: RawByteString): Boolean;
+var Info: Stat;
+begin
+  Result := False;
+  if Length(FilenameBytes) = 0 then Exit;
+  if FilenameBytes[1] <> '/' then Exit;
+  if fpStat(PAnsiChar(FilenameBytes), Info) <> 0 then Exit;
+  Result := fpS_ISREG(Info.st_mode);
+end;
+{$ENDIF}
+
 procedure Run;
 var Host: PRuneHost; State: TObservation; LibraryFile: string;
 {$IFDEF FPC}
   ArgumentBytes: RawByteString;
   EncodedPath: UTF8String;
-  Info: Stat;
+  ValidUtf8: Boolean;
 {$ENDIF}
 begin
   if ParamCount <> 1 then
@@ -54,9 +66,10 @@ begin
   ArgumentBytes := RawByteString(PAnsiChar(System.argv[1]));
   LibraryFile := UTF8Decode(ArgumentBytes);
   EncodedPath := UTF8Encode(LibraryFile);
-  if (Length(EncodedPath) <> Length(ArgumentBytes)) or
-    ((Length(ArgumentBytes) > 0) and not CompareMem(PAnsiChar(ArgumentBytes),
-      PAnsiChar(EncodedPath), Length(ArgumentBytes))) then
+  ValidUtf8 := Length(EncodedPath) = Length(ArgumentBytes);
+  if ValidUtf8 and (Length(ArgumentBytes) <> 0) then
+    ValidUtf8 := CompareMem(PAnsiChar(ArgumentBytes), PAnsiChar(EncodedPath), Length(ArgumentBytes));
+  if not ValidUtf8 then
     raise Exception.Create('An absolute UTF-8 library filename is required');
 {$ELSE}
   LibraryFile := ParamStr(1);
@@ -64,8 +77,7 @@ begin
   // Unlike the general SDK search policy, this example requires precisely
   // its first argument. Do not silently run an installation found on PATH.
 {$IFDEF FPC}
-  if (LibraryFile = '') or (LibraryFile[1] <> '/') or
-    (fpStat(PAnsiChar(ArgumentBytes), Info) <> 0) or not fpS_ISREG(Info.st_mode) then
+  if not ExistingAbsolutePosixFile(ArgumentBytes) then
 {$ELSE}
   if not (((Length(LibraryFile) >= 3) and (LibraryFile[2] = ':') and
       CharInSet(LibraryFile[3], ['/', '\'])) or (Copy(LibraryFile, 1, 2) = '\\')) or

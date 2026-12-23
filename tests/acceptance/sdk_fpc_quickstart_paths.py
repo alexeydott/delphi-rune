@@ -50,6 +50,7 @@ def run(sdk, lib, out):
             "absolute-ascii": (os.fsencode(ascii_file), None),
             "absolute-utf8": (multibyte, None),
             "invalid-utf8": (invalid, "An absolute UTF-8 library filename is required"),
+            "empty": (b"", "An existing absolute SDK library filename is required"),
             "directory": (os.fsencode(ascii_file.parent), "An existing absolute SDK library filename is required"),
             "missing": (os.fsencode(work / "missing.so"), "An existing absolute SDK library filename is required"),
             "relative": (b"ascii/librune_bridge.so", "An existing absolute SDK library filename is required"),
