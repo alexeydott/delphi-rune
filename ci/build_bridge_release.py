@@ -135,6 +135,20 @@ def prepare(work, source):
 
 
 def check_payload(lib, work, is_windows):
+    if not is_windows:
+        return _check_payload_in_process(lib, work, False)
+    # A ctypes-loaded DLL remains mapped in its interpreter. The release
+    # parent must outlive packaging AND be able to delete its source stage.
+    run(sys.executable, "-B", Path(__file__).resolve(), "--check-win64-payload", lib, work)
+    # The PE check writes this receipt before the render smoke. Only consume
+    # it once the entire child (including host destruction) succeeded.
+    sdk = json.loads((work / "sdk-contract-check.json").read_bytes())
+    if sdk["binary_sha256"] != digest(lib):
+        raise RuntimeError("Payload receipt does not identify the staged Win64 DLL")
+    return sdk
+
+
+def _check_payload_in_process(lib, work, is_windows):
     # Bind only the current complete application + diagnostic contract.
     if is_windows:
         # The existing project checker parses PE32+/AMD64 imports and exports;
@@ -384,7 +398,15 @@ def main():
     parser.add_argument("--rune-repo", default=UPSTREAM,
                         help="Optional local Git mirror (still checks out exact pinned commit)")
     parser.add_argument("--prepare-only", action="store_true", help="Validate patch and staged registry lock only")
+    parser.add_argument("--check-win64-payload", nargs=2, type=Path, metavar=("DLL", "WORK"),
+                        help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.check_win64_payload is not None:
+        if platform.system() != "Windows":
+            parser.error("--check-win64-payload requires Windows")
+        lib, work = args.check_win64_payload
+        _check_payload_in_process(lib.resolve(strict=True), work.resolve(strict=True), True)
+        return
     with (ROOT / "Cargo.toml").open("rb") as f:
         manifest = tomllib.load(f)
     version = manifest["package"]["version"]

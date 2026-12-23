@@ -53,6 +53,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust install failed' }
       - name: Test and build staged Rust bridge
         run: python ci/build_bridge_release.py
+      - name: Verify failed Win64 payloads propagate errors and release the staged DLL
+        if: runner.os == 'Windows'
+        run: python -B tests/acceptance/verify_release_stage_cleanup.py target/ci-release/out/rune_bridge.dll --failure-only
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
         shell: bash
