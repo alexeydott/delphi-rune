@@ -13,6 +13,42 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci"))
 import cargo_win64_artifacts as gate
+import build_bridge_release as release
+from unittest.mock import patch
+
+
+def exercise_media_resolution(base):
+    """Merely having a patched checkout somewhere must not qualify a Git provider."""
+    with tempfile.TemporaryDirectory(prefix="cargo-media-", dir=base) as tmp:
+        tree = Path(tmp)
+        media = tree / "crates/rune-media-av"
+        manifest, rs = media / "Cargo.toml", tree / release.MEDIA_SOURCE
+        rs.parent.mkdir(parents=True)
+        rs.write_bytes(b"known patched provider")
+        manifest.touch()
+        decoy = tree / "original/Cargo.toml"
+        decoy.parent.mkdir()
+        decoy.touch()
+        nodes = [{"id": "root", "deps": [{"pkg": "patched"}]},
+                 {"id": "patched", "deps": []}, {"id": "cached", "deps": []}]
+        meta = {"resolve": {"root": "root", "nodes": nodes},
+                "packages": [{"id": "root", "name": "rune_bridge"},
+                             {"id": "patched", "name": "rune-media-av", "source": None,
+                              "manifest_path": str(manifest)},
+                             {"id": "cached", "name": "rune-media-av", "source": "git+pinned",
+                              "manifest_path": str(decoy)}]}
+        check = unittest.TestCase().assertRaises
+        with patch.object(release, "MEDIA_SOURCE_SHA256", release.digest(rs)):
+            assert release.resolved_media(meta, tree)["package_id"] == "patched"
+            for wrong in ([], [{"pkg": "cached"}], [{"pkg": "cached"}, {"pkg": "patched"}]):
+                nodes[0]["deps"] = wrong
+                with check(RuntimeError):
+                    release.resolved_media(meta, tree)
+            nodes[0]["deps"] = [{"pkg": "patched"}]
+            rs.write_bytes(b"original provider")
+            with check(RuntimeError):
+                release.resolved_media(meta, tree)
+    print("PASS reachable exact patched media; reject disconnected, original, ambiguous, or stale provider")
 
 
 def exercise_bad_messages(base):
@@ -150,5 +186,6 @@ if __name__ == "__main__":
     p.add_argument("--toolchain", default="1.99.1-" + gate.TARGET)
     args = p.parse_args()
     exercise_bad_messages(args.tmp_dir)
+    exercise_media_resolution(args.tmp_dir)
     if args.cargo:
         exercise_cargo(args.tmp_dir, args.toolchain)

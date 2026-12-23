@@ -23,7 +23,10 @@ PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
 PATCHES = {
     "rune-live-render.patch": "e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555",
     "rune-win32-explicit-hide.patch": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
+    "rune-gst-appsrc-pull.patch": "5c98c88d30d61374f56e6eceac0b69cf4345106764d13a86163a81b4e3e53c17",
 }
+MEDIA_SOURCE = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
+MEDIA_SOURCE_SHA256 = "83d01cd09e0182d3a3ffb3d38747fd8023076e5146b072b04db54440904fccaf"
 FEATURES = "live-render-switch,bench-telemetry"
 UPSTREAM = "https://github.com/anomalyco/rune"
 
@@ -54,8 +57,31 @@ def registry_entries(path):
     return sorted(result)
 
 
-def prepare(work, source):
-    upstream = work / "upstream"
+def resolved_media(metadata, upstream):
+    """Prove the selected bridge actually uses the patched media dependency."""
+    graph = metadata["resolve"]
+    edges = {node["id"]: node["deps"] for node in graph["nodes"]}
+    packages = {p["id"]: p for p in metadata["packages"]}
+    seen, pending = set(), [graph["root"]]
+    while pending:
+        package = pending.pop()
+        if package not in seen:
+            seen.add(package)
+            pending.extend(dep["pkg"] for dep in edges[package])
+    matches = [packages[k] for k in seen if packages[k]["name"] == "rune-media-av"]
+    expected = (upstream / "crates/rune-media-av/Cargo.toml").resolve(strict=True)
+    source = (upstream / MEDIA_SOURCE).resolve(strict=True)
+    if (len(matches) != 1 or matches[0]["source"] is not None
+            or Path(matches[0]["manifest_path"]).resolve(strict=True) != expected
+            or digest(source) != MEDIA_SOURCE_SHA256):
+        raise RuntimeError("The bridge did not resolve the exact patched Rune media provider")
+    return {"package_id": matches[0]["id"], "manifest": str(expected),
+            "source_path": str(source), "source_sha256": MEDIA_SOURCE_SHA256,
+            "patch_sha256": PATCHES["rune-gst-appsrc-pull.patch"]}
+
+
+def prepare_upstream(upstream, source):
+    """Populate one caller-owned, empty directory from the fixed revision and patchset."""
     upstream.mkdir()
     run("git", "init", "--quiet", cwd=upstream)
     run("git", "-c", "core.autocrlf=false", "fetch", "--depth=1", source, PIN, cwd=upstream)
@@ -66,10 +92,17 @@ def prepare(work, source):
         patch = ROOT / "benchmarks" / "rune-compare" / name
         if digest(patch) != expected:
             raise RuntimeError(f"Patch hash mismatch: {patch}")
-        run("git", "apply", "--check", patch, cwd=upstream)
-        run("git", "apply", patch, cwd=upstream)
+        # Even with Windows core.autocrlf=true the Rust postimage must match
+        # the LF bytes from the pinned upstream tree on all build hosts.
+        run("git", "-c", "core.autocrlf=false", "apply", "--check", patch, cwd=upstream)
+        run("git", "-c", "core.autocrlf=false", "apply", patch, cwd=upstream)
     for name in PATCHES:
-        run("git", "apply", "--reverse", "--check", ROOT / "benchmarks" / "rune-compare" / name, cwd=upstream)
+        run("git", "-c", "core.autocrlf=false", "apply", "--reverse", "--check",
+            ROOT / "benchmarks" / "rune-compare" / name, cwd=upstream)
+
+
+def stage_bridge(work, upstream):
+    """Stage the complete bridge input inventory against the caller's verified Rune tree."""
     stage = work / "bridge"
     stage.mkdir()
     for name in ("Cargo.toml", "Cargo.lock", "build.rs"):
@@ -90,6 +123,12 @@ def prepare(work, source):
         lines.append(f'{name} = {{ path = {json.dumps(path)} }}')
     patch_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return stage, patch_cfg
+
+
+def prepare(work, source):
+    upstream = work / "upstream"
+    prepare_upstream(upstream, source)
+    return stage_bridge(work, upstream)
 
 
 def check_payload(lib, work, is_windows):
@@ -312,6 +351,7 @@ def package(out, lib, version, target, toolchain):
     shutil.copy2(lib, out / lib.name)
     metadata = {"version": version, "target": target, "rust": toolchain,
                 "rune_revision": PIN, "patches": PATCHES, "features": FEATURES,
+                "linux_appsrc_source_sha256": MEDIA_SOURCE_SHA256,
                 "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
                 "binary_sha256": digest(out / lib.name)}
     contents = [(out / lib.name, lib.name)]
@@ -374,7 +414,10 @@ def main():
         run(*base, "metadata", "--format-version", "1", "--filter-platform", target, cwd=stage, capture=True)
         if registry_entries(stage / "Cargo.lock") != registry_entries(ROOT / "Cargo.lock"):
             raise RuntimeError("Patched build changed registry package versions/checksums")
-        run(*base, "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=stage, capture=True)
+        resolution = json.loads(run(*base, "metadata", "--locked", "--format-version", "1",
+                                    "--features", FEATURES, "--filter-platform", target,
+                                    cwd=stage, capture=True))
+        resolved_media(resolution, work / "upstream")
         if not args.prepare_only:
             run(*base, "test", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
             run(*base, "build", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
