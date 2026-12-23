@@ -901,19 +901,26 @@ def live_input_search(g):
     require(trigger is not None,"valid search never came into viewport after real wheel input")
     g.click(trigger)
     first=g.one("live popup search",kinds=TEXT|{"ComboBox"},name="Search by name",enabled=True)
+    absent, wanted = "Harbor", "Pamir"
+    search = {"kinds": TEXT|{"ComboBox"}, "name": "Search by name"}
     with owned_keyboard(g):
         g.click(first)
-        g.d.text("Harbor")
-        g.one("absent query reached the owned editor",kinds=TEXT|{"ComboBox"},name="Search by name",
-              where=lambda n:n["value"]=="Harbor")
+        g.d.text(absent)
+        negative = g.one("absent query reached the owned editor", **search,
+                         where=lambda n:n["value"]==absent)
     g.one("real update to no results",where=lambda n:"No matches"==(n["name"] or n["value"]))
-    g.expect_absent(name="Pamir",kinds={"ListItem","DataItem","MenuItem"})
+    g.expect_absent(name=wanted,kinds={"ListItem","DataItem","MenuItem"})
     with owned_keyboard(g):
         g.d.key(END)
-        for _ in range(4):
+        # Clear the actual ASCII input, not a constant from a different fixture.
+        for _ in negative["value"]:
             g.d.key(0x08)
             time.sleep(.04)
-        g.d.text("Pamir")
+        cleared = g.one("old search fully cleared in the live editor", **search,
+                        where=lambda n:n["value"]=="")
+        g.d.text(wanted)
+        positive = g.one("new query reached the live editor", **search,
+                         where=lambda n:n["value"]==wanted)
     item=g.one("real filtered place Pamir",name="Pamir",kinds={"ListItem","DataItem","MenuItem"},
                enabled=True)
     g.click(item)
@@ -922,7 +929,8 @@ def live_input_search(g):
     ui.wheel(g.d,*xy,24)
     result=g.one("Delphi accepted the stable place",where=lambda r:
                  "Location: Pamir" in (r["name"] or r["value"] or ""))
-    return {"absent_query":"Harbor","selection":"Pamir","owner_status":result["name"] or result["value"]}
+    return {"absent_query":negative["value"],"cleared_query":cleared["value"],
+            "selection":positive["value"],"owner_status":result["name"] or result["value"]}
 
 
 def layout_anchors(g):
