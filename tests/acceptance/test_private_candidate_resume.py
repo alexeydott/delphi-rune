@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import copy
+import json
+import shutil
+import subprocess
+import time
 import os
 from pathlib import Path
 import tempfile
@@ -51,6 +55,73 @@ class CandidateInputs(unittest.TestCase):
             changed.write_bytes(b"fixture")
             with self.assertRaises(RuntimeError):
                 self.leaf(dict(self.message,executable=str(changed),filenames=[str(changed)]))
+
+    def test_scoped_clean_path_rejects_retail_leaves_and_other_packages(self):
+        cache=self.root/"cache"; final=self.root/"final"; base=cache/self.target/"release"
+        allow=lambda path:verifier.allowed_meter_clean_path(path,cache,final,self.target)
+        self.assertTrue(allow(base/".fingerprint/rune-frame-meter-0123456789abcdef/dep-test-lib-rune_frame_meter"))
+        self.assertTrue(allow(base/"deps/librune_frame_meter-0123456789abcdef.rlib"))
+        self.assertFalse(allow(base/"rune_bridge.dll"))
+        self.assertFalse(allow(base/".fingerprint"))
+        self.assertFalse(allow(base/"deps/rune_bridge-0123456789abcdef.exe"))
+        self.assertFalse(allow(self.root/"unrelated"))
+        self.assertFalse(allow(cache/"release/.fingerprint/rune-frame-meter-0123456789abcdef"))
+
+    def test_real_nested_workspace_cache_reuse_and_scoped_cleanup(self):
+        # The real release places BOTH stages below the shared dependency
+        # build-dir. Cargo then records an old stage relative to the build-dir
+        # rather than recording src/lib.rs relative to the package manifest.
+        rustup=shutil.which("rustup")
+        if not rustup: self.skipTest("requires rustup and the locally installed pinned toolchain")
+        toolchain="1.99.1-"+self.target
+        # Probe without downloading a toolchain or using the user's default.
+        installed=subprocess.run([rustup,"which","--toolchain",toolchain,"cargo"],capture_output=True,text=True)
+        if installed.returncode: self.skipTest("requires locally installed "+toolchain)
+        cargo=[rustup,"run",toolchain,"cargo"]
+        version=subprocess.check_output([*cargo,"--version"],text=True)
+        self.assertTrue(version.startswith("cargo 1.99.1 "),version)
+        host=subprocess.check_output([rustup,"run",toolchain,"rustc","-vV"],text=True)
+        self.assertIn("host: "+self.target,host)
+        cache=self.root/"nested-cache"; seed=cache/"old-study/bridge"; current=cache/"new-candidate/bridge"
+        helper=Path("crates/rune-frame-meter"); vendor=self.root/"vendor"; (vendor/"src").mkdir(parents=True)
+        def put(path,data):
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(data,"utf-8",newline="\n")
+        put(vendor/"Cargo.toml",'[package]\nname="outside-dep"\nversion="0.1.0"\nedition="2021"\n')
+        put(vendor/"src/lib.rs","pub fn value()->u32 { 4 }\n")
+        put(seed/"Cargo.toml",'[package]\nname="rune_bridge"\nversion="0.1.0"\nedition="2021"\n'
+            '[workspace]\nmembers=["crates/rune-frame-meter"]\nresolver="2"\n'
+            '[dependencies]\nrune-frame-meter={path="crates/rune-frame-meter"}\n')
+        put(seed/"src/lib.rs","#[test] fn root() { assert_eq!(rune_frame_meter::frame(),4); }\n")
+        put(seed/helper/"Cargo.toml",'[package]\nname="rune-frame-meter"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noutside-dep={path='+json.dumps(vendor.as_posix())+'}\n')
+        put(seed/helper/"src/lib.rs","pub fn frame()->u32 { outside_dep::value() } #[test] fn meter() { assert_eq!(frame(),4); }\n")
+        for path in seed.rglob("*"):
+            if path.is_file(): os.utime(path,(time.time()-3600,)*2)
+        shutil.copytree(seed,current)
+        env=dict(os.environ,CARGO_BUILD_BUILD_DIR=str(cache),CARGO_INCREMENTAL="0",
+                 CARGO_HOME=str(self.root/"cargo-home"),CARGO_NET_OFFLINE="true")
+        def compile_tests(stage,final):
+            raw=subprocess.run([*cargo,"test","--lib","--no-run","--release","-p","rune_bridge","-p","rune-frame-meter",
+                "--offline","--target",self.target,"--target-dir",str(final),"--message-format=json"],
+                cwd=stage,env=env,capture_output=True,encoding="utf-8")
+            self.assertEqual(raw.returncode,0,raw.stderr)
+            return {(m["target"]["name"],m["profile"]["test"]):m for line in raw.stdout.splitlines()
+                    if (m:=json.loads(line))["reason"]=="compiler-artifact"}
+        first=compile_tests(seed,self.root/"seed-final")
+        os.utime(current/helper/"src/lib.rs",None)
+        prior=compile_tests(current,self.root/"warm-final")
+        self.assertFalse(first["rune_frame_meter",True]["fresh"])
+        self.assertTrue(prior["rune_frame_meter",True]["fresh"],"fixture must reproduce nested-stage reuse")
+        self.assertEqual(Path(prior["rune_frame_meter",True]["target"]["src_path"]),current/helper/"src/lib.rs")
+        attempt=self.root/"test-proof";attempt.mkdir(); final=attempt/"test-final"
+        verifier.clean_meter_test_inputs(cargo,current,cache,final,prior["rune_frame_meter",True]["package_id"],
+                                         env,self.target,attempt)
+        fixed=compile_tests(current,final)
+        self.assertFalse(fixed["rune_frame_meter",True]["fresh"])
+        self.assertFalse(fixed["rune_bridge",True]["fresh"])
+        self.assertTrue(fixed["outside_dep",False]["fresh"],"unrelated dependencies must not rebuild")
+
 
     def test_frozen_inventory_detects_injected_changed_and_missing_source(self):
         cfg=self.stage/"rune-patch.toml"; cfg.write_bytes(b"[patch]")

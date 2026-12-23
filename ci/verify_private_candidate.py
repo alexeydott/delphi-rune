@@ -69,16 +69,55 @@ def checked_test_leaf(m, name, package, manifest, features, final, shared, targe
     return exe
 
 
+def allowed_meter_clean_path(path,shared,final,target):
+    # Check every path Cargo reports. A dependency, a retail leaf, another
+    # package or a broader directory must never slip through a clean command.
+    p=Path(path)
+    if not p.is_absolute() or p!=p.resolve() or ".." in p.parts: return False
+    for cache in (shared,final):
+        base=cache/target/"release"
+        if not p.is_relative_to(base): continue
+        parts=p.relative_to(base).parts
+        if len(parts) in (2,3) and parts[0]==".fingerprint":
+            return re.fullmatch(r"rune-frame-meter-[0-9a-f]{16}",parts[1]) is not None
+        if len(parts)==2 and parts[0]=="deps":
+            return re.fullmatch(r"(?:lib)?rune_frame_meter-[0-9a-f]{16}(?:[.][A-Za-z0-9_.-]+)?",parts[1]) is not None
+    return False
+
+
+def clean_meter_test_inputs(cargo,stage,shared,final,meter_pkg,env,target,attempt):
+    """Use Cargo's locked, package-scoped cleaner, never remove a cache directory ourselves."""
+    require(Path(env["CARGO_BUILD_BUILD_DIR"]).resolve(strict=True)==shared and
+            shared==shared.resolve(strict=True) and shared not in (Path(shared.anchor),Path.home()) and
+            final.is_relative_to(attempt) and not final.exists(),"Unexpected helper cache or final directory")
+    manifest=stage/"Cargo.toml"
+    # Cargo clean scopes by *name*, even if given a URL/version. Resolve the name
+    # unambiguously to our staged package before asking Cargo to clean that name.
+    name="rune-frame-meter"
+    package=checked([*cargo,"pkgid","--offline","--locked","--manifest-path",str(manifest),"-p",name],
+                    cwd=stage,env=env)
+    require(package==meter_pkg,"The scoped clean would target a different package")
+    cmd=[*cargo,"clean","--manifest-path",str(manifest),"-p",name,"--release","--target",target,
+         "--target-dir",str(final),"--locked","--offline"]
+    preview=subprocess.run([*cmd,"--dry-run","--verbose"],cwd=stage,env=env,capture_output=True,
+                           encoding="utf-8",check=True)
+    (attempt/"meter-clean-preview.log").write_text(preview.stdout+preview.stderr,"utf-8")
+    for line in preview.stdout.splitlines():
+        require(allowed_meter_clean_path(line,shared,final,target),"Out-of-scope package clean: "+line)
+    with (attempt/"meter-clean.log").open("x",encoding="utf-8") as log:
+        subprocess.run(cmd,cwd=stage,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
+
+
 def run_test_binaries(cargo, options, stage, shared, pkg, meter_pkg, env, target, out):
     attempt=Path(tempfile.mkdtemp(prefix="test-proof-",dir=out))
     final=attempt/"test-final"
     cmd=[*cargo,"test","--lib","--no-run","-p","rune_bridge","-p","rune-frame-meter",*options,"--target-dir",str(final),"--message-format=json"]
     complete=False; scripts=[]; harnesses={pkg:[],meter_pkg:[]}
-    # The private source stage uses copy2. Cargo shares a dependency build-dir and
-    # may report a byte-identical helper's *test* as fresh even for a new stage.
-    # Touch its actual compilation input, not a Cargo.lock or the shared cache.
-    # Only the private stage's mtime changes; still require fresh=False below.
-    os.utime(stage/"crates/rune-frame-meter/src/lib.rs",None)
+    # When staged sources live under the shared build-dir, Cargo dep-info can
+    # point at the previous stage. Touching this stage's identically named Rust
+    # file is then insufficient. Clean only the selected helper's release cache
+    # before one feature-unified test build. The frozen retail leaves stay outside this scoped clean.
+    clean_meter_test_inputs(cargo,stage,shared,final,meter_pkg,env,target,attempt)
     os.utime(stage/"build.rs",None)
     env=dict(env,RUNE_BRIDGE_BUILD_INPUT_ID=hashlib.sha256(
         (env["RUNE_BRIDGE_BUILD_INPUT_ID"]+" tests "+attempt.name).encode()).hexdigest())
