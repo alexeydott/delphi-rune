@@ -13,12 +13,12 @@ try {
     & (Join-Path $root 'build-rune-compare-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-ru-signs-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
-    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneControlGallery\RuneControlGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneControlGallery\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneRibbonDemo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneControlGallery\RuneControlGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneControlGallery\Win64\Release\dcu')
     foreach($name in @('RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneProjectionVcl')){
-        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "delphi\demo\$name\$name.dproj") $stage (Join-Path $root "target\demo-mcp\$name\Win64\Release\dcu")
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "examples\pascal\$name\$name.dproj") $stage (Join-Path $root "target\demo-mcp\$name\Win64\Release\dcu")
     }
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'

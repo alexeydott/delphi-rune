@@ -26,21 +26,21 @@ C = ("include/rune_bridge.h","include/rune_bridge_contract.h","include/rune_brid
 C_EXAMPLE = ("README.md","rune_example.c","rune_loader.c","rune_loader.h")
 P_EXAMPLES = {
     "examples/pascal/RuneSdkExample.dpr",
-    "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr",
-    "delphi/demo/RuneControllerDemo/RuneControllerDemo.dproj",
-    "delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dpr",
-    "delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dproj",
-    "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
-    "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dproj",
-    "delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr",
-    "delphi/demo/RuneProjectionVcl/RuneProjectionVcl.dpr",
-    "delphi/demo/RuneProjectionVcl/RuneProjectionVcl.dproj",
-    "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.pas",
-    "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.dfm",
-    "delphi/demo/RuneProjectionLcl/RuneProjectionLcl.lpr",
-    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.pas",
-    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm",
-    "delphi/demo/RuneProjectionLcl/ProjectionLclSelfTest.inc",
+    "examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr",
+    "examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj",
+    "examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr",
+    "examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dproj",
+    "examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
+    "examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dproj",
+    "examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr",
+    "examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dpr",
+    "examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dproj",
+    "examples/pascal/RuneProjectionVcl/ProjectionVclFixture.pas",
+    "examples/pascal/RuneProjectionVcl/ProjectionVclFixture.dfm",
+    "examples/pascal/RuneProjectionLcl/RuneProjectionLcl.lpr",
+    "examples/pascal/RuneProjectionLcl/ProjectionLclFixture.pas",
+    "examples/pascal/RuneProjectionLcl/ProjectionLclFixture.lfm",
+    "examples/pascal/RuneProjectionLcl/ProjectionLclSelfTest.inc",
 }
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
@@ -307,7 +307,9 @@ def assemble(a):
     need(subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",native,rev]).returncode==0,
          "SDK commit must contain the native build commit")
     changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
-                "benchmarks/rune-compare/*.patch","benchmarks/render-stress").decode().splitlines()
+                "benchmarks/rune-compare/*.patch", "examples/rust/render-stress",
+                "examples/rust/rune-compare-native/live.rs", "examples/pascal/RuneGuiDemo/assets",
+                "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs", "delphi/demo/RuneGuiDemo/assets").decode().splitlines()
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
     payload.update(collect_notices(deps,a.upstream,notices))

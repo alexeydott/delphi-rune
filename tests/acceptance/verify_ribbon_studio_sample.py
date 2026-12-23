@@ -114,7 +114,7 @@ def test(samples, guide, library=None, pin=None):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples-dir",type=Path,default=ROOT / "delphi/demo/RuneRibbonGallery/samples")
+    parser.add_argument("--samples-dir",type=Path,default=ROOT / "examples/pascal/RuneRibbonGallery/samples")
     parser.add_argument("--guide",type=Path,default=ROOT/"docs/RIBBON-SURFACES.md")
     parser.add_argument("--bridge",type=Path)
     parser.add_argument("--bridge-sha256")

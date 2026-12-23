@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
 $delphi = Join-Path $root 'delphi'
-$demo = Join-Path $delphi 'demo'
+$demo = Join-Path $root 'examples\pascal'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
 $rtl = Join-Path $DelphiRoot 'lib\win64\release'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or

@@ -36,6 +36,6 @@ live-render-switch = ["render-stress", "rune/partial-damage"]
 
 [[bin]]
 name = "RuneRenderStress"
-path = "benchmarks/render-stress/main.rs"
+path = "examples/rust/render-stress/main.rs"
 required-features = ["live-render-switch"]
 

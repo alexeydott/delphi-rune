@@ -11,6 +11,8 @@ class EnglishSourcePolicy(unittest.TestCase):
     def test_plain_and_encoded_cyrillic(self):
         self.assertTrue(has_cyrillic("Text = '\u0410'", ".pas"))
         self.assertTrue(has_cyrillic("Text = #1043#1086", ".fmx"))
+        self.assertTrue(has_cyrillic("Caption = #1043#1086", ".lfm"))
+        self.assertTrue(has_cyrillic("Caption = '\u0410'", ".lfm"))
         self.assertTrue(has_cyrillic("Text = #$0410", ".pas"))
         self.assertTrue(has_cyrillic("label='&#x0410;'", ".xml"))
         self.assertTrue(has_cyrillic("label='&#1040;'", ".xml"))
@@ -34,20 +36,20 @@ class EnglishSourcePolicy(unittest.TestCase):
 
     def test_scope(self):
         for path in ("README.md", "docs/THEMES.md", "tests/GALLERY-DRAG.md",
-                     "delphi/demo/RuneGuiDemo/RuneAtlasView.fmx",
-                     "delphi/demo/RuneRibbonGallery/samples/commands.xml",
-                     "benchmarks/render-stress/main.rs", "build-win64.ps1",
+                     "examples/pascal/RuneGuiDemo/RuneAtlasView.fmx", "examples/pascal/RuneProjectionLcl/ProjectionLclFixture.lfm",
+                     "examples/pascal/RuneRibbonGallery/samples/commands.xml",
+                     "examples/rust/render-stress/main.rs", "build-win64.ps1",
                      "benchmarks/rune-compare/capture/build.cmd", "benchmarks/rune-compare/capture/main.cpp",
-                     "tools/generate_sdk_contract.py", "delphi/demo/RuneSignsOther/invalid.pas",
+                     "tools/generate_sdk_contract.py", "examples/pascal/RuneSignsOther/invalid.pas",
                      ".github/workflows/release-bridge.yml"):
             self.assertTrue(in_scope(path), path)
-        for path in ("tests/ru-signs-font/specimen.html", "demos/rusigns-native/src/view.rs",
-                     "delphi/demo/RuneSignsBridge/RuneSignWindow.pas",
-                     "delphi/demo/RuneSignsFmx/RuSignsFmxView.pas",
-                     "delphi/demo/shared/RuneSignCatalog.pas",
+        for path in ("tests/ru-signs-font/specimen.html", "examples/rust/rusigns-native/src/view.rs",
+                     "examples/pascal/RuneSignsBridge/RuneSignWindow.pas",
+                     "examples/pascal/RuneSignsFmx/RuSignsFmxView.pas",
+                     "examples/pascal/shared/RuneSignCatalog.pas",
                      "src/bridge_tests.rs", "tests/acceptance/UnicodeProbe.dpr",
                      "benchmarks/rune-compare/rune-live-render.patch",
-                     "delphi/demo/RuneRibbonGallery/samples/source.mfcribbon-ms"):
+                     "examples/pascal/RuneRibbonGallery/samples/source.mfcribbon-ms"):
             self.assertFalse(in_scope(path), path)
 
 

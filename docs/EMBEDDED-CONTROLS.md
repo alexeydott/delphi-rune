@@ -15,7 +15,7 @@ The embedded renderer requires a working GPU compositor; there is no automatic C
 
 ## Demos
 
-Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `delphi/demo/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library. This build script is available only in the full source checkout.
+Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `examples/pascal/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library. This build script is available only in the full source checkout.
 
 All three use the shared `THybridDemoModel`. Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
 

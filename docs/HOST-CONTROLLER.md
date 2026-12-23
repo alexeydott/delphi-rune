@@ -9,18 +9,18 @@ Doc.RegisterHandler('Increment', 'press', Counter.Click);
 Doc.RunStandalone('Counter', 480, 160); // blocks until the native window closes
 ```
 
-The complete [counter demo](../delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr) needs no native GUI framework. Its `--headless-out counter.png` path runs the same Pascal handler, then exports the same live tree with Rune's CPU PNG renderer. That export is not a screenshot of toolkit siblings, a GPU window or the desktop.
+The complete [counter demo](../examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr) needs no native GUI framework. Its `--headless-out counter.png` path runs the same Pascal handler, then exports the same live tree with Rune's CPU PNG renderer. That export is not a screenshot of toolkit siblings, a GPU window or the desktop.
 
 ## Build and run the example
 
-On Windows, open `delphi/demo/RuneControllerDemo/RuneControllerDemo.dproj` in RAD Studio and build **Win64 / Release**. Set `RUNE_BRIDGE_LIB_PATH` to the absolute path of the matching DLL (or put the DLL beside the executable).
+On Windows, open `examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj` in RAD Studio and build **Win64 / Release**. Set `RUNE_BRIDGE_LIB_PATH` to the absolute path of the matching DLL (or put the DLL beside the executable).
 
 On Linux x86-64, from the repository root with FPC and the built shared library:
 
 ```sh
 mkdir -p target/controller-demo/bin target/controller-demo/units
 fpc -Fu"$PWD/delphi" -Fi"$PWD/delphi" -FU"$PWD/target/controller-demo/units" \
-    -FE"$PWD/target/controller-demo/bin" delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr
+    -FE"$PWD/target/controller-demo/bin" examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr
 RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so" \
     ./target/controller-demo/bin/RuneControllerDemo
 ```
@@ -46,9 +46,9 @@ Prefer a packaged toolkit binding where available. Authors of new native shell a
 
 ## Minimal native application examples
 
-- [VCL](../delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dpr): `BindRuneVcl` attaches an ordinary controller to a `TRuneVclHost` owned by the real form.
-- [FMX](../delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr): call `ConfigureRuneFmxHostCanvas` before `Application.Initialize` for the documented GDI+ parent requirement, then use `BindRuneFmx`.
-- [LCL](../delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr): use `BindRuneLcl` with GTK2/X11. Compile with `-dLCL -dLCLgtk2` and the matching Lazarus units.
+- [VCL](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr): `BindRuneVcl` attaches an ordinary controller to a `TRuneVclHost` owned by the real form.
+- [FMX](../examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr): call `ConfigureRuneFmxHostCanvas` before `Application.Initialize` for the documented GDI+ parent requirement, then use `BindRuneFmx`.
+- [LCL](../examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr): use `BindRuneLcl` with GTK2/X11. Compile with `-dLCL -dLCLgtk2` and the matching Lazarus units.
 
 For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus root containing matching GTK2 units and `lazutils`. The following command uses only the bundled example and sources (FPC 3.2.2, x86-64):
 
@@ -60,7 +60,7 @@ fpc -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
     -Fu"$LAZARUS_DIR/lcl/units/$arch" \
     -Fu"$LAZARUS_DIR/components/lazutils/lib/$arch" \
     -Fu"$LAZARUS_DIR/packager/units/$arch" \
-    delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr
+    examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr
 RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
 ```
 

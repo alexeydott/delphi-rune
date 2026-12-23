@@ -21,7 +21,7 @@ TARGET = "x86_64-pc-windows-msvc"
 FEATURES = {"live-render-switch", "bench-telemetry", "render-stress"}
 LEAVES = {
     "rune_bridge": ("src/lib.rs", "cdylib", "rune_bridge.dll"),
-    "RuneRenderStress": ("benchmarks/render-stress/main.rs", "bin", "RuneRenderStress.exe"),
+    "RuneRenderStress": ("examples/rust/render-stress/main.rs", "bin", "RuneRenderStress.exe"),
 }
 
 

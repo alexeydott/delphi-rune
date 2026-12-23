@@ -11,10 +11,10 @@ $stage=Join-Path $root ('target\win64-build-stage-animation-'+[Guid]::NewGuid().
 $names=@('RuneAnimationFmx','RuneAnimationBridge','RuneAnimationNative')
 $completed=$false
 try {
-    Build-RuneNativeWin64Project $root (Join-Path $root 'benchmarks\rune-animation\native\Cargo.toml') 'RuneAnimationNative' $stage
+    Build-RuneNativeWin64Project $root (Join-Path $root 'examples\rust\rune-animation-native\Cargo.toml') 'RuneAnimationNative' $stage
     $compiler=Join-Path $DelphiRoot 'bin\dcc64.exe'
     $rtl=Join-Path $DelphiRoot 'lib\win64\release'
-    $demo=Join-Path $root 'delphi\demo'
+    $demo=Join-Path $root 'examples\pascal'
     foreach($name in $names[0..1]){
         $dcu=Join-Path $stage ('dcu-'+$name);[void][IO.Directory]::CreateDirectory($dcu)
         Push-Location -LiteralPath $demo

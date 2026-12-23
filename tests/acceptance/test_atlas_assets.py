@@ -16,7 +16,7 @@ import atlas_assets as assets
 class AtlasResources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.demo = ROOT / "delphi" / "demo" / "RuneGuiDemo"
+        cls.demo = ROOT / "examples" / "pascal" / "RuneGuiDemo"
         cls.plan = assets.source_plan(cls.demo)
         cls.scratch_parent = assets.plain_path(ROOT / "target")
         cls.scratch_parent.mkdir(exist_ok=True)

@@ -17,16 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CYRILLIC = re.compile("[" + "".join(chr(lo) + "-" + chr(hi) for lo, hi in ((0x0400, 0x052f), (0x2de0, 0x2dff), (0xa640, 0xa69f))) + "]")
 CJK = re.compile("[" + "".join(chr(lo) + "-" + chr(hi) for lo, hi in ((0x3040, 0x30ff), (0x3400, 0x9fff), (0xac00, 0xd7af))) + "]")
 RIBBON_TEXT = {"label", "screentip", "supertip", "otherlabel", "recentlabel", "tooltip", "text", "description", "title"}
-DEMO_TEXT = {".pas", ".dpr", ".dproj", ".lpr", ".inc", ".fmx", ".dfm", ".xml", ".ribbonx", ".json", ".toml", ".rs", ".c", ".h", ".cpp", ".hpp", ".cc", ".cxx", ".rc", ".py", ".txt", ".html", ".ps1", ".sh", ".cmd", ".bat", ".md"}
+DEMO_TEXT = {".pas", ".dpr", ".dproj", ".lpr", ".inc", ".fmx", ".dfm", ".lfm", ".xml", ".ribbonx", ".json", ".toml", ".rs", ".c", ".h", ".cpp", ".hpp", ".cc", ".cxx", ".rc", ".py", ".txt", ".html", ".ps1", ".sh", ".cmd", ".bat", ".md"}
 
 
 def in_scope(name: str) -> bool:
     path = PurePosixPath(name)
     lower = name.lower()
     suffix = path.suffix.lower()
-    if (lower.startswith(("tests/ru-signs-font/", "demos/rusigns-native/",
-                          "delphi/demo/runesignsbridge/", "delphi/demo/runesignsfmx/"))
-            or lower == "delphi/demo/shared/runesigncatalog.pas"):
+    if (lower.startswith(("tests/ru-signs-font/", "examples/rust/rusigns-native/",
+                          "examples/pascal/runesignsbridge/", "examples/pascal/runesignsfmx/"))
+            or lower == "examples/pascal/shared/runesigncatalog.pas"):
         return False
     if suffix == ".md":
         return True
@@ -34,7 +34,7 @@ def in_scope(name: str) -> bool:
         return True
     if lower.startswith(("ci/", "tools/", ".github/workflows/")):
         return suffix in {".py", ".yaml", ".yml", ".ps1", ".sh", ".cmd", ".bat"}
-    if lower.startswith(("delphi/demo/", "demos/", "benchmarks/", "examples/")):
+    if lower.startswith(("benchmarks/", "examples/")):
         if lower.endswith("-license.txt") or lower.endswith("-notice.txt"):
             return False
         return suffix in DEMO_TEXT
@@ -44,7 +44,7 @@ def in_scope(name: str) -> bool:
 def has_cyrillic(line: str, suffix: str) -> bool:
     if CYRILLIC.search(line):
         return True
-    if suffix in {".pas", ".dpr", ".lpr", ".inc", ".fmx", ".dfm"}:
+    if suffix in {".pas", ".dpr", ".lpr", ".inc", ".fmx", ".dfm", ".lfm"}:
         # Delphi form text commonly stores each character as #1040 or #$0410.
         for match in re.finditer(r"#(\$[0-9a-fA-F]{1,6}|[0-9]{1,7})(?![0-9])", line):
             token = match.group(1)
@@ -90,7 +90,7 @@ def check() -> list[str]:
         except UnicodeError as exc:
             findings.append(f"{name}: unsupported text encoding: {exc}")
             continue
-        if name.lower().startswith("delphi/demo/") and path.suffix.lower() in {".xml", ".ribbonx"}:
+        if name.lower().startswith("examples/pascal/") and path.suffix.lower() in {".xml", ".ribbonx"}:
             try:
                 for caption in ribbon_caption_findings(content):
                     findings.append(f"{name}: non-English Ribbon caption: {caption}")

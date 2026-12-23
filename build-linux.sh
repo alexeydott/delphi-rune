@@ -92,8 +92,8 @@ elif [[ -e $out/RuneHybridLcl || -L $out/RuneHybridLcl || -e $out/RuneProjection
 fi
 python3 -B "$root/ci/ribbon_demo_assets.py" --stage "$stage/ribbon-samples"
 # The default FPC build has no static link or rpath dependency on the bridge.
-fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/shared" "-FU$stage/units" "-FE$stage" \
-    -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"
+fpc -B -O2 "-Fu$root/delphi" "-Fu$root/examples/pascal/shared" "-FU$stage/units" "-FE$stage" \
+    -orune-fpc-demo "$root/examples/pascal/RuneFpcDemo/RuneFpcDemo.lpr"
 
 # Fresh output in a uniquely named file so a stale PNG cannot satisfy this run.
 preview=$(mktemp "$stage/preview-XXXXXXXX")
@@ -108,7 +108,7 @@ test -s "$preview"
 
 # Compile the portable application controller and the projection contract against this ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-controller-demo "$root/delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr"
+    -orune-controller-demo "$root/examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-controller-demo" --headless-out "$abi_run/controller.png"
 test -s "$abi_run/controller.png"
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
@@ -138,23 +138,23 @@ env -u LD_LIBRARY_PATH "$stage/rune-controls-consumer-tests" --native "$stage/li
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-rich-controls-tests "$root/tests/acceptance/RuneRichControlsTests.dpr"
 env -u LD_LIBRARY_PATH LC_ALL=C LANG=C "$stage/rune-rich-controls-tests" --native \
-    "$stage/librune_bridge.so" "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
+    "$stage/librune_bridge.so" "$root/examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4"
 
 # Exercise the cross-platform appearance API against this exact ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -orune-theme-demo "$root/delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"
+    -orune-theme-demo "$root/examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-theme-demo" --selftest
-fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/RuneControlGallery" "-FU$stage/units" "-FE$stage" \
-    -orune-control-gallery "$root/delphi/demo/RuneControlGallery/RuneControlGallery.dpr"
+fpc -B -O2 "-Fu$root/delphi" "-Fu$root/examples/pascal/RuneControlGallery" "-FU$stage/units" "-FE$stage" \
+    -orune-control-gallery "$root/examples/pascal/RuneControlGallery/RuneControlGallery.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-control-gallery" --selftest \
-    --media "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
+    --media "$root/examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4"
 
 # Exercise the Ribbon string/stream controller against the same staged ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    "-Fu$root/delphi/demo/shared" -orune-ribbon-demo "$root/delphi/demo/RuneRibbonDemo/RuneRibbonDemo.dpr"
+    "-Fu$root/examples/pascal/shared" -orune-ribbon-demo "$root/examples/pascal/RuneRibbonDemo/RuneRibbonDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-demo" --selftest
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    "-Fu$root/delphi/demo/shared" -orune-ribbon-gallery "$root/delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr"
+    "-Fu$root/examples/pascal/shared" -orune-ribbon-gallery "$root/examples/pascal/RuneRibbonGallery/RuneRibbonGallery.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-ribbon-gallery" --samples-dir "$stage/ribbon-samples" --font "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" --selftest
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_controls_wave1.py" --bridge "$stage/librune_bridge.so"
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_editors_wave2.py" --bridge "$stage/librune_bridge.so"
@@ -162,7 +162,7 @@ env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_surfaces
 env -u LD_LIBRARY_PATH python3 -B "$root/tests/acceptance/verify_ribbon_studio_sample.py" --bridge "$stage/librune_bridge.so" --samples-dir "$stage/ribbon-samples"
 # The shipping MFC converter is Pascal, not the Python regression oracle.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
-    -omfc-ribbon-to-ribbonx "$root/delphi/demo/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"
+    -omfc-ribbon-to-ribbonx "$root/examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"
 python3 -B "$root/tests/acceptance/verify_mfc_ribbon_pascal.py" --converter "$stage/mfc-ribbon-to-ribbonx" --bridge "$stage/librune_bridge.so"
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -omfc-ribbon-api-tests "$root/tests/acceptance/RuneMfcRibbonApiTests.dpr"
@@ -221,7 +221,7 @@ PYTHON
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
 install -d -- "$out/media-samples"
-install -m 644 -- "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
+install -m 644 -- "$root/examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
 for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licenses/"; done
 # Hash only the installed payload, never a wildcard walk of an existing package.
 payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-control-gallery rune-ribbon-demo

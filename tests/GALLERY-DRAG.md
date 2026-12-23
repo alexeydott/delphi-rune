@@ -16,7 +16,7 @@ hold and completion. At 150% display scaling, 300 physical client pixels are
 
 ## Bridge contract
 
-The Delphi Designer owns the frame geometry in `delphi/demo/RuneGuiDemo/RuneControlsView.fmx`.
+The Delphi Designer owns the frame geometry in `examples/pascal/RuneGuiDemo/RuneControlsView.fmx`.
 Its class opts specific FMX controls into the exporter using exact
 `TagString` values: `rune-fmx/pointer`, `rune-fmx/drag/<group>`,
 `rune-fmx/drop/<group>`, and `rune-fmx/scroll-width` on a vertical

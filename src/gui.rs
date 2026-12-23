@@ -141,7 +141,7 @@ type CloseQuery = (
     *mut std::ffi::c_void,
 );
 #[cfg(all(feature = "bench-telemetry", windows))]
-#[path = "../benchmarks/rune-compare/live.rs"]
+#[path = "../examples/rust/rune-compare-native/live.rs"]
 mod compare_live;
 #[cfg(feature = "bench-telemetry")]
 #[path = "gui_bench_backend.rs"]

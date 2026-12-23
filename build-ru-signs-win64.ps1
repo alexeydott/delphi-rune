@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
-$demo=Join-Path $root 'delphi\demo'
+$demo=Join-Path $root 'examples\pascal'
 $assetSource=Join-Path $root 'tests\ru-signs-font'
 $out=if($OutputDir){[IO.Path]::GetFullPath($OutputDir)}else{Join-Path $root 'build\win64'}
 $stage=Join-Path $root ('target\ru-signs-demo-build-'+[Guid]::NewGuid().ToString('N'))
@@ -51,7 +51,7 @@ if($VerifiedBinDir){
             Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $demo "$name\$name.dproj") $stage $dcu
         }finally{Pop-Location}
     }
-    if(-not $FmxOnly){Build-RuneNativeWin64Project $root (Join-Path $root 'demos\rusigns-native\Cargo.toml') 'RuneSignsNative' $stage}
+    if(-not $FmxOnly){Build-RuneNativeWin64Project $root (Join-Path $root 'examples\rust\rusigns-native\Cargo.toml') 'RuneSignsNative' $stage}
 }
 & (Join-Path $root 'tests\acceptance\check_runtime_win64.ps1') -Path @($names|ForEach-Object{Join-Path $stage "$_.exe"})
 if(@(Get-Process RuneSignsFmx,RuneSignsBridge,RuneSignsNative -ErrorAction SilentlyContinue).Count){throw 'Close the font demos before replacing their executable/assets.'}

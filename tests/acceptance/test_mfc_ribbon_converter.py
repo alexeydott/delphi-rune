@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent / "reference"))
 import mfc_ribbon_to_ribbonx as mfc
 
-DEMO = ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples"
+DEMO = ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples"
 BASES = {"fbx": (4, 10), "bim": (3, 7), "tulip": (6, 26), "gadgets": (6, 19)}
 
 

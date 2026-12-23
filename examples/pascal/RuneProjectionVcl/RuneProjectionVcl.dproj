@@ -1,0 +1,12 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{B10B6D8A-C000-4CC8-9BDC-246B8C45ECB8}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>VCL</FrameworkType><MainSource>RuneProjectionVcl.dpr</MainSource><ProjectName>RuneProjectionVcl</ProjectName><AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Vcl;Data;$(DCC_Namespace)</DCC_Namespace>
+    <RuneDemoOutput Condition="'$(RuneDemoOutput)'==''">..\..\..\build\win64</RuneDemoOutput><DCC_ExeOutput>$(RuneDemoOutput)</DCC_ExeOutput><DCC_DcuOutput>..\..\..\target\demo-mcp\RuneProjectionVcl\$(Platform)\$(Config)\dcu</DCC_DcuOutput><BRCC_OutputDir>..\..\..\target\demo-mcp\RuneProjectionVcl\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile><DCCReference Include="ProjectionVclFixture.pas"><Form>Blueprint</Form></DCCReference><DCCReference Include="..\..\..\delphi\VclToRuneJson.pas"/></ItemGroup><Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

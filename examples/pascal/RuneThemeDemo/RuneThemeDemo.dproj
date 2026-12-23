@@ -1,0 +1,32 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{FE114889-2D2A-4C41-8147-322FE028F3A0}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>None</FrameworkType>
+    <MainSource>RuneThemeDemo.dpr</MainSource>
+    <ProjectName>RuneThemeDemo</ProjectName>
+    <AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\..\delphi;..\shared;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\..\build\win64</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\..\target\demo-mcp\RuneThemeDemo\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>..\..\..\target\demo-mcp\RuneThemeDemo\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+    <DCC_Optimize>true</DCC_Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="..\..\..\delphi\RuneTheme.pas" />
+    <DCCReference Include="..\..\..\delphi\RuneRibbon.pas" />
+    <DCCReference Include="..\..\..\delphi\RuneBridge.pas" />
+    <DCCReference Include="..\..\..\delphi\RuneErrors.pas" />
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

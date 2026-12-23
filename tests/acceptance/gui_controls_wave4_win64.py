@@ -152,7 +152,7 @@ class Lab(atlas.Atlas):
 
 def authored_bounds(name):
     """Verifiable Layout bounds for a purposely a11y-hidden decoration."""
-    fmx=Path(__file__).resolve().parents[2]/"delphi/demo/RuneGuiDemo/RuneFieldLab.fmx"
+    fmx=Path(__file__).resolve().parents[2]/"examples/pascal/RuneGuiDemo/RuneFieldLab.fmx"
     source=fmx.read_text(encoding="utf-8-sig")
     match=re.search(rf"(?m)^ *object {re.escape(name)}: [^\n]+\n((?: +[^\n]*\n)*?)^ *end\s*$",
                     source)

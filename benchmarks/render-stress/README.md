@@ -1,5 +1,7 @@
 # Rune Render Stress (Win64)
 
+Source applications: [Rust stress application](../../examples/rust/render-stress/) and [Pascal stress application](../../examples/pascal/RuneRenderStress/). The comparison harness stays here.
+
 Separate native application. The scene uses the same Rust bridge, the
 FMX align/anchor projection and the pinned Rune revision as the demo,
 but does not run Delphi or load any Atlas data. One executable is used

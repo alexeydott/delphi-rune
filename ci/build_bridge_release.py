@@ -114,8 +114,8 @@ def stage_bridge(work, upstream):
     (stage / ".cargo").mkdir()
     shutil.copy2(ROOT / ".cargo" / "config.toml", stage / ".cargo" / "config.toml")
     # Cargo recognises the binary targets even for --lib. Native tests embed both original image/media fixtures.
-    for rel in ("delphi/demo/RuneGuiDemo/assets/alpine.png", "delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4",
-                "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs"):
+    for rel in ("examples/pascal/RuneGuiDemo/assets/alpine.png", "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4",
+                "examples/rust/render-stress/main.rs", "examples/rust/rune-compare-native/live.rs"):
         dest = stage / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest)
@@ -223,7 +223,7 @@ def _check_payload_in_process(lib, work, is_windows):
             raise RuntimeError("Ribbon headless smoke failed")
         print("Ribbon ABI smoke passed: XML import, owner patch, state query and PNG", flush=True)
         # Every shipped example exercises actual XML parsing/painting on both OSes.
-        examples = sorted((ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples").glob("ribbon-sample-*.xml"))
+        examples = sorted((ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples").glob("ribbon-sample-*.xml"))
         if len(examples) < 9:
             raise RuntimeError("Ribbon gallery examples missing")
         # Atlas is a distinct application resource, not an 11th Gallery example.
@@ -236,7 +236,7 @@ def _check_payload_in_process(lib, work, is_windows):
                 raise RuntimeError(f"Ribbon example snapshot failed: {sample.name}")
             return json.loads(model.value)
 
-        for sample in [*examples, ROOT / "delphi" / "demo" / "RuneGuiDemo" / "assets" / "atlas-ribbon.xml"]:
+        for sample in [*examples, ROOT / "examples" / "pascal" / "RuneGuiDemo" / "assets" / "atlas-ribbon.xml"]:
             code = dll.rune_bridge_ribbon_load_v1(h, b"Tools", sample.read_bytes())
             if code != 0:
                 raise RuntimeError(f"Ribbon example failed: {sample.name}, status {code}")
@@ -282,17 +282,17 @@ def check_fpc(lib, work):
     env.pop("LD_LIBRARY_PATH", None)
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
     env["RUNE_RIBBON_TEST_FONT"] = str(ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf")
-    for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"),
+    for name, source in (("rune-fpc-demo", "examples/pascal/RuneFpcDemo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-projection-tests", "tests/acceptance/RuneProjectionTests.dpr"),
                          ("rune-projection-layout-tests", "tests/acceptance/RuneProjectionLayoutTests.dpr"),
-                         ("rune-controller-demo", "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr"),
-                         ("rune-theme-demo", "delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"),
-                         ("rune-control-gallery", "delphi/demo/RuneControlGallery/RuneControlGallery.dpr"),
+                         ("rune-controller-demo", "examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr"),
+                         ("rune-theme-demo", "examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr"),
+                         ("rune-control-gallery", "examples/pascal/RuneControlGallery/RuneControlGallery.dpr"),
                          ("rune-fpc-full-fenv", "tests/acceptance/RuneFpcFloatEnvTests.lpr"),
-                         ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo/RuneRibbonDemo.dpr"),
-                         ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr"),
-                         ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"),
+                         ("rune-ribbon-demo", "examples/pascal/RuneRibbonDemo/RuneRibbonDemo.dpr"),
+                         ("rune-ribbon-gallery", "examples/pascal/RuneRibbonGallery/RuneRibbonGallery.dpr"),
+                         ("mfc-ribbon-to-ribbonx", "examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
                          ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
@@ -304,7 +304,7 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
-            f"-o{name}", *([f"-Fu{ROOT / 'delphi/demo/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("delphi/demo/") else []),
+            f"-o{name}", *([f"-Fu{ROOT / 'examples/pascal/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("examples/pascal/") else []),
             ROOT / source, cwd=stage)
     # Bare Pascal consumer: no extra link flags or process-wide Unicode manager.
     # The binary directory and runner system directories contain no installed bridge.
@@ -316,7 +316,7 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-utilities-tests", ROOT / "tests" / "acceptance" / "RibbonUtilitiesConsumer.xml", cwd=stage, env=dict(env, LC_ALL="C", LANG="C"))
     run(stage / "rune-controls-consumer-tests", "--native", lib, cwd=stage, env=dict(bare_env, LC_ALL="C", LANG="C"))
     # Decode-free: five real rich types, media byte roundtrip and atomic owner CAS.
-    run(stage / "rune-rich-controls-tests", "--native", lib, ROOT / "delphi" / "demo" / "RuneGuiDemo" / "assets" / "observatory-transit.mp4",
+    run(stage / "rune-rich-controls-tests", "--native", lib, ROOT / "examples" / "pascal" / "RuneGuiDemo" / "assets" / "observatory-transit.mp4",
         cwd=stage, env=dict(bare_env, LC_ALL="C", LANG="C"))
     preview = stage / "fpc-preview.png"
     run(stage / "rune-fpc-demo", "--png", preview, cwd=stage, env=env)
@@ -339,7 +339,7 @@ def check_fpc(lib, work):
         "--root", ROOT, "--library", lib, "--output", work / "loader-acceptance", cwd=stage, env=env)
     run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
     run(stage / "rune-control-gallery", "--selftest", "--media",
-        ROOT / "delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4", cwd=stage, env=env)
+        ROOT / "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4", cwd=stage, env=env)
     # A valid ftyp prefix is not a valid MP4. Confirm rejected optional media
     # cannot prevent opening/using the other five gallery pages.
     invalid_clip = stage / "gallery-invalid.mp4"
@@ -358,17 +358,17 @@ def check_fpc(lib, work):
     run(stage / "rune-fpc-full-fenv", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonFloatGui.py",
         stage / "rune-ribbon-gallery", stage / "rune-ribbon-demo", lib,
-        ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonWaveGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
     # Exercise actual editing, blur/commit order, selection identity and no-echo
     # callbacks in the packaged FPC GUI on a fresh X server, not a headless snapshot.
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonEditorGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonSurfaceGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonUtilitiesGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxStandaloneControlsGui.py",
         stage / "rune-controls-interaction-probe", lib, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRichControlsGui.py",
@@ -380,7 +380,7 @@ def check_fpc(lib, work):
         ROOT / "tests" / "acceptance" / "LinuxSvgFenv.c", "-o", probe, "-ldl", "-lm")
     run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
-    run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "delphi" / "demo" / "RuneRibbonGallery" / "samples", "--selftest", cwd=stage, env=env)
+    run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
     run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",

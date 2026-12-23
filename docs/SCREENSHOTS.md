@@ -8,7 +8,7 @@ Actual Rune windows from the same Delphi and Free Pascal demo sources. Each pair
 2. The Delphi or FPC application handles the event, changes its own state, and calls the bridge API.
 3. Rune updates the affected UI, including theme, labels, controls and Ribbon command state.
 
-The screenshots below show the actual event receipts: **Recent events** in Ribbon Gallery and **Last event / Callbacks** in Theme Lab. The same source owns this logic on both platforms. See [Ribbon Gallery's action handler](../delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr) and [Theme Lab's callback and Route handler](../delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr).
+The screenshots below show the actual event receipts: **Recent events** in Ribbon Gallery and **Last event / Callbacks** in Theme Lab. The same source owns this logic on both platforms. See [Ribbon Gallery's action handler](../examples/pascal/RuneRibbonGallery/RuneRibbonGallery.dpr) and [Theme Lab's callback and Route handler](../examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr).
 
 ## Ribbon Gallery
 
@@ -38,7 +38,7 @@ The **Other** tab shows labels, hyperlinks, simple and stepped sliders, and the 
 | --- | --- |
 | ![Windows Ribbon sliders and progress bars](images/windows-ribbon-other-dark.png) | ![Linux Ribbon sliders and progress bars](images/linux-ribbon-other-dark.png) |
 
-[Supported Ribbon features](RIBBON-UI.md) · [Demo source and sample resources](../delphi/demo/RuneRibbonGallery)
+[Supported Ribbon features](RIBBON-UI.md) · [Demo source and sample resources](../examples/pascal/RuneRibbonGallery)
 
 ## Theme Lab
 
@@ -53,7 +53,7 @@ The same edited text, selected Third row, checked flag and disabled button in bo
 
 ## Ordinary and rich control gallery
 
-The same [portable Pascal gallery application](../delphi/demo/RuneControlGallery) builds on Delphi 12 and FPC 3.2.2 without FMX. Its six pages use the normal bridge and real Rune widgets, not screenshots embedded as controls. Use the top row to change pages or switch System, Light and Dark; the footer reports the last received Pascal callback. Page switches preserve the mounted editor state.
+The same [portable Pascal gallery application](../examples/pascal/RuneControlGallery) builds on Delphi 12 and FPC 3.2.2 without FMX. Its six pages use the normal bridge and real Rune widgets, not screenshots embedded as controls. Use the top row to change pages or switch System, Light and Dark; the footer reports the last received Pascal callback. Page switches preserve the mounted editor state.
 
 ### Form inputs
 
@@ -119,7 +119,7 @@ This separate Windows-only example shows the Ribbon above a projected FMX form w
 
 ![Field Atlas Illustration Ribbon and editable document](images/windows-ribbon.png)
 
-[Field Atlas source](../delphi/demo/RuneGuiDemo) · [FMX adapter](../delphi/FmxToRuneJson.pas)
+[Field Atlas source](../examples/pascal/RuneGuiDemo) · [FMX adapter](../delphi/FmxToRuneJson.pas)
 
 ## Additional Ribbon example
 
@@ -127,7 +127,7 @@ The Linux Ribbon Gallery with the imported Tulip sample, Quick Access and contex
 
 ![Tulip Ribbon on Linux](images/linux-ribbon.png)
 
-[Sample provenance](../delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md)
+[Sample provenance](../examples/pascal/RuneRibbonGallery/samples/ribbon-sample-sources.md)
 
 
 ## Embedded Rune Ribbon with native Pascal controls

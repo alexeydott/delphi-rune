@@ -1,5 +1,7 @@
 # Rune Compare (independent Win64 comparison)
 
+Source applications: [native Rune](../../examples/rust/rune-compare-native/), [Delphi bridge](../../examples/pascal/RuneCompareBridge/) and [FMX](../../examples/pascal/RuneCompareFmx/). The harness stays in this directory.
+
 This benchmark is deliberately separate from RuneRenderStress. The latter is
 a virtualized renderer-switch/regression stand, not an independent comparison
 of Delphi FMX, the ordinary Rune Bridge, and native Rune.

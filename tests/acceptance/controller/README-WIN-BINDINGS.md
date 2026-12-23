@@ -25,7 +25,7 @@ python -B "$qa/vcl/acceptance.py" --exe "$bin/RuneControllerVclProbe/Win64/Relea
 python -B "$qa/fmx/canvas_rejection.py" --exe "$bin/RuneControllerFmxProbe/Win64/Release/RuneControllerFmxProbe.exe" --out target/fmx-canvas-check
 ```
 
-`--lib` and `--autopilot` may replace the respective environment variables. Each receipt directory must be new. The negative FMX test deliberately runs a separate process with the unsupported default Direct2D parent rather than changing the caller's global setup. To exercise the noninstrumented source example, compile `delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dproj` and run `fmx/example_smoke.py --exe <example.exe> --lib <rune_bridge.dll> --out <new-directory>`.
+`--lib` and `--autopilot` may replace the respective environment variables. Each receipt directory must be new. The negative FMX test deliberately runs a separate process with the unsupported default Direct2D parent rather than changing the caller's global setup. To exercise the noninstrumented source example, compile `examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dproj` and run `fmx/example_smoke.py --exe <example.exe> --lib <rune_bridge.dll> --out <new-directory>`.
 
 For a matching smoke of the noninstrumented VCL binding, run `vcl/example_smoke.py --exe <RuneControllerVclExample.exe> --lib <rune_bridge.dll> --out <new-directory>`. Pass `--kind projection` with `RuneProjectionVcl.exe` to verify a standalone projected DFM window with no visible source form.
 

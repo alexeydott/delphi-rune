@@ -66,7 +66,7 @@ With `defaultCommand="true"` the primary part invokes the current choice (`OnAct
 ### Run the supplied Studio example
 
 Open **Studio surfaces** in `RuneRibbonGallery` (or use `--sample surfaces`).
-The installed demo reads `ribbon-samples/ribbon-sample-surfaces.xml`. In the source checkout, see `delphi/demo/RuneRibbonGallery/samples/ribbon-sample-surfaces.xml` for the authored layout and `delphi/demo/RuneRibbonGallery/RuneDemoSurfaceDocument.pas` for its independent Pascal document journal.
+The installed demo reads `ribbon-samples/ribbon-sample-surfaces.xml`. In the source checkout, see `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-surfaces.xml` for the authored layout and `examples/pascal/RuneRibbonGallery/RuneDemoSurfaceDocument.pas` for its independent Pascal document journal.
 The document starts as “Cover proof” at (24, 12). Undoing Move and Rename in
 one request restores “Untitled” at the origin and leaves one real undo operation,
 Create. Delphi first validates the exact newest-first prefix against its own

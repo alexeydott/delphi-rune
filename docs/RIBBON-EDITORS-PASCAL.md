@@ -47,7 +47,7 @@ begin
 end;
 ```
 
-Assign `Ribbon.OnChange := EditorChanged`. In the borrowed host callback, copy the incoming UTF-8 strings and route them using `Ribbon.HandleEvent(NodeName, EventKind, Payload)` as in the source example `delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr`. Keep the host/controller alive throughout dispatch. Do not retain raw ABI pointers or let Pascal exceptions escape a C callback.
+Assign `Ribbon.OnChange := EditorChanged`. In the borrowed host callback, copy the incoming UTF-8 strings and route them using `Ribbon.HandleEvent(NodeName, EventKind, Payload)` as in the source example `examples/pascal/RuneRibbonGallery/RuneRibbonGallery.dpr`. Keep the host/controller alive throughout dispatch. Do not retain raw ABI pointers or let Pascal exceptions escape a C callback.
 
 Read a versioned snapshot with `S := Ribbon.ReadState`. Its `S.Version` and the event's `E.Version` contain both generation and revision. A stale `UpdateAt` raises `ERuneRibbonStaleError` without partially applying or echoing the delta. Read current state and reconcile deliberately instead of blindly retrying. `ReadControl` is convenient but copies the whole snapshot; read once for a group of controls. Symbolic XML `getText` is evaluated **only** by your `OnResolve` handler during explicit `Ribbon.Refresh`; the bridge does not reflectively call methods named in markup.
 

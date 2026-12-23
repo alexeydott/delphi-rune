@@ -126,4 +126,4 @@ secrets.json
 
 # Optional browser exports (specimen.html is self-contained); local build provenance cache
 /tests/ru-signs-font/*.woff2
-/benchmarks/rune-compare/native/resolved-features.json
+/examples/rust/rune-compare-native/resolved-features.json

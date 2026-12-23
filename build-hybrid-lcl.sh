@@ -70,12 +70,12 @@ if [[ -n ${FPC_UNITS_DIR:-} ]]; then
   for d in "$FPC_UNITS_DIR"/*; do [[ ! -d $d ]] || args+=("-Fu$d"); done
 fi
 "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$out" "${args[@]}" \
-  "-Fu$r/delphi" "-Fu$r/delphi/demo/shared" "$r/delphi/demo/RuneHybridLcl/RuneHybridLcl.lpr"
+  "-Fu$r/delphi" "-Fu$r/examples/pascal/shared" "$r/examples/pascal/RuneHybridLcl/RuneHybridLcl.lpr"
 echo "Built $out/RuneHybridLcl. Run under X11 with the matching librune_bridge.so."
 
 if "$with_projection"; then
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$out" "${args[@]}" \
-    "-Fu$r/delphi" "$r/delphi/demo/RuneProjectionLcl/RuneProjectionLcl.lpr"
+    "-Fu$r/delphi" "$r/examples/pascal/RuneProjectionLcl/RuneProjectionLcl.lpr"
   echo "Built $out/RuneProjectionLcl."
 fi
 
@@ -87,7 +87,7 @@ if "$with_input"; then
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/controller/lcl/RuneControllerLclProbe.lpr"
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
-    "-Fu$r/delphi" "$r/delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr"
+    "-Fu$r/delphi" "$r/examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr"
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclLayout.lpr"
 fi

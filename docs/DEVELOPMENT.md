@@ -1,5 +1,7 @@
 # delphi-rune development guide
 
+All runnable demos and examples are grouped by language in [examples/](../examples/README.md). Reusable Pascal SDK units are in `delphi/`, Rust bridge implementation in `src/`, ABI headers in `include/`, and benchmark/acceptance harnesses in `benchmarks/` and `tests/`.
+
 Build commands and source paths below are relative to the repository root unless otherwise noted. For a project overview, see the [README](../README.md).
 
 A Rust bridge that renders a JSON control tree in Rune. On Win64 it can also map Delphi FireMonkey forms to that tree.
@@ -7,7 +9,7 @@ Start with **RuneGuiDemo** (the interactive Field Atlas) or **RuneHeadlessDemo**
 (PNG export). Both use the same Rust bridge. The Atlas interface is designed
 in Delphi and rendered by [Rune](https://github.com/anomalyco/rune); Delphi
 owns the document and handles events. The repository also contains Ribbon,
-appearance, font and benchmark projects; see the [demo directory](../delphi/demo) or [Windows demo guide](../WIN64-DEMOS.md).
+appearance, font and benchmark projects; see the [demo directory](../examples/pascal) or [Windows demo guide](../WIN64-DEMOS.md).
 
 For a private SDK with both native libraries, C headers, annotated Delphi/FPC sources,
 English guides and minimal C and Pascal clients, see the [private SDK guide](PRIVATE-SDK.md).
@@ -15,11 +17,11 @@ Compiler-generated XML help is a local check, not part of the SDK.
 
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
-For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](RIBBON-UI.md) and [gallery source provenance](../delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](RIBBON-SURFACES.md), the [typed Delphi/FPC API](RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
+For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](RIBBON-UI.md) and [gallery source provenance](../examples/pascal/RuneRibbonGallery/samples/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](RIBBON-SURFACES.md), the [typed Delphi/FPC API](RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
 
 For Chart, Code Editor, Markdown, local video and Node Graph, see the [native widget contract](CONTROLS-WAVE5.md), [Delphi/FPC SDK](CONTROLS-RICH-PASCAL.md), and the [interactive Field Atlas observatory](OBSERVATORY.md).
 
-For a portable interactive tour of non-Ribbon controls, use **RuneControlGallery** (Windows) or **rune-control-gallery** (Linux). Both build the same Pascal program in [RuneControlGallery](../delphi/demo/RuneControlGallery) and use the normal bridge. Its six pages cover form inputs, tree/table/list/tab navigation, extended widgets, code and Markdown, charts and node graph, and the local video transport. Select a page or theme without reloading the control tree; the footer shows actual owner callbacks. The optional local MP4 uses the packaged sample automatically, or specify a file with --media. Auto is the default renderer if no environment policy is set; use --cpu, --gpu or --auto explicitly. Video requires a GPU-capable surface and a working platform decoder; no network or audio output is used. When the video page is hidden the Pascal owner pauses its requested transport. The --selftest option checks page/theme changes and that an owner-edited code buffer survives navigation.
+For a portable interactive tour of non-Ribbon controls, use **RuneControlGallery** (Windows) or **rune-control-gallery** (Linux). Both build the same Pascal program in [RuneControlGallery](../examples/pascal/RuneControlGallery) and use the normal bridge. Its six pages cover form inputs, tree/table/list/tab navigation, extended widgets, code and Markdown, charts and node graph, and the local video transport. Select a page or theme without reloading the control tree; the footer shows actual owner callbacks. The optional local MP4 uses the packaged sample automatically, or specify a file with --media. Auto is the default renderer if no environment policy is set; use --cpu, --gpu or --auto explicitly. Video requires a GPU-capable surface and a working platform decoder; no network or audio output is used. When the video page is hidden the Pascal owner pauses its requested transport. The --selftest option checks page/theme changes and that an owner-edited code buffer survives navigation.
 
 See the [paired Windows/Linux screenshots](SCREENSHOTS.md#ordinary-and-rich-control-gallery).
 
@@ -131,7 +133,7 @@ bridge and demo executables. If overriding Cargo Rust flags, retain
 `-C target-feature=+crt-static` for `x86_64-pc-windows-msvc`.
 
 To build Delphi via **delphi-compiler-mcp**, select Delphi 23.0 and run
-`build` on `delphi\demo\RuneHeadlessDemo\RuneHeadlessDemo.dproj` with `platform: Win64` and
+`build` on `examples\pascal\RuneHeadlessDemo\RuneHeadlessDemo.dproj` with `platform: Win64` and
 `config: Release`. The project writes the EXE under `target`, not beside the
 sources. Pass it to the same staging script:
 
@@ -164,10 +166,10 @@ For diagnostics, add `--trace <new absolute .jsonl path>`: the optional log
 records Ribbon command, source, item ID and model revision, not the document’s
 text or user-entered file paths. Unknown or conflicting switches return code 2.
 
-The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo/RuneGuiDemo.dproj`
+The design and behavior are authored in Delphi. Open `examples/pascal/RuneGuiDemo/RuneGuiDemo.dproj`
 in RAD Studio, then open `RuneAtlasView.pas` for the Atlas form or
 `RuneControlsView.pas` for the Controls Designer frame. Delphi exports the FMX
-content layout and loads the top command surface from `delphi/demo/RuneGuiDemo/assets/atlas-ribbon.xml`.
+content layout and loads the top command surface from `examples/pascal/RuneGuiDemo/assets/atlas-ribbon.xml`.
 These are real Ribbon commands, not FMX buttons styled to look like tabs.
 Delphi owns state and routes events; Rune draws and lays out the visible window.
 The FMX form itself is not displayed.
@@ -179,7 +181,7 @@ bands demonstrate docking and the client panel takes the space left over. The
 alignment badge stays centered and the color strip stretches between its
 anchors. Use **Strip color** to test the resized page.
 
-The demo layout is authored in `delphi/demo/RuneGuiDemo/RuneAtlasView.fmx`. In the FMX
+The demo layout is authored in `examples/pascal/RuneGuiDemo/RuneAtlasView.fmx`. In the FMX
 Object Inspector set a docked control's `Align` and spacing, or set
 `Align = None` and choose its `Anchors` relative to the parent. Call
 `SerializeFormToRuneJson(Form, True)` to export the responsive layout
@@ -249,14 +251,14 @@ Each card has a unique `key`, `title`, `caption`, Boolean `ready` and `png`
 (base64 of a static PNG, or empty). Limits: 12 MiB and 1–128 cards per file,
 2 MiB / 2,097,152 pixels and maximum side 4096 per PNG. No APNG or network images.
 The illustrations are original project artwork generated by
-`delphi/demo/RuneGuiDemo/assets/make_samples.py`, not images extracted from Office or an MFC
+`examples/pascal/RuneGuiDemo/assets/make_samples.py`, not images extracted from Office or an MFC
 project. The six stable keys are `alpine`, `dunes`, `tidal`, `midnight`,
 `mesa` and `polar`. In `atlas-samples/`, `thumbs/<key>.png` previews
 `<key>.png`. The Delphi demo loads the local thumbnails as Ribbon PNG data,
 not machine-specific paths. The original PNGs and three-card starter are
 unchanged and remain usable independently.
 
-From the checkout, `python -B delphi/demo/RuneGuiDemo/assets/make_samples.py --thumbs-only`
+From the checkout, `python -B examples/pascal/RuneGuiDemo/assets/make_samples.py --thumbs-only`
 regenerates just the previews. The Win64 build stages the six original PNGs, six thumbnails,
 the starter JSON, the Ribbon XML and the local Observatory video. Run
 `python -B ci/atlas_assets.py --verify-stage build/win64/atlas-samples`
@@ -272,7 +274,7 @@ to check all six ID mappings, file bytes and every thumbnail pixel.
 | Check box and horizontal progress bar | Per-card state and collection completion |
 
 This is the set mapped by **this bridge**, not every widget in upstream Rune or FMX.
-Edit the layout in `delphi/demo/RuneGuiDemo/RuneAtlasView.fmx`. File dialogs, document rules,
+Edit the layout in `examples/pascal/RuneGuiDemo/RuneAtlasView.fmx`. File dialogs, document rules,
 saving and event handling are Delphi code; Rust doesn't interpret atlas documents.
 
 ### Controls gallery
@@ -296,7 +298,7 @@ and the keyboard buttons can place or reset the card without dragging. See
 [Drag and mouse input](../tests/GALLERY-DRAG.md) for the bridge contract and tests.
 
 The gallery's layout is a separate Delphi Designer frame,
-`delphi/demo/RuneGuiDemo/RuneControlsView.fmx`; its actions are in the adjacent
+`examples/pascal/RuneGuiDemo/RuneControlsView.fmx`; its actions are in the adjacent
 `RuneControlsGallery.pas`.
 The tab switches without replacing the control snapshot, keeping each page's
 scroll positions and separating navigation from any document load or save.
@@ -307,7 +309,7 @@ The six category tabs are a native Rune Kit TabStrip, populated by the FMX
 Designer’s `TTabControl` and named `TTabItem`s. **Features → Worksheet**
 also chooses those pages. Each item owns its page in the
 FMX hierarchy. Rune switches its contents by key; Delphi receives the selection
-and handles the controls. The page frames are in `delphi/demo/RuneGuiDemo`.
+and handles the controls. The page frames are in `examples/pascal/RuneGuiDemo`.
 The original Atlas, Controls and Layout pages are still available.
 
 | Page | Try it in the Win64 GUI |
@@ -344,7 +346,7 @@ it never launches the guide URI or changes the real Atlas document.
    button that reports missing checks or confirms the plan. These are native
    surfaces with real child controls, not three variants of the same menu.
 
-The FMX layout and Delphi owner are in `delphi/demo/RuneGuiDemo/RuneFieldLab.{fmx,pas}`.
+The FMX layout and Delphi owner are in `examples/pascal/RuneGuiDemo/RuneFieldLab.{fmx,pas}`.
 `RuneGuiDemo.exe --selftest` loads the installed Atlas XML/assets and sibling
 bridge, reads all 16 expedition and five observatory widget kinds, and exercises silent owner updates, unlock
 and reset without opening a Rune window. On success it exits 0; a failing
@@ -444,7 +446,7 @@ The Designer's control names are the event IDs; if you rename a control, adapt
 its Delphi handler binding. Rebuild to use design changes.
 
 For the compiler MCP route, use `build` with
-`delphi\demo\RuneGuiDemo\RuneGuiDemo.dproj`, `Win64`, and `Release`, then stage its output:
+`examples\pascal\RuneGuiDemo\RuneGuiDemo.dproj`, `Win64`, and `Release`, then stage its output:
 
 ```powershell
 .\build-win64.ps1 -GuiExe '.\target\demo-mcp\RuneGuiDemo\Win64\Release\RuneGuiDemo.exe'
@@ -453,7 +455,7 @@ For the compiler MCP route, use `build` with
 `-DemoExe` optionally accepts the separately compiled headless demo. To build
 or stage a candidate without replacing `build\win64`, pass `-OutputDir` (for
 example, `-OutputDir 'target\win64-check'`). Build projects use `target/`
-for compiler caches; `delphi/demo/` contains only source files and source assets.
+for compiler caches; `examples/pascal/` contains only source files and source assets.
 
 This native-window probe drove the previous navigation. In an interactive Windows
 session with x64 Python 3, follow the [current Ribbon acceptance plan](../tests/acceptance/ATLAS-RIBBON-REDESIGN.md)
@@ -472,7 +474,7 @@ a byte-identical DLL.
 
 ## Render stress demos
 
-Open the [RuneRenderStress project](../delphi/demo/RuneRenderStress/RuneRenderStress.dproj) in RAD Studio 23 for Win64. In build/win64,
+Open the [RuneRenderStress project](../examples/pascal/RuneRenderStress/RuneRenderStress.dproj) in RAD Studio 23 for Win64. In build/win64,
 RuneRenderStress.exe is the Delphi application. Double-click to choose a mode,
 or invoke it with --fmx or --rune.
 
@@ -802,9 +804,9 @@ the actual demo text to independent reference images.
   `FmxToRuneJson.pas` (FMX snapshots), `RuneEventDispatch.pas` (routing),
   `RuneIdentity.pas` (control IDs), `RuneErrors.pas` (typed exceptions),
   and the control-specific units listed under [Extended controls](#extended-controls).
-- [delphi/demo/](../delphi/demo): one directory per Delphi project, including its DPR/DPROJ and project-specific units and FMX forms. The FPC Notebook has its own LPR. Shared demo-only units live in `delphi/demo/shared/`; reusable bridge units stay in `delphi/`.
-- [RuneGuiDemo](../delphi/demo/RuneGuiDemo) contains the Field Atlas and its six extended worksheets. Its `assets/` directory contains the authored Ribbon, starter document, illustrations, thumbnails and sample video. [RuneRibbonGallery](../delphi/demo/RuneRibbonGallery) keeps its Ribbon definitions and provenance in `samples/`.
-- [RuneHeadlessDemo](../delphi/demo/RuneHeadlessDemo) renders the direct-tree and FMX snapshots. [examples/pascal](../examples/pascal) contains the standalone SDK consumer.
+- [examples/pascal/](../examples/pascal): one directory per Delphi project, including its DPR/DPROJ and project-specific units and FMX forms. The FPC Notebook has its own LPR. Shared demo-only units live in `examples/pascal/shared/`; reusable bridge units stay in `delphi/`.
+- [RuneGuiDemo](../examples/pascal/RuneGuiDemo) contains the Field Atlas and its six extended worksheets. Its `assets/` directory contains the authored Ribbon, starter document, illustrations, thumbnails and sample video. [RuneRibbonGallery](../examples/pascal/RuneRibbonGallery) keeps its Ribbon definitions and provenance in `samples/`.
+- [RuneHeadlessDemo](../examples/pascal/RuneHeadlessDemo) renders the direct-tree and FMX snapshots. [examples/pascal](../examples/pascal) contains the standalone SDK consumer.
 - `tests/acceptance/`: Delphi Atlas/bridge tests and the independent GUI/Autopilot fixtures.
 - `build-win64.ps1`: build, staging and smoke tests.
 - `licenses/`: Rune and Rune SVG notices, and the bundled Inter font notice.

@@ -14,8 +14,8 @@ $target='x86_64-pc-windows-msvc'
 $toolchain="1.99.1-$target"
 $targetDir=Join-Path $root 'target'
 $stage=Join-Path $targetDir ('rune-compare-build-'+[Guid]::NewGuid().ToString('N'))
-$native=Join-Path $root 'benchmarks\rune-compare\native\Cargo.toml'
-$demo=Join-Path $root 'delphi\demo'
+$native=Join-Path $root 'examples\rust\rune-compare-native\Cargo.toml'
+$demo=Join-Path $root 'examples\pascal'
 $out=if ($OutputDir) {[IO.Path]::GetFullPath($OutputDir)} else {Join-Path $root 'build\win64'}
 [void][IO.Directory]::CreateDirectory($stage)
 $names=@('RuneCompareFmx.exe','RuneCompareBridge.exe','RuneCompareNative.exe')
@@ -45,7 +45,7 @@ try {
         [void][IO.Directory]::CreateDirectory($nc)
         $nativeDir=Split-Path -Parent $native
         Copy-Item -LiteralPath (Join-Path $nativeDir 'Cargo.toml'),(Join-Path $nativeDir 'Cargo.lock'),(Join-Path $nativeDir 'main.rs') -Destination $nc
-        Copy-Item -LiteralPath (Join-Path $root 'benchmarks\rune-compare\live.rs') -Destination $stage
+        Copy-Item -LiteralPath (Join-Path $nativeDir 'live.rs') -Destination $nc
         $native=Join-Path $nc 'Cargo.toml'
         $cfg=Join-Path $stage 'rune-patch.toml'
         $safePath=$runePath.Replace('\','/')

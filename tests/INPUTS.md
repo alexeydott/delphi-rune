@@ -1,6 +1,6 @@
 # Input gallery: FMX designer, Rune view
 
-The **Field Atlas → Features → Worksheet → Input** page is made of stock FMX components. Open `delphi/demo/RuneGuiDemo/RuneInputGallery.fmx` in the Delphi designer. The window you interact with is a Rune window, not the hidden FMX blueprint. The separate status line is written by Delphi on accepted user changes. Reset writes the values back through the bridge without raising synthetic change events.
+The **Field Atlas → Features → Worksheet → Input** page is made of stock FMX components. Open `examples/pascal/RuneGuiDemo/RuneInputGallery.fmx` in the Delphi designer. The window you interact with is a Rune window, not the hidden FMX blueprint. The separate status line is written by Delphi on accepted user changes. Reset writes the values back through the bridge without raising synthetic change events.
 
 | FMX source | Rune control | Committed `change` payload |
 | --- | --- | --- |

@@ -12,7 +12,7 @@ $root=$PSScriptRoot
 if(-not $OutputDir){$OutputDir=Join-Path $root 'build\win64'}
 $OutputDir=[IO.Path]::GetFullPath($OutputDir)
 $scratch=Join-Path $root 'target\mfc-converter-win64'
-Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\MfcRibbonToRibbonX\MfcRibbonToRibbonX.dproj') $OutputDir (Join-Path $scratch 'dcu')
+Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\MfcRibbonToRibbonX\MfcRibbonToRibbonX.dproj') $OutputDir (Join-Path $scratch 'dcu')
 $exe=Join-Path $OutputDir 'MfcRibbonToRibbonX.exe'
 if($Test){
     $compiler=Join-Path $DelphiRoot 'bin\dcc64.exe'

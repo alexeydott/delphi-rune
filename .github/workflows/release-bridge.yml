@@ -105,7 +105,7 @@ jobs:
           python3 -B tests/acceptance/test_linux_fpc_native.py
           python3 -B tests/acceptance/test_linux_media_receipts.py
           library="$PWD/target/ci-release/out/librune_bridge.so"
-          clip="$PWD/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
+          clip="$PWD/examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4"
           harness="$PWD/tests/acceptance/LinuxRichMedia.py"
           validator="$PWD/tests/acceptance/verify_linux_media_receipts.py"
           evidence=$(mktemp -d "$RUNNER_TEMP/rune-mp4.XXXXXXXX")

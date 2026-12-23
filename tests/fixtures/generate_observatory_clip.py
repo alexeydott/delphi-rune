@@ -14,7 +14,7 @@ import shutil
 import subprocess as sp
 import tempfile
 
-OUT = Path(__file__).resolve().parents[2] / "delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
+OUT = Path(__file__).resolve().parents[2] / "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4"
 WIDTH, HEIGHT, FPS, COUNT = 192, 108, 12, 60
 PHASES = (
     ((24, 55, 94), (63, 117, 142), (249, 203, 113)),

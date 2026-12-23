@@ -10,7 +10,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "delphi/demo/RuneRibbonGallery/samples"
+SOURCE = ROOT / "examples/pascal/RuneRibbonGallery/samples"
 ALLOWLIST = Path(__file__).with_name("ribbon-demo-files.txt")
 
 

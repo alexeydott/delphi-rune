@@ -58,7 +58,7 @@ fn picture_and_value_patches_are_transactional_and_do_not_reload_drafts() {
     let h = Host::new();
     let tree = r#"{"name":"F","kind":"form","children":[{"name":"I","kind":"image"},{"name":"C","kind":"checkbox"},{"name":"P","kind":"progress"},{"name":"E","kind":"edit","text":"draft"}]}"#;
     assert_eq!(h.load(tree), OK);
-    let png = include_bytes!("../delphi/demo/RuneGuiDemo/assets/alpine.png");
+    let png = include_bytes!("../examples/pascal/RuneGuiDemo/assets/alpine.png");
     let (i, p, b) = (c("I"), c("P"), c("C"));
     unsafe {
         assert_eq!(

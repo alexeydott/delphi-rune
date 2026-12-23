@@ -1,0 +1,28 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{C95E7C14-D38E-46D3-B020-1CF9403E6478}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>FMX</FrameworkType>
+    <MainSource>RuneHybridFmx.dpr</MainSource><ProjectName>RuneHybridFmx</ProjectName><AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\..\delphi;..\shared;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <RuneHybridOutput Condition="'$(RuneHybridOutput)'==''">..\..\..\build\win64</RuneHybridOutput>
+    <DCC_ExeOutput>$(RuneHybridOutput)</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\..\target\demo-mcp\RuneHybridFmx\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>..\..\..\target\demo-mcp\RuneHybridFmx\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+  </PropertyGroup>
+  <!-- Optional, process-scoped UI acceptance sampler. A normal release has no Autopilot dependency. -->
+  <PropertyGroup Condition="'$(WithAutopilot)'=='true'">
+    <DCC_Define>AUTOPILOT;$(DCC_Define)</DCC_Define>
+    <DCC_UnitSearchPath>$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="RuneHybridFmxForm.pas"/><DCCReference Include="..\shared\RuneHybridDemoShared.pas"/>
+    <DCCReference Include="..\..\..\delphi\RuneHostController.pas"/><DCCReference Include="..\..\..\delphi\RuneControllerFmx.pas"/>
+    <DCCReference Include="..\..\..\delphi\RuneEmbeddedFmx.pas"/><DCCReference Include="..\..\..\delphi\RuneEmbeddedWin.pas"/>
+    <DCCReference Include="..\..\..\delphi\RuneEmbedded.pas"/>
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

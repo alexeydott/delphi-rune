@@ -17,7 +17,7 @@ the controls, not your chart selection, notes, graph or the pixels of the video.
 
 **Restore sample** restores the readings, editor, graph and stopped playhead.
 Nothing in the worksheet changes an Atlas file or the operating system theme.
-The FMX layout lives in `delphi/demo/RuneGuiDemo/RuneObservatory.fmx`; the application
+The FMX layout lives in `examples/pascal/RuneGuiDemo/RuneObservatory.fmx`; the application
 logic is in `RuneObservatory.pas`. The rich surfaces render in Rune, not in
 five substitute FMX controls. See the [widget contracts](CONTROLS-WAVE5.md)
 and [typed Pascal API](CONTROLS-RICH-PASCAL.md).

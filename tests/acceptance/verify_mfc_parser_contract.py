@@ -72,7 +72,7 @@ def run_contract(probe: Path, repo: Path, tmp: Path, library_failure_checks: boo
         return nodes, tree
 
     for name in ("bim", "fbx", "gadgets", "tulip"):
-        path = repo / f"delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-{name}.mfcribbon-ms"
+        path = repo / f"examples/pascal/RuneRibbonGallery/samples/ribbon-sample-mfc-{name}.mfcribbon-ms"
         nodes, tree = exact_tree(path.name, path, path.read_bytes())
         print(f"{path.stem}: {nodes} nodes; tree {tree}")
 

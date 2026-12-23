@@ -104,13 +104,13 @@ def make_stage(root, label, value):
         '[package]\nname="rune_bridge"\nversion="0.4.8"\nedition="2021"\n[lib]\n'
         'crate-type=["cdylib","rlib"]\n[features]\nlive-render-switch=["render-stress"]\n'
         'render-stress=[]\nbench-telemetry=[]\n[dependencies]\nshared_probe={path="../shared"}\n'
-        '[[bin]]\nname="RuneRenderStress"\npath="benchmarks/render-stress/main.rs"\n',
+        '[[bin]]\nname="RuneRenderStress"\npath="examples/rust/render-stress/main.rs"\n',
         encoding="utf-8")
     # Exercise the actual production build script, including the version resource.
     shutil.copyfile(Path(__file__).resolve().parents[2] / "build.rs", project / "build.rs")
     (src / "lib.rs").write_text(f'#[no_mangle] pub extern "C" fn leaf_value()->i32'
                                 f'{{ shared_probe::base() + {value} }}\n')
-    bin_dir = project / "benchmarks/render-stress"
+    bin_dir = project / "examples/rust/render-stress"
     bin_dir.mkdir(parents=True)
     (bin_dir / "main.rs").write_text('fn main(){println!("{}",rune_bridge::leaf_value());}\n')
     return project / "Cargo.toml"

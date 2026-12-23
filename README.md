@@ -21,6 +21,10 @@ Build native windows with Delphi or Free Pascal and the [Rune UI engine](https:/
 
 The native library is built with Rust 1.99.1. To run a first client, follow the [SDK quick start](docs/PRIVATE-SDK.md). To build from source, see [Windows](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux](docs/DEVELOPMENT.md#linux--free-pascal).
 
+## Examples
+
+Browse the [examples directory](examples/README.md): all runnable Pascal, C and Rust sample applications are grouped by language. The [development guide](docs/DEVELOPMENT.md) explains how to build and run them.
+
 ## Windows and Linux screenshots
 
 The [full screenshot gallery](docs/SCREENSHOTS.md) includes paired DFM/LFM projection and native embedding captures. The same Pascal demos, with the same controls and application state on both platforms. Rune renders the windows; Pascal receives the callbacks and decides what to update.

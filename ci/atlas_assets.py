@@ -212,7 +212,7 @@ def main():
     op.add_argument("--stage", type=Path, help="copy the verified resources to this atlas-samples directory")
     op.add_argument("--verify-stage", type=Path, help="read-only check of an already staged atlas-samples")
     args = parser.parse_args()
-    plan = source_plan(ROOT / "delphi" / "demo" / "RuneGuiDemo")
+    plan = source_plan(ROOT / "examples" / "pascal" / "RuneGuiDemo")
     if args.stage:
         copy_stage(args.stage.absolute(), plan)
     elif args.verify_stage:

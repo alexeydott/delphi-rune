@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
-$demo = Join-Path $root 'delphi\demo\RuneRenderStress'
+$demo = Join-Path $root 'examples\pascal\RuneRenderStress'
 $dpr = Join-Path $demo 'RuneRenderStress.dpr'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
 $rtl = Join-Path $DelphiRoot 'lib\win64\release'

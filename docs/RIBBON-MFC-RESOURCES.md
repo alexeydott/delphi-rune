@@ -1,6 +1,6 @@
 # MFC Ribbon resources: what the converter actually imports
 
-The four licensed `.mfcribbon-ms` files in `delphi/demo/RuneRibbonGallery/samples` contain UI definitions, not the original application code, resource DLLs or bitmap strips. The standalone `MfcRibbonToRibbonX` (Windows) / `mfc-ribbon-to-ribbonx` (Linux) can recreate a command surface without guessing the application's data. The following counts are **occurrences** per original file, not counts of distinct bitmap files:
+The four licensed `.mfcribbon-ms` files in `examples/pascal/RuneRibbonGallery/samples` contain UI definitions, not the original application code, resource DLLs or bitmap strips. The standalone `MfcRibbonToRibbonX` (Windows) / `mfc-ribbon-to-ribbonx` (Linux) can recreate a command surface without guessing the application's data. The following counts are **occurrences** per original file, not counts of distinct bitmap files:
 
 | Source | Color palettes | Galleries | Undo lists | Bitmap references |
 | --- | ---: | ---: | ---: | ---: |
