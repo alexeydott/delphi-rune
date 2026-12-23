@@ -377,6 +377,9 @@ def main():
                 "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_studio_sample.py",
                 "--bridge", lib.resolve(), cwd=ROOT, env=test_env)
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_controls_wave4.py",
+                "--bridge", lib.resolve(), "--bridge-sha", digest(lib),
+                "--out", work / "standalone-controls-wave4", cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
             package(args.out.resolve(), lib, version, target, toolchain)
