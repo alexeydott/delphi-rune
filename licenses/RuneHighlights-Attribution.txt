@@ -1,0 +1,9 @@
+Rune Highlights
+
+The Rune highlighter wrapper is provided by the Rune project under MIT
+(see Rune-MIT.txt). Its native syntax tables and language metadata are
+translated from @pierre/highlights 0.7.0 (Pierre), under Apache License
+2.0; see RuneHighlights-Apache-2.0.txt. Upstream identifies the original
+highlights.wasm by SHA-256
+522209e3b15305ec34483a671a7b6771f3597460aff473048b64dd7377f0c4d4.
+This bridge uses the native generated tables, not a downloaded runtime.

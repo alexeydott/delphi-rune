@@ -6,6 +6,9 @@ mod animation;
 pub use animation::AnimationInfo;
 mod data_nav;
 mod controls;
+mod rich_controls;
+#[cfg(test)]
+mod rich_control_tests;
 mod control_ffi;
 #[cfg(test)]
 mod control_tests;
@@ -146,6 +149,7 @@ pub unsafe extern "C" fn rune_bridge_load_tree(
         let mut tree: UiNode = unsafe { json(json_utf8)? };
         tree.prepare(&mut HashSet::new())?;
         h.change(move |s| {
+            s.validate_tree_receipts(&tree)?;
             s.replace_tree(tree);
             Ok(())
         })

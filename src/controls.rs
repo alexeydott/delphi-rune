@@ -91,6 +91,11 @@ pub(crate) struct Section {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Spec {
+    Chart(crate::rich_controls::ChartSpec),
+    CodeEditor(crate::rich_controls::EditorSpec),
+    Markdown(crate::rich_controls::MarkdownSpec),
+    Media(crate::rich_controls::MediaSpec),
+    NodeGraph(crate::rich_controls::GraphSpec),
     Link {
         label: String,
         href: String,
@@ -234,6 +239,7 @@ pub(crate) enum OpenReason {
 }
 #[derive(Clone, Debug)]
 pub(crate) enum Gesture {
+    Rich(crate::rich_controls::Input),
     Press,
     Toggle {
         key: String,
@@ -254,14 +260,14 @@ pub(crate) enum Gesture {
         reason: OpenReason,
     },
 }
-fn checked(ok: bool) -> Result<(), Code> {
+pub(crate) fn checked(ok: bool) -> Result<(), Code> {
     if ok {
         Ok(())
     } else {
         Err(INVALID_SCHEMA)
     }
 }
-fn text(s: &str, limit: usize, required: bool, multiline: bool) -> Result<(), Code> {
+pub(crate) fn text(s: &str, limit: usize, required: bool, multiline: bool) -> Result<(), Code> {
     if s.len() > limit {
         return Err(OUT_OF_RANGE);
     }
@@ -271,13 +277,13 @@ fn text(s: &str, limit: usize, required: bool, multiline: bool) -> Result<(), Co
             && (multiline || !s.contains(['\n', '\r', '\u{0085}', '\u{2028}', '\u{2029}'])),
     )
 }
-fn label(s: &str) -> Result<(), Code> {
+pub(crate) fn label(s: &str) -> Result<(), Code> {
     text(s, MAX_LABEL, true, false)
 }
-fn id(s: &str) -> Result<(), Code> {
+pub(crate) fn id(s: &str) -> Result<(), Code> {
     text(s, 512, true, false)
 }
-fn bounded(n: usize) -> Result<(), Code> {
+pub(crate) fn bounded(n: usize) -> Result<(), Code> {
     if n > MAX_ITEMS {
         Err(OUT_OF_RANGE)
     } else {
@@ -348,6 +354,11 @@ fn temporal(
 impl Spec {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
+            Self::Chart(_) => "chart",
+            Self::CodeEditor(_) => "code_editor",
+            Self::Markdown(_) => "markdown",
+            Self::Media(_) => "media",
+            Self::NodeGraph(_) => "node_graph",
             Self::Link { .. } => "link",
             Self::Badge { .. } => "badge",
             Self::Divider { .. } => "divider",
@@ -397,6 +408,9 @@ impl Spec {
             return Err(INVALID_SCHEMA);
         }
         match self {
+            Chart(_) | CodeEditor(_) | Markdown(_) | Media(_) | NodeGraph(_) => {
+                crate::rich_controls::validate(self)
+            }
             Link { label: l, href } => {
                 label(l)?;
                 text(href, MAX_LABEL, true, false)
@@ -561,6 +575,7 @@ impl Control {
         }
     }
     pub(crate) fn validate(&self, children: &[UiNode]) -> Result<(), Code> {
+        crate::rich_controls::validate_authored(&self.spec)?;
         self.spec.validate(children)
     }
     pub(crate) fn allows_child(&self, name: &str, interactive: bool) -> bool {
@@ -580,7 +595,16 @@ impl Control {
             self.revision = self.revision.saturating_add(1);
         }
     }
-    fn successor(&self, spec: Spec) -> Result<Option<Self>, Code> {
+    pub(crate) fn pause_media_quietly(&mut self) {
+        if matches!(self.spec.as_ref(),Spec::Media(m) if m.transport==crate::rich_controls::Transport::Playing)
+        {
+            if let Spec::Media(m) = Arc::make_mut(&mut self.spec) {
+                m.quiet_pause();
+            }
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+    pub(crate) fn successor(&self, spec: Spec) -> Result<Option<Self>, Code> {
         if self.spec.as_ref() == &spec {
             return Ok(None);
         }
@@ -605,6 +629,9 @@ impl Control {
         if set.is_empty() {
             return Ok(None);
         }
+        if crate::rich_controls::is_rich(self.spec.as_ref()) {
+            return crate::rich_controls::patch(self, set, children);
+        }
         let mut value = serde_json::to_value(self.spec.as_ref()).map_err(|_| crate::HOST_ERROR)?;
         let base = value.as_object_mut().ok_or(crate::HOST_ERROR)?;
         for (k, v) in set {
@@ -623,6 +650,9 @@ impl Control {
         children: &[UiNode],
     ) -> Result<Option<(Option<Control>, &'static str, Value)>, Code> {
         use Gesture::*;
+        if let Rich(input) = g {
+            return crate::rich_controls::gesture(self, input, children);
+        }
         let s = self.spec.as_ref();
         if let (Press, Spec::Link { href, .. }) = (&g, s) {
             return Ok(Some((

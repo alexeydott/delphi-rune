@@ -180,6 +180,9 @@ impl State {
                     closed = true;
                 }
                 let reachable = eligible && legacy.is_none();
+                if !reachable {
+                    w.pause_media_quietly();
+                }
                 if w.reachable != reachable {
                     w.reachable = reachable;
                     w.scope = token;
@@ -238,6 +241,21 @@ impl State {
             self.invalidate_geometry();
         }
     }
+    pub(crate) fn validate_tree_receipts(&self, root: &UiNode) -> Result<(), Code> {
+        fn walk(n: &UiNode, g: u64) -> Result<(), Code> {
+            if !n.has_widgets {
+                return Ok(());
+            }
+            if let Some(w) = &n.widget {
+                crate::rich_controls::receipt_fits(&n.name, g, w.revision, &w.spec)?
+            }
+            for c in &n.children {
+                walk(c, g)?
+            }
+            Ok(())
+        }
+        walk(root, self.stamp.epoch.wrapping_add(1))
+    }
     pub(crate) fn control_snapshot(&mut self, id: String) -> Result<Snapshot, Code> {
         let generation = self.stamp.epoch;
         let w = self
@@ -254,6 +272,13 @@ impl State {
         })
     }
     fn publish_control(&mut self, id: &str, old: &Control, next: Control) -> Result<(), Code> {
+        if matches!(next.spec.as_ref(), Spec::Media(m) if m.transport==crate::rich_controls::Transport::Playing)
+            && !matches!(old.spec.as_ref(), Spec::Media(m) if m.transport==crate::rich_controls::Transport::Playing)
+            && (!old.reachable || self.blocked_by_other_surface() || self.node(id, true).is_err())
+        {
+            return Err(crate::STALE);
+        }
+        crate::rich_controls::receipt_fits(id, self.stamp.epoch, next.revision, &next.spec)?;
         let before = old.spec.open();
         let after = next.spec.open();
         let modal = next.spec.modal();
@@ -348,8 +373,21 @@ impl GuiClient {
                 d.insert("generation".into(), generation.into());
                 d.insert("revision".into(), receipt.into());
                 d.insert("version".into(), 1.into());
-                d.insert("phase".into(), "commit".into());
+                d.insert(
+                    "phase".into(),
+                    (if event == "control_status" {
+                        "status"
+                    } else {
+                        "commit"
+                    })
+                    .into(),
+                );
                 let payload = serde_json::to_string(&detail).map_err(|_| HOST_ERROR)?;
+                if crate::rich_controls::is_rich(&old.spec)
+                    && payload.len() >= crate::MAX_INPUT_BYTES
+                {
+                    return Err(crate::OUT_OF_RANGE);
+                }
                 if let Some(new) = new {
                     s.publish_control(&target, &old, new)?;
                 }
