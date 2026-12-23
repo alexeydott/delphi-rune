@@ -27,7 +27,7 @@ cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude \
 Omit `--window` for a no-display smoke test. Both modes send real edit/button
 input, synchronously read the changed UTF-8 text back during its callback,
 and reject a stale revision without overwriting the edit. The three-scalar
-fixture contains Cyrillic, a CJK character and a supplementary emoji; its
+fixture contains Greek omega, a CJK character and a supplementary emoji; its
 caret offset is 3, not 4 UTF-16 units or 9 UTF-8 bytes.
 
 In window mode, choose **Beta** to receive `control_change` with its stable

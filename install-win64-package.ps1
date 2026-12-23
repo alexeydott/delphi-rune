@@ -55,7 +55,7 @@ $records=@(foreach($line in Get-Content -LiteralPath $manifest){
     }
     @{Rel=$rel;Src=$src;Dest=$dest;Hash=$hash}
 })
-$priorDocCopies=@(Save-RunePreviousXmlDoc $root $out)
+$priorDocCopies=@(Save-RunePreviousXmlDoc $root $out; Get-RuneSupersededRibbonReport $root $out)
 $backup=Join-Path $stage ('publication-undo-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
 $existing=@($names|Where-Object{Test-Path -LiteralPath (Join-Path $out $_) -PathType Leaf})
@@ -119,6 +119,7 @@ foreach($name in @('rune_compare_bridge.dll','rune_stress_bridge.dll','RuneSigns
     }else{Remove-Item -LiteralPath $p -Force}
 }
 Remove-RuneArchivedDocCopies $priorDocCopies
+Assert-RuneRetailDocs $out
 Write-RuneWin64Manifest $out
 foreach($r in $records){if((Get-FileHash -LiteralPath $r.Dest).Hash -ne $r.Hash){throw "Final installed hash mismatch: $($r.Rel)"}}
 $actual=@(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.dll')

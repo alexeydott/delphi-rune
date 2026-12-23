@@ -120,7 +120,8 @@ def native(lib, exe, out, expect_dpi):
     import demo_appearance_win64 as appearance
     import native_gui_probe as ng
     import theme_native_win64 as ui
-    from atlas_content_theme_win64 import box_in_client, click, node
+    import gui_atlas_ribbon_win64 as ribbon
+    from atlas_content_theme_win64 import box_in_client
     from isolated_win32 import TestDesktop
 
     out.mkdir()
@@ -133,8 +134,10 @@ def native(lib, exe, out, expect_dpi):
             win = ng.WindowSystem(desktop)
             old_dpi = win.set_dpi(C.c_void_p(-4))
             try:
-                with ng.Demo(win, exe, "Rune FMX - Field Atlas", out/"window", ["--cpu"]) as d:
-                    d.start()
+                g=ribbon.Atlas(win,exe,lib,helper,out/"window")
+                try:
+                    d=g.d
+                    d.resize(940,640)
                     ng.await_observed("real Atlas paint", d.visible_frame, 8)
                     require(ui.witness(d.process.pid, lib)["sha256"] == digest(lib), "Atlas loaded another DLL")
                     dpi = round(d.scale()*96)
@@ -142,23 +145,14 @@ def native(lib, exe, out, expect_dpi):
                     automatic = appearance.os_mode() or appearance.counts(d)[0]
                     require(automatic in SELECTED, "cannot observe effective System palette")
                     result.update(dpi=dpi, effective_system=automatic, cases={})
-                    seq = 0
-
-                    def row(kind, label):
-                        def lookup():
-                            nonlocal seq
-                            seq += 1
-                            return node(ui.ui_snapshot(d, helper, f"element-{seq:03}"), kind, label)
-                        return ng.await_observed(f"{kind} {label}", lookup, 5)
-
                     for policy in ("Dark","Light","System"):
-                        click(d, row("Button", policy))
+                        ribbon.change_theme(g,policy,automatic)
                         theme = automatic if policy == "System" else policy
                         appearance.require_state(d, theme)
                         for selected in (True, False):
-                            click(d, row("ListItem", CURRENT if selected else OTHER))
+                            g.click(g.one("atlas entry",kinds={"ListItem"},name=CURRENT if selected else OTHER))
                             d.post(ng.WM_MOUSEMOVE, 0, ng.pack_pt(*d.physical(4,4)))
-                            box = box_in_client(d, row("ListItem", CURRENT))
+                            box = box_in_client(d,g.one("measured atlas entry",kinds={"ListItem"},name=CURRENT))
                             x, y, right, bottom = box
                             scale = d.scale()
                             height = bottom-y
@@ -177,7 +171,9 @@ def native(lib, exe, out, expect_dpi):
                             raw = frame.region(left,top,right-left,bottom-top)
                             result["cases"][tag] = sample(bound, (tuple(raw[i:i+3]) for i in
                                                                range(0,len(raw),3)), expected)
-                    d.close()
+                    g.safe_close()
+                finally:
+                    g.close()
             finally:
                 if old_dpi:
                     win.set_dpi(old_dpi)

@@ -78,7 +78,6 @@ def require_state(d,expected):
 def pos(name,d,mode):
     w,h=d.logical_size()
     ix=["System","Light","Dark"].index(mode)
-    if name=="RuneGuiDemo": return ([118,196,265][ix],h-17)
     if name=="RuneRibbonDemo": return ([57,130,202][ix],297)
     return (w-[194,120,51][ix],20 if name=="RuneRibbonGallery" else 25)
 
@@ -86,6 +85,26 @@ def one(desktop,bin_dir,out,name,system):
     win=ng.WindowSystem(desktop);ctx=win.set_dpi(C.c_void_p(-4))
     try:
         title,args,stats=APPS[name]; exe=bin_dir/(name+".exe")
+        if name=="RuneGuiDemo":
+            # Atlas has a Ribbon utility strip (or compact menu), never a theme footer.
+            import gui_atlas_ribbon_win64 as ribbon
+            import theme_native_win64 as ui
+            g=ribbon.Atlas(win,exe,bin_dir/"rune_bridge.dll",ui.build_client(out),out/name)
+            try:
+                g.d.resize(940,640)
+                initial=system or counts(g.d)[0]
+                if initial not in COLORS:
+                    raise AssertionError("Cannot identify initial Atlas palette")
+                hwnd=g.d.hwnd
+                modes=(["Dark","Light"] if initial=="Light" else ["Light","Dark"])+["System"]
+                checks=[ribbon.change_theme(g,mode,initial,screenshot=mode) for mode in modes]
+                if g.d.hwnd!=hwnd or g.d.win.owner(hwnd)!=g.d.process.pid:
+                    raise AssertionError("Theme switch changed the Atlas HWND")
+                result={"sha256":digest(exe),"hwnd":int(hwnd),"system":initial,"checks":checks}
+                g.safe_close()
+                return result
+            finally:
+                g.close()
         Cls=FormDemo if name=="RuneSignsFmx" else ng.Demo
         with Cls(win,exe,title,out/name,args,metric_suffix=stats) as d:
             try: d.start()

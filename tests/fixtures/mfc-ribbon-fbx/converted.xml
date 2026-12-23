@@ -1,0 +1,102 @@
+<?xml version='1.0' encoding='utf-8'?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="mfc_c1" label="ホーム(H)" keytip="H">
+        <group id="mfc_c1_p1" label="クリップボード" keytip="D">
+          <button id="mfc_c1_p1_e1" label="貼り付け" keytip="V" tag="ID_EDIT_PASTE" onAction="MfcCommand" imageMso="Paste" />
+          <button id="mfc_c1_p1_e2" label="切り取り" keytip="X" tag="ID_EDIT_CUT" onAction="MfcCommand" imageMso="Cut" />
+          <button id="mfc_c1_p1_e3" label="コピー" keytip="C" tag="ID_EDIT_COPY" onAction="MfcCommand" imageMso="Copy" />
+          <button id="mfc_c1_p1_e4" label="すべて選択" keytip="A" tag="ID_EDIT_SELECT_ALL" onAction="MfcCommand" imageMso="SelectAll" />
+        </group>
+        <group id="mfc_c1_p2" label="表示">
+          <toggleButton id="mfc_c1_p2_e1" label="ステータス バー" tag="ID_VIEW_STATUS_BAR" onAction="MfcCommand" />
+          <toggleButton id="mfc_c1_p2_e2" label="キャプション バー" tag="ID_VIEW_CAPTION_BAR" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c1_p3" label="一般設定">
+          <toggleButton id="mfc_c1_p3_e1" label="座標軸の表示" tag="ID_CHECK_SHOW_COORD_AXES" onAction="MfcCommand" />
+          <colorPalette id="mfc_c1_p3_e2" label="背景色" tag="ID_MY_BUTTON_BACK_COLOR" onAction="MfcCommand" onPreview="MfcPreview" defaultCommand="true" inline="false" menuResize="none" columns="5" itemWidth="22" itemHeight="22" color="#408080" simpleLook="false" otherLabel="その他" />
+        </group>
+      </tab>
+      <tab id="mfc_c2" label="ペイン(P)" keytip="P">
+        <group id="mfc_c2_p1" label="ペイン">
+          <toggleButton id="mfc_c2_p1_e1" label="マテリアル ペイン" tag="ID_CHECK_CLASS_PANE" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e2" label="ファイル ペイン" tag="ID_CHECK_FILE_PANE" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e3" label="プロパティ ペイン" tag="ID_CHECK_PROPERTIES_PANE" onAction="MfcCommand" />
+          <toggleButton id="mfc_c2_p1_e4" label="出力ペイン" tag="ID_CHECK_OUTPUT_PANE" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_c3" label="エフェクト(E)" keytip="E">
+        <group id="mfc_c3_p1" label="トゥーン シェーダー">
+          <toggleButton id="mfc_c3_p1_e1" label="トゥーン シェーディング" tag="ID_CHECK_TOON_SHADING" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p1_e2" label="トゥーン インク" tag="ID_CHECK_TOON_INK" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c3_p2" label="ポスト エフェクト">
+          <toggleButton id="mfc_c3_p2_e1" label="イメージ ベース ファー" tag="ID_CHECK_IMAGE_BASED_FUR" onAction="MfcCommand" />
+          <toggleButton id="mfc_c3_p2_e2" label="ブルーム エフェクト" tag="ID_CHECK_BLOOM_EFFECT" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c3_p3" label="環境マッピング">
+          <button id="mfc_c3_p3_e1" label="マップ画像" tag="ID_MY_BUTTON_LOAD_ENV_MAP_IMG" onAction="MfcCommand" />
+          <comboBox id="mfc_c3_p3_e2" label="効果" tag="ID_MY_COMBO_ENV_MAP_EFFECT_TYPE" onChange="MfcCommand" width="108" editable="false" selectedId="mfc_c3_p3_e2_i1">
+            <item id="mfc_c3_p3_e2_i1" label="なし" />
+            <item id="mfc_c3_p3_e2_i2" label="反射" />
+            <item id="mfc_c3_p3_e2_i3" label="屈折" />
+            <item id="mfc_c3_p3_e2_i4" label="フレネル反射+屈折" />
+          </comboBox>
+        </group>
+      </tab>
+      <tab id="mfc_c4" label="アニメーション(A)" keytip="A">
+        <group id="mfc_c4_p1" label="モデル アニメーション コントローラー">
+          <button id="mfc_c4_p1_e1" label="再生" size="large" tag="ID_MY_BUTTON_ANIM_PLAY" onAction="MfcCommand" />
+          <button id="mfc_c4_p1_e2" label="停止" tag="ID_MY_BUTTON_ANIM_STOP" onAction="MfcCommand" />
+          <comboBox id="mfc_c4_p1_e3" label="トラック" tag="ID_MY_COMBO_ANIM_TRACK" onChange="MfcCommand" width="108" editable="false" />
+          <button id="mfc_c4_p1_e4" label="スクリプト読み込み" tag="ID_MY_BUTTON_LOAD_ANIM_SCRIPT" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c4_p2" label="UI アニメーション">
+          <button id="mfc_c4_p2_e1" label="投射" tag="ID_MY_BUTTON_FIRE_PROJECTILE" onAction="MfcCommand" />
+        </group>
+        <group id="mfc_c4_p3" label="波面シミュレーション">
+          <toggleButton id="mfc_c4_p3_e1" label="波面の表示" tag="ID_CHECK_SHOW_WAVE_FRONT" onAction="MfcCommand" />
+        </group>
+      </tab>
+      <tab id="mfc_aux" label="Application">
+        <group id="mfc_aux_tabs" label="Tab commands">
+          <menu id="mfc_aux_t1" label="スタイル">
+            <button id="mfc_aux_t1_e1" label="Office 2007 (ブルー スタイル)" tag="ID_VIEW_APPLOOK_OFF_2007_BLUE" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e2" label="Office 2007 (ブラック スタイル)" tag="ID_VIEW_APPLOOK_OFF_2007_BLACK" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e3" label="Office 2007 (シルバー スタイル)" tag="ID_VIEW_APPLOOK_OFF_2007_SILVER" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e4" label="Office 2007 (アクア スタイル)" tag="ID_VIEW_APPLOOK_OFF_2007_AQUA" onAction="MfcCommand" />
+            <button id="mfc_aux_t1_e5" label="Windows 7" tag="ID_VIEW_APPLOOK_WINDOWS_7" onAction="MfcCommand" />
+          </menu>
+          <button id="mfc_aux_t2" label="ID_APP_ABOUT" keytip="A" tag="ID_APP_ABOUT" onAction="MfcCommand" />
+        </group>
+      </tab>
+    </tabs>
+    <backstage id="mfc_aux_file" label="ファイル" keytip="F">
+      <page id="mfc_aux_file_page" label="ファイル" recent="true" recentLabel="最近使ったドキュメント" recentWidth="300">
+        <button id="mfc_aux_f1" label="新規作成" tag="ID_FILE_NEW" onAction="MfcCommand" imageMso="FileNew" />
+        <button id="mfc_aux_f2" label="開く..." tag="ID_FILE_OPEN" onAction="MfcCommand" imageMso="FileOpen" />
+        <button id="mfc_aux_f3" label="保存" tag="ID_FILE_SAVE" onAction="MfcCommand" imageMso="FileSave" />
+        <button id="mfc_aux_f4" label="名前を付けて保存..." tag="ID_FILE_SAVE_AS" onAction="MfcCommand" imageMso="FileSaveAs" />
+        <splitButton id="mfc_aux_f5" label="印刷" keytip="P" tag="ID_FILE_PRINT" imageMso="FilePrint">
+          <button id="mfc_aux_f5_action" label="印刷" tag="ID_FILE_PRINT" onAction="MfcCommand" imageMso="FilePrint" />
+          <menu id="mfc_aux_f5_menu" label="印刷">
+            <label id="mfc_aux_f5_e1" label="ドキュメントのプレビューと印刷" />
+            <button id="mfc_aux_f5_e2" label="クイック印刷" tag="ID_FILE_PRINT_DIRECT" onAction="MfcCommand" imageMso="FilePrintQuick" />
+            <button id="mfc_aux_f5_e3" label="印刷プレビュー" tag="ID_FILE_PRINT_PREVIEW" onAction="MfcCommand" imageMso="FilePrintPreview" />
+            <button id="mfc_aux_f5_e4" label="印刷設定" tag="ID_FILE_PRINT_SETUP" onAction="MfcCommand" />
+          </menu>
+        </splitButton>
+        <separator id="mfc_aux_f6" />
+        <button id="mfc_aux_f7" label="閉じる" tag="ID_FILE_CLOSE" onAction="MfcCommand" />
+        <button id="mfc_aux_f8" label="アプリケーションの終了" tag="ID_APP_EXIT" onAction="MfcCommand" />
+      </page>
+    </backstage>
+    <qat id="mfc_aux_qat" position="above">
+      <item id="mfc_aux_q1" ref="mfc_aux_f1" pinned="true" />
+      <item id="mfc_aux_q2" ref="mfc_aux_f2" pinned="true" />
+      <item id="mfc_aux_q3" ref="mfc_aux_f3" pinned="true" />
+      <item id="mfc_aux_q4" ref="mfc_aux_f5_e2" pinned="true" />
+    </qat>
+  </ribbon>
+</customUI>

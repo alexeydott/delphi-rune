@@ -4,20 +4,29 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 out="$root/build/linux-x64"
-if [[ ${1-} == --help ]]; then
-    printf 'Usage: bash build-linux.sh [--output-dir DIR | --verify-native-sources]\n'
-    exit 0
-fi
+usage() {
+    printf '%s\n' 'Usage: bash build-linux.sh [--output-dir DIR] [--prebuilt-bridge /ABS/verified-native/librune_bridge.so]' \
+      '       bash build-linux.sh --verify-native-sources'
+}
 verify_sources=false
-if [[ $# -eq 1 && $1 == --verify-native-sources ]]; then
-    verify_sources=true
-elif [[ $# -ne 0 ]]; then
-    if [[ $# -ne 2 || $1 != --output-dir || -z $2 ]]; then
-        printf 'Usage: bash build-linux.sh [--output-dir DIR | --verify-native-sources]\n' >&2
-        exit 2
-    fi
-    out=$2
-fi
+prebuilt=''
+output_set=false
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --help) usage; exit 0 ;;
+        --output-dir)
+            [[ $# -ge 2 && -n $2 && $2 != --* && $output_set == false ]] || { usage >&2; exit 2; }
+            out=$2; output_set=true; shift 2 ;;
+        --prebuilt-bridge)
+            [[ $# -ge 2 && $2 == /* && -z $prebuilt ]] || { usage >&2; exit 2; }
+            prebuilt=$2; shift 2 ;;
+        --verify-native-sources)
+            [[ $verify_sources == false ]] || { usage >&2; exit 2; }
+            verify_sources=true; shift ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+if [[ $verify_sources == true && ( $output_set == true || -n $prebuilt ) ]]; then usage >&2; exit 2; fi
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
     printf 'The verified Linux build target is x86_64 (including WSL2).\n' >&2
     exit 1
@@ -26,11 +35,13 @@ fi
 if ! command -v rustup >/dev/null 2>&1 && [[ -x ${HOME:-}/.cargo/bin/rustup ]]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
-tools=(rustup git python3)
-if [[ $verify_sources == false ]]; then tools+=(fpc cc pkg-config); fi
+tools=(python3)
+if [[ -z $prebuilt ]]; then tools+=(rustup git); fi
+if [[ $verify_sources == false ]]; then tools+=(fpc readelf); fi
+if [[ $verify_sources == false && -z $prebuilt ]]; then tools+=(cc pkg-config); fi
 for tool in "${tools[@]}"; do
     if ! command -v "$tool" >/dev/null 2>&1; then
-        printf 'Missing %s; see Linux / Free Pascal prerequisites in README.md.\n' "$tool" >&2
+        printf 'Missing %s; see Linux / Free Pascal prerequisites in docs/DEVELOPMENT.md.\n' "$tool" >&2
         exit 1
     fi
 done
@@ -43,27 +54,30 @@ cache="${RUNE_LINUX_CACHE:-$root/target/linux}"
 mkdir -p -- "$cache"
 cache=$(cd -- "$cache" && pwd)
 if [[ $verify_sources == false ]]; then mkdir -p -- "$out"; out=$(cd -- "$out" && pwd); fi
-export RUSTUP_HOME="$cache/rustup-home"
-export CARGO_HOME="$cache/cargo-home"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$cache/cargo-target}"
 export TMPDIR="$cache/tmp"
-mkdir -p -- "$TMPDIR" "$CARGO_HOME"
+mkdir -p -- "$TMPDIR"
 if [[ $verify_sources == false ]]; then mkdir -p -- "$cache/fpc-stage/units"; fi
-
-toolchain=1.99.1
-if ! rustup run "$toolchain" cargo --version >/dev/null 2>&1; then
-    rustup toolchain install "$toolchain" --profile minimal --no-self-update
-fi
 cd -- "$root"
-# A raw Cargo invocation would select the original upstream MediaStream reader.
-# Share CI's exact Git revision, reviewed patches, source-resolution and registry lock;
-# use one dependency cache and accept only the library chosen by Cargo's JSON.
 python3 -B "$root/tools/generate_sdk_contract.py" --check
 python3 -B "$root/ci/atlas_assets.py"
-args=(--cache "$cache")
-if [[ $verify_sources == true ]]; then args+=(--resolve-only); fi
-python3 -B "$root/ci/build_fpc_native.py" "${args[@]}"
-if [[ $verify_sources == true ]]; then exit 0; fi
+if [[ -n $prebuilt ]]; then
+    # Deliberately skip Cargo only for a local, byte- and source-attested native leaf.
+    python3 -B "$root/ci/stage_linux_candidate.py" "$prebuilt" "$cache"
+else
+    export RUSTUP_HOME="$cache/rustup-home"
+    export CARGO_HOME="$cache/cargo-home"
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$cache/cargo-target}"
+    mkdir -p -- "$CARGO_HOME"
+    toolchain=1.99.1
+    if ! rustup run "$toolchain" cargo --version >/dev/null 2>&1; then
+        rustup toolchain install "$toolchain" --profile minimal --no-self-update
+    fi
+    # The ordinary path verifies CI's revision, patchset, registry lock and Cargo's chosen leaf.
+    args=(--cache "$cache")
+    if [[ $verify_sources == true ]]; then args+=(--resolve-only); fi
+    python3 -B "$root/ci/build_fpc_native.py" "${args[@]}"
+    if [[ $verify_sources == true ]]; then exit 0; fi
+fi
 
 stage="$cache/fpc-stage"
 # The default FPC build has no static link or rpath dependency on the bridge.
@@ -130,6 +144,18 @@ install -m 755 -- "$stage/mfc-ribbon-to-ribbonx" "$out/mfc-ribbon-to-ribbonx.pen
 mv -f -- "$out/mfc-ribbon-to-ribbonx.pending" "$out/mfc-ribbon-to-ribbonx"
 mkdir -p -- "$out/ribbon-samples" "$out/ru-signs-font"
 install -m 644 -- "$root/tests/ru-signs-font/RuSignsFont-Regular.ttf" "$out/ru-signs-font/RuSignsFont-Regular.ttf"
+# The original conversion report moved to test fixtures; it is not part of the English gallery.
+obsolete="$out/ribbon-samples/ribbon-sample-mfc-fbx.json"
+if [[ -e $obsolete || -L $obsolete ]]; then
+    raw="$root/tests/fixtures/mfc-ribbon-fbx/converted.json"
+    if [[ ! -f $obsolete || -L $obsolete || ! -f $raw || -L $raw ]] ||
+       [[ $(sha256sum "$raw" | cut -d' ' -f1) != a9afe1c3c24cab4c5ebed03958dc7b47dcc5cfbd1656a22ecee48e8f52d9740f ]] ||
+       ! cmp -s -- "$obsolete" "$raw"; then
+        printf 'Unexpected legacy gallery report; retained: %s\n' "$obsolete" >&2
+        exit 1
+    fi
+    rm -- "$obsolete"
+fi
 for sample in "$root"/delphi/demo/RuneRibbonGallery/samples/ribbon-sample-*; do install -m 644 -- "$sample" "$out/ribbon-samples/"; done
 install -m 755 -- "$stage/rune-ribbon-gallery" "$out/rune-ribbon-gallery.pending"
 mv -f -- "$out/rune-ribbon-gallery.pending" "$out/rune-ribbon-gallery"
@@ -143,16 +169,29 @@ mv -f -- "$out/librune_bridge.so.pending" "$out/librune_bridge.so"
 mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
 install -m 644 -- "$preview" "$out/fpc-preview.png"
 mkdir -p -- "$out/licenses" "$out/docs"
-install -m 644 -- "$root/docs/THEMES.md" "$out/docs/THEMES.md"
-install -m 644 -- "$root/docs/RIBBON-UI.md" "$out/docs/RIBBON-UI.md"
-install -m 644 -- "$root/docs/RIBBON-EDITORS.md" "$root/docs/RIBBON-EDITORS-PASCAL.md" \
-  "$root/docs/RIBBON-SURFACES.md" "$root/docs/RIBBON-COMMANDS-PASCAL.md" "$root/docs/RIBBON-MFC-RESOURCES.md" \
-  "$root/docs/CONTROLS-WAVE4.md" "$root/docs/CONTROLS-PASCAL.md" "$root/docs/CONTROLS-WAVE5.md" \
-  "$root/docs/CONTROLS-RICH-PASCAL.md" "$root/docs/OBSERVATORY.md" "$out/docs/"
+guides=(THEMES RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES
+       RIBBON-COMMANDS-PASCAL RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL
+       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY)
+for guide in "${guides[@]}"; do install -m 644 -- "$root/docs/$guide.md" "$out/docs/"; done
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
 install -d -- "$out/media-samples"
 install -m 644 -- "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
 for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licenses/"; done
+# Hash only the installed payload, never a wildcard walk of an existing package.
+payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-ribbon-demo
+         rune-ribbon-gallery mfc-ribbon-to-ribbonx media-samples/observatory-transit.mp4
+         ru-signs-font/RuSignsFont-Regular.ttf)
+for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done
+for notice in "$root"/licenses/*.txt; do payload+=("licenses/${notice##*/}"); done
+for sample in "$root"/delphi/demo/RuneRibbonGallery/samples/ribbon-sample-*; do
+    payload+=("ribbon-samples/${sample##*/}")
+done
+(
+    cd -- "$out"
+    printf '%s\0' "${payload[@]}" | LC_ALL=C sort -z | xargs -0 sha256sum -- >RuneCurrent-SHA256SUMS.txt.pending
+    sha256sum --check --quiet RuneCurrent-SHA256SUMS.txt.pending
+    mv -f -- RuneCurrent-SHA256SUMS.txt.pending RuneCurrent-SHA256SUMS.txt
+)
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

@@ -15,3 +15,5 @@ tests/ru-signs-font/*.html -text -whitespace
 delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*-LICENSE.txt -text -whitespace
 delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.xml text eol=lf
 delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-*.json text eol=lf
+tests/fixtures/mfc-ribbon-fbx/converted.xml text eol=lf
+tests/fixtures/mfc-ribbon-fbx/converted.json text eol=lf

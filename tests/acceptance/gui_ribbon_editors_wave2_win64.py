@@ -218,22 +218,22 @@ def gadgets(g,rec):
 
 def readonly_fbx(g,rec):
     at=g.mark()
-    g.click(g.control(("TabItem",),"\u30a8\u30d5\u30a7\u30af\u30c8(E)"))
+    g.click(g.control(("TabItem",),"Effects"))
     g.await_event(at,"mfc_c3","ribbon_select_tab")
-    label="\u52b9\u679c"
+    label="Effect"
     ident="mfc_c3_p3_e2"
     g.click(g.control(("ComboBox",),label))
-    first=g.control(("ListItem",),"\u306a\u3057")
-    require(first["enabled"],"authored default Japanese option unavailable")
-    second=g.control(("ListItem",),"\u53cd\u5c04")
+    first=g.control(("ListItem",),"None")
+    require(first["enabled"],"English gallery default option unavailable")
+    second=g.control(("ListItem",),"Reflection")
     g.click(second)
-    rec["mfc_readonly_japanese"]=g.checked_commit(at,ident,text="\u53cd\u5c04",item_id=ident+"_i2",selected_index=1)
+    rec["mfc_readonly_gallery"]=g.checked_commit(at,ident,text="Reflection",item_id=ident+"_i2",selected_index=1)
     at=g.mark()
     g.d.text("not an item")
     g.d.key(VK_RETURN)
     g.quiet(at)
     g.d.key(VK_ESCAPE)
-    g.capture("02-readonly-japanese")
+    g.capture("02-readonly-gallery")
 
 
 def wait_native_badges(g,tab_scope):

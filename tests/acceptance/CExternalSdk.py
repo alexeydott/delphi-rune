@@ -99,7 +99,7 @@ def verify_trace(text, gui=False):
     assert len(change) == len(state) == len(stale) == 1
     press_indices = [i for i, r in enumerate(lines) if r[:3] == ["event", "Apply", "press"]]
     assert len(press_indices) == (2 if gui and WIN else 1), lines
-    assert state == stale and state[0]["text"] == change[0]["text"] == "\u041A\u6F22\U0001F642"
+    assert state == stale and state[0]["text"] == change[0]["text"] == "\u03A9\u6F22\U0001F642"
     assert state[0]["caret"] == change[0]["caret"] == 3 and state[0]["rev"] == change[0]["rev"] == 1
     if gui:
         actions = [json.loads(r[3]) for r in lines if r[:3] == ["event", "Mode", "control_change"]]

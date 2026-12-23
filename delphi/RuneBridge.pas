@@ -63,7 +63,7 @@ type
     FName: UTF8String;
     procedure Invoke(Command: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer);
   public
-    /// <summary>Bind a host and UTF-8 encoded control name without starting or loading an animation.</summary>
+    /// <summary>Bind a live host and a Delphi Unicode control name without starting playback. Empty or NUL-containing names and unpaired UTF-16 surrogates raise ERuneAnimationError.</summary>
     class function Bind(AHost: PRuneHost; const AName: string): TRuneAnimation; static;
     /// <summary>Run from the current logical pose to Target in DurationMs; zero duration lands immediately.</summary>
     procedure PlayTo(Target: Single; DurationMs: Cardinal);
@@ -197,7 +197,7 @@ function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAns
 /// An explicit reload is idempotent for the same physical file, not for a newer file
 /// installed at the same path; restart the process to use that replacement.
 /// Define RUNE_BRIDGE_STATIC to use the direct OS imports instead. Static imports accept only
-/// the empty path because the OS selected the library at startup. The exact contract and all 34 application exports are checked during unit initialization; missing imports can also cause a native OS startup error before Pascal executes.
+/// the empty path because the OS selected the library at startup. Unit initialization checks the SDK fingerprint and every required application export. The OS may reject a missing direct import before Pascal executes.
 /// </remarks>
 function LoadBridgeLib(const APath: string = ''): Integer;
 

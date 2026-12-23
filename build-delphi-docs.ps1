@@ -12,7 +12,6 @@ $root = $PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
 $delphi = Join-Path $root 'delphi'
 $demo = Join-Path $delphi 'demo'
-$project = Join-Path $demo 'RuneGuiDemo.dpr'
 $compiler = Join-Path $DelphiRoot 'bin\dcc64.exe'
 $rtl = Join-Path $DelphiRoot 'lib\win64\release'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
@@ -22,16 +21,38 @@ if (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
 
 # Keep the documentation build's DCUs and EXE isolated. This compiles the
 # GUI DPR without executing it or modifying the existing packaged EXEs.
-$scratch = Join-Path $root 'target\delphi-docs'
+$scratch = Join-Path $root ('target\win64-build-stage-xmldoc-'+[Guid]::NewGuid().ToString('N'))
 $raw = Join-Path $scratch 'xml'
 $dcu = Join-Path $scratch 'dcu'
-$output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
+$output = if (-not $OutputDir) { Join-Path $root 'build\local\xmldoc' }
           elseif ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) }
           else { [IO.Path]::GetFullPath((Join-Path $root $OutputDir)) }
+# Generated help and validation receipts must never enter a release tree.
+function Assert-RuneLocalXmlOutput([string]$candidate) {
+    $base=[IO.Path]::GetFullPath((Join-Path $root 'build\local')).TrimEnd('\')
+    $full=[IO.Path]::GetFullPath($candidate).TrimEnd('\')
+    if(-not $full.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){
+        throw 'Generated XMLDoc and its receipt must be under the ignored build/local directory.'
+    }
+    for($p=$full;$p -ine $root;$p=Split-Path -Parent $p){
+        $item=Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        if($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw "Refusing a link in local XMLDoc output: $p"
+        }
+    }
+}
+Assert-RuneLocalXmlOutput $output
+if (-not $ReceiptOut) { $ReceiptOut=Join-Path $output 'dcc-inputs.json' }
+$r=if ([IO.Path]::IsPathRooted($ReceiptOut)) {[IO.Path]::GetFullPath($ReceiptOut)} else {[IO.Path]::GetFullPath((Join-Path $root $ReceiptOut))}
+Assert-RuneLocalXmlOutput $r
+if ([IO.Path]::GetExtension($r) -ine '.json' -or (Test-Path -LiteralPath $r -PathType Container)) {
+    throw 'Select a .json file under build/local for the local validation receipt.'
+}
+try {
 [void] [IO.Directory]::CreateDirectory($raw)
 [void] [IO.Directory]::CreateDirectory($dcu)
-# For a source SDK, bind the compilation to the exact public units/includes
-# (the staged bytes may use Git LF rather than the Windows checkout CRLF).
+# Bind this local verification to the exact public units/includes
+# (Git LF and a Windows CRLF checkout are equivalent Pascal input here).
 function Get-RuneDocSources {
     $result = [ordered]@{}
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -48,7 +69,8 @@ $sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($entry in @($project,(Join-Path $demo 'RuneRibbonDemo.dpr'),(Join-Path $demo 'RuneThemeDemo.dpr'),(Join-Path $demo 'MfcRibbonToRibbonX.dpr'))) {
+    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','MfcRibbonToRibbonX')) {
+        $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
 } finally {
@@ -210,6 +232,17 @@ foreach ($unit in $required.Keys) {
     $files += $file
 }
 
+# Validate each actually declared type, routine/overload and property separately.
+# Preserved named checks above additionally guard against removing known symbols.
+$reported = & python -B (Join-Path $root 'ci/verify_delphi_xmldoc.py') --xml-dir $raw --source $delphi --units @($required.Keys)
+if ($LASTEXITCODE -ne 0) { throw "Delphi XMLDoc declaration audit failed: $reported" }
+$details = $reported | ConvertFrom-Json
+
+# Do not overwrite a previously valid local result with a mixed-source build.
+    $sourceAfter = Get-RuneDocSources
+    if (($sourceBefore|ConvertTo-Json -Compress) -cne ($sourceAfter|ConvertTo-Json -Compress)) {
+        throw 'Public Pascal inputs changed while DCC XML was compiling.'
+    }
 [void] [IO.Directory]::CreateDirectory($output)
 
 # an incremental update may still have the generated XML for the former unit.
@@ -230,21 +263,22 @@ if (Test-Path -LiteralPath $retiredPath) {
     Remove-Item -LiteralPath $retired.FullName
 }
 foreach ($file in $files) {
-    Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $output $file.Name) -Force
+    $dest=Join-Path $output $file.Name
+    Assert-RuneLocalXmlOutput $dest
+    Copy-Item -LiteralPath $file.FullName -Destination $dest -Force
 }
 if ($ReceiptOut) {
-    $sourceAfter = Get-RuneDocSources
-    if (($sourceBefore|ConvertTo-Json -Compress) -cne ($sourceAfter|ConvertTo-Json -Compress)) {
-        throw 'Public Pascal inputs changed while DCC XML was compiling.'
-    }
     $xmlHashes = [ordered]@{}
     foreach ($file in $files) {
-        $xmlHashes["docs/xml/"+$file.Name]=(Get-FileHash -LiteralPath (Join-Path $output $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $xmlHashes[$file.Name]=(Get-FileHash -LiteralPath (Join-Path $output $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    $inventory = [ordered]@{format=1;compiler='DCC64';platform='Win64';verified_summaries=$coverage;pascal_sources=$sourceAfter;xml=$xmlHashes}
+    $inventory = [ordered]@{format=2;compiler='DCC64';platform='Win64';named_contract_checks=$coverage;coverage=$details;pascal_sources=$sourceAfter;xml=$xmlHashes}
     $r=if ([IO.Path]::IsPathRooted($ReceiptOut)) {[IO.Path]::GetFullPath($ReceiptOut)} else {[IO.Path]::GetFullPath((Join-Path $root $ReceiptOut))}
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $r))
     [IO.File]::WriteAllText($r, ($inventory|ConvertTo-Json -Depth 4)+"`n", [Text.UTF8Encoding]::new($false))
 }
-Write-Output "Validated $coverage Win64 Delphi API summaries in $($files.Count) XML files."
+} finally {
+    if (Test-Path -LiteralPath $scratch) { Remove-RuneBuildStage $root $scratch }
+}
+Write-Output "Validated $($details.compiled_declaration_summaries) compiled summaries, $($details.source_checked_aliases) aliases, $($details.fpc_only_source_summaries) FPC-only source summaries, and $coverage named API checks."
 Write-Output "Delphi XML documentation: $output"

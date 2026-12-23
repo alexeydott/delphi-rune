@@ -10,26 +10,30 @@ from __future__ import annotations
 import html
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
-CYRILLIC = re.compile(r"[\u0400-\u052f\u2de0-\u2dff\ua640-\ua69f]")
-DEMO_TEXT = {".pas", ".dpr", ".dproj", ".lpr", ".inc", ".fmx", ".dfm", ".xml", ".ribbonx", ".json", ".toml", ".rs", ".c", ".h", ".py", ".txt", ".html", ".ps1", ".sh", ".md"}
+CYRILLIC = re.compile("[" + "".join(chr(lo) + "-" + chr(hi) for lo, hi in ((0x0400, 0x052f), (0x2de0, 0x2dff), (0xa640, 0xa69f))) + "]")
+CJK = re.compile("[" + "".join(chr(lo) + "-" + chr(hi) for lo, hi in ((0x3040, 0x30ff), (0x3400, 0x9fff), (0xac00, 0xd7af))) + "]")
+RIBBON_TEXT = {"label", "screentip", "supertip", "otherlabel", "recentlabel", "tooltip", "text", "description", "title"}
+DEMO_TEXT = {".pas", ".dpr", ".dproj", ".lpr", ".inc", ".fmx", ".dfm", ".xml", ".ribbonx", ".json", ".toml", ".rs", ".c", ".h", ".cpp", ".hpp", ".cc", ".cxx", ".rc", ".py", ".txt", ".html", ".ps1", ".sh", ".cmd", ".bat", ".md"}
 
 
 def in_scope(name: str) -> bool:
     path = PurePosixPath(name)
     lower = name.lower()
     suffix = path.suffix.lower()
-    if (lower.startswith(("tests/ru-signs-font/", "demos/rusigns-native/"))
-            or any(part.lower().startswith(("runesigns", "rusigns", "runesigncatalog", "runesignwindow")) for part in path.parts)):
+    if (lower.startswith(("tests/ru-signs-font/", "demos/rusigns-native/",
+                          "delphi/demo/runesignsbridge/", "delphi/demo/runesignsfmx/"))
+            or lower == "delphi/demo/shared/runesigncatalog.pas"):
         return False
     if suffix == ".md":
         return True
-    if suffix in {".ps1", ".sh"} and not lower.startswith("tests/"):
+    if suffix in {".ps1", ".sh", ".cmd", ".bat"} and not lower.startswith("tests/"):
         return True
-    if lower.startswith(("ci/", ".github/workflows/")):
-        return suffix in {".py", ".yaml", ".yml", ".ps1", ".sh"}
+    if lower.startswith(("ci/", "tools/", ".github/workflows/")):
+        return suffix in {".py", ".yaml", ".yml", ".ps1", ".sh", ".cmd", ".bat"}
     if lower.startswith(("delphi/demo/", "demos/", "benchmarks/", "examples/")):
         if lower.endswith("-license.txt") or lower.endswith("-notice.txt"):
             return False
@@ -47,12 +51,25 @@ def has_cyrillic(line: str, suffix: str) -> bool:
             value = int(token[1:], 16) if token.startswith("$") else int(token)
             if value <= 0x10ffff and CYRILLIC.search(chr(value)):
                 return True
-    if suffix in {".xml", ".ribbonx", ".html"}:
-        return bool(CYRILLIC.search(html.unescape(line)))
-    if suffix == ".json":
-        return any(CYRILLIC.search(chr(int(token, 16)))
-                   for token in re.findall(r"\\u([0-9a-fA-F]{4})", line))
+    if suffix in {".xml", ".ribbonx", ".html", ".md", ".dproj"} and CYRILLIC.search(html.unescape(line)):
+        return True
+    if suffix in {".json", ".c", ".h", ".cpp", ".hpp", ".cc", ".cxx", ".rs", ".py", ".ps1", ".md"}:
+        # Unicode escapes in source literals (C/Python/JSON, Rust, PowerShell).
+        tokens = re.findall(r"(?:\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})|[\\`]u\{([0-9a-fA-F]{1,6})\})", line)
+        for groups in tokens:
+            value = int(next(token for token in groups if token), 16)
+            if value <= 0x10ffff and CYRILLIC.search(chr(value)):
+                return True
     return False
+
+
+def ribbon_caption_findings(content: str) -> list[str]:
+    root = ET.fromstring(content)
+    if root.tag.rsplit("}", 1)[-1] != "customUI":
+        return []
+    return [f"{node.get('id', node.tag)}@{key}"
+            for node in root.iter() for key, value in node.attrib.items()
+            if key.rsplit("}", 1)[-1].lower() in RIBBON_TEXT and CJK.search(value)]
 
 
 def check() -> list[str]:
@@ -73,6 +90,12 @@ def check() -> list[str]:
         except UnicodeError as exc:
             findings.append(f"{name}: unsupported text encoding: {exc}")
             continue
+        if name.lower().startswith("delphi/demo/") and path.suffix.lower() in {".xml", ".ribbonx"}:
+            try:
+                for caption in ribbon_caption_findings(content):
+                    findings.append(f"{name}: non-English Ribbon caption: {caption}")
+            except ET.ParseError as exc:
+                findings.append(f"{name}: invalid Ribbon markup: {exc}")
         for number, line in enumerate(content.splitlines(), 1):
             if has_cyrillic(line, path.suffix.lower()):
                 findings.append(f"{name}:{number}: Cyrillic text in English-only source")

@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from ci.check_english_sources import has_cyrillic, in_scope
+from ci.check_english_sources import has_cyrillic, in_scope, ribbon_caption_findings
 
 
 class EnglishSourcePolicy(unittest.TestCase):
@@ -14,7 +14,12 @@ class EnglishSourcePolicy(unittest.TestCase):
         self.assertTrue(has_cyrillic("Text = #$0410", ".pas"))
         self.assertTrue(has_cyrillic("label='&#x0410;'", ".xml"))
         self.assertTrue(has_cyrillic("label='&#1040;'", ".xml"))
+        self.assertTrue(has_cyrillic("&#x0410;", ".md"))
+        self.assertTrue(has_cyrillic("<Name>&#1040;</Name>", ".dproj"))
         self.assertTrue(has_cyrillic(r'{"label":"\u0410"}', ".json"))
+        self.assertTrue(has_cyrillic(r'"\u0410"', ".c"))
+        self.assertTrue(has_cyrillic(r'"\u{0410}"', ".rs"))
+        self.assertTrue(has_cyrillic(r'"\U00000410"', ".py"))
 
     def test_english_and_non_cyrillic_symbols(self):
         self.assertFalse(has_cyrillic("Text = 'Save \u2192'", ".fmx"))
@@ -22,11 +27,18 @@ class EnglishSourcePolicy(unittest.TestCase):
         self.assertFalse(has_cyrillic("Price: 1040", ".md"))
         self.assertFalse(has_cyrillic(r'{"label":"\u2192"}', ".json"))
 
+    def test_ribbon_caption_language(self):
+        self.assertEqual(ribbon_caption_findings('<customUI><button id="Save" label="Save"/></customUI>'), [])
+        self.assertEqual(ribbon_caption_findings('<customUI><button id="Save" label="&#x4fdd;&#x5b58;"/></customUI>'), ['Save@label'])
+        self.assertEqual(ribbon_caption_findings('<fixture><item label="&#x4fdd;"/></fixture>'), [])
+
     def test_scope(self):
         for path in ("README.md", "docs/THEMES.md", "tests/GALLERY-DRAG.md",
                      "delphi/demo/RuneGuiDemo/RuneAtlasView.fmx",
                      "delphi/demo/RuneRibbonGallery/samples/commands.xml",
                      "benchmarks/render-stress/main.rs", "build-win64.ps1",
+                     "benchmarks/rune-compare/capture/build.cmd", "benchmarks/rune-compare/capture/main.cpp",
+                     "tools/generate_sdk_contract.py", "delphi/demo/RuneSignsOther/invalid.pas",
                      ".github/workflows/release-bridge.yml"):
             self.assertTrue(in_scope(path), path)
         for path in ("tests/ru-signs-font/specimen.html", "demos/rusigns-native/src/view.rs",

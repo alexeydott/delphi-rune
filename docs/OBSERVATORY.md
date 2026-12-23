@@ -9,11 +9,11 @@ the controls, not your chart selection, notes, graph or the pixels of the video.
 
 | Station surface | Try it | What Delphi does |
 | --- | --- | --- |
-| Light readings | Select the midday reading in the chart. The three readings are 18, 76 and 32 lux. | Reads a stable category key, not a translated caption, and updates the Markdown summary as well as the status. |
+| Station light readings | Select **Noon** in the chart. The three readings are 18, 76 and 32 lux. | Reads a stable category key, not a translated caption, and updates the Markdown summary as well as the status. |
 | Sampling rule | Edit the sample. **Ctrl+Enter** (or leaving the editor) commits the buffer; **Esc** discards the draft. Then **Accept entry** accepts it for this session; **Lock text** makes the real code editor read-only. | Keeps the accepted text apart from the draft. The summary counts Unicode code points; the sample is never executed or written to disk. |
-| Station summary | Activate the inline station-details link. The external-help example is intentionally refused. | Handles only the known local station action and shows its coordinates. The second link uses the reserved site name example.invalid; no browser, network request, shell or file association is used. |
+| Station summary | Activate the inline **Station card** link. The **External help** example is intentionally refused. | Handles only the known local station action and shows its coordinates. The second link uses the reserved site name example.invalid; no browser, network request, shell or file association is used. |
 | Beacon transit | Press Play yourself, pause, or seek from the blue period through amber to green. | Receives transport requests and **separate** decoder-status events. Leaving the worksheet pauses requested playback; coming back does not start it. |
-| Telemetry graph | Select and drag the filter node. The initial directed graph connects sensor → filter → log; the journal also has an unused raw-data input. | Reads the native gesture, stable node/port IDs and committed graph state. The status shows selection, new coordinates or the updated connection count. |
+| Telemetry graph | Select and drag the filter node. The initial directed graph connects **Sensor → Filter → Journal**; the journal also has an unused raw-data input. | Reads the native gesture, stable node/port IDs and committed graph state. The status shows selection, new coordinates or the updated connection count. |
 
 **Restore sample** restores the readings, editor, graph and stopped playhead.
 Nothing in the worksheet changes an Atlas file or the operating system theme.

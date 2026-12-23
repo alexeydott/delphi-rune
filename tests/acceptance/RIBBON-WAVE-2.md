@@ -11,7 +11,7 @@ separate. No test below is marked complete by this plan.
 | Resource | Source command(s) | Expected projection |
 | --- | --- | --- |
 | BIM | `ID_COMBO_SEL_LEVEL` (32800) / `ID_COMBO_FLOOR` (32837) | Empty read-only list and empty editable floor field; width 63/120; no fabricated choices. |
-| FBX | `ID_MY_COMBO_ENV_MAP_EFFECT_TYPE` (32789) / `ID_MY_COMBO_ANIM_TRACK` (32775) | Two read-only combos; four Japanese choices with the original first `なし` selected by item ID, and an empty track list. Both widths 108. |
+| FBX | `ID_MY_COMBO_ENV_MAP_EFFECT_TYPE` (32789) / `ID_MY_COMBO_ANIM_TRACK` (32775) | Two read-only combos; four choices in the original Japanese resource, with the first item (meaning "None") selected by ID, and an empty track list. Both widths 108. |
 | Gadgets, Groups → Manual | 32888 | Third plain edit, nested in the original group, width 65 and value `Edit`. Not on the Edit and Combo tab. |
 | Gadgets, Edit and Combo → Standard and With Icons and Labels | 32909/32913; 32910/32914; 32911/32915 | Two standard text editors (90 DIP), two 0…99 spinners at 0 (90 DIP), two editable 74-DIP combos (21 authored items each, initial selection `Combo Box`). |
 | Gadgets, Edit and Combo → Font | 32916 | Font picker, 108 DIP, authored `Arial`, zero invented static items; explicitly report source font constraints not implemented. |

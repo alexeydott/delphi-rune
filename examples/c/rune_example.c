@@ -23,7 +23,7 @@ static const char scene[] =
     "{\"name\":\"Apply\",\"kind\":\"button\",\"x\":16,\"y\":174,\"w\":125,\"h\":38,"
       "\"text\":\"Apply\"}]}";
 /* Three Unicode scalar values; the last uses two UTF-16 code units. */
-static const char sample[] = u8"\u041A\u6F22\U0001F642";
+static const char sample[] = u8"\u03A9\u6F22\U0001F642";
 
 typedef int32_t (RUNE_BRIDGE_CALL *JsonGetter)(RuneHost *, const char *, char *, uint32_t, uint32_t *);
 typedef struct Owner {

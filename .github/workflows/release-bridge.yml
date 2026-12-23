@@ -43,6 +43,11 @@ jobs:
         run: |
           python -B tests/acceptance/test_english_sources.py
           python -B ci/check_english_sources.py
+      - name: Verify local XMLDoc and SDK packaging boundaries
+        run: |
+          python -B tests/acceptance/test_private_sdk_package.py
+          python -B tests/acceptance/test_local_xmldoc.py
+          python -B tests/acceptance/test_prebuilt_linux_candidate.py
       - name: Linux link libraries
         if: runner.os == 'Linux'
         run: |

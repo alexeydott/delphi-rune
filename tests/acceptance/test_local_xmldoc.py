@@ -1,0 +1,138 @@
+"""Tests for local compiler documentation and the retail/SDK boundary."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT/"ci"))
+import verify_delphi_xmldoc as audit
+
+
+class LocalHelpTests(unittest.TestCase):
+    def setUp(self):
+        t = ROOT/"target"
+        t.mkdir(exist_ok=True)
+        self.owner = tempfile.TemporaryDirectory(dir=t)
+        self.addCleanup(self.owner.cleanup)
+        self.work = Path(self.owner.name)
+        self.sources = self.work/"delphi"
+        self.sources.mkdir()
+        (self.sources/"Example.pas").write_text(
+            "unit Example;\ninterface\n/// <summary>Ordered entries.</summary>\n"
+            "TEntries = array of string;\nimplementation\nend.\n", encoding="utf-8")
+        self.xml = self.work/"Example.xml"
+
+    def compile_shape(self, body):
+        self.xml.write_text('<namespace name="Example" platform="Win64">'+body+'</namespace>')
+        return audit.audit_file(self.xml, self.sources)
+
+    def test_overload_not_satisfied_by_other_declaration_or_inherited_member(self):
+        doc = "<devnotes><summary>Convert text.</summary></devnotes>"
+        base = ('<class name="TExample" file="Example.pas">' + doc +
+                '<ancestor><methodref name="Convert" visibility="public"/></ancestor>'
+                '<function name="Convert" visibility="public" file="Example.pas">'+doc+'</function>'
+                '<function name="Convert" visibility="public" file="Example.pas">{}</function></class>')
+        with self.assertRaisesRegex(ValueError, "TExample.Convert"):
+            self.compile_shape(base.format(""))
+        self.assertEqual((3,0),self.compile_shape(base.format(doc)))
+
+    def test_alias_notes_must_be_immediately_attached_to_current_source(self):
+        node = '<array name="TEntries" file="Example.pas"/>'
+        top = '<class name="TExample" file="Example.pas"><devnotes><summary>Owner.</summary></devnotes></class>'
+        self.assertEqual((1,1),self.compile_shape(top+node))
+        p=self.sources/"Example.pas"
+        p.write_text(p.read_text().replace("TEntries =", "TOther= Integer;\nTEntries ="), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"TEntries"): self.compile_shape(top+node)
+
+    def test_unknown_or_duplicate_parameter_rejected(self):
+        method=('<procedure name="Notify" file="Example.pas"><devnotes><summary>Notify owner.</summary>{}'
+                '</devnotes><parameters><parameter name="Owner"/></parameters></procedure>')
+        for bad in ('<param name="Wrong">...</param>', '<param name="Owner">x</param><param name="Owner">y</param>'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "param"):
+                self.compile_shape(method.format(bad))
+        self.assertEqual((1,0), self.compile_shape(method.format('<param name="Owner">Recipient.</param>')))
+
+    def test_actual_index_contains_no_compiler_help_or_local_receipt(self):
+        data=subprocess.check_output(["git","-C",str(ROOT),"ls-files","-z"]).split(b"\x00")
+        for raw in filter(None,data):
+            path=raw.decode()
+            self.assertNotEqual(Path(path).name.lower(),"dcc-inputs.json",path)
+            if path.lower().endswith(".xml"):
+                blob=subprocess.check_output(["git","-C",str(ROOT),"show",":"+path])
+                root=ET.fromstring(blob)
+                self.assertFalse(root.tag=="namespace" and "platform" in root.attrib,
+                                 f"Compiler output is tracked: {path}")
+
+    @unittest.skipUnless(os.name=="nt" and shutil.which("pwsh"), "requires Windows PowerShell/Core filesystem")
+    def test_fresh_install_and_previous_migration(self):
+        # Exercise the very functions invoked by the installer, not simulated hash logic.
+        src = self.sources/"RuneBridge.pas"
+        src.write_text("unit RuneBridge; interface implementation end.")
+        env = dict(os.environ, XMLDOC_TEST_ROOT=str(self.work))
+        command = r"""
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. './ci/retail-xmldoc.ps1'
+$root=$env:XMLDOC_TEST_ROOT
+$b=Get-RuneRealChildDirectory $root 'build'
+$out=Get-RuneRealChildDirectory $b 'win64'
+if(@(Save-RunePreviousXmlDoc $root $out).Count -ne 0){throw 'Fresh installation unexpectedly has help'}
+$docs=Get-RuneRealChildDirectory $out 'docs'
+$nested=Get-RuneRealChildDirectory $docs 'xml'
+$layouts=Get-RuneRealChildDirectory $out 'ribbon-samples'
+[IO.File]::WriteAllText((Join-Path $docs 'guide.md'),'# Authored help')
+[IO.File]::WriteAllText((Join-Path $nested 'RuneBridge.xml'),'<namespace name="RuneBridge" platform="Win64"/>')
+[IO.File]::WriteAllText((Join-Path $nested 'dcc-inputs.json'),'{"format":1,"compiler":"DCC64","platform":"Win64","pascal_sources":{},"xml":{}}')
+[IO.File]::WriteAllText((Join-Path $layouts 'demo.xml'),'<customUI/>')
+$unknown=Join-Path $docs 'User.xml'
+[IO.File]::WriteAllText($unknown,'<my-notes/>')
+$refused=$false
+try{Save-RunePreviousXmlDoc $root $out}catch{$refused=$true}
+if(-not $refused -or -not (Test-Path -LiteralPath $unknown)){throw 'Unknown XML not protected'}
+Remove-Item -LiteralPath $unknown
+$refused=$false
+try{Assert-RuneRetailDocs $out}catch{$refused=$true}
+if(-not $refused){throw 'Nested compiler files were allowed to ship'}
+$records=@(Save-RunePreviousXmlDoc $root $out)
+if($records.Count -ne 2){throw 'Missing compiler artifacts'}
+Remove-RuneArchivedDocCopies $records
+Assert-RuneRetailDocs $out
+foreach($row in $records){if((Test-Path -LiteralPath $row.Source) -or (Get-FileHash -LiteralPath $row.Saved).Hash -ine $row.Hash){throw 'Archive mismatch'}}
+if(-not (Test-Path -LiteralPath (Join-Path $layouts 'demo.xml'))){throw 'Authored layout lost'}
+if(@(Save-RunePreviousXmlDoc $root $out).Count -ne 0){throw 'Migration not idempotent'}
+$row=$records[0];$original=Get-Item -LiteralPath (Join-Path $layouts 'demo.xml')
+Assert-RuneRetailManifestEntry 'ribbon-samples/ribbon-sample-icons.xml' $original
+foreach($bad in @('licenses/RuneBridge.xml','ribbon-samples/RuneBridge.xml','docs/Api.xml')){
+    $refused=$false;try{Assert-RuneRetailManifestEntry $bad $original}catch{$refused=$true}
+    if(-not $refused){throw "Unexpected release entry accepted: $bad"}
+}
+$compiled=$records|Where-Object {$_.Saved.EndsWith('.xml')}|Select-Object -First 1
+$refused=$false;try{Assert-RuneRetailManifestEntry 'atlas-samples/atlas-ribbon.xml' (Get-Item -LiteralPath $compiled.Saved)}catch{$refused=$true}
+if(-not $refused){throw 'Compiler XML disguised as an authored layout was accepted'}
+$fixture=Join-Path $root 'tests/fixtures/mfc-ribbon-fbx/converted.json'
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $fixture))
+Copy-Item -LiteralPath './tests/fixtures/mfc-ribbon-fbx/converted.json' -Destination $fixture
+$stale=Join-Path $layouts 'ribbon-sample-mfc-fbx.json'
+[IO.File]::WriteAllText($stale,'not a known report')
+$refused=$false;try{Get-RuneSupersededRibbonReport $root $out}catch{$refused=$true}
+if(-not $refused -or -not (Test-Path -LiteralPath $stale)){throw 'Unknown report not preserved'}
+Copy-Item -LiteralPath $fixture -Destination $stale -Force
+$refused=$false;try{Assert-RuneRetailManifestEntry 'ribbon-samples/ribbon-sample-mfc-fbx.json' (Get-Item -LiteralPath $stale)}catch{$refused=$true}
+if(-not $refused){throw 'Obsolete FBX conversion report accepted'}
+$prior=@(Get-RuneSupersededRibbonReport $root $out)
+Remove-RuneArchivedDocCopies $prior
+if((Test-Path -LiteralPath $stale) -or -not (Test-Path -LiteralPath $fixture -PathType Leaf)){throw 'Recognized report not safely retired'}
+$receipt=$records|Where-Object {$_.Saved.EndsWith('.json')}|Select-Object -First 1
+$refused=$false;try{Assert-RuneRetailManifestEntry 'ribbon-samples/dcc-inputs.json' (Get-Item -LiteralPath $receipt.Saved)}catch{$refused=$true}
+if(-not $refused){throw 'Hidden local receipt was accepted'}
+"""
+        subprocess.run(["pwsh","-NoProfile","-Command",command], env=env, cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

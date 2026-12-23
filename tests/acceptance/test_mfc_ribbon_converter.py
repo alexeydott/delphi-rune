@@ -207,12 +207,45 @@ class ConverterTests(unittest.TestCase):
         self.assertEqual(r["source_sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(pr["ribbonx_sha256"], hashlib.sha256(preview).hexdigest())
 
+    def test_fbx_english_gallery_localizes_only_display_properties(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            from localize_fbx_gallery import project
+        finally:
+            sys.path.pop(0)
+        raw = (ROOT / "tests/fixtures/mfc-ribbon-fbx/converted.xml").read_bytes()
+        installed = sample("fbx").with_suffix(".xml").read_bytes()
+        self.assertEqual(project(raw), installed)
+        with self.assertRaises(ValueError):
+            project(raw + b" ")
+        expected, shown = list(ET.fromstring(raw).iter()), list(ET.fromstring(installed).iter())
+        self.assertEqual(len(expected), len(shown))
+        updated = 0
+        for old, new in zip(expected, shown):
+            self.assertEqual((old.tag, old.text, old.tail, set(old.attrib)),
+                             (new.tag, new.text, new.tail, set(new.attrib)))
+            for key, original in old.attrib.items():
+                translated = new.attrib[key]
+                if original == translated:
+                    continue
+                self.assertIn(key, {"label", "otherLabel", "recentLabel"})
+                self.assertTrue(translated.isascii() and translated.strip())
+                updated += 1
+        self.assertEqual(updated, 64)
+        self.assertTrue(installed.isascii())
+        items = {n.get("id"): n for n in shown if "id" in n.attrib}
+        self.assertEqual(items["mfc_c3"].get("label"), "Effects")
+        self.assertEqual(items["mfc_c3_p3_e2_i2"].get("label"), "Reflection")
+        self.assertEqual(items["mfc_c1_p3_e2"].get("otherLabel"), "Other...")
+        self.assertEqual(items["mfc_aux_file_page"].get("recentLabel"), "Recent documents")
+
     def test_shipped_conversions_match_frozen_reference_outside_declared_wave_deltas(self):
         for name in BASES:
             with self.subTest(name=name):
                 raw = sample(name).read_bytes()
-                actual = sample(name).with_suffix(".xml").read_bytes()
-                report = json.loads(sample(name).with_suffix(".json").read_bytes())
+                golden = ((ROOT / "tests/fixtures/mfc-ribbon-fbx/converted") if name == "fbx" else sample(name))
+                actual = golden.with_suffix(".xml").read_bytes()
+                report = json.loads(golden.with_suffix(".json").read_bytes())
                 self.assertEqual(report["source_sha256"], hashlib.sha256(raw).hexdigest())
                 self.assertEqual(report["ribbonx_sha256"], hashlib.sha256(actual).hexdigest())
                 verify_licensed(raw, actual, report, name, show=True)

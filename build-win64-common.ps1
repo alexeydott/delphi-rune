@@ -149,6 +149,13 @@ function Remove-RuneBuildStage([string]$Root,[string]$Stage) {
 
 # Hash the distributable set, never include temporary build/probe directories.
 function Write-RuneWin64Manifest([string]$Out) {
+    . (Join-Path $PSScriptRoot 'ci/retail-xmldoc.ps1')
+    $active=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'build/win64'))
+    if([IO.Path]::GetFullPath($Out).TrimEnd('\') -ieq $active){
+        # Partial builds also write a manifest; migrate verified old help before listing it.
+        $previous=@(Save-RunePreviousXmlDoc $PSScriptRoot $Out; Get-RuneSupersededRibbonReport $PSScriptRoot $Out)
+        Remove-RuneArchivedDocCopies $previous
+    }
     $items=@()
     foreach($name in @('rune_bridge.dll','RuneGuiDemo.exe','RuneHeadlessDemo.exe',
         'RuneRenderStress.exe','RuneRenderStressRust.exe','RuneCompareFmx.exe',
@@ -168,6 +175,7 @@ function Write-RuneWin64Manifest([string]$Out) {
     $lines=@(foreach($item in ($items|Sort-Object FullName)){
         if(-not $item.FullName.StartsWith($base,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid manifest path.'}
         $rel=$item.FullName.Substring($base.Length).Replace('\','/')
+        Assert-RuneRetailManifestEntry $rel $item
         "$((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $rel"
     })
     [IO.File]::WriteAllLines((Join-Path $Out 'RuneCurrent-SHA256SUMS.txt'),$lines,[Text.UTF8Encoding]::new($false))

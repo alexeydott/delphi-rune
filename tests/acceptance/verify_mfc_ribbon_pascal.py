@@ -451,7 +451,8 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
         pair = {}
         for show in (False, True):
             mode = "published" if show else "default"
-            golden = (demo / (slug + ".xml"), demo / (slug + ".json")) if show else None
+            raw = (project / "tests/fixtures/mfc-ribbon-fbx/converted" if name == "fbx" else demo / slug)
+            golden = (raw.with_suffix(".xml"), raw.with_suffix(".json")) if show else None
             wire, r, root = first_result(cmd, reference, local_source, fixture_dir / mode,
                                          show=show, golden=golden, twice=True, licensed=name)
             require((r["source_categories"], r["source_panels"]) == counts, f"{name}: panel/category count changed")
@@ -480,7 +481,7 @@ def licensed_cases(cmd, reference, project, dest, bridge=None):
                 require(default.find(query).get("visible") == "false"
                         and preview.find(query).get("visible") == "true",
                         f"Tulip context ancestor must stay hidden by default: {wrapper}")
-        print(f"PASS {name}: both modes deterministic; shipped XML/JSON byte parity; report provenance")
+        print(f"PASS {name}: both modes deterministic; raw XML/JSON byte parity; report provenance")
     return receipts
 
 

@@ -306,10 +306,16 @@ def markdown_case(g,rec):
     ext=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="External help")
     internal=lambda:g.seek("obsMarkdown",kinds=SHOWN_LINK,name="Station card")
     anchor=ext()
+    def available_menu():
+        # A Ribbon may already expose static MenuItems: detect a new popup or
+        # menu item instead of assuming their labels or the Windows UI language.
+        return {(atlas.roles(r), r["id"], r["name"]) for r in
+                g.choose(g.rows(), kinds={"Menu", "MenuItem"})}
     a=len(g.events())
+    before=available_menu()
     mouse(g,position(g,anchor),"right")
     time.sleep(.35)
-    g.expect_absent(kinds={"Menu","MenuItem"})
+    require(available_menu() == before, "right-click changed the available menus")
     g.no_widget_since(a,"obsMarkdown")
     with owned_keyboard(g):
         a=len(g.events())
@@ -317,9 +323,10 @@ def markdown_case(g,rec):
         rec["inert_external_request"]=g.widget_event(a,"obsMarkdown","link",APP)
         g.outcome("Nothing was opened.")
         a=len(g.events())
+        before=available_menu()
         g.d.key(VK_APPS)
         time.sleep(.35)
-        g.expect_absent(kinds={"Menu","MenuItem"})
+        require(available_menu() == before, "the context-menu key changed the available menus")
         g.no_widget_since(a,"obsMarkdown")
     a=len(g.events())
     g.click(internal())

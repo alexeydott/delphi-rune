@@ -1,0 +1,114 @@
+"""Audit local RAD XML against its actual declared English API, not a list of method names.
+
+RAD omits devnotes on array/pointer aliases. Audit those against the declaration
+in Pascal, and check the Linux-only FPC declarations at source (not as Win64 XML).
+"""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+FPC_ONLY = ("TRuneFpcFloatEnvironment", "ERuneFloatEnvironmentError",
+            "EnterRuneFpcFloatEnvironment", "LeaveRuneFpcFloatEnvironment")
+INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
+LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
+TOP = {"array", "pointer", "type", "enum", "set", "struct", "class", "anonMethod",
+       "procedure", "function", "interface", "const"}
+ROUTINE = {"procedure","function","constructor","destructor","property","operator","event"}
+
+
+def need(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def source_note(src, name):
+    # Only the immediately preceding XMLDoc belongs to this declaration. Never
+    # borrow an annotation from a same-named member or an implementation body.
+    syntax = src.split("\nimplementation", 1)[0]
+    m = re.search(r"(?im)^((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:(?:function|procedure)\s+)?"
+                  + re.escape(name) + r"\b", syntax)
+    need(m is not None, "missing source XMLDoc: " + name)
+    lines = "\n".join(re.sub(r"^[ \t]*/// ?", "", line) for line in m[1].splitlines())
+    xml = ET.fromstring("<devnotes>" + lines + "</devnotes>")
+    return xml
+
+
+def check_note(notes, label):
+    need(notes is not None, "missing XMLDoc for " + label)
+    summary = notes.find("summary")
+    need(summary is not None and "".join(summary.itertext()).strip(), "empty summary for " + label)
+    need(not LANG.search("".join(notes.itertext())), "non-English XMLDoc for " + label)
+
+
+def audit_file(path, source):
+    data = path.read_bytes()
+    need(b"<!DOCTYPE" not in data.upper(), "unexpected DTD in " + str(path))
+    root = ET.fromstring(data)
+    need(root.tag == "namespace" and root.get("name") == path.stem and root.get("platform") == "Win64",
+         "invalid RAD namespace: " + path.name)
+    known = set()
+    for p in source.iterdir():
+        if p.suffix.lower() in {".inc", ".pas"}: known.add(p.name)
+    compiled = aliases = 0
+
+    def visit(n, owner):
+        nonlocal compiled, aliases
+        name = n.attrib["name"]; label = f"{owner}.{name}"
+        notes = n.find("devnotes")
+        if n.tag in {"array","pointer"} and notes is None:
+            file = "RuneBridge.pas" if n.tag == "pointer" and name == "PRuneHost" else n.get("file")
+            need(file in known, "unknown source for " + label)
+            notes = source_note((source/file).read_text(encoding="utf-8-sig"), name)
+            aliases += 1
+        else:
+            compiled += 1
+        check_note(notes, label)
+        if n.tag in ROUTINE | {"type","anonMethod"}:
+            actual = {p.get("name","").lower() for p in n.findall("parameters/parameter")}
+            docs = [p.get("name","").lower() for p in notes.findall("param")]
+            need(len(docs) == len(set(docs)) and set(docs) <= actual, "unknown or duplicate <param> in " + label)
+            if n.tag in {"procedure","destructor","constructor"}:
+                need(notes.find("returns") is None, "<returns> on " + label)
+
+    for n in root:
+        name=n.get("name")
+        if not name: continue
+        opaque = path.stem == "RuneBridge" and n.tag == "pointer" and name == "PRuneHost"
+        if not opaque and n.get("file") not in known: continue
+        if n.tag not in TOP: continue
+        # Enumerators are additionally emitted at the namespace root without
+        # declared visibility. Their declaring enumeration carries the summary.
+        if n.tag == "const" and n.get("visibility") not in {"public","published"}: continue
+        visit(n,path.stem)
+        if n.tag not in {"class", "struct", "interface"}: continue  # ignore compiler-synthesized anonMethod.Invoke
+        for m in n: # direct declared members, never inherited RTL/FMX methodrefs.
+            if m.tag in ROUTINE and m.get("file") in known and m.get("visibility") in {"public","published"}:
+                visit(m, path.stem+"."+name)
+    need(compiled>0, "no public summaries in " + path.name)
+    return compiled,aliases
+
+
+def check_coverage(xml_dir, source, units):
+    present = {p.stem for p in source.glob("*.pas")}
+    expected = present - INTERNAL - {"RuneFpcFloatEnv"}
+    need(len(units)==len(set(units)) and set(units)==expected,
+         "unclassified or missing public units: " + ", ".join(sorted(expected ^ set(units))))
+    checked = [audit_file(xml_dir/(u+".xml"), source) for u in units]
+    src = (source/"RuneFpcFloatEnv.pas").read_text(encoding="utf-8-sig")
+    for name in FPC_ONLY: check_note(source_note(src,name),"RuneFpcFloatEnv."+name)
+    return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
+            "source_checked_aliases":sum(a for _,a in checked), "fpc_only_source_summaries":len(FPC_ONLY),
+            "internal_mfc_implementation_units":sorted(INTERNAL)}
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--xml-dir",type=Path,required=True)
+    p.add_argument("--source",type=Path,required=True)
+    p.add_argument("--units",nargs="+",required=True)
+    a=p.parse_args()
+    try: print(json.dumps(check_coverage(a.xml_dir,a.source,a.units),sort_keys=True))
+    except (ValueError,OSError,ET.ParseError) as exc: p.exit(1, f"XMLDoc check failed: {exc}\n")

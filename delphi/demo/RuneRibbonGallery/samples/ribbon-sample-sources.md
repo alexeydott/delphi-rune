@@ -9,7 +9,10 @@ applications. A fifth authored `ribbon-sample-icons.xml` is a private-font and i
 The `ribbon-sample-mfc-*.mfcribbon-ms` files are byte-exact public MFC Ribbon
 resources, with their respective original license notices alongside. The
 corresponding `.xml` files are deterministic adaptations to the supported
-Rune RibbonX dialect; `.json` reports identify projections and unsupported
+Rune RibbonX dialect. For FbxModelViewer, the Gallery applies English captions to
+the imported model; the exact Japanese XML and JSON converter output are kept
+under `tests/fixtures/mfc-ribbon-fbx/` in the source checkout. The other three
+MFC examples include their raw converter reports here. The JSON reports identify projections and unsupported
 controls and resource metadata. They are interface examples, not ports of the
 original application logic or original artwork. The project does not build or
 execute any foreign C++ code. A clicked command is logged locally in the gallery.
@@ -29,7 +32,12 @@ Reproduce an adaptation with the standalone Pascal converter from the Win64 pack
 
 ```powershell
 build/win64/MfcRibbonToRibbonX.exe delphi/demo/RuneRibbonGallery/samples/ribbon-sample-mfc-fbx.mfcribbon-ms -o Fbx.converted.xml --report Fbx.report.json --show-contexts
+# The direct import preserves the original Japanese labels.
 build/win64/RuneRibbonGallery.exe --xml Fbx.converted.xml
+# The Gallery ships this English projection. This offline authoring step
+# changes only 64 captions; IDs, callbacks and resources stay the same.
+python -B tools/localize_fbx_gallery.py Fbx.converted.xml Fbx.english.xml
+build/win64/RuneRibbonGallery.exe --xml Fbx.english.xml
 ```
 
 MFC resource IDs and sprite indices are not Office imageMso identifiers. No
