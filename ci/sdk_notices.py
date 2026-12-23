@@ -33,7 +33,7 @@ def host_path(value):
 
 
 def license_files(directory):
-    pattern = re.compile(r"(?:licen[sc]es?|copying|unlicen[sc]e|notice|copyright)(?:[._ -].*|$)", re.I)
+    pattern = re.compile(r"(?:licen[sc]es?|copying|unlicen[sc]e|notices?|copyright|third[ _-]party[ _-](?:notices?|licen[sc]es?))(?:[._ -].*|$)", re.I)
     for p in sorted(directory.iterdir(), key=lambda p:p.name):
         if not pattern.fullmatch(p.name) or p.is_symlink():
             continue
@@ -144,6 +144,25 @@ def collect_notices(inventories, upstream, project_licenses):
                                 raise ValueError(f"{name}: invalid archived notice")
                             if t.extractfile(obj).read()!=leaves[dest]:
                                 raise ValueError(f"{name}: notice differs from locked crate archive")
+            if engine and name in {"rune-unicode","rune-font"}:
+                # The crate declarations describe the implementation. The actual generated
+                # Unicode property / shaping tables carry a separate UCD data permission.
+                table=subprocess.check_output(["git","-C",str(upstream),"show",rev+
+                    ":crates/rune-unicode/src/tables/ascii.rs"])
+                header=table.split(b"\n\n",1)[0].splitlines()
+                if not all(line.startswith(b"//") for line in header):
+                    raise ValueError("unexpected Unicode table notice layout")
+                text=b"\n".join(line[2:].removeprefix(b" ") for line in header[1:])+b"\n"
+                if not all(phrase in text for phrase in (b"SPDX-License-Identifier: Unicode-3.0",
+                           b"UNICODE LICENSE V3",b"17.0.0",b"OF THE DATA FILES OR SOFTWARE.")):
+                    raise ValueError("incomplete upstream Unicode data notice")
+                dest="notices/text/"+digest(text)+".txt"
+                leaves[dest]=text
+                notices["UCD-17.0.0-generated-table-notice"]=dest
+            if engine and name=="rune-a11y":
+                if not any(n.endswith("/THIRD_PARTY_NOTICES.md") and all(t in leaves[d] for t in
+                           (b"AccessKit",b"Chromium",b"kurbo")) for n,d in notices.items()):
+                    raise ValueError("missing upstream accessibility implementation attributions")
             key = (name,ver)
             value = {"name":name,"version":ver,"source":origin,
                      "license_expression":row.get("license"),
@@ -160,7 +179,7 @@ def collect_notices(inventories, upstream, project_licenses):
     # Rune's repository examples. In particular do not ship MFC sample licences,
     # Microsoft fonts, inactive KaTeX math, GStreamer/FFmpeg binaries or an SDK licence.
     names = {name for name,version in components}
-    if not {"rune","rune-svg","rune-highlights","rune-text-fonts","roxmltree"} <= names:
+    if not {"rune","rune-svg","rune-highlights","rune-text-fonts","rune-unicode","rune-font","rune-a11y","roxmltree"} <= names:
         raise ValueError("Expected feature-bearing crates missing from runtime closure")
     for name in ("Rune-MIT.txt","Rune-SVG-BSD-3-Clause.txt","RuneHighlights-Apache-2.0.txt",
                  "RuneHighlights-Attribution.txt","Inter-OFL.txt","roxmltree-MIT.txt","roxmltree-APACHE-2.0.txt"):
@@ -180,6 +199,8 @@ def collect_notices(inventories, upstream, project_licenses):
     leaves["notices/COMPONENTS.json"] = json_bytes({
         "scope":"Locked target-specific normal dependency closures of these two native builds, not a byte-level linker map. Entries do not include inactive root dev/build-only packages or separately installed OS components. Project-owned source is not assigned a licence here.",
         "components":[dict(data,platforms=platforms) for _k,(data,platforms) in sorted(components.items())],
-        "additional_notices":["Embedded Inter sans font","Rune cursor resources","Native Rune SVG and Highlights implementation"],
+        "additional_notices":["Embedded Inter sans font","Rune cursor resources","Native Rune SVG and Highlights implementation",
+                              "Unicode 17.0.0 UCD tables (Rune Unicode and font shaping)",
+                              "Adapted accessibility code (AccessKit, Chromium and kurbo)"],
     })
     return leaves
