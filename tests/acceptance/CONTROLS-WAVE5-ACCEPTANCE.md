@@ -108,3 +108,17 @@ bundle as a proxy for exposed controls.
    before/after evidence outside the temporary checkout, not complete trial logs.
 
 Retail playback has two independent cohorts: (--only media) does not pass a renderer option (just opt-in observation trace) and must capture decoded pixels; (--only media-cpu) explicitly requests pure SoftwareCPU and expects a truthful visible failure, no fake play status, and a working Chart in the same window. Real OS renderer adapter/tier is reported only if separately witnessed by attached-surface telemetry. Status notifications and user transport commits are counted in distinct trace lanes.
+
+On a private inactive Windows desktop, posted input reaches the owned HWND,
+but a posted move is not a physical pointer hover. Chart commands have an
+independent required direct-click and keyboard cohort; the strict hover-only
+diagnostic is opt-in there and genuine numeric hover is checked by the
+physical X11 runner. Windows UIA exposes CRLF for a multiline input; the
+native driver compares logical LF without normalizing other Unicode or
+weakening the distinct UTF-16 owner-ABI checks.
+
+The physical video rectangle comes from the actual Kit primary-media UIA
+node. Only a single one-physical-pixel alignment on either axis may be
+derived from the first source reticle; that same rectangle is locked for
+all later frame, pause and seek assertions. A backend status or EoS caption
+alone does not pass the window video test.

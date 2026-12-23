@@ -393,6 +393,11 @@ def main():
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_controls_wave4.py",
                 "--bridge", lib.resolve(), "--bridge-sha", digest(lib),
                 "--out", work / "standalone-controls-wave4", cwd=ROOT, env=test_env)
+            # ABI/retained pixels are deterministic without a window or decoder.
+            # Actual keyboard, pointer, compositor and playback have separate gates.
+            run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_controls_wave5.py",
+                "--bridge", lib.resolve(), "--bridge-sha", digest(lib),
+                "--out", work / "standalone-controls-wave5", cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
             package(args.out.resolve(), lib, version, target, toolchain)

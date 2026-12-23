@@ -90,9 +90,15 @@ class Observatory(Lab):
             self.click(group)
         self.act(ident)
 
+    @staticmethod
+    def editorial_text(r):
+        # Windows UIA exposes CRLF for a multiline text box even when authored
+        # and committed Rune text uses LF. No other character is normalized.
+        return r["value"].replace("\r\n","\n")
+
     def editor(self, text=None):
         def field(r):
-            return isinstance(r["value"],str) and (text is None or r["value"]==text)
+            return isinstance(r["value"],str) and (text is None or self.editorial_text(r)==text)
         if text is None:
             return self.seek("obsCode",kinds={"Edit","Document"},where=field)
         return self.one(f"native editor preserved the exact draft ({len(text)} scalars)",
@@ -197,7 +203,7 @@ def control_key(g):
         check_os(change(old),"restore original private modifier state")
 
 
-def chart_case(g, rec):
+def chart_case(g, rec, *, check_hover=False):
     rec["navigation"]=g.enter()
     option_kinds={"ListItem","DataItem","RadioButton","Button"}
     def band(key,label):
@@ -211,9 +217,13 @@ def chart_case(g, rec):
     readout=lambda r:r["name"]=="32"
     g.expect_absent(ident="obsChart",kinds={"Text"},where=readout)
     a=len(g.events())
-    g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(*position(g,dusk)))
-    g.one("real chart hover data value",ident="obsChart",kinds={"Text"},where=readout)
-    rec["observed_hover_value"]=32
+    dusk_p=position(g,dusk)
+    g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(dusk_p[0]-2,dusk_p[1]))
+    time.sleep(.07)
+    g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(*dusk_p))
+    if check_hover:
+        g.one("real chart hover data value",ident="obsChart",kinds={"Text"},where=readout)
+        rec["observed_hover_value"]=32
     g.no_widget_since(a,"obsChart")
     require(band("dawn","Рассвет")["selected"] is True,"hover changed the owner selection")
     noon=band("noon","Полдень")
@@ -245,7 +255,7 @@ def chart_case(g, rec):
 def editor_case(g,rec):
     rec["navigation"]=g.enter()
     row=g.editor()
-    initial=row["value"]
+    initial=g.editorial_text(row)
     require("let min_lux = 12;" in initial and "\n" in initial,"not the authored editable source")
     with owned_keyboard(g):
         g.click(row)
@@ -385,31 +395,72 @@ def media_case(g,rec):
             "stock video advances before the user's Play")
     require(not [e for e in g.events()[a:] if e.get("id")=="obsMedia" and
                  e.get("action") in ("play","seek")],"source attempted autoplay")
-    b=g.one("actual authored media envelope",where=lambda r:atlas.body_id(r,"obsMedia") and
-            (r["id"] or "").endswith("-"+'obsMedia'.encode().hex()))
-    panel=box_in_client(g.d,b)
-    # Anchor the video to the real top and first transport row of the painted
-    # cell; exclude buttons, caption and 16:9 letterboxing from pixel evidence.
-    button=box_in_client(g.d,play())
-    fitted=fit_video((panel[0],panel[1],panel[2],button[1]))
+    video=g.one("actual Kit primary media surface",where=lambda r:atlas.body_id(r,"obsMedia") and
+                (r["id"] or "").endswith("-viewer:primary-media"))
+    fitted=fit_video(box_in_client(g.d,video))
+    rec["actual_primary_media_roi"]=fitted
+    paint_roi=None
+    sightings=rec["native_frame_sightings"]=[]
+    play_start=time.monotonic()
     def grab(phase,token):
+        detail=set()
         def probe():
+            nonlocal paint_roi
             f=g.d.visible_frame()
             if f is None:
                 return None
-            try:
-                obs=picture(f.rgb,f.width,f.height,fitted,already_fitted=True)
-            except AssertionError:
+            # UIA rounds its physical rectangle separately from GPU paint.
+            # The first true frame may align by at most one physical pixel
+            # on either axis. Repeat all subsequent tests in that fixed ROI;
+            # never search the screen for a color or move the crop later.
+            x,y,r,b=fitted
+            rects=[paint_roi] if paint_roi else [fitted,*[(x+dx,y+dy,r+dx,b+dy)
+                for dx in (-1,0,1) for dy in (-1,0,1) if dx or dy]]
+            possible=[]
+            failures=[]
+            for rect in rects:
+                try:
+                    obs=picture(f.rgb,f.width,f.height,rect,already_fitted=True)
+                except AssertionError as err:
+                    failures.append(str(err))
+                    continue
+                possible.append(obs)
+            if not possible:
+                why=failures[0]
+                description=why.partition(":")[0]
+                if description not in detail and len(detail)<3:
+                    detail.add(description)
+                    key=f"{token}-unclassified-{len(detail)}"
+                    f.save(g.d.evidence/(key+".png"))
+                    sightings.append({"image":key,"seconds_since_play":round(time.monotonic()-play_start,3),
+                                      "classification_failure":why})
                 return None
-            return (f,obs) if phase is None or obs.phase==phase else None
+            obs=max(possible,key=lambda p:(p.fixed_reticle_hits,
+                    -(abs(p.rect[0]-x)+abs(p.rect[1]-y))))
+            if phase is not None and obs.phase!=phase:
+                key=f"{token}-seen-{obs.phase}"
+                if not any(z.get("image")==key for z in sightings):
+                    sightings.append({"image":key,"seconds_since_play":round(time.monotonic()-play_start,3),
+                                      "picture":asdict(obs)})
+                    f.save(g.d.evidence/(key+".png"))
+                return None
+            if paint_roi is None:
+                paint_roi=obs.rect
+                rec["fixed_painted_roi"]=paint_roi
+                rec["uia_rounding_translation_px"]=[paint_roi[0]-x,paint_roi[1]-y]
+            return f,obs
         pair=ng.await_observed(f"actual decoded {phase or 'fixture'} frame ({token})",probe,6)
         pair[0].save(g.d.evidence/(token+".png"))
+        sightings.append({"image":token,"seconds_since_play":round(time.monotonic()-play_start,3),
+                          "picture":asdict(pair[1])})
         return pair
 
     a=len(g.events())
     g.click(play())
-    rec["play"]=g.widget_event(a,"obsMedia","play")
+    play_start=time.monotonic()
+    # Read the first real decoder pixels immediately, before the trace dwell.
     first,blue=grab("blue","played-blue")
+    rec["play"]=g.widget_event(a,"obsMedia","play")
     middle,amber=grab("amber","played-amber")
     ordering(blue,amber)
     clock=g.media_clock("Playing")
@@ -427,7 +478,7 @@ def media_case(g,rec):
     fb,held2=grab(None,"paused-after-dwell")
     require(still["position_s"]==again["position_s"] and held==held2,
             "pause let the actual pixels or time continue")
-    x,y,r,b=fitted
+    x,y,r,b=paint_roi
     require(fa.region(x,y,r-x,b-y)==fb.region(x,y,r-x,b-y),
             "paused media changed pixels within the video rectangle")
     rect=box_in_client(g.d,slider())
@@ -481,7 +532,7 @@ def media_cpu_case(g,rec):
     g.click(play())
     rec["play_request"]=g.widget_event(a,"obsMedia","play")
     rec["real_error"]=g.widget_event(a,"obsMedia","status",STATUS,status="error")
-    rec["owner_feedback"]=g.outcome("Декодер не открыл видео:")
+    rec["owner_feedback"]=g.outcome("Показ видео недоступен на CPU. Запустите Атлас с --auto или --gpu.")
     require(not [e for e in g.events()[a:] if e.get("id")=="obsMedia" and e.get("status")=="playing"],
             "dedicated SoftwareCPU mislabeled itself as video-capable")
     end=g.media_clock()
@@ -513,8 +564,16 @@ def legacy_case(g,rec,assets):
         rec["real_palette_transitions"].append(actual)
 
 
+def chart_hover_case(g,rec):
+    # This additional diagnostic insists on a strict native hover readout.
+    # Posted mouse moves in an inactive desktop do not move the OS pointer.
+    chart_case(g,rec,check_hover=True)
+
+
 SCENARIOS={"chart":chart_case,"editor":editor_case,"markdown":markdown_case,
-           "graph":graph_case,"media":media_case,"media-cpu":media_cpu_case,"legacy":legacy_case}
+           "graph":graph_case,"media":media_case,"media-cpu":media_cpu_case,
+           "legacy":legacy_case,"chart-hover":chart_hover_case}
+DEFAULT_SCOPES=[ident for ident in SCENARIOS if ident!="chart-hover"]
 
 
 def main():
@@ -528,7 +587,7 @@ def main():
     parser.add_argument("--media-renderer",choices=["default","auto","gpu"],default="default",
                         help="Positive video uses stock launch policy unless override explicitly selected; "
                              "media-cpu is the separate explicit SoftwareCPU negative.")
-    parser.add_argument("--only",choices=list(SCENARIOS),nargs="+",default=list(SCENARIOS))
+    parser.add_argument("--only",choices=list(SCENARIOS),nargs="+",default=DEFAULT_SCOPES)
     args=parser.parse_args()
     require(len(args.only)==len(set(args.only)),"repeated cohort")
     if "media" in args.only and args.media_renderer=="default":
