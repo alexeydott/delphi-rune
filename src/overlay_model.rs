@@ -84,9 +84,8 @@ pub(crate) fn target<'a>(node: &'a UiNode, name: &str) -> Option<&'a Spec> {
     if node.name == name {
         return node.overlay.as_ref();
     }
-    node.children[node.interactive_range()]
-        .iter()
-        .find_map(|child| target(child, name))
+    node.interactive_indices()
+        .find_map(|i| target(&node.children[i], name))
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Open {
@@ -164,13 +163,17 @@ impl crate::host::State {
         open: bool,
         point: Option<[f32; 2]>,
     ) -> Result<bool, Code> {
-        let kind = self
-            .node(name, open)?
+        // An explicit owner operation may present a dialog from another branch.
+        // Genuine pointer origins are checked against the foreground scope in GuiClient.
+        let kind = self.tree.as_mut().and_then(|root| root.find(name,open)).ok_or(UNKNOWN_CONTROL)?
             .overlay
             .as_ref()
             .ok_or(UNKNOWN_CONTROL)?
             .kind;
-        if open && kind == Kind::Tooltip && self.tree.as_ref().and_then(UiNode::foremost_ribbon_file).is_some() {
+        if open && kind == Kind::Tooltip
+            && (self.tree.as_ref().and_then(UiNode::foremost_ribbon_file).is_some()
+                || self.node(name, true).is_err())
+        {
             return Ok(false);
         }
         if open {

@@ -96,8 +96,8 @@ impl Bindings {
         // A disabled selected tab still paints the page but does not enable its children.
         let enabled =
             inherited && n.enabled && (n.kind != "tabs" || !n.interactive_range().is_empty());
-        for i in n.presented_range() {
-            self.visit(&n.children[i], enabled, old, now)
+        for i in n.presented_indices() {
+            self.visit(&n.children[i], enabled && n.permits_child(i,true), old, now)
         }
     }
     pub(super) fn tick(&mut self, now: Instant, tx: &mut Tx) {

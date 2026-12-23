@@ -96,6 +96,7 @@ impl Projection {
         // Unmounted tab/disclosure subtrees aren't rendered. Selecting a different page
         // or reopening invalidates this projection before the newly mounted controls use it.
         for i in n.presented_range() {
+            if !n.permits_child(i,false) { continue; }
             self.children[i].resolve_panes(&mut n.children[i], fmx);
         }
     }

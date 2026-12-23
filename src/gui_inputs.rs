@@ -66,7 +66,7 @@ impl Inputs {
         }
         let mounted = n.interactive_range();
         for (i, c) in n.children.iter().enumerate() {
-            self.sync(c, active && mounted.contains(&i));
+            self.sync(c, active && mounted.contains(&i) && n.permits_child(i,true));
         }
     }
 }

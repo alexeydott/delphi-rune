@@ -5,6 +5,11 @@
 mod animation;
 pub use animation::AnimationInfo;
 mod data_nav;
+mod controls;
+mod control_ffi;
+#[cfg(test)]
+mod control_tests;
+pub use control_ffi::{rune_bridge_control_get_v1,rune_bridge_control_patch_v1};
 mod event_graphics;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod svg_float;
@@ -186,6 +191,7 @@ pub unsafe extern "C" fn rune_bridge_patch_visibility(
                 for entry in patch {
                     s.node(&entry.name, false)?.visible = entry.visible;
                 }
+                s.invalidate_control_scope();
             }
             Ok(changed)
         })
@@ -550,6 +556,7 @@ pub unsafe extern "C" fn rune_bridge_set_enabled(
             let changed = node.enabled != enabled;
             if changed {
                 node.enabled = enabled;
+                s.invalidate_control_scope();
             }
             Ok(changed)
         })

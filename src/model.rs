@@ -17,6 +17,10 @@ fn default_true() -> bool {
     true
 }
 
+fn present_widget<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<crate::controls::Control>, D::Error> {
+    crate::controls::Control::deserialize(d).map(Some)
+}
+
 // Distinguish an omitted styling override from an explicit null/type error.
 fn present_button_feedback<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
     bool::deserialize(d).map(Some)
@@ -39,6 +43,11 @@ pub struct UiNode {
     // Root-only fast path: ordinary trees do not need a playback binding scan.
     #[serde(skip)]
     pub(crate) controlled_animation_count: usize,
+    /// Maintained during normal validation: old FMX trees pay no second topology walk.
+    #[serde(skip)]
+    pub(crate) has_widgets: bool,
+    #[serde(default, deserialize_with = "present_widget")]
+    pub(crate) widget: Option<crate::controls::Control>,
     #[serde(default)]
     pub(crate) input: Option<crate::extended_inputs::Input>,
     #[serde(skip)]
@@ -295,7 +304,11 @@ impl UiNode {
     }
     pub(crate) fn prepare(&mut self, names: &mut HashSet<String>) -> Result<(), Code> {
         let mut remaining = crate::image::MAX_TREE_PIXELS;
-        self.prepare_with_budget(names, &mut remaining, true)
+        self.prepare_with_budget(names, &mut remaining, true)?;
+        if self.has_widgets {
+            crate::controls::validate_scene(self)?;
+        }
+        Ok(())
     }
     fn prepare_with_budget(
         &mut self,
@@ -314,6 +327,11 @@ impl UiNode {
             return Err(INVALID_SCHEMA);
         }
         crate::data_nav::validate(self)?;
+        if (self.kind == "widget") != self.widget.is_some() { return Err(INVALID_SCHEMA); }
+        if let Some(w) = &self.widget {
+            if self.overlay.is_some() { return Err(INVALID_SCHEMA); }
+            w.validate(&self.children)?;
+        }
         if (self.ribbon.is_some() && self.kind != "ribbon")
             || (self.kind == "ribbon" && (!self.children.is_empty() || self.overlay.is_some()))
         {
@@ -337,6 +355,7 @@ impl UiNode {
                     | "canvas"
                     | "svg"
                     | "ribbon"
+                    | "widget"
             ))
             || [self.x, self.y, self.scroll_x, self.scroll_y]
                 .into_iter()
@@ -446,8 +465,10 @@ impl UiNode {
         } else if !self.items.is_empty() || self.selected_index.is_some() {
             return Err(INVALID_SCHEMA);
         }
+        self.has_widgets = self.widget.is_some();
         for child in &mut self.children {
             child.prepare_with_budget(names, remaining, false)?;
+            self.has_widgets |= child.has_widgets;
         }
         Ok(())
     }
@@ -495,6 +516,20 @@ impl UiNode {
         self.presented_range()
     }
 
+    /// Accordion sections can present discontiguous direct children. These
+    /// iterators preserve declaration order without collecting a temporary Vec.
+    pub(crate) fn presented_indices(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        self.presented_range().filter(|&i| self.permits_child(i, false))
+    }
+
+    pub(crate) fn interactive_indices(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        self.interactive_range().filter(|&i| self.permits_child(i, true))
+    }
+
+    pub(crate) fn permits_child(&self, i: usize, interactive: bool) -> bool {
+        self.widget.as_ref().is_none_or(|w| w.allows_child(&self.children[i].name, interactive))
+    }
+
     /// Returns the last presented, interactive File surface (native layers are
     /// painted in declaration order). A host can mount several independent
     /// Ribbon documents, including two with identical local control IDs.
@@ -504,7 +539,7 @@ impl UiNode {
             b.open && m.effectively_visible(&b.id) && m.effectively_enabled(&b.id))) {
             return Some(&self.name);
         }
-        self.interactive_range().rev().find_map(|i| self.children[i].foremost_ribbon_file())
+        self.interactive_indices().rev().find_map(|i| self.children[i].foremost_ribbon_file())
     }
 
     pub(crate) fn find(&mut self, name: &str, interactive: bool) -> Option<&mut Self> {
@@ -519,8 +554,10 @@ impl UiNode {
         } else {
             0..self.children.len()
         };
+        let widget = self.widget.as_ref();
         self.children[range]
             .iter_mut()
+            .filter(|child| !interactive || widget.is_none_or(|w| w.allows_child(&child.name, true)))
             .find_map(|child| child.find(name, interactive))
     }
 

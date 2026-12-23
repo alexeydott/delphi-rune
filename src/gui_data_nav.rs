@@ -162,7 +162,7 @@ impl Cache {
         }
         let mounted = n.interactive_range();
         for (i, c) in n.children.iter().enumerate() {
-            self.visit(c, stamp, active && mounted.contains(&i))
+            self.visit(c, stamp, active && mounted.contains(&i) && n.permits_child(i,true))
         }
     }
 }

@@ -112,7 +112,7 @@ struct Transfer {
 fn current_source(n: &UiNode, source: &str, group: &str) -> bool {
     if !n.visible || !n.enabled { return false; }
     if n.name == source { return n.drag_group.as_deref() == Some(group); }
-    n.children[n.interactive_range()].iter().any(|c| current_source(c, source, group))
+    n.interactive_indices().any(|i| current_source(&n.children[i], source, group))
 }
 
 impl Transfer {
@@ -391,6 +391,7 @@ mod tests {
                 nav: Default::default(),
                 geometry: Default::default(),
                 overlay_input: Default::default(),
+                advanced: Default::default(),
                 ribbon_ui: Default::default(),
                 close_query: None,
                 client,

@@ -1,5 +1,7 @@
 #[path = "animation_index.rs"]
 mod animation_index;
+#[path = "control_host.rs"]
+mod control_host;
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -21,6 +23,7 @@ pub(crate) struct ViewStamp {
     generation: u64,
     pub(crate) epoch: u64,
     pub(crate) geometry_revision: u64,
+    pub(crate) control_scope: u64,
 }
 
 #[derive(Default)]
@@ -33,22 +36,28 @@ pub(crate) struct State {
     ribbon_generation: u64,
     pub(crate) overlays: crate::overlay_model::Sessions,
     stamp: ViewStamp,
+    widget_scopes: control_host::Scopes,
 }
 
 impl State {
     pub(crate) fn node(&mut self, name: &str, interactive: bool) -> Result<&mut UiNode, Code> {
-        self.tree
-            .as_mut()
-            .and_then(|root| root.find(name, interactive))
-            .ok_or(UNKNOWN_CONTROL)
+        let root = self.tree.as_mut().ok_or(UNKNOWN_CONTROL)?;
+        if interactive {
+            if let Some(id) = self.widget_scopes.modal.as_deref() {
+                return root.find(id, true).and_then(|scope| scope.find(name, true)).ok_or(UNKNOWN_CONTROL);
+            }
+        }
+        root.find(name, interactive).ok_or(UNKNOWN_CONTROL)
     }
 
     pub(crate) fn replace_tree(&mut self, tree: UiNode) {
         self.image_area = tree.image_area();
         self.overlays = Default::default();
+        self.widget_scopes = control_host::Scopes::new(&tree);
         self.tree = Some(tree);
         self.animation_index = None;
         self.stamp.epoch = self.stamp.epoch.wrapping_add(1);
+        if self.widget_scopes.any { self.reconcile_control_scopes(); }
     }
 
     pub(crate) fn install_ribbon(
@@ -57,6 +66,8 @@ impl State {
         if self.node(name, false)?.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
         let next = self.ribbon_generation.checked_add(1).ok_or(crate::OUT_OF_RANGE)?;
         model.generation = next;
+        let prior = self.node(name, false)?.ribbon.as_deref().is_some_and(control_host::open_file);
+        if prior || control_host::open_file(&model) { self.invalidate_control_scope(); }
         self.node(name, false)?.ribbon = Some(Arc::new(model));
         self.ribbon_generation = next;
         Ok(())
@@ -74,6 +85,7 @@ impl State {
         let old = self.ribbon_model(name, false)?;
         let new = old.patched(json)?;
         if old.revision == new.revision { return Ok(false); }
+        if control_host::open_file(&old) != control_host::open_file(&new) { self.invalidate_control_scope(); }
         self.node(name, false)?.ribbon = Some(Arc::new(new));
         Ok(true)
     }
@@ -119,7 +131,9 @@ impl State {
     ) -> Result<(), Code> {
         let n = self.node(name, interactive)?;
         let changes_geometry = action.changes_geometry(n);
+        let changes_scope = changes_geometry && matches!(n.kind.as_str(), "tabs" | "disclosure");
         action.apply(n)?;
+        if changes_scope { self.invalidate_control_scope(); }
         if changes_geometry {
             self.invalidate_geometry();
         }
@@ -139,12 +153,17 @@ impl State {
         geometry_may_change: bool,
         f: impl FnOnce(&mut Self) -> Result<(T, bool), Code>,
     ) -> Result<T, Code> {
+        let prior_popup = self.widget_scopes.any.then(|| self.overlays.popup.as_ref().map(|p| p.serial));
         let (value, changed) = f(self)?;
         if changed {
             if geometry_may_change {
                 self.invalidate_geometry();
             }
             self.overlays.prune(self.tree.as_ref());
+            if prior_popup.is_some_and(|p| p != self.overlays.popup.as_ref().map(|p| p.serial)) {
+                self.invalidate_control_scope();
+            }
+            if self.widget_scopes.dirty { self.reconcile_control_scopes(); }
             self.stamp.generation = self.stamp.generation.wrapping_add(1);
         }
         Ok(value)
@@ -544,7 +563,7 @@ impl GuiClient {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let name = name.to_owned();
         let changed = endpoint.queue.run(move |s| {
-            s.check_epoch(stamp)?;
+            s.check_origin(stamp, &name)?;
             let n = s.node(&name, true)?;
             if token != n.input_token {
                 return Err(STALE);
@@ -629,7 +648,7 @@ impl GuiClient {
         let worker_target = target.clone();
         let (committed, dispatch) = endpoint.queue.run(move |s| {
             s.mutate_if(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &worker_target)?;
                 // Flushing an edit can synchronously call Delphi, which can
                 // open a modal or a blocking popup before this gesture arrives.
                 // Recheck the authoritative overlay, not just the old frame.
@@ -652,7 +671,12 @@ impl GuiClient {
                 let payload = serde_json::to_string(&event).map_err(|_| HOST_ERROR)?;
                 let changed = new.is_some();
                 let committed = new.as_ref().map_or(old.revision, |v| v.revision);
-                if let Some(new) = new { s.node(&worker_target, true)?.ribbon = Some(Arc::new(new)); }
+                if let Some(new) = new {
+                    if control_host::open_file(&old) != control_host::open_file(&new) {
+                        s.invalidate_control_scope();
+                    }
+                    s.node(&worker_target, true)?.ribbon = Some(Arc::new(new));
+                }
                 Ok(((committed, Some((kind, payload))), changed))
             })
         })?;
@@ -676,7 +700,7 @@ impl GuiClient {
         let event = action.event();
         let payload = serde_json::to_string(&action).map_err(|_| HOST_ERROR)?;
         endpoint.queue.run(move |s| {
-            s.check_epoch(stamp)?;
+            s.check_origin(stamp, &target)?;
             if matches!(action, crate::data_nav::Action::EditCells { .. }) {
                 // A void C callback cannot report acceptance. Never publish optimistic data:
                 // the application must explicitly acknowledge via rune_bridge_data_nav.
@@ -698,7 +722,8 @@ impl GuiClient {
         let id = name.clone();
         let changed = endpoint.queue.run(move |s| {
             s.mutate(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &id)?;
+                s.node(&id, true)?;
                 s.show_overlay(&id, true, point)
             })
         })?;
@@ -721,7 +746,7 @@ impl GuiClient {
         let action = action.map(str::to_owned);
         let payload = endpoint.queue.run(move |s| {
             s.mutate(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &id)?;
                 let spec = s.node(&id, true)?.overlay.as_ref().ok_or(UNKNOWN_CONTROL)?;
                 let kind = spec.kind;
                 if action
@@ -768,9 +793,12 @@ impl GuiClient {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let name = name.to_owned();
         let name = endpoint.queue.run(move |s| {
-            s.check_epoch(stamp)?;
+            // Retirement may still need a Leave/End to release owner capture;
+            // it cannot activate a control. Tree replacement still invalidates it.
+            if kind.cleanup() { s.check_epoch(stamp)?; } else { s.check_origin(stamp, &name)?; }
             if matches!(kind, PointerEventKind::DragEnter | PointerEventKind::Drop) {
                 let (source, group) = transfer.as_ref().ok_or(UNKNOWN_CONTROL)?;
+                s.check_origin(stamp, source)?;
                 if s.node(source, true)?.drag_group.as_deref() != Some(group.as_ref())
                     || s.node(&name, true)?.drop_group.as_deref() != Some(group.as_ref()) {
                     return Err(UNKNOWN_CONTROL);
@@ -855,7 +883,7 @@ impl GuiClient {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let name = name.to_owned();
         let name = endpoint.queue.run(move |s| {
-            s.check_epoch(stamp)?;
+            s.check_origin(stamp, &name)?;
             let target = s.node(&name, true)?;
             if target.kind != "button" {
                 return Err(UNKNOWN_CONTROL);
@@ -870,7 +898,7 @@ impl GuiClient {
         let name = name.to_owned();
         let (name, checked) = endpoint.queue.run(move |s| {
             s.mutate(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &name)?;
                 let n = s.node(&name, true)?;
                 if n.kind != "checkbox" {
                     return Err(UNKNOWN_CONTROL);
@@ -902,7 +930,7 @@ impl GuiClient {
         let key = key.to_owned();
         let (name, payload) = endpoint.queue.run(move |s| {
             s.mutate(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &name)?;
                 let node = s.node(&name, true)?;
                 if node.kind != "list" {
                     return Err(UNKNOWN_CONTROL);
@@ -935,7 +963,7 @@ impl GuiClient {
         let name = name.to_owned();
         let (name, payload) = endpoint.queue.run(move |s| {
             s.mutate(false, |s| {
-                s.check_epoch(stamp)?;
+                s.check_origin(stamp, &name)?;
                 let node = s.node(&name, true)?;
                 if node.edit_token() != expected_edit_token {
                     return Err(STALE);

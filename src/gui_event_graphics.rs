@@ -40,7 +40,7 @@ fn collect(placed: Placed<'_>, active: &mut Vec<Binding>) {
         return;
     }
     // Traverse the computed layout in front-to-back order. A zero-sized ancestor has no Rune element.
-    for i in n.interactive_range().rev() {
+    for i in n.interactive_indices().rev() {
         collect(placed.child(i), active);
     }
     if let Some(e) = &n.event_graphics {

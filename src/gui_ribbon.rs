@@ -102,7 +102,7 @@ fn find_active<'a>(n: &'a UiNode, id: &str) -> Option<&'a UiNode> {
     if n.name == id {
         return Some(n);
     }
-    n.interactive_range()
+    n.interactive_indices()
         .find_map(|i| find_active(&n.children[i], id))
 }
 #[derive(Clone)]
