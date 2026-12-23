@@ -69,18 +69,36 @@ using the [Delphi launch instructions](VCL-MIGRATION.md#2-add-the-sdk-to-a-delph
 in the actual launch environment. The two projects create their EXEs in
 `target/demo-mcp/<project>/Win64/Release/`; they do not copy the library there.
 
-For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus root containing matching GTK2 units and `lazutils`. The following command uses only the bundled example and sources (FPC 3.2.2, x86-64):
+For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus
+root containing matching GTK2 units and `lazutils`. If you use an isolated
+FPC installation, optionally set `FPC_UNITS_DIR` to its additional
+`units/x86_64-linux` directory; otherwise leave it unset. Both variables
+refer to installed compiler units, not the SDK's Pascal source directory.
 
-```sh
-arch=x86_64-linux
-mkdir -p out/units &&
-fpc -B -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
-    -Fu"$LAZARUS_DIR/lcl/units/$arch/gtk2" \
-    -Fu"$LAZARUS_DIR/lcl/units/$arch" \
-    -Fu"$LAZARUS_DIR/components/lazutils/lib/$arch" \
-    -Fu"$LAZARUS_DIR/packager/units/$arch" \
-    examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr &&
-RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
+The following command uses only the bundled example and sources (FPC 3.2.2,
+x86-64). Run it from the extracted SDK root in Bash:
+
+```bash
+(
+  set -e
+  : "${LAZARUS_DIR:?Set LAZARUS_DIR to your Lazarus installation}"
+  arch=x86_64-linux
+  extra=()
+  if [ -n "${FPC_UNITS_DIR:-}" ]; then
+    [ -d "$FPC_UNITS_DIR" ]
+    for d in "$FPC_UNITS_DIR"/*; do
+      [ ! -d "$d" ] || extra+=("-Fu$d")
+    done
+  fi
+  mkdir -p out/units
+  fpc -B -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
+      -Fu"$LAZARUS_DIR/lcl/units/$arch/gtk2" \
+      -Fu"$LAZARUS_DIR/lcl/units/$arch" \
+      -Fu"$LAZARUS_DIR/components/lazutils/lib/$arch" \
+      -Fu"$LAZARUS_DIR/packager/units/$arch" \
+      "${extra[@]}" examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr
+  RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
+)
 ```
 
 On Ubuntu, the optional GUI compiler dependencies include `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`. Start under a supported X11 desktop. If FPC stops with `Can't find unit FastHTMLParser used by Clipbrd`, install the matching `fp-units-misc` for that compiler; this is a build-time Lazarus dependency, not a Rune library search failure. The non-GUI controller itself does not require Lazarus.

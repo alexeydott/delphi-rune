@@ -80,7 +80,7 @@ form. Both fixed and responsive projection reject a reachable registered
 the form's recursively owned components and registrations inside its action
 lists, not the visual control tree or whether an action's owner is outside the
 form. A native action linked to an ordinary button can still run through
-that button's supported click route when no such shortcuts are registered.
+that button's supported click route when neither a conflicting shortcut nor an unsupported action update is present.
 If a shortcut is added after publication, subsequent mapped events fail
 closed while that registration exists; it does not become a Rune shortcut.
 
@@ -88,6 +88,25 @@ Keep action-list keyboard dispatch on a native VCL form with an embedded
 Rune Ribbon, or migrate those commands explicitly into Rune-owned bindings.
 Do not add an extra generic click handler as a keyboard fallback. See the
 [projection contract](PROJECTION.md#which-native-input-handlers-survive-projection).
+
+**What about action updates?** The hidden projection does not run VCL's
+native action-client update loop. A mapped control's linked action with
+`OnUpdate` is rejected; for a linked VCL `TCustomAction`, a handler on its
+actual action list or `Application.OnActionUpdate` also blocks publication.
+Diagnostics identify the mapped control and the specific property
+(`Action.OnUpdate`, `Action.ActionList.OnUpdate` or
+`Application.OnActionUpdate`). An initially disabled action is not exempt:
+its native idle update could later reenable it.
+
+A late update handler or relink to such an action invalidates the current
+mapped routes, including edits that could drive the action's enabled rule.
+Removing the unsupported dependency lets the existing valid routes resume.
+Unlinked actions without conflicting registered shortcuts and ordinary
+action-linked controls without update handlers are not refused merely for
+using actions. Preserve the native idle update loop in a hybrid application,
+or explicitly publish command enabled/caption state from the Pascal model
+through the Rune controller rather than expecting hidden VCL callbacks to
+update the renderer.
 
 Inspect [RuneProjectionVcl.dpr](../examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dpr) for an actual form with existing VCL handlers, expected layout and error checks. An altered control hierarchy requires a new projection; do not keep sending events to an obsolete snapshot. The application still owns the source form; free the controller before freeing the form. A native window close request consults the blueprint's existing OnCloseQuery and any controller close-query handler; either may refuse it. The source must normally remain alive until RunStandalone returns; if its destruction is observed while the adapter still exists, the orphaned window can be closed on a later request but cannot dispatch source events. Explicit controller shutdown is not a request to close the source form. Unsupported native OnClose actions require native embedding or an explicit application lifecycle action.
 

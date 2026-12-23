@@ -23,6 +23,7 @@ type
 
 procedure RunHoverFixture(const Mode, TraceFile: string);
 procedure RunShortcutFixture(const Mode, TraceFile: string);
+procedure RunUpdateFixture(const Mode, TraceFile: string);
 
 implementation
 
@@ -121,5 +122,76 @@ begin
       end
     finally F.Free end
   finally O.Free end
+end;
+
+type
+  TActionUpdateWitness=class(TComponent)
+  public
+    Form:TProjectionHoverForm; A:TAction;
+    Updates:Integer;
+    procedure RunAction(Sender:TObject);
+    procedure RefreshAction(Sender:TObject);
+    procedure RefreshList(Action:TBasicAction;var Handled:Boolean);
+  end;
+
+procedure TActionUpdateWitness.RunAction(Sender:TObject);
+begin
+  WriteLn('ACTION_EXECUTE ',Form.Field.Text);Flush(Output)
+end;
+
+procedure TActionUpdateWitness.RefreshAction(Sender:TObject);
+var Want:Boolean;
+begin
+  Inc(Updates);Want:=Form.Field.Text='ready';
+  if A.Enabled<>Want then begin
+    A.Enabled:=Want;WriteLn('ACTION_ENABLED ',Ord(Want));Flush(Output)
+  end
+end;
+
+procedure TActionUpdateWitness.RefreshList(Action:TBasicAction;var Handled:Boolean);
+begin
+  if Action=A then begin RefreshAction(Action);Handled:=True end
+end;
+
+procedure RunUpdateFixture(const Mode, TraceFile:string);
+var F:TProjectionHoverForm;H:TRuneHostController;M:TRuneProjectionMode;OldApp:TActionEvent;
+    L:TActionList;W:TActionUpdateWitness;S:TFileStream;Native,Normal:Boolean;
+begin
+  Native:=Pos('--update-native-',Mode)=1;
+  Normal:=Pos('-normal',Mode)>0;
+  OldApp:=Application.OnActionUpdate;
+  W:=TActionUpdateWitness.Create(nil);
+  try
+    if Native then begin
+      LoadBridgeLib;Application.ShowMainForm:=True;Application.CreateForm(TProjectionHoverForm,F)
+    end else F:=TProjectionHoverForm.Create(nil);
+    try
+      W.Form:=F;L:=TActionList.Create(F);L.Name:='DocumentActions';
+      W.A:=TAction.Create(L);W.A.ActionList:=L;W.A.Name:='ApplyAction';W.A.Caption:='Apply';W.A.OnExecute:=@W.RunAction;
+      W.A.Enabled:=Normal;F.Field.Text:='';F.Commit.OnClick:=nil;F.Commit.Action:=W.A;
+      if (W.A.ActionList<>L) or (F.Commit.Action<>W.A) then raise Exception.Create('Fixture action link/list missing');
+      if Pos('-action',Mode)>0 then W.A.OnUpdate:=@W.RefreshAction
+      else if Pos('-list',Mode)>0 then L.OnUpdate:=@W.RefreshList
+      else if Pos('-application',Mode)>0 then Application.OnActionUpdate:=@W.RefreshList
+      else if not Normal then raise Exception.Create('Unknown update fixture kind');
+      WriteLn('ACTION_INITIAL ',Ord(F.Commit.Enabled));Flush(Output);
+      S:=TFileStream.Create(TraceFile,fmCreate);S.Free;
+      if Native then Application.Run
+      else begin
+        if Pos('--update-fixed-',Mode)=1 then M:=rpmFixed
+        else if Pos('--update-responsive-',Mode)=1 then M:=rpmResponsive
+        else raise Exception.Create('Unknown update fixture projection mode');
+        F.Projected:=True;H:=TRuneHostController.Create(nil);
+        try
+          LoadLclForm(H,F,'',M);
+          if not Normal then raise Exception.Create('Unsupported native action update unexpectedly accepted');
+          H.RunStandalone('LCL leaf boundaries',480,240);H.CheckCallbackError
+        finally H.Free end
+      end;
+      WriteLn('ACTION_UPDATES ',W.Updates);Flush(Output)
+    finally
+      Application.OnActionUpdate:=OldApp;F.Free
+    end
+  finally W.Free end
 end;
 end.

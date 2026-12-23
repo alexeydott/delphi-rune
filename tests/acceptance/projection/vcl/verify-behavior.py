@@ -26,6 +26,14 @@ def validate_audit(matrix):
             'late shortcut cannot escape into fallback or another receiver',
             'late manager registration rejects existing route','action-linked button still executes its actual action once',
             'native list boundary ignores nested unvisited list')}
+ required|={m+' update: '+s for m in ('fixed','responsive') for s in (
+            'native own update disables and re-enables button then executes',
+            'native external list update disables and re-enables button then executes',
+            'native application update disables and re-enables button then executes',
+            'mapped own update refused','mapped external list update refused','mapped application update refused',
+            'rejected replacement preserves previous document receiver',
+            'late mapped update invokes no callback or fallback','late update invalidates captured edit route',
+            'removed update restores ordinary mapped action','late linking to previously unlinked update action rejects press')}
  missing=sorted(required-set(matrix))
  failed=[k for k,v in matrix.items() if not (v is True or (isinstance(v,dict) and v.get('correct') is True))]
  if missing or failed:raise AssertionError(f'VCL capability matrix: missing={missing}, failed={failed}')

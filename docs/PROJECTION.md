@@ -84,6 +84,21 @@ In both fixed and responsive DFM/LFM projection, a button press calls the source
 
 An exact stock `TLabel`, `TButton`, `TEdit` or `TCheckBox` can also publish an assigned `OnMouseEnter` and/or `OnMouseLeave`. A real crossing of that leaf calls the corresponding original handler with the source control as `Sender`. Moving within the same leaf does not re-enter it; a hover is not a click, an OS coordinates callback, or a change to the hidden control's native mouse state. Only the directions assigned when the snapshot was loaded are bound. Reload after adding a new direction. If a target is hidden, disabled, retired or reparented, the old route does not call it. An explicit matching controller registration still takes precedence; ancillary pointer stream messages do not spill into the application's fallback handler.
 
+Supported Tab traversal does not guarantee native selection-on-focus or
+caret placement. On an LCL/GTK2 stock edit with `AutoSelect=True`, moving
+keyboard focus back to the edit selects its existing text natively; the
+tested projected edit did not automatically select all. Do not rely on
+native `AutoSelect` semantics in a projection. Keep the real editor native
+if the application requires that behavior.
+
+The projected edit's `MaxLength` is measured in **UTF-16 code units**. With
+`MaxLength=2`, a native GTK2 edit accepted `A` followed by U+1F319 (two
+Unicode scalar values); the same projected edit rejected the supplementary
+character because the combined text occupies three UTF-16 code units. This
+is the wire contract, not GTK's native length accounting. Revisit limits and
+acceptance checks when migrating Unicode input, or keep the native editor
+when its exact limit is required.
+
 The projection forwards these commands and leaf boundaries, **not** the toolkit's raw mouse, drag or docking stream. In both fixed and responsive mode, an assignment to an unrepresentable handler in the following table blocks publication. The diagnostic identifies both the source path and the property.
 
 | Toolkit | Rejected assignments |
@@ -120,8 +135,38 @@ A failed publication leaves the preceding document intact. Adding such a
 registration or shortcut after publication blocks subsequent mapped source
 events while the unsupported state remains. Removing it allows the existing
 valid routes again; reload after changing projected properties or hierarchy.
-Ordinary action-linked buttons without a conflicting registered shortcut
-retain their supported click route. This is not a general keyboard mapping:
+Ordinary action-linked buttons without conflicting registered shortcuts or
+unsupported action updates retain their supported click route. This is not a general keyboard mapping:
 keep native action dispatch on a native form with an
 [embedded Rune surface](EMBEDDED-CONTROLS.md), or make explicit Rune-owned
 application commands.
+
+### Native action updates
+
+A hidden projected form does not run the native visible action-client idle
+update loop. Both fixed and responsive projection reject a mapped control
+with an actual linked action whose `OnUpdate` is assigned. For a linked
+VCL `TCustomAction` or LCL `TContainedAction`, a handler on its actual action
+list or on `Application.OnActionUpdate` also blocks publication. The list
+can be externally owned. These checks do not reject an unlinked action
+without a conflicting native shortcut, or an application update handler
+when there is no corresponding linked action client.
+
+The diagnostics identify the mapped source and the actual unsupported
+property: `Action.OnUpdate`, `Action.ActionList.OnUpdate` or
+`Application.OnActionUpdate`. An initially disabled action is not exempt:
+its native update could later enable it. A failed publication preserves the
+previous document.
+
+If an unsupported update is assigned or a mapped client is relinked after
+publication, captured mapped source events fail closed without falling
+through to a generic application handler. This includes an edit to another
+mapped control, which could drive an action's enabled rule. Removing the
+unsupported dependency restores the existing valid routes. This is a
+capability check for the documented handler assignments, not an emulation
+of native action update dispatch or a general audit of custom action
+overrides and application hooks.
+
+Keep the real native action-update loop on a hybrid form, or compute
+application command state in Pascal and explicitly publish updates
+(`Doc.SetEnabled`, `Doc.SetText`, or a typed Ribbon state update).

@@ -121,6 +121,88 @@ class ArchiveTests(unittest.TestCase):
         for name in required:
             self.assertTrue((ROOT / name).is_file(), name)
 
+    @unittest.skipUnless(os.name == "posix", "Linux Bash compile recipes")
+    def test_lcl_guide_recipes_handle_optional_isolated_units(self):
+        # Exercise the actual fenced recipes, not a second hand-written command.
+        # A recording compiler avoids requiring proprietary or GUI toolchains
+        # for this packaging-only test; real compilation/GUI acceptance is separate.
+        import json
+        import re
+        recipes = {
+            "docs/HOST-CONTROLLER.md": "RuneControllerLclExample",
+            "examples/pascal/RuneProjectionLcl/README.md": "RuneProjectionLcl",
+        }
+        fpc = self.tmp / "tool" / "fpc"
+        fpc.parent.mkdir()
+        fpc.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['COMPILER_LOG']).write_text(json.dumps(sys.argv[1:]))\n"
+            "sys.exit(int(os.environ['COMPILER_STATUS']))\n",
+            encoding="utf-8")
+        fpc.chmod(0o755)
+        laz = self.tmp / "Lazarus units"
+        mandatory = [
+            laz / d for d in (
+                "lcl/units/x86_64-linux/gtk2", "lcl/units/x86_64-linux",
+                "components/lazutils/lib/x86_64-linux", "packager/units/x86_64-linux",
+            )
+        ]
+        for unit_dir in mandatory:
+            unit_dir.mkdir(parents=True, exist_ok=True)
+        extra = self.tmp / "Isolated FPC units"
+        for name in ("gtk2", "misc units"):
+            (extra / name).mkdir(parents=True)
+        (extra / "not a unit directory").touch()
+
+        for guide, project in recipes.items():
+            text = (ROOT / guide).read_text(encoding="utf-8-sig")
+            blocks = re.findall(r"^```bash\s*\n(.*?)\n```", text, re.S | re.M)
+            command, = [block for block in blocks if project + ".lpr" in block]
+            for scenario in ("system", "isolated", "bad-path", "compiler-error"):
+                with self.subTest(guide=guide, scenario=scenario):
+                    work = self.tmp / project / scenario
+                    work.mkdir(parents=True)
+                    compiler_log, launch_log = work / "compiler.json", work / "launch.txt"
+                    # A stale EXE would expose accidental launch after a failed compile.
+                    stale = work / "out" / project
+                    stale.parent.mkdir()
+                    stale.write_text('#!/bin/sh\nprintf "%s\n" "$RUNE_BRIDGE_LIB_PATH" > "$LAUNCH_LOG"\n',
+                                     encoding="utf-8")
+                    stale.chmod(0o755)
+                    env = dict(os.environ, PATH=str(fpc.parent) + os.pathsep + os.environ["PATH"],
+                               LAZARUS_DIR=str(laz), COMPILER_LOG=str(compiler_log),
+                               LAUNCH_LOG=str(launch_log), COMPILER_STATUS="9" if scenario == "compiler-error" else "0")
+                    env.pop("FPC_UNITS_DIR", None)
+                    if scenario == "isolated":
+                        env["FPC_UNITS_DIR"] = str(extra)
+                    elif scenario == "bad-path":
+                        env["FPC_UNITS_DIR"] = str(self.tmp / "missing")
+                    result = subprocess.run(["bash", "-c", command], cwd=work, env=env,
+                                            capture_output=True, text=True, timeout=15)
+                    if scenario == "bad-path":
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse(compiler_log.exists())
+                        self.assertFalse(launch_log.exists())
+                        continue
+                    args = json.loads(compiler_log.read_text(encoding="utf-8"))
+                    required = {"-B", "-Mobjfpc", "-dLCL", "-dLCLgtk2", "-Fudelphi", "-Fidelphi"}
+                    required.update("-Fu" + str(d) for d in mandatory)
+                    required.add("examples/pascal/" + project + "/" + project + ".lpr")
+                    self.assertTrue(required <= set(args), sorted(required - set(args)))
+                    isolated_args = {arg for arg in args if arg.startswith("-Fu" + str(extra))}
+                    expected = {"-Fu" + str(d) for d in extra.iterdir() if d.is_dir()}
+                    self.assertEqual(isolated_args, expected if scenario == "isolated" else set())
+                    self.assertEqual(result.returncode, 9 if scenario == "compiler-error" else 0,
+                                     result.stderr)
+                    if project == "RuneControllerLclExample" and scenario != "compiler-error":
+                        self.assertTrue(launch_log.exists())
+                        self.assertEqual(launch_log.read_text().strip(),
+                                         str(work / "bin/linux-x64/librune_bridge.so"))
+                    else:
+                        self.assertFalse(launch_log.exists())
+
     def test_private_paths_ascii_utf16_and_credentials(self):
         for encoding in ("utf-8","utf-16-le"):
             with self.assertRaisesRegex(ValueError,"local build path"):

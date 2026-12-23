@@ -33,6 +33,8 @@ type
     procedure CheckClickContracts;
     procedure CheckHoverLifetime;
     procedure CheckActionShortcuts;
+    procedure CheckLinkedActionUpdates;
+    procedure ObserveActionUpdate(A:TBasicAction;var Handled:Boolean);
     procedure SaveProbeState;
     procedure ButtonClick(Sender:TObject);
     procedure KeyFilter(Sender:TObject;var Key:Char);
@@ -389,6 +391,89 @@ begin
   finally P.Free;External.Free;Inert.Free;List.Free;Outside.Free end
 end;
 
+procedure TProbe.ObserveActionUpdate(A:TBasicAction;var Handled:Boolean);
+begin Inc(FilterCalls);Handled:=True end;
+
+procedure TProbe.CheckLinkedActionUpdates;
+var L:TActionList;A,Unused:TAction;Outside:TComponent;P,Q:TLclRuneProjection;Mode:TRuneProjectionMode;
+    E:TRuneHostEvent;Before:Integer;Generation:UInt64;OldApp:TActionEvent;
+  procedure RejectUpdate(const Prop,NamedAction:string);
+  var Found,Refused:Boolean;I:Integer;D:TRuneProjectionDiagnostic;
+  begin
+    Q:=TLclRuneProjection.CreateProjection(F,'',Mode);
+    try
+      Found:=False;
+      for I:=0 to Q.DiagnosticCount-1 do begin
+        D:=Q.Diagnostics[I];
+        if (D.Code='unsupported-interaction') and (D.SourceClass='TButton') and
+           (D.PropertyName=UTF8Decode(Prop)) and (Pos('root/',D.Path)=1) and
+           (Pos(UTF8Decode(NamedAction),D.MessageText)>0) then Found:=True
+      end;
+      Check(Found,'missing affected control/action diagnostic '+Prop);
+      Refused:=False;
+      try LoadLclForm(H,F,'',Mode) except on X:ERuneSerializationError do
+        Refused:=(Pos('TButton Apply',X.Message)>0) and (Pos(NamedAction,X.Message)>0) and (Pos(Prop,X.Message)>0) end;
+      Check(Refused and (H.Generation=Generation),'invalid action-update replacement lost old generation');
+      Check(P.DispatchHostEvent(E)=rpdRejected,'late '+Prop+' bypassed native update guard')
+    finally Q.Free end
+  end;
+begin
+  Outside:=TComponent.Create(nil);OldApp:=Application.OnActionUpdate;
+  L:=TActionList.Create(Outside);L.Name:='ExternalActions';
+  A:=TAction.Create(Outside);A.Name:='ApplyAction';A.Caption:='Apply';A.OnExecute:=@ButtonClick;A.ActionList:=L;
+  Unused:=TAction.Create(F);Unused.Name:='UnlinkedAction';Unused.OnUpdate:=@Entered;
+  P:=nil;
+  try
+    Edit.AutoSize:=False;Header.AutoSize:=False;
+    for Mode:=rpmFixed to rpmResponsive do begin
+      Button.Action:=nil;Button.OnClick:=@ButtonClick;
+      Application.OnActionUpdate:=@ObserveActionUpdate;
+      L.OnUpdate:=@ObserveActionUpdate;A.OnUpdate:=@Entered;
+      LoadLclForm(H,F,'',Mode);Generation:=H.Generation;
+      P:=TLclRuneProjection.CreateProjection(F,'',Mode);
+      E.ControlId:='Apply';E.Kind:='press';E.Payload:='{}';Before:=Presses;
+      Check(P.DiagnosticCount=0,'unlinked native actions blocked ordinary form');
+      Check(P.DispatchHostEvent(E)=rpdHandled,'global update hook blocked ordinary unlinked button');
+      Application.OnActionUpdate:=OldApp;L.OnUpdate:=nil;
+      // Relink the existing snapshot to a previously unlinked dynamic action.
+      Button.OnClick:=nil;Button.Action:=A;
+      RejectUpdate('Action.OnUpdate','ApplyAction');A.OnUpdate:=nil;
+      FreeAndNil(P);
+      // A clean ordinary action link remains supported.
+      LoadLclForm(H,F,'',Mode);Generation:=H.Generation;
+      P:=TLclRuneProjection.CreateProjection(F,'',Mode);
+      Check(P.DiagnosticCount=0,'ordinary linked action rejected');
+      Check(P.DispatchHostEvent(E)=rpdHandled,'ordinary action execution rejected');
+      A.OnUpdate:=@Entered;RejectUpdate('Action.OnUpdate','ApplyAction');A.OnUpdate:=nil;
+      A.ActionList:=nil;A.OnUpdate:=@Entered;
+      RejectUpdate('Action.OnUpdate','ApplyAction');A.OnUpdate:=nil;A.ActionList:=L;
+      L.OnUpdate:=@ObserveActionUpdate;RejectUpdate('Action.ActionList.OnUpdate','ExternalActions/ApplyAction');L.OnUpdate:=nil;
+      Application.OnActionUpdate:=@ObserveActionUpdate;
+      RejectUpdate('Application.OnActionUpdate','ApplyAction');
+      E.ControlId:='Draft';E.Kind:='change';E.Payload:='{"text":"ordinary edit"}';
+      Check(P.DispatchHostEvent(E)=rpdRejected,'edit bypassed changed sibling action-update policy');
+      E.ControlId:='Apply';E.Kind:='press';E.Payload:='{}';
+      Application.OnActionUpdate:=OldApp;
+      E.ControlId:='Draft';E.Kind:='change';E.Payload:='{"text":"ordinary edit"}';
+      Check(P.DispatchHostEvent(E)=rpdHandled,'removing update policy did not restore sibling edit');
+      A.Enabled:=False;A.OnUpdate:=@Entered;
+      Check(P.DispatchHostEvent(E)=rpdRejected,'disabled captured action still controls sibling policy');
+      A.OnUpdate:=nil;A.Enabled:=True;
+      E.ControlId:='Apply';E.Kind:='press';E.Payload:='{}';
+      H.Press('Apply');H.CheckCallbackError;
+      Check(Presses=Before+3,'ordinary action or retained prior generation did not execute exactly once');
+      Button.Parent:=nil;A.OnUpdate:=@Entered;
+      E.ControlId:='Draft';E.Kind:='change';E.Payload:='{"text":"still active"}';
+      try Check(P.DispatchHostEvent(E)=rpdHandled,'detached action node incorrectly blocked remaining captured edit')
+      finally A.OnUpdate:=nil;Button.Parent:=Body end;
+      FreeAndNil(P);
+    end
+  finally
+    Application.OnActionUpdate:=OldApp;P.Free;Button.Action:=nil;Button.OnClick:=@ButtonClick;
+    Unused.Free;Outside.Free
+  end
+end;
+
 procedure TProbe.CheckFrozenDiagnostic;
 var Sample:TForm;B:TButton;Snapshot:TLclRuneProjection;I:Integer;MessageText:string;
 begin
@@ -469,7 +554,7 @@ begin
  P:=TLclRuneProjection.CreateProjection(F);try if P.DiagnosticCount<>0 then P.ToJson;Check(P.DiagnosticCount=0,'focus-neutral empty panel caused spurious TabOrder rejection') finally P.Free end;
  W.TabOrder:=OldTab;W.Free;
  F.ActiveControl:=Button;ExpectReject('ActiveControl');F.ActiveControl:=nil;
- CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;CheckClickContracts;CheckActionShortcuts;Check(FilterCalls=0,'projection invoked an unsupported native callback');
+ CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;CheckClickContracts;CheckActionShortcuts;CheckLinkedActionUpdates;Check(FilterCalls=0,'projection invoked an unsupported native callback');
  Writeln('PASS ',Checks,' LCL projection interaction assertions');
 end;
 procedure TProbe.SaveProbeState;
@@ -511,7 +596,10 @@ begin
  try Scope:=EnterRuneFpcFloatScope;try
    if Copy(ParamStr(1),1,8)='--hover-' then Application.Scaled:=True;
    Application.Initialize;Application.ShowMainForm:=False;
-   if Copy(ParamStr(1),1,9)='--action-' then begin
+   if Copy(ParamStr(1),1,9)='--update-' then begin
+     if (ParamCount<>4) or (ParamStr(3)<>'--trace') then raise Exception.Create('Expected --update-MODE DIR --trace FILE');
+     RunUpdateFixture(ParamStr(1),ParamStr(4));
+   end else if Copy(ParamStr(1),1,9)='--action-' then begin
      if (ParamCount<>4) or (ParamStr(3)<>'--trace') then raise Exception.Create('Expected --action-MODE DIR --trace FILE');
      RunShortcutFixture(ParamStr(1),ParamStr(4));
    end else if Copy(ParamStr(1),1,8)='--hover-' then begin

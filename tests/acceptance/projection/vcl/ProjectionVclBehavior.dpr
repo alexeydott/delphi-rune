@@ -3,7 +3,7 @@ program ProjectionVclBehavior;
 {$R *.res}
 uses Winapi.Windows,Winapi.Messages,System.Classes,System.Generics.Collections,System.SysUtils,System.IOUtils,System.JSON,
  Vcl.Forms,Vcl.Controls,Vcl.StdCtrls,Vcl.ExtCtrls,Vcl.Menus,
- RuneProjection,RuneErrors,RuneHostController,VclToRuneJson,VclPointerContract,VclMigrationDocument,VclHoverPhysical,VclActionShortcuts;
+ RuneProjection,RuneErrors,RuneHostController,VclToRuneJson,VclPointerContract,VclMigrationDocument,VclHoverPhysical,VclActionShortcuts,VclActionUpdate;
 type
  TFormAccess=class(TForm);
  TBehavior=class
@@ -84,7 +84,7 @@ var M:TMainMenu;Pop:TPopupMenu;P:TVclRuneProjection;E:TRuneHostEvent;
   finally Pr.Free end end;
  end;
 begin
- AuditVclPointerContract(Data);AuditVclActionShortcuts(Data);
+ AuditVclPointerContract(Data);AuditVclActionShortcuts(Data);AuditVclActionUpdate(Data);
  PrepareVclProjectionLayout(Blueprint);
  Capability('stock defaults','',False);
  P:=TVclRuneProjection.CreateProjection(Blueprint);

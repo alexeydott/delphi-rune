@@ -77,8 +77,14 @@ try {
         & python -B (Join-Path $root 'tests/acceptance/verify_projection_layout.py') $responsive $fixed $lib
         if($LASTEXITCODE -ne 0){throw 'Responsive projection wire acceptance failed.'}
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/projection/vcl/ProjectionVclBehavior.dproj') $qa (Join-Path $qa 'behavior-dcu')
-        $behavior=Start-Process -FilePath (Join-Path $qa 'ProjectionVclBehavior.exe') -ArgumentList @('--audit', ('"'+(Join-Path $qa 'behavior')+'"')) -WorkingDirectory $qa -WindowStyle Hidden -Wait -PassThru
-        if($behavior.ExitCode -ne 0){throw 'VCL projection interaction checks failed.'}
+        # The capability matrix now also executes real native action-linked callbacks.
+        # Use the same exact staged library as the other acceptance consumers.
+        $priorBehaviorLib=$env:RUNE_BRIDGE_LIB_PATH
+        try {
+            $env:RUNE_BRIDGE_LIB_PATH=$lib
+            $behavior=Start-Process -FilePath (Join-Path $qa 'ProjectionVclBehavior.exe') -ArgumentList @('--audit', ('"'+(Join-Path $qa 'behavior')+'"')) -WorkingDirectory $qa -WindowStyle Hidden -Wait -PassThru
+            if($behavior.ExitCode -ne 0){throw 'VCL projection interaction checks failed.'}
+        } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorBehaviorLib }
         $qaComplete=$true
     }finally{
         if($qaComplete){Remove-RuneBuildStage $root $qa}

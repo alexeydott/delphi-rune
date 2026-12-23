@@ -33,6 +33,8 @@ type
     procedure TrackNode(Control:TControl; Node, ParentNode, Ordinal:Integer; Kind:TRuneProjectionKind);
     function LiveNode(Control:TControl):Integer;
     function UnsupportedInteraction(Control:TControl):UnicodeString;
+    function UnsupportedLinkedActionUpdate(Control:TControl;out Reason:UnicodeString):UnicodeString;
+    function HasLiveLinkedActionUpdate:Boolean;
     function FindActionShortcut(out Path,SourceClass,Prop,Reason:UnicodeString):Boolean;
     procedure CheckTabSequence(Parent:TWinControl; ParentNode:Integer; const Path:UnicodeString);
     procedure QueryBlueprintClose(Sender:TObject; var AllowClose:Boolean);
@@ -81,6 +83,7 @@ function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';A
 /// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
 /// Button and two-state checkbox clicks are represented. A stock label, button, edit or checkbox with an assigned OnMouseEnter or OnMouseLeave receives that boundary notification with the original control as Sender. Reload to add a new direction. Form and panel hover cannot match native child crossings. Other assigned clicks, any double-click,
 /// the unsupported mouse/wheel/drag/dock/file-drop callbacks, input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.
+/// For actual linked actions, assigned OnUpdate on the action or its action list, or Application.OnActionUpdate for a linked contained action, is unsupported. Unlinked actions without active native shortcuts do not block projection.
 /// GTK2/Lazarus action lists registered with the form cannot have authored primary or secondary shortcuts: projection never replays their native keyboard route. Ordinary actions without nonzero shortcuts remain valid; custom secondary-shortcut properties that cannot be inspected safely are refused.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);
 
@@ -94,6 +97,7 @@ type
   TLclProjectionControlAccess = class(TControl);
   TLclProjectionWinAccess = class(TWinControl);
   TLclProjectionFormAccess = class(TForm);
+  TLclProjectionActionListAccess = class(TCustomActionList);
   TReferenceBox=record X,Y,W,H:Int64 end;
   TDockReserve=record L,T,R,B:Int64 end;
 
@@ -164,7 +168,7 @@ begin
 end;
 
 constructor TLclRuneProjection.CreateProjection(AForm:TForm; const AScope:UnicodeString;AMode:TRuneProjectionMode);
-var Root,Dpi:Integer;ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason:UnicodeString;
+var Root,Dpi:Integer;ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason,ActionIssue:UnicodeString;
 begin
   inherited Create(nil);
   FThread:=GetCurrentThreadId;CheckThread;
@@ -182,6 +186,8 @@ begin
     TrackNode(FForm,Root,-1,-1,rpkForm);FDoc.SetSource(Root,U(FForm.Name),'root');
     if UnsupportedInteraction(FForm)<>'' then FDoc.Reject('unsupported-interaction','root',U(FForm.ClassName),
       UnsupportedInteraction(FForm),'Native input, focus or menu behavior is not available in a standalone projection');
+    ActionIssue:=UnsupportedLinkedActionUpdate(FForm,ShortcutReason);
+    if ActionIssue<>'' then FDoc.Reject('unsupported-interaction','root',U(FForm.ClassName),ActionIssue,ShortcutReason);
     if FindActionShortcut(ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason) then
       FDoc.Reject('unsupported-interaction',ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason);
     if FMode=rpmResponsive then CheckLayout(FForm,'root');
@@ -288,6 +294,60 @@ begin
   end;
 end;
 
+function TLclRuneProjection.UnsupportedLinkedActionUpdate(Control:TControl;out Reason:UnicodeString):UnicodeString;
+var A:TBasicAction; L:TCustomActionList;
+begin
+  Result:='';Reason:='';
+  // TControl.Action is the actual action link, not component ownership.
+  // Rune does not run LCL idle updates or mirror the action's subsequent native properties.
+  A:=TLclProjectionControlAccess(Control).Action;
+  if A=nil then Exit;
+  if Assigned(A.OnUpdate) then begin
+    Reason:='Native action update is not projected: '+U(A.Name);
+    Exit('Action.OnUpdate')
+  end;
+  if A is TContainedAction then begin
+    L:=TContainedAction(A).ActionList;
+    if (L<>nil) and Assigned(TLclProjectionActionListAccess(L).OnUpdate) then begin
+      Reason:='Linked action list update is not projected: '+U(L.Name)+'/'+U(A.Name);
+      Exit('Action.ActionList.OnUpdate')
+    end;
+    if (Application<>nil) and Assigned(Application.OnActionUpdate) then begin
+      Reason:='Native application action update is not projected for linked action: '+U(A.Name);
+      Exit('Application.OnActionUpdate')
+    end;
+  end;
+end;
+
+function TLclRuneProjection.HasLiveLinkedActionUpdate:Boolean;
+var I,N,Parent,Ordinal,Depth:Integer; C:TControl; P:TWinControl;Unused:UnicodeString;
+begin
+  Result:=False;
+  // A mapped sibling (even a disabled command button) can depend on the edit being dispatched.
+  // Inspect only the captured weak nodes, never a new or unrelated native component tree.
+  for I:=0 to High(FNodes) do begin
+    C:=FNodes[I].Instance;
+    if (C=nil) or (csDestroying in C.ComponentState) or (UnsupportedLinkedActionUpdate(C,Unused)='') then Continue;
+    N:=I;Depth:=0;
+    while (N>=0) and (N<Length(FNodes)) do begin
+      Inc(Depth);if Depth>RuneProjectionMaxDepth then Break;
+      C:=FNodes[N].Instance;
+      if (C=nil) or (csDestroying in C.ComponentState) then Break;
+      try
+        if U(C.Name)<>FDoc.SourceInfo(N).SourceName then Break
+      except on ELclProjectionEncoding do Break end;
+      Parent:=FNodes[N].ParentNode;
+      if Parent<0 then begin
+        if C=FForm then Exit(True);
+        Break
+      end;
+      P:=C.Parent;Ordinal:=FNodes[N].ChildOrdinal;
+      if (P=nil) or (FNodes[Parent].Instance<>P) or (Ordinal<0) or (Ordinal>=P.ControlCount) or (P.Controls[Ordinal]<>C) then Break;
+      N:=Parent;
+    end;
+  end;
+end;
+
 function TLclRuneProjection.UnsupportedInteraction(Control:TControl):UnicodeString;
 var C:TLclProjectionControlAccess; W:TLclProjectionWinAccess; F:TForm;
 begin
@@ -385,7 +445,7 @@ begin
 end;
 
 procedure TLclRuneProjection.Scan(AParent:TWinControl;AParentNode:Integer;const APath:UnicodeString;ADepth:Integer;ParentW,ParentH:Int64);
-var I,N,Dpi:Integer;C:TControl;K:TRuneProjectionKind;P,Id:UnicodeString; E:TEdit; B:TCheckBox; Panel:TPanel; Issue,Text:UnicodeString; Bounds:TReferenceBox; Z:TDockReserve;Seen:set of TAlign;
+var I,N,Dpi:Integer;C:TControl;K:TRuneProjectionKind;P,Id:UnicodeString; E:TEdit; B:TCheckBox; Panel:TPanel; Issue,Text,ActionReason:UnicodeString; Bounds:TReferenceBox; Z:TDockReserve;Seen:set of TAlign;
   procedure Reject(const Code,Prop,Reason:UnicodeString);
   begin FDoc.Reject(Code,P,U(C.ClassName),Prop,Reason) end;
 begin
@@ -421,6 +481,8 @@ begin
     if Issue<>'' then begin
       Reject('unsupported-interaction',Issue,'Native input, focus or menu behavior is not available in a standalone projection');Continue;
     end;
+    Issue:=UnsupportedLinkedActionUpdate(C,ActionReason);
+    if Issue<>'' then begin Reject('unsupported-interaction',Issue,ActionReason);Continue end;
     Text:='';
     if K in [rpkLabel,rpkButton,rpkCheckBox] then begin
       if not RuneCaption(TLclProjectionControlAccess(C).Caption,(K<>rpkLabel) or TLabel(C).ShowAccelChar,Text) then begin
@@ -631,7 +693,7 @@ begin
       if (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit;
     end;
     ParentNode:=FNodes[Node].ParentNode;
-    if ParentNode<0 then Exit((C=FForm) and not FindActionShortcut(Path,SourceClass,Prop,Reason));
+    if ParentNode<0 then Exit((C=FForm) and not FindActionShortcut(Path,SourceClass,Prop,Reason) and not HasLiveLinkedActionUpdate);
     P:=C.Parent;Ordinal:=FNodes[Node].ChildOrdinal;
     if not C.Visible or (P=nil) or (FNodes[ParentNode].Instance<>P) or
        (Ordinal<0) or (Ordinal>=P.ControlCount) or (P.Controls[Ordinal]<>C) then Exit;

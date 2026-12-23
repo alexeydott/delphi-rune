@@ -109,6 +109,55 @@ def shortcut_case(exe, lib, out, env):
     return {'native': ['F8', 'F9'], 'projection_rejections': rejected}
 
 
+def action_update_case(exe, lib, out, env):
+    properties = {'action': 'Action.OnUpdate', 'list': 'Action.ActionList.OnUpdate',
+                  'application': 'Application.OnActionUpdate'}
+    native, rejected, normal = {}, {}, {}
+
+    def live(mode, dynamic):
+        case = out / mode
+        case.mkdir()
+        with Window(exe, ['--' + mode, str(case)], 'LCL leaf boundaries', lib, case) as w:
+            def rows():
+                return w.log.read_text().splitlines()
+            assert ('ACTION_INITIAL ' + ('0' if dynamic else '1')) in rows()
+            w.move(245,48)
+            w.button(True)
+            w.button(False)
+            for letter in 'ready':
+                w.key(letter)
+                time.sleep(.12)
+            if dynamic:
+                w.wait(lambda: 'ACTION_ENABLED 1' in rows(), 'native action enabled by idle update')
+            w.move(65,124)
+            w.button(True)
+            w.button(False)
+            w.wait(lambda: rows().count('ACTION_EXECUTE ready') == 1, 'one original linked action execution')
+            w.request_close()
+            assert w.proc.wait(timeout=8) == 0
+            observed = [line for line in rows() if line.startswith(('ACTION_INITIAL ','ACTION_ENABLED ','ACTION_EXECUTE ','ACTION_UPDATES '))]
+            assert observed.count('ACTION_EXECUTE ready') == 1, observed
+            assert bool(int(next(line.split()[-1] for line in observed if line.startswith('ACTION_UPDATES ')))) == dynamic, observed
+            return observed
+
+    for kind, prop in properties.items():
+        native[kind] = live('update-native-' + kind, True)
+        rejected[kind] = {}
+        for mode in ('fixed','responsive'):
+            case = out / ('update-' + mode + '-' + kind)
+            case.mkdir()
+            result = subprocess.run([str(exe), '--' + case.name, str(case), '--trace',str(case/'trace')],
+                                    env=env,capture_output=True,text=True,timeout=15)
+            matches = [line for line in result.stderr.splitlines() if 'TButton Commit' in line and
+                       '[property ' + prop + ']' in line and 'ApplyAction' in line]
+            assert result.returncode == 1 and len(matches) == 1, result
+            assert 'ACTION_EXECUTE ' not in result.stdout, result
+            rejected[kind][mode] = matches[0]
+    for mode in ('fixed','responsive'):
+        normal[mode] = live('update-' + mode + '-normal', False)
+    return {'native':native,'projection_rejections':rejected,'ordinary_action':normal}
+
+
 def run(args):
     exe, lib, out = args.exe.resolve(strict=True), args.lib.resolve(strict=True), args.out.resolve()
     if not args.private_xvfb:
@@ -159,6 +208,7 @@ def run(args):
             replies.append(accepted)
             report[mode] = replies
     report['shortcuts'] = shortcut_case(exe, lib, out, env)
+    report['action_updates'] = action_update_case(exe, lib, out, env)
     report['leaf_hover'] = {mode: hover_case(exe, lib, out, mode, args.dpi) for mode in ('native','fixed','responsive')}
     for mode in ('fixed', 'responsive'):
         assert report['leaf_hover'][mode]['events'] == report['leaf_hover']['native']['events'], report['leaf_hover']

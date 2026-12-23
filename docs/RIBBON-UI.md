@@ -46,9 +46,14 @@ Example authored host tree, before calling the import:
 ```json
 {"kind":"form","name":"Main","w":960,"h":600,"fmx_layout":true,"children":[
   {"kind":"ribbon","name":"MainRibbon","align":"top","w":960,"h":160},
-  {"kind":"edit","name":"Editor","align":"client","w":960,"h":440,"multiline":true}
+  {"kind":"edit","name":"Editor","y":160,"align":"client","w":960,"h":440,"multiline":true}
 ]}
 ```
+
+With `"fmx_layout":true`, authored rectangles are the resolved reference
+layout, including positions. At 960 x 600 the editor starts at `y:160`, just
+below the 160-DIP top Ribbon. Docking (`align`) projects that reference as
+the window resizes; it does not repair overlapping authored rectangles.
 
 Example supported markup (names intentionally do not depend on captions):
 

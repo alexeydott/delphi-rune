@@ -90,7 +90,10 @@ procedure PrepareVclProjectionLayout(Blueprint:TForm);
 /// Reload after its source font, border or DPI changes. Other source changes also do not automatically update Rune.
 /// Native primary and secondary shortcuts in an action list reached by the form's component-ownership walk are not projected.
 /// A registered action is rejected even with no visual client or a different owner. A late shortcut blocks claimed source events.
-/// Use a native hybrid form for existing keyboard shortcuts.</remarks>
+/// Native updates of mapped action clients are not replayed: an assigned Action.OnUpdate, its actual action list OnUpdate,
+/// or Application.OnActionUpdate on a linked VCL action blocks publication and late claimed events. Unlinked actions
+/// and ordinary action-linked buttons without updates are not rejected for that reason.
+/// Use a native hybrid form to keep native keyboard shortcuts and the normal VCL action update lifecycle.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
@@ -169,6 +172,7 @@ type
   TLayoutControl = class(TControl);
   TLayoutContainer = class(TWinControl);
   TShortcutAction = class(TCustomAction);
+  TUpdateActionList = class(TCustomActionList);
 
 function OwnedActionShortcut(Form:TForm;out Action:TCustomAction;out Path,Prop:string):Boolean;
 var FoundList:TCustomActionList;FoundIndex:Integer;Owner:TComponent;
@@ -324,13 +328,32 @@ begin
   Result:='';
 end;
 
+// Only a real action link participates in the native client's idle update route.
+function MappedActionUpdate(C:TControl):string;
+var A:TBasicAction;L:TCustomActionList;
+begin
+  A:=TLayoutControl(C).Action;
+  if A=nil then Exit('');
+  if Assigned(A.OnUpdate) then Exit('Action.OnUpdate');
+  if A is TCustomAction then begin
+    L:=TCustomAction(A).ActionList;
+    if (L<>nil) and Assigned(TUpdateActionList(L).OnUpdate) then Exit('Action.ActionList.OnUpdate');
+    if (Application<>nil) and Assigned(Application.OnActionUpdate) then Exit('Application.OnActionUpdate');
+  end;
+  Result:='';
+end;
+
 // Metadata-only capability preflight. Never realizes a source window or invokes an authored handler.
 function UnsupportedBehavior(C:TControl;out Prop,Reason:string):Boolean;
 var W:TLayoutContainer;F:TForm;
   function Reject(const P,R:string):Boolean;
   begin Prop:=P;Reason:=R;Result:=True end;
 begin
-  Prop:='';Reason:='';
+  Prop:=MappedActionUpdate(C);Reason:='';
+  if Prop<>'' then begin
+    Reason:='Native action updates require the showing VCL client idle lifecycle; use a hybrid form';
+    Exit(True)
+  end;
   if TLayoutControl(C).PopupMenu<>nil then Exit(Reject('PopupMenu','A native context menu is attached; project its commands explicitly'));
   if Assigned(TLayoutControl(C).OnContextPopup) then Exit(Reject('OnContextPopup','Native context-menu routing is not projected'));
   // A press on a button and a changed checkbox value run their native Click.
@@ -613,12 +636,16 @@ begin
 end;
 
 function TVclRuneProjection.CanDispatch(C:TControl):Boolean;
-var Prop,Reason,Path:string;Edge:TSourceEdge;Action:TCustomAction;
+var Prop,Reason,Path:string;Edge:TSourceEdge;Action:TCustomAction;Mapped:TControl;
 begin
   if (FDoc.DiagnosticCount<>0) or (FForm=nil) or (C=nil) then Exit(False);
   // A newly configured shortcut changes the keyboard policy of the entire blueprint.
   // Never run an obsolete claimed event against it, or let it escape to the fallback.
   if OwnedActionShortcut(FForm,Action,Path,Prop) then Exit(False);
+  // A mapped client's authored idle update may depend on any other control. Reject
+  // the stale document's claimed events, including an edit to another control.
+  for Mapped in FTargets.Values do
+    if not (csDestroying in Mapped.ComponentState) and (MappedActionUpdate(Mapped)<>'') then Exit(False);
   while C<>nil do begin
     if (csDestroying in C.ComponentState) or not C.Enabled or UnsupportedBehavior(C,Prop,Reason) then Exit(False);
     if HoverLeaf(C) and (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit(False);
