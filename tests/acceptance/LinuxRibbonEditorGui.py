@@ -71,7 +71,7 @@ def exercise(gallery, lib, samples, scratch):
     fixture.write_text(XML, encoding="utf-8")
     provided = os.environ.get("RUNE_RIBBON_TEST_FONT")
     candidates = ([Path(provided)] if provided else
-                  [samples.parents[1] / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf",
+                  [Path(__file__).resolve().parents[1] / "ru-signs-font" / "RuSignsFont-Regular.ttf",
                    samples.parent / "ru-signs-font" / "RuSignsFont-Regular.ttf"])
     font = next((f.resolve() for f in candidates if f.is_file()), None)
     if font is None:

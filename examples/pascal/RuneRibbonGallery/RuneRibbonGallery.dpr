@@ -236,7 +236,7 @@ begin
       Repo:=ExcludeTrailingPathDelimiter(ExpandFileName(Dir)); Parent:=ExtractFileDir(Repo);
       if (ExtractFileName(Repo)='samples') and (ExtractFileName(Parent)='RuneRibbonGallery') then begin
         Repo:=ExtractFileDir(Parent); Parent:=ExtractFileDir(Repo);
-        if (ExtractFileName(Repo)='demo') and (ExtractFileName(Parent)='delphi') then
+        if (ExtractFileName(Repo)='pascal') and (ExtractFileName(Parent)='examples') then
           FileName:=PathIn(PathIn(PathIn(ExtractFileDir(Parent),'tests'),'ru-signs-font'),FontName);
       end;
     end;

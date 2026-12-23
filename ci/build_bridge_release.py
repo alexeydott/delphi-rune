@@ -284,7 +284,9 @@ def check_fpc(lib, work):
     env = os.environ.copy()
     env.pop("LD_LIBRARY_PATH", None)
     env["RUNE_BRIDGE_LIB_PATH"] = str(lib)
-    env["RUNE_RIBBON_TEST_FONT"] = str(ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf")
+    gallery_font = (ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf").resolve(strict=True)
+    gallery_samples = ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples"
+    env["RUNE_RIBBON_TEST_FONT"] = str(gallery_font)
     for name, source in (("rune-fpc-demo", "examples/pascal/RuneFpcDemo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-projection-tests", "tests/acceptance/RuneProjectionTests.dpr"),
@@ -361,17 +363,17 @@ def check_fpc(lib, work):
     run(stage / "rune-fpc-full-fenv", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonFloatGui.py",
         stage / "rune-ribbon-gallery", stage / "rune-ribbon-demo", lib,
-        ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        gallery_samples, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonWaveGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, gallery_samples, cwd=stage, env=env)
     # Exercise actual editing, blur/commit order, selection identity and no-echo
     # callbacks in the packaged FPC GUI on a fresh X server, not a headless snapshot.
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonEditorGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, gallery_samples, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonSurfaceGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, gallery_samples, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonUtilitiesGui.py",
-        stage / "rune-ribbon-gallery", lib, ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", cwd=stage, env=env)
+        stage / "rune-ribbon-gallery", lib, gallery_samples, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxStandaloneControlsGui.py",
         stage / "rune-controls-interaction-probe", lib, cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRichControlsGui.py",
@@ -383,7 +385,11 @@ def check_fpc(lib, work):
         ROOT / "tests" / "acceptance" / "LinuxSvgFenv.c", "-o", probe, "-ldl", "-lm")
     run(probe, lib, cwd=stage, env=env)
     run(stage / "rune-ribbon-demo", "--selftest", cwd=stage, env=env)
-    run(stage / "rune-ribbon-gallery", "--samples-dir", ROOT / "examples" / "pascal" / "RuneRibbonGallery" / "samples", "--selftest", cwd=stage, env=env)
+    # Exercise checkout discovery as well as the explicit asset used by the GUI harness.
+    discovery_env = env.copy()
+    discovery_env.pop("RUNE_RIBBON_TEST_FONT", None)
+    run(stage / "rune-ribbon-gallery", "--samples-dir", gallery_samples, "--selftest", cwd=stage, env=discovery_env)
+    run(stage / "rune-ribbon-gallery", "--samples-dir", gallery_samples, "--font", gallery_font, "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
     run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
