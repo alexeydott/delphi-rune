@@ -209,6 +209,8 @@ pub unsafe extern "C" fn rune_bridge_patch_visibility(
     })
 }
 
+/// Update a label, button or checkbox caption, or replace an edit buffer. No user event is emitted.
+/// A checkbox caption update never changes its checked state.
 /// # Safety
 /// A live host and readable NUL-terminated input strings are required.
 #[no_mangle]
@@ -222,7 +224,7 @@ pub unsafe extern "C" fn rune_bridge_push_text(
         let (name, text) = unsafe { (string(control_name)?, string(text_utf8)?) };
         h.change_if(false, move |s| {
             let node = s.node(&name, false)?;
-            if matches!(node.kind.as_str(), "label" | "button")
+            if node.has_mutable_caption()
                 && node.text.as_deref() == Some(text.as_str())
             {
                 return Ok(false);

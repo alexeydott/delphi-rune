@@ -41,11 +41,11 @@ try {
         if($PatchedRuneSource -and -not [string]::Equals((Get-Item -LiteralPath $PatchedRuneSource).FullName,$runePath,[StringComparison]::OrdinalIgnoreCase)){
             throw 'The benchmark must use the same canonical Rune source as rune_bridge.dll.'
         }
-        $nc=Join-Path $stage 'native-source'
+        $nc=Join-Path $stage 'examples\rust\rune-compare-native'
         [void][IO.Directory]::CreateDirectory($nc)
         $nativeDir=Split-Path -Parent $native
         Copy-Item -LiteralPath (Join-Path $nativeDir 'Cargo.toml'),(Join-Path $nativeDir 'Cargo.lock'),(Join-Path $nativeDir 'main.rs') -Destination $nc
-        Copy-Item -LiteralPath (Join-Path $nativeDir 'live.rs') -Destination $nc
+        Copy-RuneFrameMeterSources $root $stage
         $native=Join-Path $nc 'Cargo.toml'
         $cfg=Join-Path $stage 'rune-patch.toml'
         $safePath=$runePath.Replace('\','/')

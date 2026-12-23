@@ -598,6 +598,11 @@ impl UiNode {
         Ok(())
     }
 
+    /// Captions which can be replaced without editing a buffer or changing a value.
+    pub(crate) fn has_mutable_caption(&self) -> bool {
+        matches!(self.kind.as_str(), "label" | "button" | "checkbox")
+    }
+
     pub(crate) fn set_text(&mut self, text: String) -> Result<(), Code> {
         match self.kind.as_str() {
             "edit" => self.patch_edit(EditPatchPayload {
@@ -608,7 +613,7 @@ impl UiNode {
                 reset_undo: false,
                 error: None,
             }),
-            "label" | "button" => {
+            _ if self.has_mutable_caption() => {
                 self.text = Some(text);
                 Ok(())
             }

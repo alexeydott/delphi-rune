@@ -4,6 +4,11 @@ version = "0.4.8"
 edition = "2021"
 rust-version = "1.99.1"
 
+[workspace]
+members = ["crates/rune-frame-meter"]
+default-members = ["."]
+resolver = "2"
+
 [lib]
 name = "rune_bridge"
 crate-type = ["cdylib", "rlib"]
@@ -28,9 +33,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d580
 
 # Expose the semantic Rune tree to native Windows UI Automation clients.
 [target.'cfg(target_os = "windows")'.dependencies]
+rune-frame-meter = { path = "crates/rune-frame-meter", optional = true }
 rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["accessibility", "windows-media"] }
 [features]
-bench-telemetry = ["rune/uber-shaders", "rune/partial-damage"]
+bench-telemetry = ["dep:rune-frame-meter", "rune/uber-shaders", "rune/partial-damage"]
 render-stress = ["rune/uber-shaders"]
 live-render-switch = ["render-stress", "rune/partial-damage"]
 

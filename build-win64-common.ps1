@@ -110,14 +110,22 @@ function Find-RuneResourceCompiler {
     throw 'Windows SDK rc.exe not found. Set RUNE_RC to its full path.'
 }
 
+# Keep the package layout so both consumers resolve the same Cargo path dependency.
+function Copy-RuneFrameMeterSources([string]$Root,[string]$Stage) {
+    $from=Join-Path $Root 'crates\rune-frame-meter'
+    $to=Join-Path $Stage 'crates\rune-frame-meter'
+    [void][IO.Directory]::CreateDirectory($to)
+    Copy-Item -LiteralPath (Join-Path $from 'Cargo.toml'),(Join-Path $from 'src') -Destination $to -Recurse
+}
+
 function Copy-RuneBuildInputs([string]$Root,[string]$Stage) {
+    Copy-RuneFrameMeterSources $Root $Stage
     Copy-Item -LiteralPath (Join-Path $Root 'Cargo.toml'),(Join-Path $Root 'Cargo.lock'),(Join-Path $Root 'build.rs'),(Join-Path $Root 'src') -Destination $Stage -Recurse
-    foreach($sub in @('examples\pascal\RuneGuiDemo\assets','examples\rust\render-stress','examples\rust\rune-compare-native')){
+    foreach($sub in @('examples\pascal\RuneGuiDemo\assets','examples\rust\render-stress')){
         [void][IO.Directory]::CreateDirectory((Join-Path $Stage $sub))
     }
     Copy-Item -LiteralPath (Join-Path $Root 'examples\pascal\RuneGuiDemo\assets\alpine.png'),(Join-Path $Root 'examples\pascal\RuneGuiDemo\assets\observatory-transit.mp4') -Destination (Join-Path $Stage 'examples\pascal\RuneGuiDemo\assets')
     Copy-Item -LiteralPath (Join-Path $Root 'examples\rust\render-stress\main.rs') -Destination (Join-Path $Stage 'examples\rust\render-stress')
-    Copy-Item -LiteralPath (Join-Path $Root 'examples\rust\rune-compare-native\live.rs') -Destination (Join-Path $Stage 'examples\rust\rune-compare-native')
 }
 function Assert-RuneBridgeVersion([string]$Root,[string]$Dll,[string]$ContractReceipt='') {
     $expected=[regex]::Match([IO.File]::ReadAllText((Join-Path $Root 'Cargo.toml')),'(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value

@@ -417,6 +417,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-frame-meter"
+version = "0.1.0"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-gpu"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=d2cf2fd99fc7b7307d5809ee8af0edaabce84461#d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
@@ -953,6 +960,7 @@ dependencies = [
  "png",
  "roxmltree",
  "rune",
+ "rune-frame-meter",
  "rune-host",
  "rune-kit-core",
  "rune-svg",

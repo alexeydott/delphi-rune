@@ -113,9 +113,12 @@ def stage_bridge(work, upstream):
     shutil.copytree(ROOT / "src", stage / "src")
     (stage / ".cargo").mkdir()
     shutil.copy2(ROOT / ".cargo" / "config.toml", stage / ".cargo" / "config.toml")
+    helper = Path("crates/rune-frame-meter")
+    shutil.copytree(ROOT / helper / "src", stage / helper / "src")
+    shutil.copy2(ROOT / helper / "Cargo.toml", stage / helper / "Cargo.toml")
     # Cargo recognises the binary targets even for --lib. Native tests embed both original image/media fixtures.
     for rel in ("examples/pascal/RuneGuiDemo/assets/alpine.png", "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4",
-                "examples/rust/render-stress/main.rs", "examples/rust/rune-compare-native/live.rs"):
+                "examples/rust/render-stress/main.rs"):
         dest = stage / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest)
@@ -485,7 +488,7 @@ def main():
             options = ["--locked", "--release", "--target", target, "--features", FEATURES]
             release_env["RUNE_BRIDGE_BUILD_INPUT_ID"] = witness.build_input_id(
                 stage/"Cargo.toml", [p for p in stage.rglob("*") if p.is_file()])
-            run(*base, "test", "--lib", *options, "--target-dir", work/"cargo-tests", cwd=stage, env=release_env)
+            run(*base, "test", "--lib", "-p", "rune_bridge", "-p", "rune-frame-meter", *options, "--target-dir", work/"cargo-tests", cwd=stage, env=release_env)
             if is_windows:
                 linked = witness.build(stage/"Cargo.toml", shared, toolchain, cfg)
                 lib = Path(linked["leaves"]["rune_bridge"]["path"])

@@ -1,6 +1,6 @@
 # Native Rune comparison target (Win64)
 
-`RuneCompareNative` is a standalone Cargo package using the pinned `rune` and `rune-kit-core` crates. It owns the state, native Rune elements, window, scroll viewport, input handler and telemetry; it never constructs a FireMonkey form, serializes the scene or opens a foreign rendering DLL.
+`RuneCompareNative` is a standalone Cargo package using the pinned `rune` and `rune-kit-core` crates. Its only local dependency is the [shared drawn-frame observer](../../../crates/rune-frame-meter/Cargo.toml), not the bridge. It owns the state, native Rune elements, window, scroll viewport and input handler; it never constructs a FireMonkey form, serializes the scene or opens a foreign rendering DLL.
 
 ## Build and run
 

@@ -46,10 +46,10 @@ def repo_git():
     return ["git","--no-optional-locks","-C",str(ROOT)]
 
 
-def run_test_binary(cargo, options, stage, shared, pkg, env, target, out):
+def run_test_binaries(cargo, options, stage, shared, pkg, meter_pkg, env, target, out):
     final=out/"test-final"
-    cmd=[*cargo,"test","--lib","--no-run",*options,"--target-dir",str(final),"--message-format=json"]
-    leaves=[]; complete=False;script=False
+    cmd=[*cargo,"test","--lib","--no-run","-p","rune_bridge","-p","rune-frame-meter",*options,"--target-dir",str(final),"--message-format=json"]
+    leaves=[]; meter_leaves=[]; complete=False;script=False
     os.utime(stage/"build.rs", None)
     with (out/"test-compiler.log").open("w",encoding="utf-8") as compiler, \
          (out/"test-issues.log").open("w",encoding="utf-8") as issues, \
@@ -58,6 +58,17 @@ def run_test_binary(cargo, options, stage, shared, pkg, env, target, out):
         for line in process.stdout:
             m=json.loads(line)
             if m["reason"]=="build-finished": complete=m["success"] is True
+            if m.get("package_id")==meter_pkg:
+                if m["reason"]=="compiler-message":
+                    issues.write(m["message"].get("rendered") or str(m["message"]))
+                elif m["reason"]=="compiler-artifact" and m["profile"]["test"]:
+                    helper=stage/"crates/rune-frame-meter"
+                    require(m["target"]["name"]=="rune_frame_meter" and m["target"]["kind"]==["lib"]
+                            and Path(m["manifest_path"]).resolve()==helper/"Cargo.toml"
+                            and Path(m["target"]["src_path"]).resolve()==helper/"src/lib.rs"
+                            and m["fresh"] is False, "Wrong private frame-meter test crate")
+                    meter_leaves.append(Path(m["executable"]).resolve(strict=True))
+                continue
             if m.get("package_id")!=pkg: continue
             if m["reason"]=="compiler-message":
                 issues.write(m["message"].get("rendered") or str(m["message"]))
@@ -69,14 +80,21 @@ def run_test_binary(cargo, options, stage, shared, pkg, env, target, out):
                         and set(m["features"])==witness.FEATURES, "Wrong test crate")
                 leaves.append(Path(m["executable"]).resolve(strict=True))
         rc=process.wait()
-    require(rc==0 and complete and script and len(leaves)==1, "Cargo failed the current root test attestation")
+    require(rc==0 and complete and script and len(leaves)==1 and len(meter_leaves)==1, "Cargo failed the current root/meter test attestation")
     leaf=leaves[0]
     require(leaf.is_relative_to(final) or (leaf.parent==shared/target/"release/deps" and
             re.fullmatch(r"rune_bridge-[0-9a-f]{16}(?:\.exe)?", leaf.name)), "Unexpected root test artifact location")
     dest=out/("verified-tests.exe" if os.name=="nt" else "verified-tests")
     sha=witness.freeze(leaf,dest)
-    if os.name!="nt":dest.chmod(0o755)
-    return dest,sha
+    meter=meter_leaves[0]
+    require(meter.is_relative_to(final) or (meter.parent==shared/target/"release/deps" and
+            re.fullmatch(r"rune_frame_meter-[0-9a-f]{16}(?:\.exe)?", meter.name)), "Unexpected meter test artifact location")
+    meter_dest=out/("verified-meter-tests.exe" if os.name=="nt" else "verified-meter-tests")
+    meter_sha=witness.freeze(meter,meter_dest)
+    if os.name!="nt":
+        dest.chmod(0o755)
+        meter_dest.chmod(0o755)
+    return dest,sha,meter_dest,meter_sha
 
 
 def suite(cmd,env,log):
@@ -103,7 +121,7 @@ def build(target,shared,upstream,pin,oracle):
                   "include/rune_bridge_contract.h", "include/rune_bridge_exports.inc",
                   "delphi/RuneSdkContract.inc", "examples/pascal/RuneGuiDemo/assets/alpine.png",
                   "examples/pascal/RuneGuiDemo/assets/observatory-transit.mp4", "examples/rust/render-stress/main.rs",
-                  "examples/rust/rune-compare-native/live.rs", "benchmarks/rune-compare/*.patch",
+                  "crates/rune-frame-meter/Cargo.toml", "crates/rune-frame-meter/src", "benchmarks/rune-compare/*.patch",
                   "ci/verify_native_contract.py", "ci/verify_private_candidate.py",
                   "ci/native_inventory.py", "ci/native_release_paths.py", "ci/build_bridge_release.py",
                   "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_bridge_win64.ps1",
@@ -180,9 +198,15 @@ def build(target,shared,upstream,pin,oracle):
     print("Frozen "+target+": "+json.dumps({k:v["sha256"] for k,v in leaves.items()}),flush=True)
     # A separate compile signal keeps test-leaf provenance independent of --lib.
     env["RUNE_BRIDGE_BUILD_INPUT_ID"]=hashlib.sha256((env["RUNE_BRIDGE_BUILD_INPUT_ID"]+"tests").encode()).hexdigest()
-    testexe,test_sha=run_test_binary(cargo,opts,stage,shared,pkg,env,target,out)
+    meter_manifest=stage/"crates/rune-frame-meter/Cargo.toml"
+    meter_ids=[p["id"] for p in metadata["packages"] if p["name"]=="rune-frame-meter"
+               and p["source"] is None and Path(p["manifest_path"]).resolve()==meter_manifest]
+    require(len(meter_ids)==1, "Missing or ambiguous private frame-meter package")
+    testexe,test_sha,meter_exe,meter_sha=run_test_binaries(cargo,opts,stage,shared,pkg,meter_ids[0],env,target,out)
     prefix=[] if os.name=="nt" else ["xvfb-run","-a","-s","-screen 0 1280x900x24"]
-    candidate.update(test_sha256=test_sha,suite=suite([*prefix,str(testexe),"--test-threads=1"],env,out/"full.log"),
+    candidate.update(meter_test_sha256=meter_sha,
+                     meter_suite=suite([*prefix,str(meter_exe),"--test-threads=1"],env,out/"meter-suite.log"),
+                     test_sha256=test_sha,suite=suite([*prefix,str(testexe),"--test-threads=1"],env,out/"full.log"),
                      oracle=suite([*prefix,str(testexe),"real_delphi_fmx_layout_oracle","--ignored","--test-threads=1"],
                                   dict(env,RUNE_FMX_LAYOUT_ORACLE=str(oracle)),out/"oracle.log"),oracle_sha256=FMX)
     inventory.write_json(out/"candidate.json",candidate)

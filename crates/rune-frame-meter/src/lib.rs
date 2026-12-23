@@ -1,5 +1,8 @@
-//! Interactive comparison only. The externally driven timed scene does not
-//! construct this observer, so its frame and input measurement path is unchanged.
+//! Shared Rune drawn-frame and backend observer for the bridge and native comparison.
+//!
+//! The passive mode only updates a window title. Interactive comparison mode may
+//! request a normal Step operation; externally driven traced comparisons do not
+//! construct this observer. It does not own application state or render a scene.
 use rune::{App, FrameOutcome, RenderTier, Tx};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

@@ -761,6 +761,34 @@ include!("input_contract_tests.rs");
 
 #[cfg(any(windows, target_os = "linux"))]
 #[test]
+fn checkbox_caption_patch_preserves_value_and_ignores_duplicate_assignment() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    extern "C" fn counted(ctx: *mut c_void, _: *const c_char, _: *const c_char, _: *const c_char) {
+        unsafe { &*ctx.cast::<AtomicUsize>() }.fetch_add(1, Ordering::Relaxed);
+    }
+    let _serial = crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let events = AtomicUsize::new(0);
+    let h = Host(rune_host_create(Some(counted), (&events as *const AtomicUsize).cast_mut().cast()));
+    assert!(!h.0.is_null());
+    assert_eq!(h.load(r#"{"name":"F","kind":"form","children":[{"name":"C","kind":"checkbox","text":"Before","value":1},{"name":"P","kind":"progress","value":0.5}]}"#), OK);
+    let scope = unsafe { host_ref(h.0).unwrap().open_gui().unwrap() };
+    let client = scope.client();
+    let before = client.snapshot(None).unwrap().unwrap().stamp;
+    let label = c("Checked \u{2713}");
+    let push = |name: &CStr| unsafe { rune_bridge_push_text(h.0, name.as_ptr(), label.as_ptr()) };
+    assert_eq!(push(c"C"), OK);
+    let updated = client.snapshot(Some(before)).unwrap().unwrap();
+    assert_eq!(updated.tree.children[0].display_text(), "Checked \u{2713}");
+    assert_eq!(updated.tree.children[0].value, 1.0);
+    assert_eq!(updated.stamp.geometry_revision, before.geometry_revision);
+    assert_eq!(push(c"C"), OK);
+    assert_eq!(push(c"P"), UNKNOWN_CONTROL);
+    assert!(client.snapshot(Some(updated.stamp)).unwrap().is_none());
+    assert_eq!(events.load(Ordering::Relaxed), 0);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
 fn idempotent_property_patches_do_not_dirty_the_native_snapshot() {
     let _serial = crate::host::WINDOW_TEST_LOCK
         .lock()

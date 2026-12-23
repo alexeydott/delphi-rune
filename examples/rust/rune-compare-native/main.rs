@@ -16,7 +16,7 @@ use std::{
     time::Instant,
 };
 
-mod live;
+use rune_frame_meter as live;
 
 const ROWS: usize = 40;
 const COLS: usize = 20;

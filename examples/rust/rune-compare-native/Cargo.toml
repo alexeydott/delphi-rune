@@ -2,6 +2,7 @@
 name = "rune-compare-native"
 version = "0.1.0"
 edition = "2021"
+publish = false
 
 [workspace]
 
@@ -10,5 +11,6 @@ name = "RuneCompareNative"
 path = "main.rs"
 
 [dependencies]
+rune-frame-meter = { path = "../../../crates/rune-frame-meter" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["app-drag", "cpu-boot", "embedded-sans", "text-edit", "accessibility", "uber-shaders", "partial-damage", "css-grid", "icons", "virtual-list"] }
 rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false }

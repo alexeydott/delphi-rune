@@ -1,0 +1,9 @@
+[package]
+name = "rune-frame-meter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Private drawn-frame observer shared by the Rune bridge and native comparison"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["full-runtime"] }
