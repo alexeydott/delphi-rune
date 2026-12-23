@@ -133,7 +133,8 @@ class Window:
         assert code and self.key_os(self.d, code, 1, 0) and self.key_os(self.d, code, 0, 0)
         self.sync(self.d, 0)
 
-    def close(self):
+    def request_close(self):
+        """Send WM_DELETE to the one private XID; caller may accept or defer."""
         V, I, L = C.c_void_p, C.c_int, C.c_ulong
         class Message(C.Structure):
             _fields_ = [("type", I), ("serial", L), ("send_event", I), ("display", V),
@@ -149,6 +150,9 @@ class Window:
         ev.message.data[0] = atom(self.d, b"WM_DELETE_WINDOW", 0)
         assert send(self.d, self.xid, 0, 0, C.byref(ev))
         self.sync(self.d, 0)
+
+    def close(self):
+        self.request_close()
         if self.proc.wait(timeout=10) != 0:
             raise AssertionError(f"{self.title} failed on close: {self.log.read_text()}")
 

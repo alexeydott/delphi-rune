@@ -91,7 +91,9 @@ def suite(cmd,env,log):
 def build(target,shared,upstream,pin,oracle):
     shared=shared.resolve(strict=True);upstream=upstream.resolve(strict=True);oracle=oracle.resolve(strict=True)
     require(target==(witness.TARGET if os.name=="nt" else fpc.TARGET),"Must build on the named x64 host")
-    require(re.fullmatch(r"[a-f0-9]{40}",pin) and checked([*repo_git(),"rev-parse","HEAD"])==pin,"Wrong source pin")
+    require(re.fullmatch(r"[a-f0-9]{40}",pin) and
+            subprocess.run([*repo_git(),"merge-base","--is-ancestor",pin,"HEAD"]).returncode==0,
+            "The required source pin is not a commit in this checkout")
     require(inventory.sha(oracle)==FMX,"Unknown FMX reference fixture")
     # Verify the whole native input closure and the code that verifies it. A
     # documentation or external-client test outside this list cannot change
@@ -108,6 +110,8 @@ def build(target,shared,upstream,pin,oracle):
                   "build-win64-common.ps1", "tests/acceptance/check_exports_win64.ps1",
                   "tests/acceptance/check_runtime_win64.ps1"]
     status=checked([*repo_git(),"status","--porcelain","--untracked-files=all","--",*input_spec],cwd=ROOT)
+    changed=checked([*repo_git(),"diff","--name-only",pin,"--",*input_spec],cwd=ROOT)
+    require(not changed,"Native input differs from the requested commit:\n"+changed)
     require(not status,"Native sources or their verification tools differ from the pin:\n"+status)
     subprocess.run([sys.executable,"-B",str(ROOT/"tools/generate_sdk_contract.py"),"--check"],check=True,cwd=ROOT)
     parent=ROOT/"target";parent.mkdir(exist_ok=True)
