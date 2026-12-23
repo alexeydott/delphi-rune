@@ -31,7 +31,7 @@ try {
         if($themeTest.ExitCode -ne 0){throw "Delphi theme selftest failed: $($themeTest.ExitCode)"}
     } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorRibbonLib }
     & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot -OutputDir (Join-Path $stage 'docs')
-    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','THEMES.md')){
+    foreach($doc in @('RIBBON-UI.md','RIBBON-EDITORS.md','RIBBON-EDITORS-PASCAL.md','RIBBON-SURFACES.md','RIBBON-COMMANDS-PASCAL.md','RIBBON-MFC-RESOURCES.md','CONTROLS-WAVE4.md','CONTROLS-PASCAL.md','THEMES.md')){
         Copy-Item -LiteralPath (Join-Path $root "docs\$doc") -Destination (Join-Path $stage "docs\$doc") -Force
     }
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md') -Force

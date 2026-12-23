@@ -4,7 +4,10 @@
 the document footer. Use **Системная**, **Светлая** or **Тёмная**; at narrow
 widths open **Тема** first. These actions change this host’s theme. Switching
 themes does not select a different card or recolour original PNGs, gallery
-thumbnails or user-chosen swatches.
+thumbnails or user-chosen swatches. **Возможности → Экспедиция** uses the
+same semantic surface, text, disabled, focus and status colors. Switching the
+policy does not change the worksheet's selected route, committed schedule or
+checklist. Spinner/loader/skeleton indicate simulated work, not theme changes.
 
 
 A theme is a **per-host rendering policy**, not a change to the Windows or Linux desktop. It is independent of CPU/GPU selection, the FMX style, and the EXE's Windows manifest. A new host requests System. No user preference needs to be written to the registry.

@@ -284,7 +284,7 @@ scroll positions and separating navigation from any document load or save.
 
 ### Extended controls (Возможности)
 
-The four category tabs are a native Rune Kit TabStrip, populated by the FMX
+The five category tabs are a native Rune Kit TabStrip, populated by the FMX
 Designer’s `TTabControl` and named `TTabItem`s. **Возможности → Рабочий лист**
 also chooses those pages. Each item owns its page in the
 FMX hierarchy. Rune switches its contents by key; Delphi receives the selection
@@ -296,9 +296,52 @@ The original Atlas, Controls and Layout pages are still available.
 | Ввод | Enter several lines in the memo, adjust one value or a range, choose a radio option, toggle the switch and filter the combo. The number, date and RGB editors report typed values; Reset updates the controls from Delphi. |
 | Данные | Expand a branch, select an item or row, sort by a column heading, resize a column, drag or keyboard-adjust the pane divider, collapse and reopen the details, and edit text cells with F2. |
 | Диалоги | Open the context menu with a secondary click or Shift+F10, check the tooltip on hover/focus, open the popover and modal, and trigger a toast. The demo reports named actions in Delphi. |
+| Экспедиция | Plan a field visit with route options, a date range, time, checklist, live progress and two review panels. The steps below describe the interaction. |
 | События | Drop files from Explorer onto the drop zone. Use F7 or Ctrl+Shift+J with focus outside an editor, or the matching button; Delphi changes the vector scene and the Rune motion destination. The compass uses SVG. |
 
+#### Экспедиция: ordinary widgets
+
+Open **Возможности → Рабочий лист → Экспедиция** in `RuneGuiDemo.exe`.
+These are ordinary, two-way Rune widgets in a Delphi-designed, vertically
+scrollable workspace. The Ribbon issues three worksheet commands; it does not
+simulate the controls. The status line above the scroll viewport shows what
+Delphi accepted, independently of scroll position. This is a local exercise:
+it never launches the guide URI or changes the real Atlas document.
+
+1. Open **Памятка группы** in the route card. Expand the two checklist
+   sections to check the map and equipment. Choose пешком or велосипед;
+   the archive segment is intentionally disabled.
+2. Set the inclusive field dates, departure time, and contact date/time.
+   The sample runs in 2028 and includes leap day. Calendar bounds and times
+   are local civil data, not machine clock or time-zone settings.
+3. **Ещё точка** advances a genuine circular indicator through four points
+   and changes the badge. The spinner, loader and skeleton demonstrate three
+   distinct kinds of activity; they stop when all points are checked or
+   **Только чтение** is on. The locked worksheet still scrolls. No real data
+   is being loaded. **Сбросить план** restores its original, editable state.
+4. Focus or hover **Сведения** for packing advice. Use **Дежурство** in the
+   side drawer to assign a scout. **План выезда** opens a bottom sheet with a
+   button that reports missing checks or confirms the plan. These are native
+   surfaces with real child controls, not three variants of the same menu.
+
+The FMX layout and Delphi owner are in `delphi/demo/RuneFieldLab.{fmx,pas}`.
+`RuneGuiDemo.exe --selftest` loads the installed Atlas XML/assets and sibling
+bridge, reads all 16 widget kinds, and exercises silent owner updates, unlock
+and reset without opening a Rune window. On success it exits 0; a failing
+preflight exits nonzero. It does not test mouse gestures, placement or pixels.
+When separately using `--trace`, true widget gestures add stable IDs, action
+and revision to JSONL; typed dates, URI, document text and paths are excluded.
+The Windows FMX Atlas is not a Linux binary. Free Pascal applications can
+use the [same ordinary control API](docs/CONTROLS-PASCAL.md) without FMX.
+
 #### Using the extended bridge from Delphi
+
+- [Ordinary control contract](docs/CONTROLS-WAVE4.md) and
+  [typed Delphi/FPC guide](docs/CONTROLS-PASCAL.md): `RuneControls` provides
+  sixteen widget descriptors, typed state/events and checked owner patches;
+  `RuneControlsFmx` attaches a descriptor to a real FMX blueprint. A target
+  library missing the optional **pair** of v1 exports does not provide this
+  feature. Shipping Field Atlas requires the current library.
 
 - `RuneInputs.pas`: `TMemo` shares the edit revision and Unicode scalar
   caret protocol with `TEdit`. Use the typed input setters for number, range,
@@ -726,11 +769,11 @@ the rendered Cyrillic words to independent Unicode references.
 - `delphi/`: `RuneBridge.pas` (DLL bindings and native window),
   `FmxToRuneJson.pas` (FMX snapshots), `RuneEventDispatch.pas` (routing),
   `RuneIdentity.pas` (control IDs), `RuneErrors.pas` (typed exceptions),
-  and the four control-specific units listed under [Extended controls](#extended-controls-возможности).
+  and the control-specific units listed under [Extended controls](#extended-controls-возможности).
 - `delphi/demo/`: flat directory of both demo projects, Delphi units, FMX
   Designer forms, and original sample assets. `RuneHeadlessDemo.dpr` renders
   both offscreen examples; `RuneGuiDemo.dpr` opens Field Atlas, Controls,
-  Layout and the four extended pages. No reusable bridge modules live here.
+  Layout and the five extended worksheets. No reusable bridge modules live here.
 - `tests/acceptance/`: Delphi Atlas/bridge tests and the independent GUI/Autopilot fixtures.
 - `build-win64.ps1`: build, staging and smoke tests.
 - `licenses/`: Rune and Rune SVG notices, and the bundled Inter font notice.

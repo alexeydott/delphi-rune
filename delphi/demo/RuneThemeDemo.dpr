@@ -127,7 +127,7 @@ begin
   Inc(FCount);
   // Owner label writes do not emit user events. This reveals duplicate callbacks
   // without moving focus or adding a persistent trace file.
-  PutLabel('EventCount','Callbacks: '+IntToStr(FCount));
+  PutLabel('EventCount','Callbacks: '+string(IntToStr(FCount)));
   if (Kind='press') and (Name='Arm') then
   begin
     FSwitchOnEdit:=True; PutLabel('Last','Armed: place the caret in the draft and type.'); Exit;

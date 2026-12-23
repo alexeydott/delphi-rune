@@ -20,6 +20,19 @@ uses
   RuneErrors in '..\RuneErrors.pas',
   RuneIdentity in '..\RuneIdentity.pas';
 
+var
+  SelfTesting: Boolean;
+
+procedure ReportSelftestError(const MessageText: string);
+var H: THandle; B: TBytes; Count: DWORD;
+begin
+  H := GetStdHandle(STD_ERROR_HANDLE);
+  B := TEncoding.UTF8.GetBytes(MessageText + sLineBreak);
+  if (H <> 0) and (H <> INVALID_HANDLE_VALUE) and (Length(B) > 0) then
+    WriteFile(H, B[0], Length(B), Count, nil);
+  OutputDebugStringW(PWideChar(MessageText));
+end;
+
 procedure HideFmxTaskbarWindow;
 var
   AppWindow: HWND;
@@ -48,7 +61,10 @@ begin
   try
     while I<=ParamCount do begin
       Arg:=ParamStr(I);
-      if SameText(Arg,'--trace') then begin
+      if SameText(Arg,'--selftest') then begin
+        if SelfTesting then raise EArgumentException.Create('Duplicate selftest switch');
+        SelfTesting:=True;
+      end else if SameText(Arg,'--trace') then begin
         Inc(I);
         if (TracePath<>'') or (I>ParamCount) then raise EArgumentException.Create('Expected a new absolute trace filename');
         TracePath:=ParamStr(I);
@@ -57,6 +73,7 @@ begin
       end else if not TryRendererSwitch(Arg,Mode) then raise EArgumentException.Create('Unknown switch: '+Arg);
       Inc(I);
     end;
+    if SelfTesting and (TracePath <> '') then raise EArgumentException.Create('Selftest does not create trace files');
     if Mode=drDefault then Mode:=drCpu;
     ConfigureRuneRenderer(Mode);
   except on E:EArgumentException do begin ExitCode:=2; Exit end end;
@@ -70,7 +87,9 @@ begin
       Trace:=THandleStream.Create(H);
     end;
     Atlas:=TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)),'atlas-samples'),Trace);
-    try Atlas.Run finally Atlas.Free end;
+    try
+      if SelfTesting then Atlas.VerifyExpedition else Atlas.Run;
+    finally Atlas.Free end;
   finally
     Trace.Free;
     if H<>INVALID_HANDLE_VALUE then CloseHandle(H);
@@ -83,7 +102,8 @@ begin
   except
     on E: Exception do
     begin
-      MessageBoxW(0, PWideChar(E.ClassName + ': ' + E.Message),
+      if SelfTesting then ReportSelftestError(E.ClassName + ': ' + E.Message)
+      else MessageBoxW(0, PWideChar(E.ClassName + ': ' + E.Message),
         'Rune FMX - error', MB_OK or MB_ICONERROR);
       ExitCode := 1;
     end;

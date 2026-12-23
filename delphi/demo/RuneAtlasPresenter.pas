@@ -2,7 +2,7 @@
 
 interface
 
-uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
+uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneFieldLab, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
 
 type
   /// <summary>Delphi controller for the editable Field Atlas. Rune owns only presentation and input.</summary>
@@ -16,6 +16,7 @@ type
     FRibbon: TAtlasRibbon;
     FInputs: TInputGalleryFrame;
     FData: TDataShowcaseFrame;
+    FFieldLab: TFieldLabFrame;
     FTrace: TStream;
     FGallery: TControlsGallery;
     FEvents: TEventGraphicsDemo;
@@ -61,6 +62,8 @@ type
   public
     constructor Create(const Assets: string; Trace: TStream = nil);
     destructor Destroy; override;
+    /// <summary>Check the actual packaged Field Lab, native controls and document isolation without opening a window.</summary>
+    procedure VerifyExpedition;
     procedure Run;
   end;
 
@@ -69,7 +72,7 @@ implementation
 uses System.IOUtils, System.JSON, System.Types, System.StrUtils, RuneTheme, RuneRibbonFmx,
   Winapi.Windows, Winapi.CommDlg, RuneErrors, FmxToRuneJson,
   FMX.Types, FMX.Forms, FMX.TabControl, RuneControlsView,
-  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance;
+  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance, RuneFieldLabChecks;
 
 const
   DraftChangedStatus = 'Черновик изменён. «Применить» обновит карточку; «Сохранить как…» запишет коллекцию.';
@@ -162,6 +165,7 @@ begin
   inherited Create;
   FTrace:=Trace;
   FAssets := TPath.GetFullPath(Assets);
+  if not RuneBridgeSupportsControls then CheckRune('Field Atlas requires ordinary control v1', RUNE_CONTROL_UNAVAILABLE);
   FView := TAtlasForm.Create(nil);
   // TVertScrollBox.TagString is public, not a streamed RAD 23 published property.
   FView.Inspector.TagString:='rune-fmx/scroll-width';
@@ -186,6 +190,8 @@ begin
   Mount(Overlays, 'OverlayShowcasePage', FView.TabOverlays);
   Events := TEventGraphicsView.Create(FView);
   Mount(Events, 'EventsPage', FView.TabEvents);
+  FFieldLab := TFieldLabFrame.Create(FView);
+  Mount(FFieldLab, 'FieldLabPage', FView.TabFieldLab);
   FDispatch := TRuneDispatcher.Create(FView);
   FHost := rune_host_create(@RuneEventTrampoline, FDispatch);
   if FHost = nil then
@@ -202,6 +208,7 @@ begin
   FGallery := TControlsGallery.Create(FHost, FDispatch, FAssets);
   FInputs.Bind(FHost, FDispatch);
   FData.Bind(FHost, FDispatch);
+  FFieldLab.Bind(FHost, FDispatch, FRibbon, FTrace);
   Overlays.Bind(FHost, FDispatch);
   FEvents := TEventGraphicsDemo.Create(FHost, FDispatch);
   InitialMessage := 'Пример атласа. Выберите карточку и измените название или иллюстрацию.';
@@ -463,6 +470,9 @@ begin
     else if E.Id='btnLayoutAccent' then ToggleLayoutAccent
     else if MatchStr(E.Id,['galleryCaption','moveA','moveB','resetDrag']) then FGallery.ExecuteCommand(E.Id)
     else if E.Id='resetInputs' then begin ShowSheet('TabInputs'); FInputs.Reset end
+    else if MatchStr(E.Id,['labStep','labLock','labReset']) then begin
+      ShowSheet('TabFieldLab'); FFieldLab.Command(E.Id);
+    end
     else if E.Id='resetData' then begin ShowSheet('TabData'); FData.ResetView end
     else if MatchStr(E.Id,['showToast','showModal']) then begin
       ShowSheet('TabOverlays');
@@ -942,6 +952,21 @@ begin
     FileFeedback('Экспортирован снимок: ' + ExtractFileName(Path));
     Exit
   end;
+end;
+
+procedure TAtlasPresenter.VerifyExpedition;
+var Baseline: string; Index: Integer; Pending, Modified: Boolean; Starter: TAtlasDocument;
+begin
+  Baseline := FDoc.Json; Index := FIndex; Pending := FPending; Modified := FModified;
+  Starter := TAtlasDocument.Load(TPath.Combine(FAssets, 'sample.atlas.json'));
+  try
+    if (Starter.Count < 1) or (Starter.Json <> Baseline) then
+      raise ERuneProtocolError.Create('Field Atlas did not load the packaged starter');
+  finally Starter.Free end;
+  VerifyFieldLab(FHost, FRibbon, FFieldLab);
+  FDispatch.CheckCallbackError;
+  if (FDoc.Json <> Baseline) or (FIndex <> Index) or (FPending <> Pending) or (FModified <> Modified) then
+    raise ERuneProtocolError.Create('Expedition preflight mutated the Atlas document');
 end;
 
 procedure TAtlasPresenter.Run;

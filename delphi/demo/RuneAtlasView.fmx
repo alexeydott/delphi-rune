@@ -388,6 +388,9 @@ object AtlasForm: TAtlasForm
         object TabEvents: TTabItem
           Text = #1057#1086#1073#1099#1090#1080#1103
         end
+        object TabFieldLab: TTabItem
+          Text = #1069#1082#1089#1087#1077#1076#1080#1094#1080#1103
+        end
       end
     end
     object LayoutPage: TRectangle

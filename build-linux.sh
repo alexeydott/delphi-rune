@@ -74,6 +74,12 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-extended-tests"
 )
 
+# The standalone controls are optional in a legacy consumer, not in this release.
+# Compile the external Pascal consumer and exercise its exact default UTF-8 ABI.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-controls-consumer-tests "$root/tests/acceptance/RuneControlsConsumerTests.dpr"
+env -u LD_LIBRARY_PATH "$stage/rune-controls-consumer-tests" --native "$stage/librune_bridge.so"
+
 # Exercise the cross-platform appearance API against this exact ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-theme-demo "$root/delphi/demo/RuneThemeDemo.dpr"
@@ -120,7 +126,8 @@ mkdir -p -- "$out/licenses" "$out/docs"
 install -m 644 -- "$root/docs/THEMES.md" "$out/docs/THEMES.md"
 install -m 644 -- "$root/docs/RIBBON-UI.md" "$out/docs/RIBBON-UI.md"
 install -m 644 -- "$root/docs/RIBBON-EDITORS.md" "$root/docs/RIBBON-EDITORS-PASCAL.md" \
-  "$root/docs/RIBBON-SURFACES.md" "$root/docs/RIBBON-COMMANDS-PASCAL.md" "$root/docs/RIBBON-MFC-RESOURCES.md" "$out/docs/"
+  "$root/docs/RIBBON-SURFACES.md" "$root/docs/RIBBON-COMMANDS-PASCAL.md" "$root/docs/RIBBON-MFC-RESOURCES.md" \
+  "$root/docs/CONTROLS-WAVE4.md" "$root/docs/CONTROLS-PASCAL.md" "$out/docs/"
 install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$root/licenses/roxmltree-MIT.txt" "$root/licenses/roxmltree-APACHE-2.0.txt" "$out/licenses"
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

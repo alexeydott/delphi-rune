@@ -47,6 +47,7 @@ $required = [ordered] @{
         'Supported', 'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
         'RUNE_ANIMATION_UNAVAILABLE', 'RUNE_FILL_UNAVAILABLE', 'RuneBridgeSupportsFill', 'RUNE_LAYOUT_UNAVAILABLE', 'RuneBridgeSupportsLayout',
         'RuneBridgeSupportsTheme', 'RUNE_THEME_UNAVAILABLE', 'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
+        'RuneBridgeSupportsControls', 'RUNE_CONTROL_UNAVAILABLE', 'rune_bridge_control_get_v1', 'rune_bridge_control_patch_v1', 'ReadRuneControlJson',
         'RuneBridgeSupportsRibbon', 'RUNE_RIBBON_UNAVAILABLE', 'rune_bridge_ribbon_load_v1',
         'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1', 'ReadRuneRibbonJson',
         'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
@@ -83,11 +84,25 @@ $required = [ordered] @{
     RuneMfcRibbonFiles = @('ConvertMfcRibbonFile')
     RuneIdentity = @('RuneIdKey','RuneControlKey')
     RuneErrors = @(
-        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneThemeUnavailableError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
+        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneThemeUnavailableError', 'ERuneControlUnavailableError', 'ERuneControlStaleError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
         'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
         'ERuneSerializationError', 'ERuneDispatchError', 'CreateStatus', 'Operation',
         'Status', 'CreateEvent', 'CreateCause', 'ControlName', 'EventKind', 'CauseClass',
         'CauseMessage', 'HasBridgeStatus', 'BridgeStatus', 'BridgeOperation'
+    )
+    RuneWireUtf8 = @('WireEncode')
+    RuneControls = @(
+        'TRuneControlKind','TRuneBadgeTone','TRuneControlOrientation','TRuneDrawerEdge','TRuneCivilKind','TRuneCivil',
+        'Empty','Date','Time','DateTime','Parse','TRuneControlChoice','TRuneControlSection','TRuneControlChoices','TRuneControlSections',
+        'TRuneControlField','TRuneControlFields','TRuneControlSpec','TRuneControlVersion','TRuneControlState',
+        'TRuneControlAction','TRuneControlReason','TRuneControlEvent','TRuneControl','Make',
+        'Link','Badge','Divider','Card','Accordion','Segmented','Spinner','Loader','Skeleton','ProgressCircle','DateRange',
+        'HoverCard','Drawer','Sheet','ToWidgetJson','ToNodeJson','ReadState','ApplyAt','IsEvent','DecodeEvent',
+        'RuneControlKindName','RuneControlActionName','RuneControlReasonName'
+    )
+    RuneControlsFmx = @(
+        'TRuneWidgetLayout','ConfigureRuneControl','ConfigureRuneLink','ConfigureRuneBadge','ConfigureRuneProgressCircle',
+        'ConfigureRuneTimeEdit','ConfigureRuneActivityIndicator','IsConfiguredRuneControl','RuneWidgetIsLeaf','TryWriteRuneControl'
     )
     RuneInputs = @(
         'TRuneRangeLayout', 'TRuneRadioLayout', 'TRuneSearchComboBox',
@@ -148,6 +163,7 @@ foreach ($unit in $required.Keys) {
         # DCC64 omits devnotes for dynamic-array aliases, even with source summaries.
         # Check both the actual exported array type and the corresponding source XML-doc.
         if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls','TRuneRibbonUtilityItems')) -or
+            ($unit -eq 'RuneControls' -and $symbol -in @('TRuneControlChoices','TRuneControlSections')) -or
             ($unit -eq 'RuneMfcRibbonAssets' -and $symbol -eq 'TMfcRibbonAssets')) {
             $declFile = if ($symbol -eq 'TRuneRibbonUtilityItems') { 'RuneRibbon.SurfaceTypes.inc' } else { $unit+'.pas' }
             $pas = [IO.File]::ReadAllText((Join-Path $delphi $declFile))

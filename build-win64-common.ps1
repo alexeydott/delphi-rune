@@ -113,6 +113,7 @@ function Assert-RuneBridgeVersion([string]$Root,[string]$Dll) {
     & (Join-Path $Root 'tests\acceptance\check_exports_win64.ps1') -Path $Dll -Required @(
         'rune_bridge_register_font_v1','rune_bridge_animation_v1','rune_bridge_patch_fill','rune_bridge_patch_layout_v1',
         'rune_bridge_ribbon_load_v1','rune_bridge_ribbon_patch_v1','rune_bridge_ribbon_get_v1',
+        'rune_bridge_control_get_v1','rune_bridge_control_patch_v1',
         'rune_bridge_stress_protocol_version','rune_bridge_run_stress','rune_bridge_run_stress_with_trace')
 }
 function Remove-RuneBuildStage([string]$Root,[string]$Stage) {

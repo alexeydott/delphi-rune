@@ -220,6 +220,8 @@ try {
         }
         Assert-Win64Gui $guiPath
         & $runtimeCheck -Path $guiPath
+        $selftest=Start-Process -FilePath $guiPath -ArgumentList '--selftest' -WorkingDirectory $out -WindowStyle Hidden -Wait -PassThru
+        Assert-ExitCode 'Installed Field Atlas ordinary-control preflight' $selftest.ExitCode
         Write-Output "Win64 GUI demo: $guiPath"
     }
     if ($Robustness) {
