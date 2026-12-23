@@ -97,7 +97,8 @@ def verify_trace(text, gui=False):
     state = [json.loads(r[2]) for r in lines if r[:2] == ["state", "Editor"]]
     stale = [json.loads(r[2]) for r in lines if r[:2] == ["stale", "unchanged"]]
     assert len(change) == len(state) == len(stale) == 1
-    assert len([r for r in lines if r[:3] == ["event", "Apply", "press"]]) == 1
+    press_indices = [i for i, r in enumerate(lines) if r[:3] == ["event", "Apply", "press"]]
+    assert len(press_indices) == (2 if gui and WIN else 1), lines
     assert state == stale and state[0]["text"] == change[0]["text"] == "\u041A\u6F22\U0001F642"
     assert state[0]["caret"] == change[0]["caret"] == 3 and state[0]["rev"] == change[0]["rev"] == 1
     if gui:
@@ -108,6 +109,10 @@ def verify_trace(text, gui=False):
         assert ev["action"] == "select" and ev["key"] == st["widget"]["selected"] == "b"
         assert ev["generation"] == st["generation"] and ev["revision"] == st["revision"]
         assert [r for r in lines if r[0] == "close"] == [["close", "veto"], ["close", "allow"]]
+        if WIN:
+            # One physical trip through the same still-live window strictly
+            # after the veto and before an eventual accepted close.
+            assert lines.index(["close", "veto"]) < press_indices[-1] < lines.index(["close", "allow"]), lines
     return {"unicode_caret": 3, "edit_revision": state[0]["rev"], "stale_unchanged": True, "window": gui}
 
 

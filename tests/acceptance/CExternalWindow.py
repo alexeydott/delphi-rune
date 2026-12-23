@@ -26,11 +26,14 @@ def windows(exe, lib, work):
                 log = witness(app.process.pid, lib)
                 frame = ng.await_observed("first presented C client", app.visible_frame)
                 app.click(330, 130)
-                ng.await_observed("typed select callback", lambda: has(trace, b"event\tMode\tcontrol_change\t"))
-                app.changed_region(frame, (16, 110, 415, 40), "segment-selected")
+                chosen = app.changed_region(frame, (16, 110, 415, 40), "segment-selected", stable=True)
+                # MSVC exclusively owns the open wb/x CRT stream. Do NOT
+                # change its sharing policy for a test: prove the same HWND
+                # remains interactive and validate the event order after exit.
                 app.post(ng.WM_CLOSE)
-                ng.await_observed("actual close veto", lambda: has(trace, b"close\tveto"))
                 app.check_target()
+                app.click(80, 194)
+                app.changed_region(chosen, (16, 174, 122, 36), "alive-after-veto", stable=True)
                 app.close()
         finally:
             win.set_dpi(old)
