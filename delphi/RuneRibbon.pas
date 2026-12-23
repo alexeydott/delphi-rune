@@ -132,7 +132,7 @@ type
     /// <summary>Declared toolbars and navigation state. Older libraries report both as absent, not a fabricated empty toolbar.</summary>
     Qat: TRuneRibbonQat;
     Backstage: TRuneRibbonBackstage;
-    /// <summary>Fixed utility placements; Present=False for an older library or markup without a utilities group.</summary>
+    /// <summary>Fixed utility placements; Present=False for markup without a utilities group.</summary>
     Utilities: TRuneRibbonUtilities;
     /// <summary>Ordered context group IDs. Read each via Control; its actual tabs are its Children.</summary>
     ContextGroups: TRuneRibbonIds;
@@ -493,7 +493,6 @@ end;
 
 procedure Checked(const Op: string; Code: Integer);
 begin
-  if Code = RUNE_RIBBON_UNAVAILABLE then CheckRune(Op,Code);
   if Code = RUNE_STALE then raise ERuneRibbonStaleError.CreateStatus(Op,Code);
   if Code <> RUNE_OK then raise ERuneRibbonError.CreateStatus(Op,Code);
 end;
@@ -580,7 +579,6 @@ var Tree: UTF8String; RootName: string;
 begin
   if (AHost = nil) or (NodeName = '') or (ClientWidth < 1) or (ClientHeight < 1) then
     Bad('standalone ribbon','Expected host, target and positive dimensions');
-  if not RuneBridgeSupportsRibbon then Checked('standalone ribbon',RUNE_RIBBON_UNAVAILABLE);
   RootName := NodeName + '_window';
   Tree := Encoded('{"kind":"form","fmx_layout":true,"name":'+Quoted(RootName)+',"w":'+string(IntToStr(ClientWidth))+',"h":'+
     string(IntToStr(ClientHeight))+',"children":[{"kind":"ribbon","name":'+Quoted(NodeName)+
@@ -919,7 +917,6 @@ begin
   try S := ReadRuneRibbonJson(FHost,FNameUtf8)
   except
     on E: EBridgeLoadError do raise;
-    on E: ERuneRibbonUnavailableError do raise;
     on E: ERuneBridgeError do raise ERuneRibbonError.CreateStatus('read ribbon',E.Status,string(E.Message));
   end;
   Root := Parse(S);

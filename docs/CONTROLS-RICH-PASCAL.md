@@ -15,7 +15,6 @@ var H: PRuneHost; Spec: TRuneRichSpec; State: TRuneRichState; Tree: UTF8String;
 begin
   if ParamCount <> 1 then Halt(2);
   LoadBridgeLib(ParamStr(1));
-  if not TRuneRichControl.Supports(rrkCodeEditor) then Halt(3);
   H := rune_host_create(nil, nil);
   if H = nil then Halt(4);
   try
@@ -34,7 +33,7 @@ begin
 end.
 ```
 
-`Supports(kind)` makes a throwaway headless host for the requested kind; it never replaces the caller's tree, opens media or starts a decoder. Cache the result per loaded library if you need it in a hot path. The earlier library with the complete Wave4 control export pair still works for its 16 original types; that pair on its own does **not** imply support for the five types here. Library load/ABI errors are diagnoses, not a reason to silently replace a widget with a label.
+The matching alpha SDK includes all five rich control kinds; there is no disposable feature-probe host. The loader verifies the fixed-width ABI, event/JSON schema and exact contract fingerprint before creating the first host. A matching SDK does not guarantee that the current machine can decode or present a video: handle the real media status/error event separately.
 
 ## State and events
 
@@ -75,7 +74,7 @@ This example is an explicit application policy, **not** something to run on ever
 
 From the root of the source tree, build `tests/acceptance/RuneRichControlsTests.dproj` and `RuneRichControlsFmxTests.dproj` as Win64 Release, or compile the standalone consumer with FPC `-B -O2 -Fudelphi` and separate unit/output directories.
 
-* `RuneRichControlsTests --wire` checks portable typed validation. `--legacy <actual Wave4 lib>` verifies the old ABI pair does not advertise any rich kind.
+* `RuneRichControlsTests --wire` checks portable typed validation. It checks valid Unicode round-trips and the nonzero UTF-8 diagnostic for lone UTF-16 surrogates.
 * `RuneRichControlsTests --native <absolute lib> delphi/demo/observatory-transit.mp4` reads all five actual controls and checks CAS, quiet owner updates, Unicode, byte/stream provenance, rollback and callback reentry. The callback-boundary injection in this test is **not** a user click.
 * `RuneRichControlsFmxTests --native <absolute DLL>` checks the real projected FMX form and native readback.
 * Compile `tests/acceptance/RuneRichInteractionProbe.dpr` with Linux FPC; run `python3 tests/acceptance/LinuxRichControlsGui.py PATH_TO_PROBE PATH_TO_LIB` for genuine XTest input on a disposable Xvfb. It exercises editor cancel/commit/blur, Markdown owner reentry and stable chart selection. It is not a physical IME, decoder, scanout or performance test.

@@ -20,7 +20,6 @@ uses RuneBridge, RuneControls, RuneWireUtf8;
 var H: PRuneHost; State: TRuneControlState; Tree: UTF8String;
 begin
   LoadBridgeLib(ParamStr(1));  { absolute file; alternatively call without a path }
-  if not RuneBridgeSupportsControls then Halt(2);
   H := rune_host_create(nil, nil);
   if H = nil then Halt(3);
   try
@@ -102,7 +101,7 @@ are runtime widgets; the Delphi IDE does not acquire a native Rune designer.
 
 Route `control_action` / `control_change` to
 `TRuneControl.DecodeEvent(RoutedName,EventName,UnicodePayload)`; use
-`TRuneControl.IsEvent` to leave all older/other callbacks alone. The result
+`TRuneControl.IsEvent` to leave unrelated callback families alone. The result
 includes `TargetId`, `Kind`, `Version.Generation`, `Version.Revision`, typed
 `Action` and the relevant `Href`, `Key`, `Expanded`, `IsOpen/Reason` or
 `TRuneCivil` fields. On an app-owned link let application policy decide what to
@@ -125,20 +124,13 @@ threads without synchronization. For real Linux FPC GUI execution, use the
 calling-thread guard shown by the shipped FPC window demos (unit
 `RuneFpcFloatEnv`).
 
-Dynamic loading treats the getter and patcher as one optional capability. Both
-must be present and belong to the loaded native module. `RuneBridgeSupportsControls`
-returns false for an older or partial implementation; a typed call raises
-`ERuneControlUnavailableError`. Static imports require a matching native library.
-An actual stale compare-and-set raises `ERuneControlStaleError`, wrong input/target
-raises a bridge error with the native status and invalid native payloads raise
-`ERuneProtocolError`. These are not public release-compatibility promises for
-an unreleased alpha.
+All 16 ordinary widget kinds and both versioned entry points belong to the same mandatory alpha SDK contract. `LoadBridgeLib` reports a mismatched native module before any host is created. Do not select different widget implementations based on a DLL release number.
 
 ### Repeat the consumer checks
 
 - `tests/acceptance/RuneControlsConsumerTests.dpr`, built with the project
-  search path `delphi/`: `--wire`, `--native <absolute paired library>`, or
-  `--legacy <actual older library>`. This does not pretend an injected callback
+  search path `delphi/`: `--wire` or `--native <absolute paired library>`.
+  Use the binary distributed with the units. This does not pretend an injected callback
   is physical user input.
 - `tests/acceptance/RuneControlsFmxTests.dproj`, RAD Studio Win64:
   `--wire` tests real FMX objects and serialization, `--native <DLL>` adds an

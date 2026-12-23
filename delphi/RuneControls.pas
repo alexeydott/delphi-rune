@@ -7,7 +7,7 @@ interface
 uses RuneBridge, RuneErrors;
 
 type
-  /// <summary>Native widget kinds available through the optional control v1 group; these are ordinary scene nodes, not Ribbon controls.</summary>
+  /// <summary>Native widget kinds available through the required versioned control API; these are ordinary scene nodes, not Ribbon controls.</summary>
   TRuneControlKind = (rckLink,rckBadge,rckDivider,rckCard,rckAccordion,rckSegmented,
     rckSpinner,rckLoader,rckSkeleton,rckProgressCircle,rckDateRange,rckTime,rckDateTime,
     rckHoverCard,rckDrawer,rckSheet);

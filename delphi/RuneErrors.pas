@@ -40,16 +40,8 @@ type
 
   /// <summary>A managed animation capability, target, argument, or native playback command failed.</summary>
   ERuneAnimationError = class(ERuneBridgeError);
-  /// <summary>The selected bridge does not provide the optional rectangle fill API.</summary>
-  ERuneFillUnavailableError = class(ERuneBridgeError);
-  /// <summary>The selected bridge does not provide in-place layout updates for existing controls.</summary>
-  ERuneLayoutUnavailableError = class(ERuneBridgeError);
 
-  /// <summary>The selected library is missing all or part of the optional theme v1 API.</summary>
-  ERuneThemeUnavailableError = class(ERuneBridgeError);
 
-  /// <summary>The selected library lacks at least one of the two typed control v1 entry points.</summary>
-  ERuneControlUnavailableError = class(ERuneBridgeError);
   /// <summary>The control generation/revision no longer matches. Read the current control before retrying.</summary>
   ERuneControlStaleError = class(ERuneBridgeError);
 
@@ -57,8 +49,6 @@ type
   ERuneRibbonError = class(ERuneBridgeError);
   /// <summary>The Ribbon generation or revision changed. Read the current snapshot before retrying an application-owned update.</summary>
   ERuneRibbonStaleError = class(ERuneRibbonError);
-  /// <summary>The loaded DLL does not implement all three v1 Ribbon entry points.</summary>
-  ERuneRibbonUnavailableError = class(ERuneRibbonError);
 
   /// <summary>The native bridge could not be found, loaded, or fully resolved.</summary>
   /// <remarks>No partially resolved bridge is exposed; Message describes the failing lookup,

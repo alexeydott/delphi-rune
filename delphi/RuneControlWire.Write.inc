@@ -19,8 +19,12 @@ end;
 function TWireBuilder.Done:string; begin Result:=Copy(Buf,1,Used) end;
 function InputUtf8(const S:string):UTF8String;
 begin
+  if Pos(#0,S)<>0 then
+    raise ERuneBridgeInputError.CreateStatus('encode control text',RUNE_BAD_ARGUMENT,'NUL is not allowed in control wire text');
   try Result:=WireEncode(S)
-  except on E:ERuneProtocolError do raise ERuneBridgeInputError.Create(string(E.Message)) end;
+  except on E:ERuneProtocolError do
+    raise ERuneBridgeInputError.CreateStatus('encode control text',RUNE_BAD_UTF8,string(E.Message))
+  end;
 end;
 function Quoted(const S:string; MaxBytes:Integer=JsonLimit):string;
 var B:TWireBuilder; I,Start,Ch:Integer; E:string; U:UTF8String;

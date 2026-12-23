@@ -2,6 +2,7 @@
 import argparse, os, sys, json, shutil, subprocess, hashlib, traceback, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from contract_fixtures import build as build_contract_fixtures
 w = os.name == 'nt'
 here = Path(__file__).resolve().parent
 libname = 'rune_bridge.dll' if w else 'librune_bridge.so'
@@ -50,7 +51,10 @@ def windows_tools():
         if not binary.is_file(): parser.error('Missing compiler tool: '+str(binary))
     return rad,msvc
 
-if w: RAD,MSVC=windows_tools()
+if w:
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(ctypes.windll.kernel32.GetErrorMode() | 0x0001 | 0x0002 | 0x8000)
+    RAD,MSVC=windows_tools()
 rows=[]; build_info={}
 def digest(p):
     h=hashlib.sha256()
@@ -65,7 +69,7 @@ def run(cmd, *, cwd=here, env=None, ok=True, timeout=60):
     if ok and p.returncode: raise RuntimeError(f'{cmd[0]} returned {p.returncode}\n{out[-2700:]}')
     return out, p.returncode
 def source_input_hashes():
-    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Forwards.inc')}
+    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneWireUtf8.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Contract.inc','RuneSdkContract.inc','RuneBridge.Forwards.inc')}
 def ensure(a, reason):
     if not a: raise AssertionError(str(reason))
 def hardlink_or_copy(src,dest):
@@ -114,26 +118,10 @@ def prepare():
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-DQA_DEP','-Wl,-soname,libqa_private.so','-o',fx/'libqa_private.so',c])
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-DQA_LINK_DEP','-o',missingdep,c,'-L'+str(fx),'-lqa_private'])
         deps,_=run(['readelf','-d',missingdep]); ensure('libqa_private.so' in deps, 'missing private ELF dependency not linked')
-    # Use an independently readable export manifest and omit the final entry in
-    # RuneBridge.Imports.inc (set_enabled), not the first. All aliases are inert:
-    # these declarations only exercise loader enumeration, never called as ABI functions.
-    exported = ('rune_host_create rune_bridge_set_overlay_open rune_host_destroy rune_bridge_load_tree '
-                'rune_bridge_patch_visibility rune_bridge_push_text rune_bridge_patch_list_items rune_bridge_patch_edit '
-                'rune_bridge_patch_input rune_bridge_data_nav rune_bridge_render_headless_png rune_bridge_emit_test_event '
-                'rune_bridge_edit_input rune_bridge_get_edit rune_bridge_press rune_bridge_select_item rune_bridge_set_image_png '
-                'rune_bridge_validate_png rune_bridge_patch_canvas rune_bridge_set_value rune_bridge_run_window_checked rune_bridge_run_window').split()
-    last_export.parent.mkdir(exist_ok=True)
-    spec=fx/'late_export.c'
-    decl='__declspec(dllexport)' if w else '__attribute__((visibility("default")))'
-    spec.write_text('/* Symbol-only negative test. Never call these stubs. */\n'+'\n'.join(f'{decl} int {name}(void) {{return 0;}}' for name in exported),encoding='ascii')
-    if w:
-        obj=fx/'late.obj'
-        run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
-        run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64','/out:'+str(last_export),'/implib:'+str(fx/'late.lib'),obj])
-        names,_=run([bindir/'x64'/'dumpbin.exe','/nologo','/exports',last_export])
-    else:
-        run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',last_export,spec])
-        names,_=run(['nm','-D','--defined-only',last_export])
+    global fixtures, last_export
+    fixtures=build_contract_fixtures(args.core,base/'contract-fixtures',MSVC/'x64' if w else None)
+    last_export=fixtures['missing-required']
+    if not w:
         # Ordinary client DSO linked to the genuine official Rune library. It is not
         # itself a Rune bridge: missing own exports must not be inherited transitively.
         adapter.parent.mkdir(exist_ok=True)
@@ -142,61 +130,6 @@ def prepare():
         run(['gcc','-fPIC','-shared','-o',adapter,client,'-L'+str(pathgood.parent),'-Wl,-rpath,$ORIGIN/../path-good','-l:'+libname])
         own,_=run(['nm','-D','--defined-only',adapter]); needed,_=run(['readelf','-d',adapter])
         ensure('qa_adapter_noop' in own and 'rune_host_create' not in own and libname in needed,'client adapter fixture malformed')
-    ensure(all(n in names for n in exported) and 'rune_bridge_set_enabled' not in names, 'late-export fixture manifest mismatch')
-    # A complete *baseline* library still loads without layout v1. Its inert stubs
-    # are used for symbol enumeration only; the probe calls no baseline export.
-    legacy = base/'baseline-only'/libname
-    legacy.parent.mkdir(exist_ok=True)
-    spec=fx/'baseline_only.c'
-    required=exported+['rune_bridge_set_enabled']
-    spec.write_text('/* Symbol-only legacy ABI; do not call. */\n'+'\n'.join(
-        f'{decl} int {name}(void) {{return 0;}}' for name in required),encoding='ascii')
-    if w:
-        obj=fx/'baseline.obj'
-        run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
-        run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64',
-             '/out:'+str(legacy),'/implib:'+str(fx/'baseline.lib'),obj])
-    else:
-        run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',legacy,spec])
-    # Neither a standalone Ribbon load nor a theme setter constitutes a complete optional group.
-    # None of their symbol-only stubs may be reached through any wrapper.
-    partial=base/'ribbon-partial'/libname
-    partial.parent.mkdir(exist_ok=True)
-    spec=fx/'ribbon_partial.c'
-    spec.write_text('\n'.join(f'{decl} int {name}(void) {{return 0;}}' for name in
-                              required+['rune_bridge_ribbon_load_v1','rune_bridge_set_theme_v1','rune_bridge_control_patch_v1']),encoding='ascii')
-    if w:
-        obj=fx/'ribbon_partial.obj'
-        run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
-        run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64',
-             '/out:'+str(partial),'/implib:'+str(fx/'ribbon_partial.lib'),obj])
-    else:
-        run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',partial,spec])
-    # Complement the setter-only fixture with a getter-only library and a callable
-    # pair that reports internally contradictory metadata. Only these explicitly
-    # typed ABI functions are invoked; the other required names remain inert.
-    for flavor in ('getter-only','bad-theme'):
-        folder=base/flavor; folder.mkdir(exist_ok=True)
-        dst=folder/libname; c=fx/(flavor+'.c')
-        rest=[n for n in required if n not in ('rune_host_create','rune_host_destroy')]
-        body=[f'{decl} int {n}(void) {{return 0;}}' for n in rest]
-        body+=['static unsigned token;',
-               f'{decl} void *rune_host_create(void *cb, void *owner) {{return &token;}}',
-               f'{decl} void rune_host_destroy(void *host) {{}}',
-               f'{decl} int rune_bridge_get_theme_v1(void *host,unsigned *r,unsigned *e,unsigned *s) '
-               '{if (!host || !r || !e || !s) return -1; *r=1; *e=2; *s=0; return 0;}']
-        if flavor=='getter-only':
-            body+=[f'{decl} int rune_bridge_control_get_v1(void) {{return 0;}}']
-        if flavor=='bad-theme':
-            body+=[f'{decl} int rune_bridge_set_theme_v1(void *host,unsigned request) {{return 0;}}']
-        c.write_text(chr(10).join(body),encoding='ascii')
-        if w:
-            obj=fx/(flavor+'.obj')
-            run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),c])
-            run([bindir/'x64'/'link.exe','/nologo','/dll','/noentry','/nodefaultlib','/machine:x64',
-                 '/out:'+str(dst),'/implib:'+str(fx/(flavor+'.lib')),obj])
-        else:
-            run(['gcc','-fPIC','-shared','-fvisibility=hidden','-o',dst,c])
     build_info['source_inputs_before']=source_input_hashes()
     build_info['library']=str(args.lib); build_info['source_sha256']=digest(args.lib)
     build_info['utc']=datetime.now(timezone.utc).isoformat(); build_info['core']=str(args.core)
@@ -271,39 +204,34 @@ def failure(label, mode,*p, code, terms,**kwargs):
     test(label,one)
 def suite():
     absent=base/'absent'/libname
-    def layout(mode, application=None):
-        p=base/'baseline-only'/libname if mode=='layout-legacy' else good
-        v=invoke(mode,*([p] if application is None else []),app=application)
-        legacy=(mode=='layout-legacy')
-        ensure(v.get('layout_supported')==('0' if legacy else '1') and
-               v.get('layout_status')==('-11' if legacy else '0'),v)
-        return v
-    def ribbon(library, legacy, application=None):
-        v=invoke('ribbon-legacy' if legacy else 'ribbon-current',
-                 *([library] if application is None else []),app=application)
-        ensure(v.get('ribbon_supported')==('0' if legacy else '1') and
-               v.get('ribbon_status')==('-12' if legacy else '0'),v)
-    def theme(library, legacy, application=None):
-        v=invoke('theme-legacy' if legacy else 'theme-current',
-                 *([library] if application is None else []),app=application)
-        ensure(v.get('theme_supported')==('0' if legacy else '1') and
-               v.get('theme_status')==('-13' if legacy else '0'),v)
-        return v
-    test('missing theme pair reports typed unavailability',lambda:theme(base/'baseline-only'/libname,True))
-    test('partial theme pair does not dispatch its setter',lambda:theme(base/'ribbon-partial'/libname,True))
-    test('partial theme pair does not dispatch its getter',lambda:theme(base/'getter-only'/libname,True))
+    for flavor,code,needle in (('missing-marker',127,'rune_bridge_sdk_contract_v1'),
+                               ('wrong-stamp',1306,'actual'),('missing-required',127,'rune_bridge_control_get_v1'),
+                               ('bad-marker-status',1306,'status -8')):
+        def rejected(flavor=flavor,code=code,needle=needle):
+            v=invoke('contract',fixtures[flavor],envlib=fixtures[flavor])
+            fail(v,code,[str(fixtures[flavor]),needle]);ensure(v.get('hostcalls')=='0',v)
+            if flavor=='wrong-stamp':ensure('expected' in v['error'] and 'actual' in v['error'],v)
+            return v
+        test('alpha rejects '+flavor+' without calling host or publishing a table',rejected)
     def bad_theme():
-        v=invoke('theme-malformed',base/'bad-theme'/libname); ensure(v.get('protocol_error')=='1',v); return v
-    test('typed theme client rejects a contradictory native snapshot',bad_theme)
-    test('current theme snapshot and explicit policy: dynamic',lambda:theme(good,False))
-    test('current theme snapshot and explicit policy: static',lambda:theme(good,False,base/'static'/exe))
-    test('missing Ribbon group reports typed unavailability',lambda:ribbon(base/'baseline-only'/libname,True))
-    test('partial Ribbon group cannot dispatch a write',lambda:ribbon(base/'ribbon-partial'/libname,True))
-    test('current Ribbon load/patch/get: dynamic',lambda:ribbon(good,False))
-    test('current Ribbon load/patch/get: static',lambda:ribbon(good,False,base/'static'/exe))
-    test('old 23-export baseline loads: layout v1 reports typed unavailability',lambda:layout('layout-legacy'))
-    test('retained layout v1: optional dynamic dispatch preserves edit state',lambda:layout('layout-current'))
-    test('retained layout v1: static import preserves edit state',lambda:layout('layout-current',base/'static'/exe))
+        v=invoke('theme-malformed',fixtures['bad-theme']);ensure(v.get('protocol_error')=='1',v);return v
+    test('current contract still rejects contradictory theme readback',bad_theme)
+    for name in ('layout','ribbon','theme'):
+        def current(name=name,static=False):
+            v=invoke(name+'-current',*(() if static else (good,)),app=base/'static'/exe if static else None)
+            ensure(v[name+'_status']=='0', v);return v
+        test('current '+name+' through dynamic loader',current)
+        test('current '+name+' through direct imports',lambda current=current:current(static=True))
+    for flavor in ('wrong-stamp','missing-marker','missing-required'):
+        def incompatible_direct(flavor=flavor):
+            application=fixtures[flavor].parent/exe;hardlink_or_copy(base/'static'/exe,application)
+            env=dict(os.environ);env.pop('LD_PRELOAD',None);env['LD_LIBRARY_PATH']=str(application.parent)
+            out,rc=run([application,'static'],cwd=application.parent,env=env,ok=False,timeout=20)
+            ensure(rc!=0 and 'abi_ok=1' not in out,(flavor,rc,out))
+            if flavor=='wrong-stamp':
+                ensure('SDK contract mismatch' in out and 'expected' in out and 'actual' in out,(rc,out))
+            return {'nonzero_exit':rc,'detail':out[-550:]}
+        test('direct OS import refuses '+flavor+' before main',incompatible_direct)
     test('lazy absent unit load + nil destructor',lambda: idle_test())
     failure('lazy ABI access while not installed', 'first',code=2,terms=[libname],cwd=cdir)
     failure('working directory not implicit and no PATH/current-dir fallback','load','',code=2,terms=[libname],cwd=cdir)
@@ -374,7 +302,7 @@ def suite():
     test('nonthrowing diagnostic API has missing-export detail',tryerr)
     def retry():
         v=invoke('retry',last_export,good,envlib=good)
-        fail(v,127,[str(last_export),'rune_bridge_set_enabled'])
+        fail(v,127,[str(last_export),'rune_bridge_control_get_v1'])
         if w: ensure(v.get('retained')=='0',v)
         ensure(v.get('retrycode')=='0' and eqpath(v.get('retry_path',''),good) and v.get('abi_ok')=='1',v); return v
     test('failed table is rolled back; same process can load valid path',retry)
@@ -416,7 +344,7 @@ def suite():
     test('16 conflicting first loads x5, one retained ABI',lambda:rc(good,pathgood))
     def st():
         v=invoke('static',app=base/'static'/exe); ensure(v.get('abi_ok')=='1',v); return v
-    test('legacy static executable loads portable DLL and edits tree',st)
+    test('current static executable loads paired library and edits tree',st)
 def idle_test():
     v=invoke('idle',cwd=cdir);ensure(v.get('idle')=='1' and v.get('loaded')=='',v);return v
 def execute():

@@ -155,16 +155,3 @@ begin NeedLine(Desired.Id,'target');if (Desired.Version.Generation=0) or (Desire
  Op:='patch rich control '+Desired.Id;Code:=rune_bridge_control_patch_v1(Host,PAnsiChar(Name),PAnsiChar(U));
  if Code=RUNE_STALE then raise ERuneControlStaleError.CreateStatus(Op,Code,'Re-read the current snapshot before retrying');CheckRune(Op,Code)
 end;
-class function TRuneRichControl.Supports(Kind:TRuneRichKind):Boolean;
-var H:PRuneHost;Spec:TRuneRichSpec;U:UTF8String;Code:Integer;State:TRuneRichState;
-begin
- if not RuneBridgeSupportsControls then Exit(False);
- case Kind of rrkChart:Spec:=TRuneRichSpec.Chart('Probe',rchartLine,[],[]);rrkCodeEditor:Spec:=TRuneRichSpec.CodeEditor('Probe','');
-  rrkMarkdown:Spec:=TRuneRichSpec.Markdown('Probe','');rrkMedia:Spec:=TRuneRichSpec.Media('Probe');rrkNodeGraph:Spec:=TRuneRichSpec.NodeGraph('Probe',[],[]);
- else Bad('unknown rich type');Exit(False) end;
- U:=InputUtf8('{"kind":"form","name":"Root","w":80,"h":60,"children":['+Spec.ToNodeJson('Probe',0,0,80,40)+']}');
- H:=rune_host_create(nil,nil);if H=nil then raise ERuneBridgeError.CreateStatus('create rich-control probe',RUNE_RUNTIME_ERROR,'No host');
- try Code:=rune_bridge_load_tree(H,PAnsiChar(U));if Code=RUNE_BAD_DATA then Exit(False);CheckRune('probe rich '+RichNames[Kind],Code);
-   State:=ReadState(H,'Probe');if State.Widget.Kind<>Kind then Protocol('kind differs in capability probe');Result:=True
- finally rune_host_destroy(H) end
-end;

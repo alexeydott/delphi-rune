@@ -6,20 +6,6 @@ type
     Volume: UInt64;
     FileId: array[0..15] of Byte;
   end;
-{$IF DEFINED(FPC) AND DEFINED(LINUX)}
-  PRuneLinkMap = ^TRuneLinkMap;
-  // The public initial fields of the glibc link_map (link.h).
-  TRuneLinkMap = record
-    Address: NativeUInt;
-    FileName: PAnsiChar;
-  end;
-  TRuneDlInfo = record
-    FileName: PAnsiChar;
-    BaseAddress: Pointer;
-    SymbolName: PAnsiChar;
-    SymbolAddress: Pointer;
-  end;
-{$ENDIF}
 
 const
   BridgeEnvName = 'RUNE_BRIDGE_LIB_PATH';
@@ -29,8 +15,6 @@ const
   RuneSearchDllLoadDir = $00000100;
   RuneSearchDefaultDirs = $00001000;
   RuneFileIdInfo = 18;
-  RuneModuleFromAddress = $00000004;
-  RuneModuleDontAddReference = $00000002;
 {$ELSE}
   BridgePathListSeparator = ':';
 {$ENDIF}
@@ -38,8 +22,6 @@ const
 {$IF DEFINED(MSWINDOWS)}
 function RuneGetFileId(Handle: THandle; InfoClass: Integer; Buffer: Pointer;
   Size: DWORD): BOOL; stdcall; external 'kernel32' name 'GetFileInformationByHandleEx';
-function RuneGetModuleFromAddress(Flags: DWORD; Address: Pointer;
-  out Module: HMODULE): BOOL; stdcall; external 'kernel32' name 'GetModuleHandleExW';
 {$ENDIF}
 
 var
@@ -50,27 +32,6 @@ var
   BridgeFileIdentity: TBridgeFileIdentity;
   BridgeFileIdentified: Boolean;
   BridgeApi: TBridgeProcs;
-
-{$IF DEFINED(FPC) AND DEFINED(LINUX)}
-// glibc >= 2.34 supplies dl* from libc; older glibc still needs libdl.
-// A plain FPC console program need not link libc for any other reason.
-{$linklib c}
-// Resolve relocations now, so a failed dependency cannot terminate a later ABI call.
-// On Linux RTLD_LOCAL is zero; do not make a bridge's symbols global.
-const
-  RuneRtldNowLocal = 2;
-  RuneRtldDiLinkMap = 2;
-  RuneRtldDlLinkMap = 2;
-
-function RuneDlopen(AFile: PAnsiChar; AFlags: LongInt): Pointer; cdecl; external 'dl' name 'dlopen';
-function RuneDlsym(AModule: Pointer; AName: PAnsiChar): Pointer; cdecl; external 'dl' name 'dlsym';
-function RuneDlclose(AModule: Pointer): LongInt; cdecl; external 'dl' name 'dlclose';
-function RuneDlerror: PAnsiChar; cdecl; external 'dl' name 'dlerror';
-function RuneDlinfo(AModule: Pointer; ARequest: LongInt; AResult: Pointer): LongInt; cdecl;
-  external 'dl' name 'dlinfo';
-function RuneDladdr1(AAddress: Pointer; out AInfo: TRuneDlInfo; out ALinkMap: Pointer;
-  ARequest: LongInt): LongInt; cdecl; external 'dl' name 'dladdr1';
-{$ENDIF}
 
 function NormalizeBridgePath(const AValue: string): string;
 {$IF DEFINED(MSWINDOWS)}
@@ -376,47 +337,6 @@ begin
 {$ENDIF}
 end;
 
-function IsOptionalBridgeSymbol(S:TBridgeSymbol):Boolean;
-begin
-  Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1,
-    rbThemeSetV1, rbThemeGetV1, rbControlPatchV1, rbControlGetV1];
-end;
-
-function NativeBridgeExport(AModule: TBridgeModule; AName: PAnsiChar): Pointer;
-begin
-{$IF DEFINED(MSWINDOWS)}
-  Result := Pointer(GetProcAddress(HMODULE(AModule), AName));
-{$ELSEIF DEFINED(FPC) AND DEFINED(LINUX)}
-  Result := RuneDlsym(Pointer(AModule), AName);
-{$ELSE}
-  Result := nil;
-{$ENDIF}
-end;
-
-function NativeBridgeOwnsExport(AOwner, AExport: Pointer): Boolean;
-{$IF DEFINED(MSWINDOWS)}
-var
-  Module: HMODULE;
-{$ELSEIF DEFINED(FPC) AND DEFINED(LINUX)}
-var
-  Info: TRuneDlInfo;
-  LinkMap: Pointer;
-{$ENDIF}
-begin
-  Result := False;
-  if (AOwner = nil) or (AExport = nil) then Exit;
-{$IF DEFINED(MSWINDOWS)}
-  Module := 0;
-  Result := RuneGetModuleFromAddress(RuneModuleFromAddress or RuneModuleDontAddReference,
-    AExport, Module) and (Pointer(Module) = AOwner);
-{$ELSEIF DEFINED(FPC) AND DEFINED(LINUX)}
-  LinkMap := nil;
-  // dlsym(handle, name) can also return a dependency's symbol. Require the exact link map.
-  Result := (RuneDladdr1(AExport, Info, LinkMap, RuneRtldDlLinkMap) <> 0) and
-    (LinkMap = AOwner);
-{$ENDIF}
-end;
-
 procedure ReleaseUnpublishedBridge(AModule: TBridgeModule);
 begin
   if AModule = 0 then Exit;
@@ -437,7 +357,6 @@ var
   Owner: Pointer;
   Identity: TBridgeFileIdentity;
   Identified: Boolean;
-  ExportId: TBridgeSymbol;
 begin
   Result := bcMissing;
   ACode := 0;
@@ -493,53 +412,9 @@ begin
       ADetail := OriginText + ': ' + ErrorText;
       Exit;
     end;
-    for ExportId := Low(TBridgeSymbol) to High(TBridgeSymbol) do
-    begin
-      Resolved[ExportId] := NativeBridgeExport(Module, BridgeExport[ExportId]);
-      // Optional v1 extension: an older bridge (or a foreign dependency with a same-name
-      // export) still supports every original operation, but never exposes this capability.
-      if IsOptionalBridgeSymbol(ExportId) then
-      begin
-        if Resolved[ExportId] <> nil then
-          if not NativeBridgeOwnsExport(Owner, Resolved[ExportId]) then
-            Resolved[ExportId] := nil;
-        Continue;
-      end;
-      if Resolved[ExportId] = nil then
-      begin
-        ACode := RUNE_LOAD_MISSING_EXPORT;
-        ADetail := OriginText + ' does not export ' + UnicodeString(AnsiString(BridgeExport[ExportId]));
-        Exit;
-      end;
-      if not NativeBridgeOwnsExport(Owner, Resolved[ExportId]) then
-      begin
-        ACode := RUNE_LOAD_MISSING_EXPORT;
-        ADetail := OriginText + ' does not export ' + UnicodeString(AnsiString(BridgeExport[ExportId])) +
-          ' itself; the symbol belongs to another native module';
-        Exit;
-      end;
-    end;
-    // A partial extension must not mutate a host whose state cannot also be read back.
-    if (Resolved[rbRibbonLoadV1] = nil) or (Resolved[rbRibbonPatchV1] = nil) or
-       (Resolved[rbRibbonGetV1] = nil) then
-    begin
-      Resolved[rbRibbonLoadV1] := nil;
-      Resolved[rbRibbonPatchV1] := nil;
-      Resolved[rbRibbonGetV1] := nil;
-    end;
-    // A partially available theme API must not mutate unobservable state.
-    if (Resolved[rbThemeSetV1] = nil) or (Resolved[rbThemeGetV1] = nil) then
-    begin
-      Resolved[rbThemeSetV1] := nil;
-      Resolved[rbThemeGetV1] := nil;
-    end;
-    // A control mutation is available only together with an observable versioned snapshot.
-    if (Resolved[rbControlPatchV1] = nil) or (Resolved[rbControlGetV1] = nil) then
-    begin
-      Resolved[rbControlPatchV1] := nil;
-      Resolved[rbControlGetV1] := nil;
-    end;
-    // Publication is one locked transaction. No bridge function runs while the lock is held.
+    ACode := ResolveSdkContract(Module, Owner, nil, Resolved, ErrorText);
+    if ACode <> 0 then begin ADetail := OriginText + ': ' + ErrorText; Exit end;
+    // Publish atomically only after the bootstrap and every required owned export. No host has been created.
     BridgeFile := Candidate;
     BridgeFileIdentity := Identity;
     BridgeFileIdentified := Identified;

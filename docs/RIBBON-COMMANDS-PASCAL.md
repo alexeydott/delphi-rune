@@ -174,8 +174,8 @@ placement ID and a distinct, existing button, toggle or hyperlink target.
 A hyperlink carries data to the owner; the bridge does not open it. Unknown
 references, unsupported targets, duplicate IDs and attempts to patch item order
 are rejected without changing the last good model. Reload markup to change
-membership. Existing documents and older snapshots without this section return
-`State.Utilities.Present=False`; an older native library cannot render new markup.
+membership. Documents without this section return `State.Utilities.Present=False`.
+A different native SDK contract is rejected before the first host, not treated as an absent toolbar.
 
 `State.Utilities.Items[i].Id` identifies where the command appeared;
 `CommandId` identifies what the application does. Resolve a placement without a

@@ -97,7 +97,7 @@ procedure Native;
 const Ids:array[TRuneControlKind] of string=('url','b','line','card','acc','seg','spin','load','skel','circle','range','time','stamp','hover','drawer','sheet');
 var U:UTF8String;S,Previous,T:TRuneControlState; K:TRuneControlKind;Code:Integer;Failed:Boolean;
 begin
-  Check(RuneBridgeSupportsControls,'complete optional ABI pair');Calls:=0;Host:=rune_host_create(OnEvent,nil);Check(Host<>nil,'real host');
+  Calls:=0;Host:=rune_host_create(OnEvent,nil);Check(Host<>nil,'real host');
   try
     U:=WireEncode(Scene);CheckRune('snapshot',rune_bridge_load_tree(Host,PAnsiChar(U)));
     for K:=Low(K) to High(K) do begin S:=TRuneControl.ReadState(Host,Ids[K]);Check((S.Widget.Kind=K) and (S.Id=Ids[K]) and (S.Version.Revision=1),'actual typed read '+Ids[K]) end;
@@ -130,20 +130,13 @@ begin
     Writeln('PASS native typed: 16 kinds, source readback, duplicate labels, disabled option, CAS/no-op/reimport/atomic rollback, date bounds, nullable time/range, sheet and silent reentrant owner updates.');
   finally rune_host_destroy(Host);Host:=nil end;
 end;
-procedure Legacy;
-var Failed:Boolean;
-begin
-  Check(not RuneBridgeSupportsControls,'expected genuine older or partial optional library');Failed:=False;
-  try TRuneControl.ReadState(nil,'absent') except on E:ERuneControlUnavailableError do Failed:=E.Status=RUNE_CONTROL_UNAVAILABLE end;
-  Check(Failed,'typed unavailable, no partial extension');Writeln('PASS legacy: old library usable; missing/partial control group is typed unavailable.');
-end;
 begin
   try
     WireCases;
-    if ParamCount=0 then raise Exception.Create('Usage: RuneControlsConsumerTests --wire | --legacy LIB | --native LIB');
+    if ParamCount=0 then raise Exception.Create('Usage: RuneControlsConsumerTests --wire | --native LIB');
     if ParamStr(1)<>'--wire' then begin
       if ParamCount<>2 then raise Exception.Create('Need exact library path');LoadBridgeLib(ParamStr(2));
-      if ParamStr(1)='--legacy' then Legacy else if ParamStr(1)='--native' then Native else raise Exception.Create('Unknown switch');
+      if ParamStr(1)='--native' then Native else raise Exception.Create('Unknown switch');
     end;
   except on E:Exception do begin Writeln(E.ClassName,': ',E.Message);Halt(1) end end;
 end.

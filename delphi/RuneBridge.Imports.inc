@@ -1,7 +1,7 @@
 // The private typed import table must cover every public native ABI entry point.
 type
   TBridgeSymbol = (
-    rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree,
+    rbSdkContractV1, rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree,
     rbPatchVisibility, rbPushText, rbPatchListItems, rbPatchEdit,
     rbPatchInput, rbDataNav, rbRenderHeadlessPng, rbEmitTestEvent,
     rbEditInput, rbGetEdit, rbPress, rbSelectItem,
@@ -44,6 +44,7 @@ type
 
 const
   BridgeExport: array[TBridgeSymbol] of PAnsiChar = (
+    'rune_bridge_sdk_contract_v1',
     'rune_host_create',
     'rune_bridge_set_overlay_open',
     'rune_host_destroy',

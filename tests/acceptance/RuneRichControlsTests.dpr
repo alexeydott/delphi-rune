@@ -18,11 +18,45 @@ begin SetLength(P,N);for I:=0 to N-1 do P[I]:=TRuneGraphPort.Make('p'+string(Int
  Result:=TRuneGraphNode.Make('dense','Dense',0,0,P,[]) end;
 procedure InvalidSpec(const S:TRuneRichSpec);
 var B:Boolean;begin B:=False;try S.ToWidgetJson except on ERuneBridgeInputError do B:=True end;Check(B,'invalid authored '+RuneRichKindName(S.Kind)) end;
+procedure CheckUtf16Input;
+var I,J:Integer; BadText,Good,Json:string; Rejected:Boolean; Basic:TRuneControlSpec; Rich:TRuneRichSpec;
+begin
+ Good:='Sigma '+WideChar($03C2)+' '+WideChar($D83D)+WideChar($DE42);
+ Basic:=TRuneControlSpec.Badge(Good);Rich:=TRuneRichSpec.CodeEditor('Code',Good);
+ Check((Pos(Good,Basic.ToWidgetJson)>0) and (Pos(Good,Rich.ToWidgetJson)>0),'valid Unicode scalar pair not preserved');
+ for I:=0 to 1 do for J:=0 to 1 do begin
+   if I=0 then BadText:=WideChar($D800) else BadText:=WideChar($DC01);
+   Rejected:=False;
+   try
+     if J=0 then begin Basic:=TRuneControlSpec.Badge(BadText);Json:=Basic.ToWidgetJson end
+     else begin Rich:=TRuneRichSpec.CodeEditor('Code',BadText);Json:=Rich.ToWidgetJson end;
+   except on E:ERuneBridgeInputError do begin
+     Check(E.Status=RUNE_BAD_UTF8,'unpaired UTF-16 must report -2, received '+string(IntToStr(E.Status)));
+     Check(E.Operation<>'','encoding error must name the operation');Rejected:=True
+   end end;
+   Check(Rejected,'unpaired UTF-16 accepted: '+Json);
+ end;
+ for I:=0 to 1 do begin
+   if I=0 then BadText:=WideChar($D800) else BadText:=WideChar($DC01);
+   Rejected:=False;
+   { Bind is deliberately native-free; the opaque, never-dereferenced token suffices. }
+   try TRuneAnimation.Bind(PRuneHost(@I),BadText)
+   except on E:ERuneAnimationError do Rejected:=E.Status=RUNE_BAD_UTF8 end;
+   Check(Rejected,'animation name with a lone UTF-16 surrogate must report -2');
+ end;
+ TRuneAnimation.Bind(PRuneHost(@I),Good);
+ Rejected:=False;
+ try Rich:=TRuneRichSpec.CodeEditor('Code','A'+#0+'B');Json:=Rich.ToWidgetJson
+ except on E:ERuneBridgeInputError do Rejected:=E.Status=RUNE_BAD_ARGUMENT end;
+ Check(Rejected,'embedded NUL must be rejected as an input argument, not silently truncated');
+
+end;
 procedure Wire;
 const H='{"version":1,"id":"x","generation":1,"revision":3,"phase":"commit",';
 var S,T:TRuneRichSpec;E:TRuneRichEvent;I:Integer;U:string;Bits:TBytes;B:Boolean;M:TMemoryStream;
  procedure BadEvent(const Family,J:string);var Rejected:Boolean;begin Rejected:=False;try TRuneRichControl.TryDecodeEvent('x',Family,H+J+'}',E) except on ERuneProtocolError do Rejected:=True end;Check(Rejected,J) end;
 begin
+ CheckUtf16Input;
  S:=Line;T:=S.Clone;S.Series[0].Values[0]:=60;Check(T.Series[0].Values[0]=-2.5,'deep sample copy');S.Horizontal:=True;InvalidSpec(S);S:=Line;S.Categories[1].Key:='a';InvalidSpec(S);
  S:=Line;S.ChartKind:=rchartBar;S.Series:=nil;InvalidSpec(S);S:=Line;S.Series[0].Values[0]:=1e100;InvalidSpec(S);
  S:=TRuneRichSpec.CodeEditor('Code',WideSample,'plain');S.Selection:=TRuneCodeSelection.Make(6,2);Check(Pos('"focus":2',S.ToWidgetJson)>0,'backward UTF16');S.Selection.Focus:=3;InvalidSpec(S);
@@ -75,7 +109,6 @@ procedure Native(const Film:string);
 const Ids:array[TRuneRichKind] of string=('chart','editor','doc','video','graph');
 var K:TRuneRichKind;Specs:array[TRuneRichKind] of TRuneRichSpec;U:UTF8String;J,Head:string;S,T,Old:TRuneRichState;B:Boolean;D,Original:TBytes;F:TFileStream;M:TMemoryStream;Clip:TRuneMediaSource;Prefix:Byte;
 begin
- for K:=Low(K) to High(K) do Check(TRuneRichControl.Supports(K),'actual capability '+RuneRichKindName(K));
  Specs[rrkChart]:=Line;Specs[rrkCodeEditor]:=TRuneRichSpec.CodeEditor('Code',WideSample,'rust');Specs[rrkCodeEditor].Selection:=TRuneCodeSelection.Make(6,2);
  Specs[rrkMarkdown]:=TRuneRichSpec.Markdown('Doc','[Details](app:sample/x)');Specs[rrkMedia]:=TRuneRichSpec.Media('Player');Specs[rrkNodeGraph]:=Graph;
  F:=TFileStream.Create({$IFDEF FPC}UTF8Encode(Film){$ELSE}Film{$ENDIF},fmOpenRead or fmShareDenyWrite);M:=TMemoryStream.Create;
@@ -107,16 +140,12 @@ begin
  Check((HandlerError='') and (Calls=1) and (TRuneRichControl.ReadState(Host,'editor').Widget.Language='plain'),'reentrant owner once, no echo '+HandlerError);
  U:=WireEncode(J);CheckRune('replace',rune_bridge_load_tree(Host,PAnsiChar(U)));B:=False;try TRuneRichControl.ApplyAt(Host,S,[rrfLabel]) except on ERuneControlStaleError do B:=True end;Check(B,'stale generation');
  finally rune_host_destroy(Host);Host:=nil end;
- Writeln('PASS actual five typed v1: capability, media stream bytes, state/Unicode CAS, stale revision/generation, rollback, no echo and reentrant source.');
+ Writeln('PASS actual five typed v1: media stream bytes, state/Unicode CAS, stale revision/generation, rollback, no echo and reentrant source.');
 end;
-procedure OldLibrary;
-var K:TRuneRichKind;begin Check(RuneBridgeSupportsControls,'expected genuine older Wave4 pair');for K:=Low(K) to High(K) do Check(not TRuneRichControl.Supports(K),'older library falsely advertises '+RuneRichKindName(K));
- Writeln('PASS real older Wave4 control pair: five supported-kind probes refused, without replacing an application tree.') end;
 begin
  try Wire;
   if (ParamCount=1) and (ParamStr(1)='--wire') then
-  else if (ParamCount=2) and (ParamStr(1)='--legacy') then begin LoadBridgeLib(ParamStr(2));OldLibrary end
   else if (ParamCount=3) and (ParamStr(1)='--native') then begin LoadBridgeLib(ParamStr(2));Native(ParamStr(3)) end
-  else raise Exception.Create('Usage: --wire | --legacy WAVE4_LIB | --native WAVE5_LIB LOCAL_FIXTURE.mp4');
+  else raise Exception.Create('Usage: --wire | --native WAVE5_LIB LOCAL_FIXTURE.mp4');
  except on X:Exception do begin Writeln(X.ClassName,': ',X.Message);Halt(1) end end;
 end.

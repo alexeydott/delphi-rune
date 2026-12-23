@@ -6,7 +6,7 @@ program LoaderProbe;
 
 uses
 {$IFDEF FPC}
-  {$IFDEF UNIX}cthreads, cwstring,{$ENDIF} SysUtils, Classes, SyncObjs,
+  {$IFDEF UNIX}cthreads, cwstring,{$ENDIF} SysUtils, Classes, SyncObjs, Dynlibs,
 {$ELSE}
   System.SysUtils, System.Classes, System.SyncObjs, Winapi.Windows,
 {$ENDIF}
@@ -76,115 +76,102 @@ begin
     Writeln('abi_ok=1');
   finally rune_host_destroy(H) end;
 end;
-// The legacy fixture contains the 23 required names only; never call its symbol-only ABI.
-procedure ProbeRibbon(const P:string; IsLegacy:Boolean);
-var Code:Integer; H:PRuneHost; Need:Cardinal;
+// A synthetic incompatible module is held only so its test-local count remains observable.
+procedure ProbeContract(const P:string);
+type TCount = function:Cardinal;cdecl;
+var D,Detail:string;RC:Integer; Count:TCount; H:PRuneHost;
+{$IFDEF FPC} M:TLibHandle; {$ELSE} M:HMODULE; {$ENDIF}
+begin
+{$IFDEF FPC}
+  M:=Dynlibs.LoadLibrary(UTF8Encode(P));
+{$ELSE}
+  M:=LoadLibraryW(PWideChar(P));
+{$ENDIF}
+  if M=0 then raise Exception.Create('Cannot observe contract fixture');
+  try
+{$IFDEF FPC}
+    Count:=TCount(Dynlibs.GetProcedureAddress(M,'qa_host_create_calls'));
+{$ELSE}
+    Count:=TCount(GetProcAddress(M,'qa_host_create_calls'));
+{$ENDIF}
+    if not Assigned(Count) then raise Exception.Create('Missing test counter');
+    if Count()<>0 then raise Exception.Create('Test fixture already used');
+    if TryLoadRuneBridge(P,D,RC) then raise Exception.Create('Synthetic incompatible library was published');
+    if RuneBridgeLoadedPath<>'' then raise Exception.Create('Partial table escaped failed verification');
+    try
+      H:=rune_host_create(nil,nil);
+      if H<>nil then rune_host_destroy(H);
+      raise Exception.Create('Implicit host creation did not reject incompatible module');
+    except on E:EBridgeLoadError do begin
+      if E.ErrorCode<>RC then raise Exception.Create('Implicit and explicit rejection codes differ');
+      Detail:=ExceptionText(E);if Detail='' then raise Exception.Create('No error detail');
+    end end;
+    Writeln('class=EBridgeLoadError');Writeln('errorcode=',RC);Show('error',D);
+    Show('loaded',RuneBridgeLoadedPath);Writeln('hostcalls=',Count());
+    if Count()<>0 then raise Exception.Create('Failed verification called a host function');
+  finally
+{$IFDEF FPC}
+    Dynlibs.UnloadLibrary(M)
+{$ELSE}
+    FreeLibrary(M)
+{$ENDIF}
+  end;
+end;
+
+procedure ProbeRibbon(const P:string);
+var H:PRuneHost;Need:Cardinal;Code:Integer;
 begin
   if P<>'' then LoadBridgeLib(P);
-  Writeln('ribbon_supported=',Ord(RuneBridgeSupportsRibbon));
-  if IsLegacy then begin
-    if RuneBridgeSupportsRibbon then raise Exception.Create('Incomplete ribbon exports published');
-    Code:=rune_bridge_ribbon_load_v1(nil,nil,nil);
-    if (Code<>RUNE_RIBBON_UNAVAILABLE) or
-       (rune_bridge_ribbon_patch_v1(nil,nil,nil)<>Code) or
-       (rune_bridge_ribbon_get_v1(nil,nil,nil,0,nil)<>Code) then raise Exception.Create('Partial Ribbon group exposed');
-    try CheckRune('load ribbon',Code); raise Exception.Create('Expected typed ribbon error')
-    except on ERuneRibbonUnavailableError do end;
-  end else begin
-    H:=rune_host_create(nil,nil);
-    try
-      CheckRune('test tree',rune_bridge_load_tree(H,'{"name":"f","kind":"form","children":[{"name":"tools","kind":"ribbon"}]}'));
-      CheckRune('test XML',rune_bridge_ribbon_load_v1(H,'tools','<customUI><ribbon><tabs><tab id="t" label="T"/></tabs></ribbon></customUI>'));
-      CheckRune('test patch',rune_bridge_ribbon_patch_v1(H,'tools','{"controls":[{"id":"t","label":"Edited"}]}'));
-      Need:=0; Code:=rune_bridge_ribbon_get_v1(H,'tools',nil,0,@Need); CheckRune('test snapshot',Code);
-      if Need<=1 then raise Exception.Create('Missing snapshot');
-    finally rune_host_destroy(H) end;
-  end;
+  H:=rune_host_create(nil,nil);
+  try
+    CheckRune('test tree',rune_bridge_load_tree(H,'{"name":"f","kind":"form","children":[{"name":"tools","kind":"ribbon"}]}'));
+    CheckRune('test XML',rune_bridge_ribbon_load_v1(H,'tools','<customUI><ribbon><tabs><tab id="t" label="T"/></tabs></ribbon></customUI>'));
+    CheckRune('test patch',rune_bridge_ribbon_patch_v1(H,'tools','{"controls":[{"id":"t","label":"Edited"}]}'));
+    Need:=0;Code:=rune_bridge_ribbon_get_v1(H,'tools',nil,0,@Need);CheckRune('test snapshot',Code);
+    if Need<=1 then raise Exception.Create('Missing snapshot');
+  finally rune_host_destroy(H) end;
   Writeln('ribbon_status=',Code);
 end;
 procedure ProbeMalformedTheme(const P:string);
 var H:PRuneHost; S:TRuneThemeState;
 begin
-  LoadBridgeLib(P);
-  if not RuneBridgeSupportsTheme then raise Exception.Create('Invalid fixture: missing exports');
-  H:=rune_host_create(nil,nil);
+  LoadBridgeLib(P); H:=rune_host_create(nil,nil);
   if H=nil then raise Exception.Create('Invalid fixture: no host');
   try
     try S:=GetRuneTheme(H); raise Exception.CreateFmt('Invalid theme accepted (requested %d)',[Ord(S.Requested)]);
     except on ERuneProtocolError do Writeln('protocol_error=1') end;
   finally rune_host_destroy(H) end;
 end;
-procedure ProbeTheme(const P:string;IsLegacy:Boolean);
+procedure ProbeTheme(const P:string);
 var H:PRuneHost; A,B,C:Cardinal; State:TRuneThemeState; Code:Integer;
 begin
   if P<>'' then LoadBridgeLib(P);
-  Writeln('theme_supported=',Ord(RuneBridgeSupportsTheme));
-  if IsLegacy then begin
-    if RuneBridgeSupportsTheme then raise Exception.Create('Incomplete theme pair published');
-    if RuneBridgeSupportsControls then raise Exception.Create('Incomplete control pair published');
-    A:=31337;
-    if (rune_bridge_control_get_v1(nil,nil,nil,0,@A)<>RUNE_CONTROL_UNAVAILABLE) or
-       (A<>31337) or (rune_bridge_control_patch_v1(nil,nil,nil)<>RUNE_CONTROL_UNAVAILABLE) then
-      raise Exception.Create('An incomplete standalone control pair dispatched or wrote output');
-    A:=12; B:=34; C:=56;
-    Code:=rune_bridge_set_theme_v1(nil,1);
-    if (Code<>RUNE_THEME_UNAVAILABLE) or
-       (rune_bridge_get_theme_v1(nil,@A,@B,@C)<>Code) or
-       (A<>12) or (B<>34) or (C<>56) then raise Exception.Create('Partial theme pair exposed');
-    try SetRuneTheme(nil,rtmLight); raise Exception.Create('Old setter silently succeeded')
-    except on E:ERuneThemeUnavailableError do
-      if E.Status<>RUNE_THEME_UNAVAILABLE then raise Exception.Create('Wrong theme status') end;
-    try State:=GetRuneTheme(nil); raise Exception.CreateFmt('Old getter fabricated policy %d',[Ord(State.Requested)])
-    except on E:ERuneThemeUnavailableError do
-      if E.Status<>RUNE_THEME_UNAVAILABLE then raise Exception.Create('Wrong theme status') end;
-  end else begin
-    if not RuneBridgeSupportsTheme then raise Exception.Create('Current theme pair unavailable');
-    H:=rune_host_create(nil,nil);
-    if H=nil then raise Exception.Create('Host nil');
-    try
-      State:=GetRuneTheme(H);
-      if State.Requested<>rtmSystem then raise Exception.Create('Not System by default');
-      SetRuneTheme(H,rtmLight); State:=GetRuneTheme(H);
-      if (State.Requested<>rtmLight) or (State.Effective<>retLight) or (State.Source<>rtsExplicit)
-        then raise Exception.Create('Explicit light not observed');
-      SetRuneTheme(H,rtmDark); State:=GetRuneTheme(H);
-      if (State.Requested<>rtmDark) or (State.Effective<>retDark) or (State.Source<>rtsExplicit)
-        then raise Exception.Create('Explicit dark not observed');
-      SetRuneTheme(H,rtmSystem); Code:=rune_bridge_get_theme_v1(H,@A,@B,@C);
-      CheckRune('get System',Code);
-      if (A<>0) or (B<1) or (B>2) or (C<1) or (C>2) or ((C=2) and (B<>2)) then
-        raise Exception.Create('System/fallback source invalid');
-    finally rune_host_destroy(H) end;
-  end;
+  H:=rune_host_create(nil,nil);
+  if H=nil then raise Exception.Create('Host nil');
+  try
+    State:=GetRuneTheme(H);if State.Requested<>rtmSystem then raise Exception.Create('Not System by default');
+    SetRuneTheme(H,rtmLight);State:=GetRuneTheme(H);
+    if (State.Requested<>rtmLight) or (State.Effective<>retLight) or (State.Source<>rtsExplicit) then raise Exception.Create('Explicit light not observed');
+    SetRuneTheme(H,rtmDark);State:=GetRuneTheme(H);
+    if (State.Requested<>rtmDark) or (State.Effective<>retDark) or (State.Source<>rtsExplicit) then raise Exception.Create('Explicit dark not observed');
+    SetRuneTheme(H,rtmSystem);Code:=rune_bridge_get_theme_v1(H,@A,@B,@C);CheckRune('get System',Code);
+    if (A<>0) or (B<1) or (B>2) or (C<1) or (C>2) or ((C=2) and (B<>2)) then raise Exception.Create('System/fallback source invalid');
+  finally rune_host_destroy(H) end;
   Writeln('theme_status=',Code);
 end;
-procedure ProbeLayout(const P:string;IsLegacy:Boolean);
+procedure ProbeLayout(const P:string);
 var H:PRuneHost;Before:string;RC:Integer;Patch:UTF8String;
 begin
   if P<>'' then LoadBridgeLib(P);
-  Writeln('layout_supported=',Ord(RuneBridgeSupportsLayout));
-  if IsLegacy then
-  begin
-    if RuneBridgeSupportsLayout then raise Exception.Create('An absent layout_v1 was published');
-    RC:=rune_bridge_patch_layout_v1(nil,nil);
-    if RC<>RUNE_LAYOUT_UNAVAILABLE then raise Exception.Create('Wrong status for absent extension');
-    try CheckRune('probe layout',RC);raise Exception.Create('Missing typed exception')
-    except on E:ERuneLayoutUnavailableError do
-      if E.Status<>RUNE_LAYOUT_UNAVAILABLE then raise Exception.Create('Wrong exception status') end;
-  end else
-  begin
-    if not RuneBridgeSupportsLayout then raise Exception.Create('Missing current layout extension');
-    H:=rune_host_create(nil,nil);
-    if H=nil then raise Exception.Create('Host nil');
-    try
-      CheckRune('scene',rune_bridge_load_tree(H,PAnsiChar(Scene)));
-      CheckRune('draft',rune_bridge_push_text(H,'Entry','draft'));
-      Before:=ReadRuneEditJson(H,'Entry');
-      Patch:='[{"name":"Entry","x":14,"w":81}]';
-      RC:=rune_bridge_patch_layout_v1(H,PAnsiChar(Patch));CheckRune('layout',RC);
-      if ReadRuneEditJson(H,'Entry')<>Before then raise Exception.Create('Layout changed edit state');
-    finally rune_host_destroy(H) end;
-  end;
+  H:=rune_host_create(nil,nil);
+  if H=nil then raise Exception.Create('Host nil');
+  try
+    CheckRune('scene',rune_bridge_load_tree(H,PAnsiChar(Scene)));
+    CheckRune('draft',rune_bridge_push_text(H,'Entry','draft'));
+    Before:=ReadRuneEditJson(H,'Entry');Patch:='[{"name":"Entry","x":14,"w":81}]';
+    RC:=rune_bridge_patch_layout_v1(H,PAnsiChar(Patch));CheckRune('layout',RC);
+    if ReadRuneEditJson(H,'Entry')<>Before then raise Exception.Create('Layout changed edit state');
+  finally rune_host_destroy(H) end;
   Writeln('layout_status=',RC);
 end;
 procedure LoadOne(const P:string);
@@ -232,13 +219,11 @@ begin
       RealCall;
     end
     else if M='mix' then Mix(P,Arg(3))
-    else if M='layout-current' then ProbeLayout(P,False)
-    else if M='layout-legacy' then ProbeLayout(P,True)
+    else if M='layout-current' then ProbeLayout(P)
     else if M='theme-malformed' then ProbeMalformedTheme(P)
-    else if M='theme-current' then ProbeTheme(P,False)
-    else if M='theme-legacy' then ProbeTheme(P,True)
-    else if M='ribbon-current' then ProbeRibbon(P,False)
-    else if M='ribbon-legacy' then ProbeRibbon(P,True)
+    else if M='theme-current' then ProbeTheme(P)
+    else if M='ribbon-current' then ProbeRibbon(P)
+    else if M='contract' then ProbeContract(P)
     else if M='static' then RealCall
     else raise Exception.Create('Unknown mode');
   except on E:Exception do begin Writeln('fatal=',E.ClassName); Show('fatal_detail',ExceptionText(E)); ExitCode:=2 end end;

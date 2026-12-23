@@ -63,8 +63,6 @@ type
     FName: UTF8String;
     procedure Invoke(Command: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer);
   public
-    /// <summary>Test the optional v1 extension. A missing or invalid library still raises EBridgeLoadError.</summary>
-    class function Supported: Boolean; static;
     /// <summary>Bind a host and UTF-8 encoded control name without starting or loading an animation.</summary>
     class function Bind(AHost: PRuneHost; const AName: string): TRuneAnimation; static;
     /// <summary>Run from the current logical pose to Target in DurationMs; zero duration lands immediately.</summary>
@@ -83,6 +81,7 @@ type
   end;
 
 const
+  {$I RuneSdkContract.inc}
   /// <summary>Native library import name; retain the platform binary alongside the examples.</summary>
 {$IFDEF LINUX}
   RUNE_BRIDGE_DLL = 'rune_bridge';
@@ -103,6 +102,8 @@ const
   RUNE_LOAD_OPEN_FAILED = 126;
   /// <summary>A required C ABI entry point was not exported by the native bridge.</summary>
   RUNE_LOAD_MISSING_EXPORT = 127;
+  /// <summary>The selected library returned a different SDK contract stamp or an invalid bootstrap response. No host was created.</summary>
+  RUNE_LOAD_CONTRACT_MISMATCH = 1306;
   /// <summary>A native initialization routine attempted to load the bridge recursively.</summary>
   RUNE_LOAD_REENTRANT = 170;
   /// <summary>A different native bridge is already loaded in this Pascal module.</summary>
@@ -132,21 +133,9 @@ const
   /// buffer.
   /// </summary>
   RUNE_BUFFER_TOO_SMALL = -8;
-  /// <summary>The loaded bridge has no optional animation-control v1 entry point.</summary>
-  RUNE_ANIMATION_UNAVAILABLE = -9;
-  /// <summary>The loaded dynamic library lacks rectangle fill batches; static applications require the matching current DLL.</summary>
-  RUNE_FILL_UNAVAILABLE = -10;
-  /// <summary>The selected dynamic library does not export the optional retained-layout v1 API.</summary>
-  RUNE_LAYOUT_UNAVAILABLE = -11;
-  /// <summary>The selected dynamic library lacks the complete optional Ribbon v1 group.</summary>
-  RUNE_RIBBON_UNAVAILABLE = -12;
-  /// <summary>The selected dynamic library lacks the complete optional per-host theme v1 group.</summary>
-  RUNE_THEME_UNAVAILABLE = -13;
-  /// <summary>The loaded dynamic library lacks the complete optional control read/patch group.</summary>
-  RUNE_CONTROL_UNAVAILABLE = -14;
-
-/// <summary>Whether the two control v1 entry points are both available. Dynamic loading remains lazy.</summary>
-function RuneBridgeSupportsControls: Boolean;
+/// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
+/// <remarks>The alpha loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
+function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
 /// <summary>Read a versioned widget snapshot. Sizes include the final NUL; the usual two-pass buffer contract applies.</summary>
 function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
   ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
@@ -155,19 +144,13 @@ function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar
 /// <summary>Copy a native control snapshot into owned Unicode text, validating length, UTF-8 and retryable sizing.</summary>
 function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
 
-/// <summary>Whether the selected native library provides both theme v1 operations.</summary>
-/// <remarks>Probing lazily loads the library. A missing/broken library is a load error, not an unsupported feature.</remarks>
-function RuneBridgeSupportsTheme: Boolean;
 /// <summary>Request System=0, Light=1, or Dark=2 for this live host; emits no event and does not reload the UI.</summary>
 /// <remarks>May be used before loading a tree and while the window is running. An unrecognised mode returns RUNE_BAD_RANGE.</remarks>
 function rune_bridge_set_theme_v1(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
 /// <summary>Read one coherent snapshot: requested (0/1/2), effective (1/2), and source (explicit=0, system=1, fallback=2).</summary>
-/// <remarks>Pass three distinct, aligned, writable Cardinals. Errors do not publish partial output.
-/// Dynamic mode returns RUNE_THEME_UNAVAILABLE when either entry point is missing.</remarks>
+/// <remarks>Pass three distinct, aligned, writable Cardinals. Errors do not publish partial output.</remarks>
 function rune_bridge_get_theme_v1(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
 
-/// <summary>Whether the selected bridge supports XML import, atomic patches and state reads as one capability.</summary>
-function RuneBridgeSupportsRibbon: Boolean;
 /// <summary>Atomically import NUL-terminated UTF-8 RibbonX into the named ribbon node on a live host.</summary>
 function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
 /// <summary>Atomically patch a named ribbon with NUL-terminated UTF-8 JSON. Programmatic updates do not emit user events.</summary>
@@ -178,32 +161,22 @@ function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
 /// <summary>Read an owned Unicode snapshot of the named ribbon, retrying boundedly if it grows between calls.</summary>
 function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
 
-/// <summary>Whether the selected bridge can patch existing node geometry without loading a new tree.</summary>
-/// <remarks>Dynamic builds probe on first use; loading a missing or invalid library raises EBridgeLoadError.
-/// Static builds using this function require the corresponding current OS import.</remarks>
-function RuneBridgeSupportsLayout: Boolean;
 
 /// <summary>Atomically change geometry, type size and display-label text on existing named nodes without remounting them.</summary>
 /// <param name="AHost">A live host with the current tree loaded.</param>
 /// <param name="APatchJsonUtf8">Borrowed, NUL-terminated UTF-8 JSON array, up to 32768 objects. Each has an exact,
 /// unique name and one or more of x, y, w, h, font_size or text. Only display labels accept text; use the edit API for live input.
 /// Dimensions are nonnegative; positions are signed. Size and absolute position cannot exceed 1048576; font_size is in (0, 256].</param>
-/// <returns>RUNE_OK for a change or a no-op; invalid batches change nothing. A dynamic bridge without the entry point
-/// returns RUNE_LAYOUT_UNAVAILABLE. Use CheckRune for the corresponding exception.</returns>
+/// <returns>RUNE_OK for a change or a no-op; invalid batches change nothing. Use CheckRune for a typed exception.</returns>
 function rune_bridge_patch_layout_v1(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
 
-/// <summary>Whether this bridge can atomically change the fills of named rectangle controls.</summary>
-/// <remarks>Dynamic mode probes the loaded module on first use; a missing library still raises
-/// EBridgeLoadError. A RUNE_BRIDGE_STATIC application imports the current bridge ABI,
-/// including this function, at process startup; ship the matching library.</remarks>
-function RuneBridgeSupportsFill: Boolean;
 
 /// <summary>Apply a content-only JSON batch of up to 256 named rectangle fill changes.</summary>
 /// <param name="AHost">A live host whose tree contains all target rectangles.</param>
 /// <param name="APatchJsonUtf8">NUL-terminated UTF-8 array; each object has name and fill.
 /// Use #RRGGBB or #RRGGBBAA, straight alpha. Duplicate names are not accepted.</param>
 /// <returns>RUNE_OK for a change or an idempotent retry. All targets are validated before
-/// any change. An unknown target, invalid data/range, or unavailable extension returns
+/// any change. An unknown target or invalid data/range returns
 /// its status code. Pass the result to CheckRune for a typed exception.</returns>
 function rune_bridge_patch_fill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
 
@@ -211,7 +184,7 @@ function rune_bridge_patch_fill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): In
 /// <param name="Data">Borrowed pointer to valid SFNT bytes for the duration of this call.</param>
 /// <param name="Size">Byte count, at most 16 MiB. Registration lives until process exit.</param>
 /// <param name="Family">UTF-8, NUL-terminated real family name. CSS aliases are not accepted.</param>
-/// <returns>Zero on success. A changed font with an already registered family is rejected. Dynamic mode returns -32 if the capability is unavailable; static applications require the matching current DLL.</returns>
+/// <returns>Zero on success. A changed font with an already registered family is rejected. Deploy the library paired with these units. Native error statuses refer to the font operation, not a feature probe.</returns>
 function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
 
 /// <summary>Load the native bridge on demand, or return 0 if already loaded.</summary>
@@ -223,8 +196,8 @@ function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAns
 /// library is reported, not skipped. The selected module cannot be changed or unloaded.
 /// An explicit reload is idempotent for the same physical file, not for a newer file
 /// installed at the same path; restart the process to use that replacement.
-/// Define RUNE_BRIDGE_STATIC to use the former OS imports instead. Static imports accept only
-/// the empty path because the OS already selected the library at process startup.
+/// Define RUNE_BRIDGE_STATIC to use the direct OS imports instead. Static imports accept only
+/// the empty path because the OS selected the library at startup. The exact contract and all 34 application exports are checked during unit initialization; missing imports can also cause a native OS startup error before Pascal executes.
 /// </remarks>
 function LoadBridgeLib(const APath: string = ''): Integer;
 
@@ -425,21 +398,15 @@ procedure LeaveRuneFpcFloatScope(SavedMask: TFPUExceptionMask);
 
 implementation
 
-{$IF DEFINED(MSWINDOWS) OR NOT DEFINED(RUNE_BRIDGE_STATIC)}
 uses
+  RuneWireUtf8
 {$IFDEF MSWINDOWS}
-  {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
-  {$IFNDEF RUNE_BRIDGE_STATIC},{$ENDIF}
+  ,{$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
 {$ENDIF}
 {$IFNDEF RUNE_BRIDGE_STATIC}
-  {$IFDEF FPC}
-    SyncObjs{$IFDEF LINUX}, BaseUnix{$ENDIF}
-  {$ELSE}
-    System.SyncObjs
-  {$ENDIF}
+  ,{$IFDEF FPC}SyncObjs{$IFDEF LINUX}, BaseUnix{$ENDIF}{$ELSE}System.SyncObjs{$ENDIF}
 {$ENDIF}
   ;
-{$ENDIF}
 
 type
   TNativeAnimationInfo = record
@@ -482,8 +449,9 @@ function NativeAnimation(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal;
   external RUNE_BRIDGE_DLL name 'rune_bridge_animation_v1';
 {$ENDIF}
 
-{$IFNDEF RUNE_BRIDGE_STATIC}
 {$I RuneBridge.Imports.inc}
+{$I RuneBridge.Contract.inc}
+{$IFNDEF RUNE_BRIDGE_STATIC}
 {$I RuneBridge.Loader.inc}
 {$ELSE}
 function DoLoadBridge(const APath: string; out AError: string): Integer;
@@ -529,6 +497,15 @@ end;
 {$IFNDEF RUNE_BRIDGE_STATIC}
 {$I RuneBridge.Forwards.inc}
 {$ENDIF}
+
+function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := DirectSdkContract(ABuffer, ACapacity);
+{$ELSE}
+  Result := TNativeSdkContract(RequireBridgeProc(rbSdkContractV1))(ABuffer, ACapacity);
+{$ENDIF}
+end;
 
 {$IFNDEF MSWINDOWS}
 function IsStrictUtf8(const Data: TBytes; Len: Integer): Boolean;
@@ -576,15 +553,6 @@ begin
 end;
 {$ENDIF}
 
-function RuneBridgeSupportsTheme: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True; // Direct imports require a matching native module at startup.
-{$ELSE}
-  Result := RequireBridgeProc(rbThemeSetV1) <> nil;
-{$ENDIF}
-end;
-
 function rune_bridge_set_theme_v1(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
 {$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeThemeSet;{$ENDIF}
 begin
@@ -592,7 +560,7 @@ begin
   Result := NativeThemeSet(AHost, Requested);
 {$ELSE}
   Proc := TNativeThemeSet(RequireBridgeProc(rbThemeSetV1));
-  if Assigned(Proc) then Result := Proc(AHost, Requested) else Result := RUNE_THEME_UNAVAILABLE;
+  Result := Proc(AHost, Requested);
 {$ENDIF}
 end;
 
@@ -603,16 +571,7 @@ begin
   Result := NativeThemeGet(AHost, Requested, Effective, Source);
 {$ELSE}
   Proc := TNativeThemeGet(RequireBridgeProc(rbThemeGetV1));
-  if Assigned(Proc) then Result := Proc(AHost, Requested, Effective, Source) else Result := RUNE_THEME_UNAVAILABLE;
-{$ENDIF}
-end;
-
-function RuneBridgeSupportsControls: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True;
-{$ELSE}
-  Result := RequireBridgeProc(rbControlGetV1) <> nil;
+  Result := Proc(AHost, Requested, Effective, Source);
 {$ENDIF}
 end;
 
@@ -623,7 +582,7 @@ begin
   Result := NativeControlPatch(AHost, AName, APatch);
 {$ELSE}
   Proc := TNativeJsonWrite(RequireBridgeProc(rbControlPatchV1));
-  if Assigned(Proc) then Result := Proc(AHost,AName,APatch) else Result := RUNE_CONTROL_UNAVAILABLE;
+  Result := Proc(AHost,AName,APatch);
 {$ENDIF}
 end;
 
@@ -635,16 +594,7 @@ begin
   Result := NativeControlGet(AHost,AName,ABuffer,ACapacity,ARequired);
 {$ELSE}
   Proc := TNativeJsonRead(RequireBridgeProc(rbControlGetV1));
-  if Assigned(Proc) then Result := Proc(AHost,AName,ABuffer,ACapacity,ARequired) else Result := RUNE_CONTROL_UNAVAILABLE;
-{$ENDIF}
-end;
-
-function RuneBridgeSupportsRibbon: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True;
-{$ELSE}
-  Result := RequireBridgeProc(rbRibbonLoadV1) <> nil;
+  Result := Proc(AHost,AName,ABuffer,ACapacity,ARequired);
 {$ENDIF}
 end;
 
@@ -655,7 +605,7 @@ begin
   Result := NativeRibbonLoad(AHost, AName, AXml);
 {$ELSE}
   Proc := TNativeJsonWrite(RequireBridgeProc(rbRibbonLoadV1));
-  if Assigned(Proc) then Result := Proc(AHost, AName, AXml) else Result := RUNE_RIBBON_UNAVAILABLE;
+  Result := Proc(AHost, AName, AXml);
 {$ENDIF}
 end;
 
@@ -666,7 +616,7 @@ begin
   Result := NativeRibbonPatch(AHost, AName, APatch);
 {$ELSE}
   Proc := TNativeJsonWrite(RequireBridgeProc(rbRibbonPatchV1));
-  if Assigned(Proc) then Result := Proc(AHost, AName, APatch) else Result := RUNE_RIBBON_UNAVAILABLE;
+  Result := Proc(AHost, AName, APatch);
 {$ENDIF}
 end;
 
@@ -678,16 +628,7 @@ begin
   Result := NativeRibbonGet(AHost, AName, ABuffer, ACapacity, ARequired);
 {$ELSE}
   Proc := TNativeJsonRead(RequireBridgeProc(rbRibbonGetV1));
-  if Assigned(Proc) then Result := Proc(AHost, AName, ABuffer, ACapacity, ARequired) else Result := RUNE_RIBBON_UNAVAILABLE;
-{$ENDIF}
-end;
-
-function RuneBridgeSupportsLayout: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True;
-{$ELSE}
-  Result := RequireBridgeProc(rbPatchLayoutV1) <> nil;
+  Result := Proc(AHost, AName, ABuffer, ACapacity, ARequired);
 {$ENDIF}
 end;
 
@@ -698,17 +639,7 @@ begin
   Result := NativeLayoutPatch(AHost, APatchJsonUtf8);
 {$ELSE}
   Proc := TNativeLayoutPatch(RequireBridgeProc(rbPatchLayoutV1));
-  if Assigned(Proc) then Result := Proc(AHost, APatchJsonUtf8)
-  else Result := RUNE_LAYOUT_UNAVAILABLE;
-{$ENDIF}
-end;
-
-function RuneBridgeSupportsFill: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True;
-{$ELSE}
-  Result := RequireBridgeProc(rbPatchFill) <> nil;
+  Result := Proc(AHost, APatchJsonUtf8);
 {$ENDIF}
 end;
 
@@ -724,7 +655,7 @@ begin
   Result:=NativePrivateFont(Data,Size,Family);
 {$ELSE}
   Proc:=TNativePrivateFont(RequireBridgeProc(rbRegisterFontV1));
-  if Assigned(Proc) then Result:=Proc(Data,Size,Family) else Result:=-32;
+  Result := Proc(Data,Size,Family);
 {$ENDIF}
 end;
 
@@ -735,26 +666,22 @@ begin
   Result := NativeFill(AHost, APatchJsonUtf8);
 {$ELSE}
   Proc := TNativeFill(RequireBridgeProc(rbPatchFill));
-  if Assigned(Proc) then Result := Proc(AHost, APatchJsonUtf8)
-  else Result := RUNE_FILL_UNAVAILABLE;
+  Result := Proc(AHost, APatchJsonUtf8);
 {$ENDIF}
 end;
 
-class function TRuneAnimation.Supported: Boolean;
-begin
-{$IFDEF RUNE_BRIDGE_STATIC}
-  Result := True; // Programs using this extension require its OS import in static mode.
-{$ELSE}
-  Result := RequireBridgeProc(rbAnimationV1) <> nil;
-{$ENDIF}
-end;
 
 class function TRuneAnimation.Bind(AHost: PRuneHost; const AName: string): TRuneAnimation;
 begin
   if (AHost = nil) or (AName = '') or (Pos(#0,AName) > 0) then
     raise ERuneAnimationError.CreateStatus('bind animation', RUNE_BAD_ARGUMENT, 'A live host and nonempty name without NUL are required');
   Result.FHost := AHost;
-  Result.FName := UTF8Encode(AName);
+  try
+    Result.FName := WireEncode(AName);
+  except
+    on ERuneProtocolError do
+      raise ERuneAnimationError.CreateStatus('bind animation', RUNE_BAD_UTF8, 'Unpaired UTF-16 surrogate in the control name');
+  end;
 end;
 
 procedure TRuneAnimation.Invoke(Command: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer);
@@ -767,8 +694,6 @@ begin
   Code := NativeAnimation(FHost, PAnsiChar(FName), Command, Value, DurationMs, Info);
 {$ELSE}
   Proc := TNativeAnimation(RequireBridgeProc(rbAnimationV1));
-  if not Assigned(Proc) then
-    raise ERuneAnimationError.CreateStatus('animation', RUNE_ANIMATION_UNAVAILABLE, 'Upgrade the native bridge: animation v1 is not exported');
   Code := Proc(FHost, PAnsiChar(FName), Command, Value, DurationMs, Info);
 {$ENDIF}
   if Code <> RUNE_OK then
@@ -815,17 +740,6 @@ begin
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
     RUNE_IO_ERROR:
       raise ERuneBridgeIOError.CreateStatus(Operation, Code);
-    RUNE_CONTROL_UNAVAILABLE:
-      raise ERuneControlUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with both control v1 entry points');
-    RUNE_THEME_UNAVAILABLE:
-      raise ERuneThemeUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with both theme v1 entry points');
-    RUNE_RIBBON_UNAVAILABLE:
-      raise ERuneRibbonUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with the complete Ribbon v1 API');
-    RUNE_LAYOUT_UNAVAILABLE:
-      raise ERuneLayoutUnavailableError.CreateStatus(Operation, Code,
-        'The loaded Rune bridge lacks layout v1. Use the paired rune_bridge library');
-    RUNE_FILL_UNAVAILABLE:
-      raise ERuneFillUnavailableError.CreateStatus(Operation, Code, 'Upgrade the native bridge or enable the static fill import');
     RUNE_BUFFER_TOO_SMALL:
       raise ERuneBridgeBufferError.CreateStatus(Operation, Code);
   else
@@ -908,8 +822,21 @@ begin
   Result := ReadRuneJson(rune_bridge_ribbon_get_v1, AHost, AName, 'get_ribbon');
 end;
 
-{$IFNDEF RUNE_BRIDGE_STATIC}
 initialization
+{$IFDEF RUNE_BRIDGE_STATIC}
+{$IFDEF MSWINDOWS}
+  try
+    CheckDirectBridgeContract;
+  except
+    on E: EBridgeLoadError do begin
+      ReportDirectContractFailure(E);
+      raise
+    end
+  end;
+{$ELSE}
+  CheckDirectBridgeContract;
+{$ENDIF}
+{$ELSE}
   BridgeLock := TCriticalSection.Create;
 finalization
   // The native module remains resident until the process exits (handles, callbacks, workers).

@@ -26,10 +26,10 @@ type
 
 /// <summary>Change a live host's appearance without reloading its tree or emitting any application callback.</summary>
 /// <remarks>Can be called before the first tree, during an event, or while the window runs. Does not change the OS or another host.
-/// An older dynamic library without both theme v1 exports raises ERuneThemeUnavailableError. Direct imports require a matching library.</remarks>
+/// The SDK verifies the complete native contract before creating any host.</remarks>
 procedure SetRuneTheme(AHost: PRuneHost; Mode: TRuneThemeMode);
 /// <summary>Read the host's currently resolved palette and its provenance; does not change policy or emit an event.</summary>
-/// <remarks>Reports unavailability rather than inventing the state for a legacy library. Inconsistent native values raise ERuneProtocolError.</remarks>
+/// <remarks>System theme fallback describes the OS, not the SDK version. Inconsistent native values raise ERuneProtocolError.</remarks>
 function GetRuneTheme(AHost: PRuneHost): TRuneThemeState;
 
 implementation

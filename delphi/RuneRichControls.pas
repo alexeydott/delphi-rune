@@ -150,8 +150,6 @@ type
   end;
   /// <summary>Typed application access to already declared rich controls. Does not own the host or call application callbacks for owner patches.</summary>
   TRuneRichControl=record
-    /// <summary>Test one kind using a disposable headless host and a minimal descriptor. Does not load media, inspect the user's tree, or guarantee a codec.</summary>
-    class function Supports(Kind:TRuneRichKind):Boolean;static;
     /// <summary>Copy an exact native snapshot; no indexes/identities inferred from captions.</summary>
     class function ReadState(Host:PRuneHost;const TargetId:string):TRuneRichState;static;
     /// <summary>Atomically update exactly Fields using the supplied generation and revision. A stale revision must be re-read.</summary>
