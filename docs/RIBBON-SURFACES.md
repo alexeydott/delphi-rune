@@ -11,7 +11,12 @@ These are retained Rune controls in the same window and owner model as the exist
 | File / Backstage | Open the **full client** File pane, navigate its pages, invoke page commands or choose an owner-supplied recent item. Back/Esc returns to the document | Page visibility and content, currently selected page, recent titles and identifiers, whether to close after executing a command |
 | Context tabs | Tab headers appear and disappear with their contextual group; the optional accent and group caption identify related tabs | Which groups are visible, their colors and the selected tab. No duplicate copy of the commands |
 
-## Try the shipped demo
+## Try Studio surfaces in the complete demo build
+
+This Gallery and its sample assets belong to the full source checkout or the
+complete demo package, not the private SDK archive. In the SDK, use the
+[starter applications](HOST-CONTROLLER.md#minimal-native-application-examples)
+with the markup below.
 
 Choose **Studio surfaces** in Ribbon Gallery, or start it directly:
 
@@ -115,7 +120,7 @@ A PNG is at most 64 KiB before hex encoding and 256 × 256 pixels. SVG/PNG toget
 
 `resourceRef` preserves an unresolved owner/MFC identifier. It is not a request to read a DLL, download a bitmap or display an unrelated generic icon. Text-only Gallery entries remain legitimate. If there are no item bytes or labels, the imported Gallery can report the missing resource and accept a later owner collection; secondary command buttons are not promoted to fake thumbnails.
 
-### What the bundled MFC resources actually contain
+### What the source-checkout MFC resources actually contain
 
 | Markup | Count in four licensed inputs |
 | --- | ---: |

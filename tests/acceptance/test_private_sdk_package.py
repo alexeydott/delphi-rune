@@ -93,6 +93,34 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"broken"):
             sdk.validate_links({"README.md":b"[nope](absent.md)"})
 
+    def test_embedded_first_use_links_point_to_bundled_starters(self):
+        # A first-use embedded guide must lead to the actual SDK examples rather
+        # than only to an absent, separately distributed, extended demo.
+        import re
+        guide = ROOT / "docs" / "EMBEDDED-CONTROLS.md"
+        links = {
+            (guide.parent / dest).resolve().relative_to(ROOT.resolve()).as_posix()
+            for dest in re.findall(r"\[[^\]\n]+\]\(([^ )\n#]+)", guide.read_text(encoding="utf-8-sig"))
+            if dest.startswith("../examples/pascal/")
+        }
+        starters = {
+            "examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr",
+            "examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
+            "examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr",
+        }
+        self.assertTrue(starters <= links, sorted(starters - links))
+        # The linked build guide must provide the two bundled Windows projects,
+        # not just the source listings.
+        builds = {"examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dproj",
+                  "examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dproj"}
+        build_guide = (ROOT / "docs" / "HOST-CONTROLLER.md").read_text(encoding="utf-8-sig")
+        for name in builds:
+            self.assertIn("(../" + name + ")", build_guide)
+        required = starters | builds
+        self.assertTrue(required <= sdk.P_EXAMPLES, sorted(required - sdk.P_EXAMPLES))
+        for name in required:
+            self.assertTrue((ROOT / name).is_file(), name)
+
     def test_private_paths_ascii_utf16_and_credentials(self):
         for encoding in ("utf-8","utf-16-le"):
             with self.assertRaisesRegex(ValueError,"local build path"):

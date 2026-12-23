@@ -80,6 +80,35 @@ def hover_case(exe, lib, out, mode, dpi):
                 'commands': commands, 'events': observed}
 
 
+def shortcut_case(exe, lib, out, env):
+    case = out / 'action-native'
+    case.mkdir()
+    with Window(exe, ['--action-native', str(case)], 'LCL leaf boundaries', lib, case) as w:
+        def events():
+            return [x for x in w.log.read_text().splitlines() if x.startswith('SHORTCUT ')]
+        w.click(246,48)
+        w.key('F8')
+        w.wait(lambda: events() == ['SHORTCUT ExportAction'], 'primary action shortcut')
+        w.key('F9')
+        w.wait(lambda: events() == ['SHORTCUT ExportAction'] * 2, 'secondary action shortcut')
+        w.request_close()
+        assert w.proc.wait(timeout=8) == 0
+        assert events() == ['SHORTCUT ExportAction'] * 2
+    rejected = {}
+    for mode in ('fixed','responsive'):
+        case = out / ('action-' + mode)
+        case.mkdir()
+        result = subprocess.run([str(exe), '--action-' + mode, str(case), '--trace', str(case/'trace')],
+                                env=env, capture_output=True, text=True, timeout=15)
+        assert result.returncode == 1 and 'DocumentActions/ExportAction' in result.stderr, result
+        assert 'root/@actionlists/' in result.stderr and 'property ShortCut' in result.stderr, result
+        assert 'SHORTCUT ' not in result.stdout, result
+        diagnostic = [line for line in result.stderr.splitlines() if 'DocumentActions/ExportAction' in line]
+        assert len(diagnostic) == 1, result
+        rejected[mode] = diagnostic[0]
+    return {'native': ['F8', 'F9'], 'projection_rejections': rejected}
+
+
 def run(args):
     exe, lib, out = args.exe.resolve(strict=True), args.lib.resolve(strict=True), args.out.resolve()
     if not args.private_xvfb:
@@ -129,12 +158,13 @@ def run(args):
             assert accepted["owner"] == attempts and accepted["form_alive"] == (mode == "close") and not accepted["form_visible"], accepted
             replies.append(accepted)
             report[mode] = replies
+    report['shortcuts'] = shortcut_case(exe, lib, out, env)
     report['leaf_hover'] = {mode: hover_case(exe, lib, out, mode, args.dpi) for mode in ('native','fixed','responsive')}
     for mode in ('fixed', 'responsive'):
         assert report['leaf_hover'][mode]['events'] == report['leaf_hover']['native']['events'], report['leaf_hover']
     report["status"] = "PASS"
     (out / "receipt.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(report["self_test"] + "; three real close-policy scenarios and native/fixed/responsive leaf crossings passed")
+    print(report["self_test"] + "; three real close-policy scenarios, native/fixed/responsive leaf crossings and native F8/F9 with fixed/responsive shortcut rejection passed")
     return 0
 
 

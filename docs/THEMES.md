@@ -63,6 +63,11 @@ The Delphi Bridge comparison, animation and render-stress programs request Dark 
 
 ## Theme Lab
 
+The following Theme Lab demo and its acceptance runners belong to the full
+source checkout or complete demo build, not the private SDK archive. Use the
+[SDK starter](PRIVATE-SDK.md#start-without-an-ide-project) for the basic public API
+theme readback.
+
 `examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr` is a small standalone Delphi/FPC application using the real bridge. Start `RuneThemeDemo.exe` from the complete Win64 build, or `rune-theme-demo` from the Linux build. The top row selects the policy and shows the effective palette and its source when selected. The rest of the window contains an editable draft, list, checkbox, disabled button, modal trigger, and a Ribbon with two tabs. Change their state, choose a theme and check that the document was not reconstructed. To exercise keyboard focus without clicking a theme button, choose **Switch on next edit**, place the caret inside the draft and type two characters. The first edit toggles the palette once; the second continues in the same editor without refocusing or losing the caret.
 
 `RuneThemeDemo --selftest` runs without opening a window. It checks default/explicit policy, reentrant switching, per-host isolation, edit text/caret and Ribbon state, no synthetic event on explicit theme changes and absence of partial getter writes on invalid arguments. This is a contract test, not a visual test of every control. The loader suite separately checks rejection of mismatched contracts and missing required exports.

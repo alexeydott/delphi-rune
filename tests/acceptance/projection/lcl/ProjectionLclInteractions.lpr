@@ -1,11 +1,12 @@
 program ProjectionLclInteractions;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
-uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,StdCtrls,ExtCtrls,FPJSON,TypInfo,
+uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,ActnList,StdCtrls,ExtCtrls,FPJSON,TypInfo,
   RuneBridge,RuneHostController,RuneProjection,LclToRuneJson,RuneErrors,ProjectionHoverFixture;
 
 type
   TClickProbeAccess=class(TControl);
   TWinClickProbeAccess=class(TWinControl);
+  TClickProbeFormAccess=class(TForm);
   TProbe=class(TComponent)
   private
     F:TForm; Body:TPanel; Edit:TEdit; Button:TButton; Header:TLabel;
@@ -31,6 +32,7 @@ type
     procedure ObserveFiles(Sender:TObject;const FileNames:array of string);
     procedure CheckClickContracts;
     procedure CheckHoverLifetime;
+    procedure CheckActionShortcuts;
     procedure SaveProbeState;
     procedure ButtonClick(Sender:TObject);
     procedure KeyFilter(Sender:TObject;var Key:Char);
@@ -326,6 +328,67 @@ begin
   end
 end;
 
+procedure TProbe.CheckActionShortcuts;
+var List,Inert,External:TActionList;A,Unused:TAction;Outside:TComponent;P,Q:TLclRuneProjection;Mode:TRuneProjectionMode;
+    E:TRuneHostEvent;Before:Integer;Generation:UInt64;Rejected:Boolean;D:TRuneProjectionDiagnostic;
+  procedure RejectShortcut(const Prop:string);
+  var Found:Boolean;I:Integer;
+  begin
+    Q:=TLclRuneProjection.CreateProjection(F,'',Mode);
+    try
+      Found:=False;
+      for I:=0 to Q.DiagnosticCount-1 do begin
+        D:=Q.Diagnostics[I];
+        if (D.Code='unsupported-interaction') and (D.SourceClass='TAction') and
+           (D.PropertyName=UTF8Decode(Prop)) and (Pos('root/@actionlists/',D.Path)=1) and
+           (Pos('ExportAction',D.MessageText)>0) then Found:=True
+      end;
+      Check(Found,'missing registered list/action shortcut diagnostic '+Prop);
+      Rejected:=False;
+      try LoadLclForm(H,F,'',Mode) except on X:ERuneSerializationError do
+        Rejected:=(Pos('ExportAction',X.Message)>0) and (Pos(Prop,X.Message)>0) end;
+      Check(Rejected and (H.Generation=Generation),'shortcut reload changed prior document');
+      Check(P.DispatchHostEvent(E)=rpdRejected,'late registered shortcut did not block old native route')
+    finally Q.Free end
+  end;
+begin
+  Outside:=TComponent.Create(nil);List:=TActionList.Create(F);Inert:=TActionList.Create(Body);
+  External:=TActionList.Create(Outside);P:=nil;
+  try
+    List.Name:='DocumentActions';Inert.Name:='InactiveList';External.Name:='ExternalList';
+    A:=TAction.Create(Outside);A.Name:='ExportAction';A.ActionList:=List;A.OnExecute:=@Entered;
+    Unused:=TAction.Create(Inert);Unused.ShortCut:=Menus.ShortCut(VK_F8,[]);Unused.SecondaryShortCuts.Add('F9');
+    Edit.AutoSize:=False;Header.AutoSize:=False;
+    for Mode:=rpmFixed to rpmResponsive do begin
+      A.ShortCut:=0;
+      // This ordinary unbound action has never had a secondary list until the test assigns one.
+      LoadLclForm(H,F,'',Mode);Generation:=H.Generation;
+      P:=TLclRuneProjection.CreateProjection(F,'',Mode);
+      try
+        Check(P.DiagnosticCount=0,'innocent nonvisual/nested action list rejected');
+        E.ControlId:='Apply';E.Kind:='press';E.Payload:='{}';Before:=Presses;
+        Check(P.DispatchHostEvent(E)=rpdHandled,'ordinary non-shortcut action list blocked legitimate button');
+        A.ShortCut:=Menus.ShortCut(VK_F8,[]);RejectShortcut('ShortCut');A.ShortCut:=0;
+        A.SecondaryShortCuts.Add('F9');RejectShortcut('SecondaryShortCuts');A.SecondaryShortCuts.Clear;
+        A.SecondaryShortCuts.Add('');
+        Check(P.DispatchHostEvent(E)=rpdHandled,'empty/zero secondary shortcut blocked an ordinary action');
+        A.SecondaryShortCuts.Clear;
+        // An external list can become part of the actual form shortcut routing without ownership transfer.
+        A.ActionList:=External;A.ShortCut:=Menus.ShortCut(VK_F8,[]);
+        Check(P.DispatchHostEvent(E)=rpdHandled,'unregistered external action list blocked');
+        // Normal LCL form notification is the registration hook. This verifies
+        // actual list membership even when the owner remains another component.
+        TClickProbeFormAccess(F).Notification(External,opInsert);
+        try RejectShortcut('ShortCut') finally TClickProbeFormAccess(F).Notification(External,opRemove) end;
+        Check(P.DispatchHostEvent(E)=rpdHandled,'unregister did not restore old projection');
+        A.ShortCut:=0;A.ActionList:=List;
+        H.Press('Apply');H.CheckCallbackError;
+        Check(Presses=Before+5,'previous working document/press route was lost')
+      finally FreeAndNil(P) end;
+    end
+  finally P.Free;External.Free;Inert.Free;List.Free;Outside.Free end
+end;
+
 procedure TProbe.CheckFrozenDiagnostic;
 var Sample:TForm;B:TButton;Snapshot:TLclRuneProjection;I:Integer;MessageText:string;
 begin
@@ -406,7 +469,7 @@ begin
  P:=TLclRuneProjection.CreateProjection(F);try if P.DiagnosticCount<>0 then P.ToJson;Check(P.DiagnosticCount=0,'focus-neutral empty panel caused spurious TabOrder rejection') finally P.Free end;
  W.TabOrder:=OldTab;W.Free;
  F.ActiveControl:=Button;ExpectReject('ActiveControl');F.ActiveControl:=nil;
- CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;CheckClickContracts;Check(FilterCalls=0,'projection invoked an unsupported native callback');
+ CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;CheckClickContracts;CheckActionShortcuts;Check(FilterCalls=0,'projection invoked an unsupported native callback');
  Writeln('PASS ',Checks,' LCL projection interaction assertions');
 end;
 procedure TProbe.SaveProbeState;
@@ -448,7 +511,10 @@ begin
  try Scope:=EnterRuneFpcFloatScope;try
    if Copy(ParamStr(1),1,8)='--hover-' then Application.Scaled:=True;
    Application.Initialize;Application.ShowMainForm:=False;
-   if Copy(ParamStr(1),1,8)='--hover-' then begin
+   if Copy(ParamStr(1),1,9)='--action-' then begin
+     if (ParamCount<>4) or (ParamStr(3)<>'--trace') then raise Exception.Create('Expected --action-MODE DIR --trace FILE');
+     RunShortcutFixture(ParamStr(1),ParamStr(4));
+   end else if Copy(ParamStr(1),1,8)='--hover-' then begin
      if (ParamCount<>4) or (ParamStr(3)<>'--trace') then raise Exception.Create('Expected --hover-MODE DIR --trace FILE');
      RunHoverFixture(ParamStr(1),ParamStr(4));
    end else begin

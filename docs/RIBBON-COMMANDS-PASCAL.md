@@ -8,14 +8,21 @@ snapshot and atomic patch functions. The current Pascal bindings require the mat
 
 ## Safe starting point
 
-Create a native host and a `TRuneRibbon` bound to a Ribbon node (or call
-`TRuneRibbon.PrepareStandalone(Host,'Tools')` first). Assign the controller's
+For a controller-managed tree, load the ordinary tree with a named Ribbon
+leaf, then call `Doc.Ribbon('Tools').LoadXml(XmlText)`. Use the
+[included starter applications](HOST-CONTROLLER.md#minimal-native-application-examples)
+for event registration and lifetime management.
+
+For a borrowed native host, create a `TRuneRibbon` bound to its existing Ribbon
+node. `TRuneRibbon.PrepareStandalone(Host,'Tools')` is only for a fresh ribbon-only
+host or an intentional whole-tree replacement; it discards all other controls.
+Assign the wrapper's
 `OnAction`, `OnPreview`, `OnChange`, and `OnNavigation` handlers. Forward actual
 host events through `Ribbon.HandleEvent(NodeName,EventKind,Payload)` on your
 application's dispatch route; don't call handlers from names read out of XML.
 `HandleEvent` returns false for a different node or unrelated event. The
-controller **borrows** the host. Unregister/stop your native callback before
-freeing the controller, then destroy the host. Never let a Pascal exception
+raw Ribbon wrapper **borrows** the host. Unregister/stop your native callback before
+freeing the wrapper, then destroy the host. Never let a Pascal exception
 cross a C callback; report it to your event loop.
 
 `Ribbon.LoadXml(XmlText)` and `Ribbon.LoadXml(Stream)` consume UTF-8 markup.
@@ -24,8 +31,9 @@ The stream is read from its current position; it need not seek and is not freed.
 Pascal dynamic-array assignment shares its storage; use `Copy` for snapshots
 you intend to retain and modify independently. See
 `tests/acceptance/RuneRibbonSurfaceTests.dpr` (source checkout)
-for a complete Delphi and FPC client, and
+for a complete Delphi and FPC acceptance client, and
 `tests/acceptance/RibbonSurfaceConsumer.xml` for all six surfaces.
+Both files belong to the full source checkout, not the SDK archive.
 
 | Surface | Read | Owner writes (quiet; no echo) | Actual user event |
 |---|---|---|---|
@@ -62,10 +70,11 @@ the wire metadata when supplied. Missing event fields are not inferred from capt
 
 With `defaultCommand="true"` the primary part invokes the current choice (`OnAction`, `SurfaceAction=rsaApplyCurrent`, `repCommit`) while its arrow opens the list. Repeating the primary action is meaningful even if the selection has not changed. Undo requests the newest eligible prefix of one; it does not consume it. A missing current selection does not invent a default. In an owner patch select `rcfDefaultCommand` and set `Data.DefaultCommand`.
 
-### Run the supplied Studio example
+### Run Studio surfaces from the complete demo package
 
-Open **Studio surfaces** in `RuneRibbonGallery` (or use `--sample surfaces`).
-The installed demo reads `ribbon-samples/ribbon-sample-surfaces.xml`. In the source checkout, see `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-surfaces.xml` for the authored layout and `examples/pascal/RuneRibbonGallery/RuneDemoSurfaceDocument.pas` for its independent Pascal document journal.
+Studio surfaces is not included in the private SDK archive. Open
+**Studio surfaces** in `RuneRibbonGallery` from the complete demo build
+(or use `--sample surfaces`). The demo reads `ribbon-samples/ribbon-sample-surfaces.xml`. In the source checkout, see `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-surfaces.xml` for the authored layout and `examples/pascal/RuneRibbonGallery/RuneDemoSurfaceDocument.pas` for its independent Pascal document journal.
 The document starts as “Cover proof” at (24, 12). Undoing Move and Rename in
 one request restores “Untitled” at the origin and leaves one real undo operation,
 Create. Delphi first validates the exact newest-first prefix against its own
@@ -131,9 +140,11 @@ launch a document, or replace missing art with arbitrary content. A standalone
 asset factory checks bounds/encoding; full renderer validation happens at
 successful import/patch. The native document enforces aggregate asset budgets.
 
-Build the supplied `.dproj` on Win64 or compile the same `.dpr` with
-`fpc -Mdelphiunicode -Fudelphi` on Linux x86-64; pass an absolute
-`RUNE_BRIDGE_LIB_PATH` and an explicit path to `RibbonSurfaceConsumer.xml`.
+The following tests belong to the full source checkout. Build
+`tests/acceptance/RuneRibbonSurfaceTests.dproj` on Win64, or compile
+`tests/acceptance/RuneRibbonSurfaceTests.dpr` with `fpc -Mdelphiunicode -Fudelphi -Fidelphi`
+on Linux x86-64 using a separate unit/output directory. Pass the exact native
+library through an absolute `RUNE_BRIDGE_LIB_PATH` and the explicit fixture path.
 A single-threaded FPC client on GNU/Linux x86-64 needs no application-wide linker
 flag or wide-string manager to load the library and round-trip Ribbon Unicode.
 The lazy loader links the OS dynamic-loader symbols (libdl on older glibc, libc
@@ -143,7 +154,7 @@ For instance, from the checkout run the built executable with
 `tests/acceptance/RibbonSurfaceConsumer.xml`. `--routes-only` deliberately tests
 Pascal decoding and compatibility only; it is **not** evidence a GUI interaction
 occurred. Use `RuneRibbonGallery --xml file.xml --trace path` for actual
-native actions; the diagnostic trace is opt-in. With the supplied fixture add
+native actions; the diagnostic trace is opt-in. With that source-checkout fixture add
 `--toggle-context ctx format` to connect only its explicit `ToggleContext` button to a
 version-checked, in-memory owner update and log the actual active-tab fallback.
 This demonstration hook requires an explicitly provided XML file and trace. The test fixture never opens

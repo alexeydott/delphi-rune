@@ -58,9 +58,16 @@ Prefer a packaged toolkit binding where available. Authors of new native shell a
 
 ## Minimal native application examples
 
-- [VCL](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr): `BindRuneVcl` attaches an ordinary controller to a `TRuneVclHost` owned by the real form.
-- [FMX](../examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr): call `ConfigureRuneFmxHostCanvas` before `Application.Initialize` for the documented GDI+ parent requirement, then use `BindRuneFmx`.
-- [LCL](../examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr): use `BindRuneLcl` with GTK2/X11. Compile with `-dLCL -dLCLgtk2` and the matching Lazarus units.
+- [VCL source](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr), [Delphi project](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dproj): `BindRuneVcl` attaches an ordinary controller to a `TRuneVclHost` owned by the real form.
+- [FMX source](../examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr), [Delphi project](../examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dproj): call `ConfigureRuneFmxHostCanvas` before `Application.Initialize` for the documented GDI+ parent requirement, then use `BindRuneFmx`.
+- [LCL source](../examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr): use `BindRuneLcl` with GTK2/X11. Compile with `-dLCL -dLCLgtk2` and the matching Lazarus units.
+
+On Win64, open either Delphi project above and build **Win64 / Release**.
+Before running the example, select the paired DLL from the extracted SDK's
+`bin/win64/` directory, or from the checkout's `build/win64/` directory, by
+using the [Delphi launch instructions](VCL-MIGRATION.md#2-add-the-sdk-to-a-delphi-project)
+in the actual launch environment. The two projects create their EXEs in
+`target/demo-mcp/<project>/Win64/Release/`; they do not copy the library there.
 
 For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus root containing matching GTK2 units and `lazutils`. The following command uses only the bundled example and sources (FPC 3.2.2, x86-64):
 
@@ -91,7 +98,7 @@ The Windows starters leave the native edit available and offer **Retry Rune view
 
 `TRuneApplication` is an ordinary component, not a replacement for the toolkit application. `NewDocument` creates a lazy child. `NewDocument(TreeJson)` removes the incomplete child if its load fails. `Run(Doc, Title, W, H)` accepts a document this instance owns and delegates to its checked, blocking standalone run. Multiple documents can coexist and keep independent state; that is not a promise of concurrent nonblocking standalone windows. Detach all views before destroying the application. Closing several documents is not one atomic transaction: if a later custom projection refuses disposal, an earlier document may already be closed. Resolve the veto and retry on the owner thread.
 
-The [dual-link acceptance consumer](../tests/acceptance/controller/RuneHostControllerTests.dpr) runs without a GUI toolkit. The real DLL/SO tests and the small close-query scheduling fixture have separate receipts. Neither substitutes for actual toolkit input and paint acceptance. To deliver actual
+In a full source checkout (not the SDK archive), the [dual-link acceptance consumer](../tests/acceptance/controller/RuneHostControllerTests.dpr) runs without a GUI toolkit. The real DLL/SO tests and the small close-query scheduling fixture have separate receipts. Neither substitutes for actual toolkit input and paint acceptance. To deliver actual
 OS close requests, run `python tests/acceptance/controller/verify_projection_close_window.py TEST_EXE LIBRARY REPORT_DIR`
 with the compiled controller test executable, matching DLL/SO and an existing report
 directory. It uses an inactive desktop on Windows or a private Xvfb server on Linux,

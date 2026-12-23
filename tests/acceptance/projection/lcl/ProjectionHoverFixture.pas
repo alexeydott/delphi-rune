@@ -22,10 +22,11 @@ type
   end;
 
 procedure RunHoverFixture(const Mode, TraceFile: string);
+procedure RunShortcutFixture(const Mode, TraceFile: string);
 
 implementation
 
-uses SysUtils, RuneBridge, RuneProjection, LclToRuneJson;
+uses SysUtils, RuneBridge, RuneProjection, LclToRuneJson, ActnList, LCLType, Menus;
 
 {$R *.lfm}
 
@@ -81,5 +82,44 @@ begin
       if F.Showing then raise Exception.Create('The source form was shown')
     finally H.Free end
   finally F.Free end
+end;
+
+type
+  TShortcutObserver=class(TComponent)
+    procedure Invoked(Sender:TObject);
+  end;
+
+procedure TShortcutObserver.Invoked(Sender:TObject);
+begin WriteLn('SHORTCUT ',TComponent(Sender).Name);Flush(Output) end;
+
+procedure RunShortcutFixture(const Mode, TraceFile:string);
+var F:TProjectionHoverForm;H:TRuneHostController;M:TRuneProjectionMode;
+    L:TActionList;A:TAction;O:TShortcutObserver;S:TFileStream;Native:Boolean;
+begin
+  Native:=Mode='--action-native';O:=TShortcutObserver.Create(nil);
+  try
+    if Native then begin
+      // The shared private-X11 Window driver attests the exact SDK module in
+      // every process. GTK handles these keys itself; no Rune host is created.
+      LoadBridgeLib;
+      S:=TFileStream.Create(TraceFile,fmCreate);S.Free;
+      Application.ShowMainForm:=True;Application.CreateForm(TProjectionHoverForm,F)
+    end else F:=TProjectionHoverForm.Create(nil);
+    try
+      L:=TActionList.Create(F);L.Name:='DocumentActions';
+      A:=TAction.Create(O);A.Name:='ExportAction';A.ActionList:=L;A.OnExecute:=@O.Invoked;
+      A.ShortCut:=ShortCut(VK_F8,[]);A.SecondaryShortCuts.Add('F9');
+      if Native then Application.Run
+      else begin
+        if Mode='--action-fixed' then M:=rpmFixed else if Mode='--action-responsive' then M:=rpmResponsive
+        else raise Exception.Create('Unknown action test mode');
+        H:=TRuneHostController.Create(nil);
+        try
+          LoadLclForm(H,F,'',M);
+          raise Exception.Create('Unmapped native action shortcut unexpectedly accepted')
+        finally H.Free end
+      end
+    finally F.Free end
+  finally O.Free end
 end;
 end.

@@ -143,12 +143,16 @@ the host **outside** the callback. Copy borrowed UTF-8 before return, catch
 exceptions before the C boundary, and marshal application/UI work to its owning
 thread as required. Never share mutable Pascal records or FMX components between
 threads without synchronization. For real Linux FPC GUI execution, use the
-calling-thread guard shown by the shipped FPC window demos (unit
-`RuneFpcFloatEnv`).
+calling-thread guard from unit `RuneFpcFloatEnv`, as shown by the included
+[Lazarus starter](../examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr)
+for a native toolkit loop. The standalone `TRuneHostController` establishes and
+restores the environment for its native window call.
 
 All 16 ordinary widget kinds and both versioned entry points belong to the same mandatory alpha SDK contract. `LoadBridgeLib` reports a mismatched native module before any host is created. Do not select different widget implementations based on a DLL release number.
 
 ### Repeat the consumer checks
+
+These test projects and Python runners are only in the full source checkout.
 
 - `tests/acceptance/RuneControlsConsumerTests.dpr`, built with the project
   search path `delphi/`: `--wire` or `--native <absolute paired library>`.

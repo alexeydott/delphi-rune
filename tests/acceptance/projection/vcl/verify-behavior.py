@@ -18,6 +18,14 @@ def validate_audit(matrix):
             'reject nonempty invalid and trailing hover data','reserve opposite and native tracking companions',
             'disabled tracked target','hidden tracked ancestor','late native child invalidates captured leaf','retired hover claim stays consumed'}
  required={m+' unmapped: '+s for m in ('fixed','responsive') for s in sentinels}
+ required|={m+' shortcuts: '+s for m in ('fixed','responsive') for s in (
+            'primary only on nested list externally owned registered action',
+            'secondary only on nested list externally owned registered action',
+            'read-only preflight did not create an empty secondary list',
+            'action manager registered shortcut','failed shortcut replacement preserves preceding document and receiver',
+            'late shortcut cannot escape into fallback or another receiver',
+            'late manager registration rejects existing route','action-linked button still executes its actual action once',
+            'native list boundary ignores nested unvisited list')}
  missing=sorted(required-set(matrix))
  failed=[k for k,v in matrix.items() if not (v is True or (isinstance(v,dict) and v.get('correct') is True))]
  if missing or failed:raise AssertionError(f'VCL capability matrix: missing={missing}, failed={failed}')

@@ -83,6 +83,14 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96" python3 -B tests/acceptance/verify_embed_lifecycle.py --library "$PWD/target/ci-release/out/librune_bridge.so"
+      - name: Verify Pascal floating-point environment restoration
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/rune-fenv.XXXXXXXX")
+          fpc -B -Fu"$PWD/delphi" -FU"$scratch" -FE"$scratch" tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
+          "$scratch/ProjectionFloatScope"
       - name: Exercise real Lazarus GTK2 embedded controls
         if: runner.os == 'Linux'
         shell: bash
@@ -103,6 +111,7 @@ jobs:
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 96 --out "$scratch/layout-96"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 144 --out "$scratch/layout-144"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe "$scratch/units/input-test/ProjectionLclInteractions" --lib "$library" --out "$scratch/projection-lcl-interactions"
+          /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe "$scratch/units/input-test/ProjectionLclInteractions" --lib "$library" --dpi 144 --out "$scratch/projection-lcl-interactions-144"
           /usr/bin/python3 -B tests/acceptance/sdk_fpc_quickstart_paths.py --lib "$library" --out "$scratch/quick-start-paths"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'

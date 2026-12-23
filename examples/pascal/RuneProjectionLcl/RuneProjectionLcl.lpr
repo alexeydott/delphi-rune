@@ -1,7 +1,7 @@
 program RuneProjectionLcl;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
 uses cthreads, cwstring, Interfaces, Forms, Classes, SysUtils, Math, StdCtrls, ExtCtrls, Controls,
-     FPJSON, JSONParser, Gtk2, RuneBridge, RuneHostController, RuneProjection, RuneErrors, LclToRuneJson, ProjectionLclFixture;
+     FPJSON, JSONParser, Gtk2, RuneBridge, RuneFpcFloatEnv, RuneHostController, RuneProjection, RuneErrors, LclToRuneJson, ProjectionLclFixture;
 
 type
   TProjectionDemo=class
@@ -68,10 +68,10 @@ end;
 procedure TProjectionDemo.GUI;
 begin Publish;Host.RunStandalone('LCL LFM projected by Rune',510,300);Host.CheckCallbackError;
   Need((F.Shows=0) and not F.Visible and not F.Showing,'source form became visible');State end;
-var A:TProjectionDemo;ContextMask:TFPUExceptionMask;OutDir,Trace,Command:string;I,Remain:Integer;Mode:TRuneProjectionMode;
+var A:TProjectionDemo;Context:TRuneFpcFloatEnvironment;OutDir,Trace,Command:string;I,Remain:Integer;Mode:TRuneProjectionMode;
 begin
   try
-    ContextMask:=EnterRuneFpcFloatScope;try
+    Context:=EnterRuneFpcFloatEnvironment;try
       I:=1;Mode:=rpmResponsive;
       if ParamStr(I)='--responsive' then Inc(I);
       Remain:=ParamCount-I+1;OutDir:='';Trace:='';Command:='';
@@ -88,6 +88,6 @@ begin
       A:=TProjectionDemo.Create(OutDir,Trace,Mode);try
         if Command='--self-test' then A.SelfTest else A.GUI;
       finally A.Free end;
-    finally LeaveRuneFpcFloatScope(ContextMask) end;
+    finally LeaveRuneFpcFloatEnvironment(Context) end;
   except on E:Exception do begin DumpExceptionBackTrace(StdErr);Writeln(StdErr,E.ClassName,': ',E.Message);ExitCode:=1 end end;
 end.

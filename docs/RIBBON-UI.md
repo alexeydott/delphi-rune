@@ -107,9 +107,11 @@ These controls extend the supported subset; they do not depend on Office, FMX pr
 
 `HasMin/HasMax/HasStep/HasValue` distinguish null properties from zero. Bounds use signed 32-bit integers. Owners must pass min < max, a positive slider step, and an in-range value on the min-based lattice or the exact maximum. There is no implicit rounding of an invalid programmatic value. Change all dependent fields in one call or one `TRuneRibbonDelta`; rejected operations preserve the revision and the previous values. Set `rrTooltip` with an empty string (or call `SetTooltip(Id,'')`) to clear. Set `OnResolve` and explicitly call `Refresh` to resolve XML `getValue`/`getIndeterminate` via `rrValue`/`rrIndeterminate` in one revision-checked batch. The current paired library implements all documented kinds; old SDK libraries are not a supported deployment.
 
-In the locally shipped Gadgets gallery, the two **Show Progress** commands exercise the Delphi owner; the hyperlink target is displayed, never launched. Optional `--trace <new absolute path>` preserves the usual history and adds `RibbonEvent:` JSON records with event and snapshot revisions/values; `RibbonOwner:` records identify the resulting progress update. No event stream is saved unless requested. `RuneRibbonWaveTests` checks the typed API on both Delphi and Free Pascal. On Linux, run `python3 -B tests/acceptance/LinuxRibbonWaveGui.py <gallery> <librune_bridge.so> <samples-dir>` from a writable directory (use an absolute script path if needed). It starts its own Xvfb and session bus, drags and cancels a real slider, activates a hyperlink by KeyTip and checks the owner callbacks, inert target and normal window close.
+In the Gadgets gallery of the complete demo build (not part of the private SDK archive), the two **Show Progress** commands exercise the Delphi owner; the hyperlink target is displayed, never launched. Optional `--trace <new absolute path>` preserves the usual history and adds `RibbonEvent:` JSON records with event and snapshot revisions/values; `RibbonOwner:` records identify the resulting progress update. No event stream is saved unless requested. `RuneRibbonWaveTests` checks the typed API on both Delphi and Free Pascal. From a full Linux source checkout, run `python3 -B tests/acceptance/LinuxRibbonWaveGui.py <gallery> <librune_bridge.so> <samples-dir>` from a writable directory (use an absolute script path if needed). It starts its own Xvfb and session bus, drags and cancels a real slider, activates a hyperlink by KeyTip and checks the owner callbacks, inert target and normal window close.
 
 ### Acceptance checks
+
+These developer-only tests are in the full source checkout, not the SDK archive.
 
 Release CI, the Linux build and the Windows *Robustness* build run the inexpensive
 typed ABI check against the just-built library (Python 3 is needed for these
@@ -154,9 +156,10 @@ capturing mutable foreign application state in render closures. The bridge
 implementation uses the pinned Rune APIs and existing lifetime/queue contract.
 
 The Delphi façade exposes string/UTF-8 stream import, owner state operations and
-explicit callback/provider refresh. The `RuneRibbonDemo` exercises embedding and
-bidirectional application commands without installing Office. See its source and
-the XMLDoc comments in the shipped Pascal units for the exact typed API. This is a supported
+explicit callback/provider refresh. The [included native application starters](HOST-CONTROLLER.md#minimal-native-application-examples)
+demonstrate owner state and bidirectional Ribbon commands without Office. The
+full source checkout also provides the extended `RuneRibbonDemo`. Read the
+XMLDoc comments in the included Pascal units for the exact typed API. This is a supported
 RibbonX subset, not Microsoft's entire schema or its built-in command library.
 
 ## Delphi and FMX usage
@@ -168,8 +171,29 @@ using the existing FMX-to-Rune projector, then attach
 `TRuneRibbon.Create(Host, Marker.Name)` and call `LoadXml(String)` or
 `LoadXml(TStream)`. The marker is a leaf: FMX child controls belong in its
 siblings, not inside it; imported Ribbon XML describes its internal controls.
-For a standalone host use `TRuneRibbon.PrepareStandalone` before loading XML.
-`RuneRibbonDemo` shows both ordinary editor state and the ribbon surviving
+**Do not call `PrepareStandalone` on an existing composite tree.**
+`TRuneRibbon.PrepareStandalone(Host, 'Bar')` replaces the entire native tree
+with a new form containing only one Ribbon node. Use that helper only for a
+fresh, ribbon-only host or when deliberately discarding all previous content.
+It is a separate tree publication, not part of the subsequent XML import.
+
+In a standalone *window with other controls*, load your ordinary tree once
+(including the named `kind: "ribbon"` leaf). Then import into that existing
+node, not a new tree. For a Pascal controller that owns the existing tree:
+
+```pascal
+// Doc: TRuneHostController; the existing tree already contains kind "ribbon", name "Bar".
+Doc.Ribbon('Bar').LoadXml(XmlText);  // or LoadXml(Stream)
+```
+
+With a borrowed raw `PRuneHost`, `TRuneRibbon.Create(Host, 'Bar')` binds to the
+same existing leaf; retain the wrapper for event handling and free it before
+the host. Other controls and their state survive the Ribbon import. The
+[included starters](HOST-CONTROLLER.md#minimal-native-application-examples)
+use the controller route.
+
+In the complete demo build (not the private SDK archive), `RuneRibbonDemo`
+shows both ordinary editor state and the ribbon surviving
 owner updates; `--selftest` exercises typed methods and UTF-8 streams; optional
 `--trace` takes a new absolute file and logs actual demo actions without editor
 text or XML payloads.
@@ -211,6 +235,10 @@ keyboard navigation. This avoids reentrant renderer calls and feedback loops.
 
 ## Interactive gallery and existing MFC resources
 
+The following gallery and sample files belong to the full source checkout or
+a separately built complete demo package; they are not in the private SDK
+archive. SDK users can import their own XML through `RuneRibbon.pas` instead.
+
 `RuneRibbonGallery.exe` (Windows) / `rune-ribbon-gallery` (Linux/FPC) opens a
 sample selector and keeps the ordinary Delphi-owned notes editor and event
 history while switching ribbon documents. Select `inspection`, `publication`,
@@ -233,7 +261,11 @@ Win32/MFC control.
 ## MFC Ribbon Designer import
 
 MFC Ribbon Designer `*.mfcribbon-ms` uses an `AFX_RIBBON` document, not the
-Office `customUI` RibbonX namespace. Convert it explicitly with the standalone Delphi/FPC executable. The converter needs neither Python, the Rune bridge nor an Office/MFC installation:
+Office `customUI` RibbonX namespace. The converter's Pascal units are included
+in the SDK; call the owner API below to convert from a stream, bytes or text.
+The standalone executable and Gallery used in the following commands belong
+to the full source checkout or complete demo build, not the private SDK
+archive. The converter needs neither Python, the Rune bridge nor an Office/MFC installation:
 
 ```powershell
 build/win64/MfcRibbonToRibbonX.exe input.mfcribbon-ms -o converted.xml --report converted.json
@@ -270,7 +302,7 @@ load MFC DLLs or graphics resources, run external software, or fabricate an
 application's dynamic choices. Command occurrence IDs are unique, while `tag`
 retains the original MFC command name or numeric ID and `onAction` is the
 literal `MfcCommand` metadata. Use `--show-contexts` for an exploratory gallery that exposes contextual tabs. Without it, context groups are hidden until the Delphi owner makes them visible. The JSON report records original fields, unresolved bitmap IDs, unsupported placements and projection choices (including the remaining tab-row compatibility group). The generic gallery does not automatically apply reports. Older reports could carry a selection patch; the converter now writes an unambiguous original combo selection in the RibbonX itself. The source and derived examples, attribution and notices can
-be found in `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-sources.md` in the source checkout, or in a built package at `ribbon-samples/ribbon-sample-sources.md`.
+be found in `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-sources.md` in the source checkout, or in a complete demo package at `ribbon-samples/ribbon-sample-sources.md`.
 
 ## Command icons and sizes (Rune extension)
 
@@ -314,4 +346,4 @@ symbolic icon property. The two sources are mutually exclusive. Invalid icons or
 sizes leave the batch unchanged. In a real application use the typed Delphi
 controller; the `Icon Studio` sample includes an owner-driven visual change.
 
-An optional system-font-only example (not auto-imported and not required for Linux/CI) is shipped as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx`. On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.
+An optional system-font-only example (not auto-imported and not required for Linux/CI) is in the complete Windows demo package as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx` (not the SDK archive). On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.

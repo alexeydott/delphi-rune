@@ -21,6 +21,11 @@ Use `rpmFixed` for a reference-size snapshot (the default). `rpmResponsive` lets
 
 ## Checks
 
+The following regression tests live in the full source checkout. For executable
+source examples included in the SDK, start with the actual
+[VCL DFM example](../examples/pascal/RuneProjectionVcl/README.md) or
+[LCL LFM example](../examples/pascal/RuneProjectionLcl/README.md).
+
 `RuneProjectionTests.dpr` builds in RAD Studio 23 Win64 and FPC 3.2.2 Linux. Independent `verify_projection.py EXE LIBRARY` parses the executable's `--fixture` output and feeds it to the actual bridge. It verifies the positive fixture and a negative edit-length mutation. It never installs a DLL or displays a window. Compiler outputs and captures are local and must not be packaged. The test project is under `tests/acceptance`; its outputs stay under the ignored project target directory.
 
 
@@ -93,3 +98,30 @@ The projection forwards these commands and leaf boundaries, **not** the toolkit'
 Apart from `OnClick` and `OnDblClick`, RAD Studio 23 VCL publishes 81 class/property pairs across 19 named callbacks on the six accepted stock classes; Lazarus 4.4 GTK2/LCL publishes 93 across 23. In each mode and toolkit, eight pairs are the two supported leaf boundaries on four classes. The other 73 VCL or 85 LCL assignments are rejected. These are configuration and routing checks, not a claim that OS drop or docking gestures are forwarded.
 
 For example, adding `OnMouseDown` to an edit *after* publication blocks its next mapped change; adding it to a parent blocks the corresponding change from its descendant. It does not create a new Rune gesture. These checks are not a general audit of native lifecycle, touch, owner-draw or third-party events. If existing code depends on pointer coordinates, a drag object or a docking decision, keep that control native alongside a [Rune surface](EMBEDDED-CONTROLS.md), or expose an equivalent application command explicitly in Rune.
+
+### Registered native keyboard shortcuts
+
+Projection does not run the hidden form's native action-list keyboard
+dispatcher. Both fixed and responsive projection refuse a relevant registered
+`TCustomAction` with a nonzero primary `ShortCut` or any individually decoded
+nonzero entry in `SecondaryShortCuts`, even when the action is disabled. A
+stock empty or all-zero secondary list does not install a shortcut.
+
+- VCL checks action lists (including action managers) reached by recursively
+  following component ownership from the form, and the actions actually
+  registered in those lists. An action can have an owner outside the form.
+- GTK2/LCL checks the form's actual native list registration, not arbitrary
+  ownership recursion. A registered external list is checked; an unrelated
+  unregistered list is not. A registered custom action whose secondary
+  shortcut descriptor is unpublished or changed from the stock `TAction`
+  descriptor is refused without calling an unknown getter.
+
+A failed publication leaves the preceding document intact. Adding such a
+registration or shortcut after publication blocks subsequent mapped source
+events while the unsupported state remains. Removing it allows the existing
+valid routes again; reload after changing projected properties or hierarchy.
+Ordinary action-linked buttons without a conflicting registered shortcut
+retain their supported click route. This is not a general keyboard mapping:
+keep native action dispatch on a native form with an
+[embedded Rune surface](EMBEDDED-CONTROLS.md), or make explicit Rune-owned
+application commands.

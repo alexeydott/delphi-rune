@@ -9,7 +9,7 @@ type
   /// <summary>Project an already instantiated, trusted LCL form as a Rune reference-layout snapshot.</summary>
   /// <remarks>Use only on the owner GUI thread. The caller owns the normally compiled form.
   /// Fixed snapshots read current positions. Responsive snapshots use the authored parent-anchor baseline and validated docks; they do not realize, show or rearrange a hidden form.
-  /// No LFM streams, class factories, RTTI method invocation, arbitrary components or pixel capture.</remarks>
+  /// No LFM streams, class factories, arbitrary RTTI method invocation, arbitrary components or pixel capture.</remarks>
   TLclRuneProjection = class(TComponent)
   private type
     TSourceNode = record
@@ -33,6 +33,7 @@ type
     procedure TrackNode(Control:TControl; Node, ParentNode, Ordinal:Integer; Kind:TRuneProjectionKind);
     function LiveNode(Control:TControl):Integer;
     function UnsupportedInteraction(Control:TControl):UnicodeString;
+    function FindActionShortcut(out Path,SourceClass,Prop,Reason:UnicodeString):Boolean;
     procedure CheckTabSequence(Parent:TWinControl; ParentNode:Integer; const Path:UnicodeString);
     procedure QueryBlueprintClose(Sender:TObject; var AllowClose:Boolean);
     procedure CheckLayout(C:TControl;const Path:UnicodeString);
@@ -79,18 +80,20 @@ function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';A
 /// Source property changes do not automatically update Rune; patch the controller or reload the blueprint. A rejected replacement preserves the previous document.
 /// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
 /// Button and two-state checkbox clicks are represented. A stock label, button, edit or checkbox with an assigned OnMouseEnter or OnMouseLeave receives that boundary notification with the original control as Sender. Reload to add a new direction. Form and panel hover cannot match native child crossings. Other assigned clicks, any double-click,
-/// the unsupported mouse/wheel/drag/dock/file-drop callbacks, input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
+/// the unsupported mouse/wheel/drag/dock/file-drop callbacks, input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.
+/// GTK2/Lazarus action lists registered with the form cannot have authored primary or secondary shortcuts: projection never replays their native keyboard route. Ordinary actions without nonzero shortcuts remain valid; custom secondary-shortcut properties that cannot be inspected safely are refused.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
 
-uses SysUtils, Types, ExtCtrls, StdCtrls, FPJSON, JSONParser, JSONScanner, RuneErrors, RuneWireUtf8, Gtk2;
+uses SysUtils, Types, ExtCtrls, StdCtrls, FPJSON, JSONParser, JSONScanner, RuneErrors, RuneWireUtf8, Gtk2, ActnList, TypInfo;
 
 type
   ELclProjectionEncoding = class(ERuneSerializationError);
   TButtonAccess = class(TButton);
   TLclProjectionControlAccess = class(TControl);
   TLclProjectionWinAccess = class(TWinControl);
+  TLclProjectionFormAccess = class(TForm);
   TReferenceBox=record X,Y,W,H:Int64 end;
   TDockReserve=record L,T,R,B:Int64 end;
 
@@ -161,7 +164,7 @@ begin
 end;
 
 constructor TLclRuneProjection.CreateProjection(AForm:TForm; const AScope:UnicodeString;AMode:TRuneProjectionMode);
-var Root,Dpi:Integer;
+var Root,Dpi:Integer;ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason:UnicodeString;
 begin
   inherited Create(nil);
   FThread:=GetCurrentThreadId;CheckThread;
@@ -179,6 +182,8 @@ begin
     TrackNode(FForm,Root,-1,-1,rpkForm);FDoc.SetSource(Root,U(FForm.Name),'root');
     if UnsupportedInteraction(FForm)<>'' then FDoc.Reject('unsupported-interaction','root',U(FForm.ClassName),
       UnsupportedInteraction(FForm),'Native input, focus or menu behavior is not available in a standalone projection');
+    if FindActionShortcut(ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason) then
+      FDoc.Reject('unsupported-interaction',ShortcutPath,ShortcutClass,ShortcutProp,ShortcutReason);
     if FMode=rpmResponsive then CheckLayout(FForm,'root');
     Scan(FForm,Root,'root',0,FForm.ClientWidth,FForm.ClientHeight);
     // A visible source commonly has its natural first control focused by GTK. Do not
@@ -231,6 +236,55 @@ begin
   Item:=FWeakNodes.Find(ShortString(IntToHex(PtrUInt(Control),SizeOf(Pointer)*2)));
   if Item<>nil then begin Result:=Integer(PtrUInt(Item)-1);
     if FNodes[Result].Instance<>Control then Result:=-1;
+  end;
+end;
+
+function TLclRuneProjection.FindActionShortcut(out Path,SourceClass,Prop,Reason:UnicodeString):Boolean;
+var Lists:TList;L:TCustomActionList;A:TCustomAction;Item:TContainedAction;I,J,K:Integer;
+    Info,StockInfo:PPropInfo;UnknownSecondary,HasSecondary:Boolean;
+    Secondary:TShortCutList;
+begin
+  Result:=False;
+  if FForm=nil then Exit;
+  // Lazarus 4.4 TCustomForm.IsShortCut iterates this protected registration list.
+  // Ownership alone neither creates nor excludes a route (DoAddActionList can
+  // register a non-owned list). Do not recurse into unrelated nonvisual components.
+  Lists:=TLclProjectionFormAccess(FForm).FActionLists;
+  if Lists=nil then Exit;
+  StockInfo:=GetPropInfo(TAction.ClassInfo,'SecondaryShortCuts');
+  for I:=0 to Lists.Count-1 do begin
+    L:=TCustomActionList(Lists[I]);
+    if L=nil then Continue;
+    for J:=0 to L.ActionCount-1 do begin
+      Item:=L.Actions[J];
+      if not (Item is TCustomAction) then Continue;
+      A:=TCustomAction(Item);
+      UnknownSecondary:=False;
+      if A.ShortCut<>0 then Prop:='ShortCut'
+      else begin
+        // Only use the actual published, standard inherited TAction property.
+        // Its stored predicate tests nil/count; its getter can allocate a list.
+        // A custom/unpublished descriptor is not an inspected stock action.
+        Info:=GetPropInfo(A.ClassInfo,'SecondaryShortCuts');
+        UnknownSecondary:=(StockInfo=nil) or (Info<>StockInfo);
+        if UnknownSecondary then Prop:='SecondaryShortCuts'
+        else begin
+          if not IsStoredProp(A,Info) then Continue;
+          // Stored=True proves a nonempty list already exists. Only nonzero
+          // shortcuts can match the toolkit's IsShortCut lookup.
+          Secondary:=A.SecondaryShortCuts;HasSecondary:=False;
+          for K:=0 to Secondary.Count-1 do if Secondary.ShortCuts[K]<>0 then begin HasSecondary:=True;Break end;
+          if not HasSecondary then Continue;
+          Prop:='SecondaryShortCuts';
+        end;
+      end;
+      Path:='root/@actionlists/'+U(IntToStr(I))+'/actions/'+U(IntToStr(J));
+      SourceClass:=U(A.ClassName);
+      if UnknownSecondary then Reason:='Cannot safely inspect secondary shortcuts on registered custom action: '
+      else Reason:='Registered native action shortcut is not projected: ';
+      Reason:=Reason+U(L.Name)+'/'+U(A.Name);
+      Exit(True);
+    end;
   end;
 end;
 
@@ -560,7 +614,7 @@ begin
 end;
 
 function TLclRuneProjection.CanDispatch(Node:Integer):Boolean;
-var C:TControl;P:TWinControl;ParentNode,Ordinal,Depth:Integer;
+var C:TControl;P:TWinControl;ParentNode,Ordinal,Depth:Integer;Path,SourceClass,Prop,Reason:UnicodeString;
 begin
   Result:=False;
   if (FDoc.DiagnosticCount<>0) or (FForm=nil) then Exit;
@@ -577,7 +631,7 @@ begin
       if (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit;
     end;
     ParentNode:=FNodes[Node].ParentNode;
-    if ParentNode<0 then Exit(C=FForm);
+    if ParentNode<0 then Exit((C=FForm) and not FindActionShortcut(Path,SourceClass,Prop,Reason));
     P:=C.Parent;Ordinal:=FNodes[Node].ChildOrdinal;
     if not C.Visible or (P=nil) or (FNodes[ParentNode].Instance<>P) or
        (Ordinal<0) or (Ordinal>=P.ControlCount) or (P.Controls[Ordinal]<>C) then Exit;

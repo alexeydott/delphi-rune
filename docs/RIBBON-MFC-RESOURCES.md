@@ -1,6 +1,9 @@
 # MFC Ribbon resources: what the converter actually imports
 
-The four licensed `.mfcribbon-ms` files in `examples/pascal/RuneRibbonGallery/samples` contain UI definitions, not the original application code, resource DLLs or bitmap strips. The standalone `MfcRibbonToRibbonX` (Windows) / `mfc-ribbon-to-ribbonx` (Linux) can recreate a command surface without guessing the application's data. The following counts are **occurrences** per original file, not counts of distinct bitmap files:
+In the full source checkout, the four licensed `.mfcribbon-ms` files in `examples/pascal/RuneRibbonGallery/samples` contain UI definitions, not the original application code, resource DLLs or bitmap strips. The standalone `MfcRibbonToRibbonX` (Windows) / `mfc-ribbon-to-ribbonx` (Linux)
+belongs to the complete demo build; the private SDK archive includes only the
+reusable Pascal converter units, not these sample files or the converter EXE.
+Both routes can recreate a command surface without guessing the application's data. The following counts are **occurrences** per original file, not counts of distinct bitmap files:
 
 | Source | Color palettes | Galleries | Undo lists | Bitmap references |
 | --- | ---: | ---: | ---: | ---: |
@@ -25,7 +28,7 @@ Backstage keeps the File commands and the resource's recent-list label and width
 
 ### Optional: provide real bitmaps from your Delphi/FPC application
 
-A numeric resource ID is neither a path nor artwork. The CLI has **no asset search path**: no resource DLL, archive, URL or companion report is loaded. A short exact command-name whitelist can produce a *semantic Rune symbol*, never the original bitmap. All 55 original image references in the shipped, asset-free samples explicitly report `resolution: "unresolved"`.
+A numeric resource ID is neither a path nor artwork. The CLI has **no asset search path**: no resource DLL, archive, URL or companion report is loaded. A short exact command-name whitelist can produce a *semantic Rune symbol*, never the original bitmap. All 55 original image references in those source-checkout, asset-free samples explicitly report `resolution: "unresolved"`.
 
 The in-process Pascal entry points `ConvertMfcRibbonBytes/Text/Stream` and `ConvertMfcRibbonFile` accept an optional final `TMfcRibbonAssetResolver`. Use the original **bytes or stream** when binding an exact file SHA-256; the text overload uses the hash of the canonical UTF-8 input instead. The importer supplies the source hash, occurrence path, strip path and name/value, generated control ID and use. A command also has a zero-based tile index; a gallery instead has index −1 and any declared cell dimensions. Do not select artwork by numeric ID alone: the same number is reusable in unrelated MFC projects.
 

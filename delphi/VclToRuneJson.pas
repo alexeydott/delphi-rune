@@ -32,7 +32,7 @@ type
     procedure Remember(C:TControl;Node,ParentNode:Integer);
     function CheckFocusOrder(W:TWinControl;const Path:string;Depth:Integer):Boolean;
     procedure QueryClose(Sender:TObject;var AllowClose:Boolean);
-    procedure RejectSource(C:TControl;const Code,Path,Prop,Reason:string);
+    procedure RejectSource(C:TComponent;const Code,Path,Prop,Reason:string);
     function DiagnosticSummary:string;
     procedure ConfigureLayout(C:TControl;Index:Integer;const Path:string;IsRoot:Boolean);
     function GetDiagnosticCount: Integer;
@@ -87,13 +87,16 @@ procedure PrepareVclProjectionLayout(Blueprint:TForm);
 /// TLabel, TEdit, TButton and TCheckBox leaves project only the mouse-enter/leave directions assigned at capture,
 /// with the original control as Sender. Reload to subscribe to another direction; forms and panels do not share native hover semantics.
 /// A responsive stock AutoSize edit needs an explicitly prepared native height, one vertical anchor, no docking and its ordinary single border.
-/// Reload after its source font, border or DPI changes. Other source changes also do not automatically update Rune.</remarks>
+/// Reload after its source font, border or DPI changes. Other source changes also do not automatically update Rune.
+/// Native primary and secondary shortcuts in an action list reached by the form's component-ownership walk are not projected.
+/// A registered action is rejected even with no visual client or a different owner. A late shortcut blocks claimed source events.
+/// Use a native hybrid form for existing keyboard shortcuts.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
 
 uses
-  System.SysUtils, System.JSON, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics, RuneErrors, RuneWireUtf8;
+  System.SysUtils, System.JSON, System.Actions, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.ActnList, RuneErrors, RuneWireUtf8;
 
 /// <summary>Serialize a trusted VCL form to fixed or opt-in responsive Rune JSON without retaining event binding.</summary>
 function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string;Mode:TRuneProjectionMode):string;
@@ -165,6 +168,47 @@ end;
 type
   TLayoutControl = class(TControl);
   TLayoutContainer = class(TWinControl);
+  TShortcutAction = class(TCustomAction);
+
+function OwnedActionShortcut(Form:TForm;out Action:TCustomAction;out Path,Prop:string):Boolean;
+var FoundList:TCustomActionList;FoundIndex:Integer;Owner:TComponent;
+  function ShortcutProperty(A:TCustomAction):string;
+  var I:Integer;
+  begin
+    if A.ShortCut<>0 then Exit('ShortCut');
+    // Reading SecondaryShortCuts blindly would allocate a list on an untouched action.
+    if TShortcutAction(A).SecondaryShortCutsCreated then
+      for I:=0 to A.SecondaryShortCuts.Count-1 do
+        if A.SecondaryShortCuts.ShortCuts[I]<>0 then Exit('SecondaryShortCuts');
+    Result:='';
+  end;
+  function Find(Owner:TComponent):Boolean;
+  var I,J:Integer;C:TComponent;L:TCustomActionList;A:TCustomAction;
+  begin
+    // Match TCustomForm.IsShortCut: walk ownership, not the visual tree. Action lists
+    // are terminal; their registrations can contain actions owned outside the form.
+    for I:=0 to Owner.ComponentCount-1 do begin
+      C:=Owner.Components[I];
+      if C is TCustomActionList then begin
+        L:=TCustomActionList(C);
+        for J:=0 to L.ActionCount-1 do
+          if L.Actions[J] is TCustomAction then begin
+            A:=TCustomAction(L.Actions[J]);Prop:=ShortcutProperty(A);
+            if Prop<>'' then begin Action:=A;FoundList:=L;FoundIndex:=J;Exit(True) end;
+          end
+      end else if Find(C) then Exit(True);
+    end;
+    Result:=False;
+  end;
+begin
+  Action:=nil;Path:='';Prop:='';Result:=Find(Form);
+  if not Result then Exit;
+  Path:='/actions/'+IntToStr(FoundIndex);Owner:=FoundList;
+  while Owner<>Form do begin
+    Path:='/components/'+IntToStr(Owner.ComponentIndex)+Path;Owner:=Owner.Owner
+  end;
+  Path:='root'+Path;
+end;
 
 procedure TVclRuneProjection.ConfigureLayout(C:TControl;Index:Integer;const Path:string;IsRoot:Boolean);
 var A:TRuneProjectionAlign; Edges:TRuneProjectionAnchors; Dpi,DockClients,I:Integer;
@@ -323,7 +367,7 @@ begin
   Result:=False;
 end;
 
-procedure TVclRuneProjection.RejectSource(C:TControl;const Code,Path,Prop,Reason:string);
+procedure TVclRuneProjection.RejectSource(C:TComponent;const Code,Path,Prop,Reason:string);
 begin
   // Only metadata for the first four displayed entries is retained; never capture Caption, Text or a property value.
   if FDoc.DiagnosticCount<4 then FDiagnosticNames.AddOrSetValue(Path,C.Name);
@@ -433,7 +477,7 @@ begin
 end;
 
 constructor TVclRuneProjection.CreateProjection(AForm: TForm; const AScope: string;Mode:TRuneProjectionMode);
-var Index: Integer;Prop,Reason:string;
+var Index: Integer;Prop,Reason,Path:string;Action:TCustomAction;
 begin
   inherited Create(nil);
   if AForm=nil then raise EArgumentNilException.Create('AForm');
@@ -448,6 +492,8 @@ begin
   FForm.FreeNotification(Self);
   if UnsupportedBehavior(FForm,Prop,Reason) then begin
     RejectSource(FForm,'unsupported-behavior','root',Prop,Reason);Exit end;
+  if OwnedActionShortcut(FForm,Action,Path,Prop) then begin
+    RejectSource(Action,'unsupported-behavior',Path,Prop,'Native action-list keyboard shortcuts are not projected');Exit end;
   if (Mode=rpmResponsive) and (not FForm.HandleAllocated or FForm.AlignDisabled or (FForm.ComponentState*[csLoading,csReading,csDestroying]<>[])) then begin
     RejectSource(FForm,'unprepared-layout','root','HandleAllocated','Call PrepareVclProjectionLayout after completing source setup');Exit end;
   if FForm.PixelsPerInch<=0 then begin
@@ -567,9 +613,12 @@ begin
 end;
 
 function TVclRuneProjection.CanDispatch(C:TControl):Boolean;
-var Prop,Reason:string;Edge:TSourceEdge;
+var Prop,Reason,Path:string;Edge:TSourceEdge;Action:TCustomAction;
 begin
   if (FDoc.DiagnosticCount<>0) or (FForm=nil) or (C=nil) then Exit(False);
+  // A newly configured shortcut changes the keyboard policy of the entire blueprint.
+  // Never run an obsolete claimed event against it, or let it escape to the fallback.
+  if OwnedActionShortcut(FForm,Action,Path,Prop) then Exit(False);
   while C<>nil do begin
     if (csDestroying in C.ComponentState) or not C.Enabled or UnsupportedBehavior(C,Prop,Reason) then Exit(False);
     if HoverLeaf(C) and (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit(False);

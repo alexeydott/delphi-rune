@@ -72,6 +72,23 @@ Preparation can create hidden VCL handles and run ordinary sizing callbacks. Kee
 
 **Which existing commands survive?** A plain button's `OnClick`, an actual change to a two-state checkbox (its `OnClick`), a plain edit's `OnChange`, and the form's `OnCloseQuery` use the original VCL handlers. A click on a form, panel, label or edit and an authored `OnDblClick` have no equivalent projected action: the loader rejects the assigned event by name. A stock TLabel, TEdit, TButton or TCheckBox can keep OnMouseEnter and OnMouseLeave. Assign the needed handlers before loading; they receive the original control as Sender. Reload to subscribe to a new kind of boundary event. Forms and panels still reject these handlers because VCL and Rune treat entry into a child differently. Mouse activation, button, move, wheel, drag/drop and docking handlers also remain unsupported: Rune does not recreate their native coordinates, drag object or docking decision. For example, keep a filename editor with an `OnKeyPress` filter or double-click file picker on the native side; an embedded Rune Ribbon can call the same document commands.
 
+**What about existing `TActionList` or `TActionManager` shortcuts?** Rune
+does not run VCL's native keyboard shortcut dispatcher for a hidden projected
+form. Both fixed and responsive projection reject a reachable registered
+`TCustomAction` with a nonzero `ShortCut` or a nonzero entry in
+`SecondaryShortCuts`, even when the action is disabled. Reachability follows
+the form's recursively owned components and registrations inside its action
+lists, not the visual control tree or whether an action's owner is outside the
+form. A native action linked to an ordinary button can still run through
+that button's supported click route when no such shortcuts are registered.
+If a shortcut is added after publication, subsequent mapped events fail
+closed while that registration exists; it does not become a Rune shortcut.
+
+Keep action-list keyboard dispatch on a native VCL form with an embedded
+Rune Ribbon, or migrate those commands explicitly into Rune-owned bindings.
+Do not add an extra generic click handler as a keyboard fallback. See the
+[projection contract](PROJECTION.md#which-native-input-handlers-survive-projection).
+
 Inspect [RuneProjectionVcl.dpr](../examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dpr) for an actual form with existing VCL handlers, expected layout and error checks. An altered control hierarchy requires a new projection; do not keep sending events to an obsolete snapshot. The application still owns the source form; free the controller before freeing the form. A native window close request consults the blueprint's existing OnCloseQuery and any controller close-query handler; either may refuse it. The source must normally remain alive until RunStandalone returns; if its destruction is observed while the adapter still exists, the orphaned window can be closed on a later request but cannot dispatch source events. Explicit controller shutdown is not a request to close the source form. Unsupported native OnClose actions require native embedding or an explicit application lifecycle action.
 
 ## 4. Explicit state updates and events

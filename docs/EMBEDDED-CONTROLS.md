@@ -13,17 +13,27 @@ On Win64 FireMonkey, initialize the application's FMX parent canvas with GDI+ be
 
 The embedded renderer requires a working GPU compositor; there is no automatic CPU fallback for this path. An unsupported or unavailable surface must report an error rather than silently create a top-level window. The independent Rune window and headless APIs retain their existing renderer modes. Wayland, GTK3, Qt, macOS, mobile and embedding arbitrary native controls over a Rune surface are not supported by these adapters.
 
-## Demos
+## Start with the included native applications
 
-Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `examples/pascal/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library. This build script is available only in the full source checkout.
+The private SDK contains Pascal source for these three complete, small applications:
 
-All three use the shared [`THybridDemoModel`](../examples/pascal/shared/RuneHybridDemoShared.pas). Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
+- [VCL starter](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr), for RAD Studio Win64.
+- [FMX starter](../examples/pascal/RuneControllerFmxExample/RuneControllerFmxExample.dpr), for RAD Studio Win64.
+- [Lazarus GTK2 starter](../examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr), for Linux x86-64 FPC/LCL on X11.
+
+Follow [build and run instructions](HOST-CONTROLLER.md#minimal-native-application-examples) using the matching SDK units and library. Each starter has a native edit and one Rune Ribbon; the owner receives the Ribbon action and changes the native document, and native editing updates a Ribbon command. See the [GTK2 starter's README](../examples/pascal/RuneControllerLclExample/README.md) for surface errors and native resource ownership.
+
+### Extended demos (full source checkout or separate demo package)
+
+These are additional demonstrations, not files included in the private SDK archive. Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the complete Win64 demo build. The full source checkout has [RuneHybridLcl](../examples/pascal/RuneHybridLcl/README.md); run `bash build-linux.sh --lcl` there with compatible Lazarus GTK2 units to build it against the same native library.
+
+The three extended demos use the shared [`THybridDemoModel`](../examples/pascal/shared/RuneHybridDemoShared.pas). Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
 
 ### GTK2 visibility and reparenting
 
 Hiding the Rune slot is not the only reason it stops drawing. A hidden containing LCL panel or an unmapped native top-level window also suspends frame callbacks, even when the child still reports `Visible = True`. Application code can keep changing its Pascal model. Showing the ancestor resumes the same document without polling or recreating a controller. Iconification is tracked through GTK window state; this is not a general occlusion test for a window covered by another application.
 
-To move the slot to another container on the same GUI thread, use the normal LCL `Parent` property. The adapter tracks the **current** top-level and rebinds a recreated X11 drawable using a new generation of the same session. Hiding the old form must not suspend the new one. Detach first if you intend to move the **document** to a different slot; that is a different operation. See the [GTK2 example and regression commands](../examples/pascal/RuneHybridLcl/README.md#gui-acceptance).
+To move the slot to another container on the same GUI thread, use the normal LCL `Parent` property. The adapter tracks the **current** top-level and rebinds a recreated X11 drawable using a new generation of the same session. Hiding the old form must not suspend the new one. Detach first if you intend to move the **document** to a different slot; that is a different operation. For the extended demo and source-checkout acceptance tests, see the [GTK2 example and regression commands](../examples/pascal/RuneHybridLcl/README.md#gui-acceptance).
 
 ## Ownership and events
 
@@ -80,7 +90,7 @@ The low-level `TRuneEmbeddedSession` implements the same lifecycle for custom to
 - Resize sends physical dimensions and physical pixels per DIP (finite scale >= 1.0, each dimension <= 32768; zero dimension suspends drawing). Pointer/wheel coordinates are local DIPs. Send physical keys separately from committed Unicode; do not commit the same text through both paths. Forward focus, capture loss and native theme notifications. Return unhandled Tab/navigation keys to the toolkit.
 - Pascal `CommitText` is a character-message convenience. It strips C0 characters (including LF and Tab) and DEL to prevent duplicate Enter/Tab handling. It is not a multiline paste API: use normal toolkit/renderer clipboard handling. For a genuine multiline IME commit, a custom adapter can use raw `rune_bridge_embed_input_v1` (text commit, explicit UTF-8 byte length); the raw ABI accepts LF and Tab.
 - Before the toolkit releases a child drawable, unbind the session. After recreation, bind it to the replacement drawable with a new generation. The host and its Rune tree remain in place. Close the session on its owner thread when finished.
-- The `System`, `Light`, and `Dark` Rune theme policies are independent of native toolkit style ownership. The application is responsible for matching its native sibling palette to the selected policy. No DLL call changes global toolkit or OS settings. In the LCL demo the operating-system-painted GTK2 buttons and combo retain their native chrome and text colors; the document panel and Rune Ribbon follow the selected theme.
+- The `System`, `Light`, and `Dark` Rune theme policies are independent of native toolkit style ownership. The application is responsible for matching its native sibling palette to the selected policy. No DLL call changes global toolkit or OS settings. In the extended RuneHybridLcl demo the operating-system-painted GTK2 buttons and combo retain their native chrome and text colors; the document panel and Rune Ribbon follow the selected theme.
 - The embedded child occupies a native rectangular surface. Keep its region reserved and axis-aligned; don't overlap it with ordinary FMX visuals or expect the toolkit to apply arbitrary opacity/transforms. Rune popups are drawn within this surface, so allow enough room when designing a Ribbon or popup region.
 
 The seven new C exports, numeric statuses, input kinds and descriptor layouts are in `include/rune_bridge.h` and the canonical SDK contract. Use the matching native library and Pascal units from one build. This alpha SDK does not support mixing earlier binaries or obsolete Pascal import tables.
@@ -89,7 +99,7 @@ Platform input methods and compositor support vary. Do not infer full IME, acces
 
 ## Lifecycle acceptance
 
-Run [the lifecycle test](../tests/acceptance/verify_embed_lifecycle.py) from the repository root against the exact library you intend to ship. It uses Python's standard library and creates its own native child windows; it does not interact with an open demo.
+From a full source checkout (the acceptance runner is not included in the private SDK), run [the lifecycle test](../tests/acceptance/verify_embed_lifecycle.py) from the repository root against the exact library you intend to ship. It uses Python's standard library and creates its own native child windows; it does not interact with an open demo.
 
 **Windows x64 (PowerShell)**
 
