@@ -50,7 +50,6 @@ jobs:
           python -B tests/acceptance/test_local_xmldoc.py
           python -B tests/acceptance/test_prebuilt_linux_candidate.py
           python -B tests/acceptance/test_prebuilt_win_candidate.py
-          python -B tests/acceptance/test_private_candidate_resume.py
           python -B tests/acceptance/test_ribbon_demo_assets.py
       - name: Linux link libraries
         if: runner.os == 'Linux'
@@ -64,6 +63,8 @@ jobs:
           if (-not $version) { throw 'Cargo rust-version missing' }
           rustup toolchain install $version --profile minimal --no-self-update
           if ($LASTEXITCODE -ne 0) { throw 'Rust install failed' }
+      - name: Verify native candidate receipt and scoped Cargo cache recovery
+        run: python -B tests/acceptance/test_private_candidate_resume.py
       - name: Test and build staged Rust bridge
         run: python ci/build_bridge_release.py
       - name: Verify failed Win64 payloads propagate errors and release the staged DLL
