@@ -1,4 +1,4 @@
-# Ribbon UI (alpha): Office Ribbon XML import and Delphi ownership
+# Ribbon UI: Office Ribbon XML import and Delphi ownership
 
 The ribbon is a real Rune component rendered inside the same retained authored
 control tree. It is not a Windows-only native control, Office automation, an

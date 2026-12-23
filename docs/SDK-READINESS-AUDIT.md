@@ -1,8 +1,8 @@
-# SDK readiness audit (alpha)
+# SDK readiness audit
 
 ## Independent first-use baseline
 
-The documentation baseline was `c3245b5` (23 December 2026). Four independent reviewers started from the public README and the extracted SDK, then created new Delphi/VCL, Free Pascal/LCL and standalone Pascal applications. They inspected the implementation only after attempting the documented workflows. The accepted private SDK used native source `b68ffc5f` and packaged source `3e9c1b5`; the documentation-only changes were overlaid for applicable consumer tests without replacing its binaries. The original archive integrity and native module identity were checked independently.
+The documentation baseline was `c3245b5` (23 December 2026). Four independent reviewers started from the repository README and the extracted SDK, then created new Delphi/VCL, Free Pascal/LCL and standalone Pascal applications. They inspected the implementation only after attempting the documented workflows. The accepted private SDK used native source `b68ffc5f` and packaged source `3e9c1b5`; the documentation-only changes were overlaid for applicable consumer tests without replacing its binaries. The original archive integrity and native module identity were checked independently.
 
 This audit is about practical use and documented behavior, not a claim of production stability or support for every toolkit control.
 
@@ -33,7 +33,7 @@ This audit is about practical use and documented behavior, not a claim of produc
 | B9 | P2 acceptance reliability | Atlas search test entered six-letter `Harbor`, removed four characters and appended `Pamir`; the real editor consequently contained `HaPamir` and correctly showed no matches. | Clear the actual confirmed input and observe an empty query before entering exactly `Pamir`; require the actual filtered choice and Pascal owner update. |
 | M1 | P2 acceptance reliability | Hosted Linux media test discarded a real `playing` status (4136 ms) because the corresponding owner receipt was logged one millisecond later. Playback actually continued to EOS. | Match the ordered native callback to the new physical action, including equal timestamps and a callback preceding owner readback; retain all real pixel, transport, seek, visibility and EOS assertions. |
 
-A separate optional user-defines include and dual-licensing work are outside this readiness audit's current correctness scope. A private SDK archive is not a public release. The Windows/LCL test boundaries above do not establish support outside the platform matrix.
+The optional user-defines include and dual-licensing work were outside the scope of this historical correctness audit. They were subsequently completed and separately accepted in [PR #2](https://github.com/alexeydott/delphi-rune/pull/2), closing [issue #1](https://github.com/alexeydott/delphi-rune/issues/1). A private SDK archive is not a public release. The Windows/LCL test boundaries above do not establish support outside the platform matrix.
 
 ## Verification status
 
@@ -74,7 +74,7 @@ Reference: `ca7fcb5`, after both hosted platform jobs succeeded ([run 5138302356
 - Arbitrary WinControl/CustomControl and full toolkit event parity are not claimed. A projected control is not a native widget. Unsupported assigned events must remain explicit rather than silently dropping behavior. Container hover transitions differ between Rune and native toolkits; full modifier/button/coordinate, drag/dock and arbitrary native pointer forwarding are a separate contract/design problem.
 - A genuinely independent external native surface/display connection, unavailable compatible Vulkan compositor for embedded GTK2, and unsupported Wayland embedding remain platform/host boundaries. Explicit native diagnostics and recovery are SDK obligations; claiming CPU embedded rendering or GPU support without a working backend is not.
 - Other compiler/platform/accessibility support not covered by the tested matrix remains unverified. Licensing is a separate task, not a bug fix in this audit.
-- This is a private alpha. Do not equate narrower validated support with full VCL/LCL/FMX source compatibility.
+- This is a private SDK. Do not equate narrower validated support with full VCL/LCL/FMX source compatibility.
 
 Wave 2 and a fresh independent extracted-SDK first-use baseline will be recorded after acceptance; items R1–R9 are findings, not claims that their fixes have passed.
 
@@ -149,7 +149,7 @@ These observations are from supported compiler/platform paths and ordinary appli
 - R17: exact old and amended JSON compared; the single change is Editor.y=160. Old real Send clicks at both sizes produced 0+0, corrected produced 1+1; the composite reimport retained the actual editor value and accepted further input. Documentation now distinguishes client docking from already-resolved reference bounds. No renderer change.
 - GTK2 first-use also observed that native Edit.AutoSelect select-all on entering via Tab is not guaranteed by Rune, and a wire MaxLength of 2 counts UTF-16 code units (A + U+1F319 is 3 units). These are explicit migration boundaries, not claims of native selection or Unicode-scalar parity. Preserve native/hybrid controls or supply an explicit Rune editing policy where that behavior matters.
 
-Both fresh applications completed the native/hybrid and supported projected workflows. The independent reviews of the scoped fixes and the final extracted SDK, official staging and hosted CI remain the promotion gates. The private SDK is still an alpha, not a public release.
+Both fresh applications completed the native/hybrid and supported projected workflows. The independent reviews of the scoped fixes and the final extracted SDK, official staging and hosted CI remain the promotion gates. This audit evaluates a private SDK candidate, not a public release.
 
 ### Late Windows loader observation (R18)
 
@@ -165,4 +165,4 @@ The complete corrective audit (R1-R18) was accepted at source revision `27ebbed6
 
 The local private SDK was reproduced twice with the exact archived bytes (154 members, 153 content hashes); SHA-256 `d2e6ae4775f091d46596e3053680f3002eb0da7ef4c75ac622ab2ac4b4fb17ac`. Its installed copy was read back in full. Win64 retail was installed and checked against all 90 payload hashes (22 EXEs and one bridge DLL); 26 installed startup/headless checks passed. Linux retail was installed and checked against all 59 payload hashes (nine ELF applications and one bridge SO); the installed neighbor library was actually loaded without an environment override, ten Ribbon owner/import/rollback checks and headless PNG export passed. Prior retail rollback copies were retained and checked. Local canonical XMLDoc verified 657 public summaries across 55 inputs / 31 generated XML files; the generated XML was not shipped.
 
-After successful readback, 24 explicitly owned temporary audit directories were removed. The cleanup receipt records 7,015,694,111 logical bytes removed, approximately 7.03 GB observed free-space increase, and unchanged hashes of the installed libraries, SDK and retained evidence. No shared caches, unrelated earlier stages or user applications were removed. This final note records the tested source pin; it does not mark a new binary or public release. The product remains an alpha SDK with the supported scope and explicit platform/toolkit restrictions documented above.
+After successful readback, 24 explicitly owned temporary audit directories were removed. The cleanup receipt records 7,015,694,111 logical bytes removed, approximately 7.03 GB observed free-space increase, and unchanged hashes of the installed libraries, SDK and retained evidence. No shared caches, unrelated earlier stages or user applications were removed. This final note records the tested source pin; it does not mark a new binary or public release. The supported scope and explicit platform/toolkit restrictions are documented above.

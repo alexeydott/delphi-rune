@@ -1,10 +1,10 @@
 # delphi-rune
 
-Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. The current version is **0.5.0** ([release notes](docs/releases/v0.5.0.md)). This is an alpha SDK: use the Pascal units and native library from the **same build**.
+Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. The current version is **0.5.0** ([release notes](docs/releases/v0.5.0.md)). Use the Pascal units and native library from the **same build**.
 
 ## Licensing
 
-The project's own Rust and Pascal source, including the bridge, SDK wrappers, tests and examples, is available under [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires a separate agreement with the copyright holder: [contact alexeydott](COMMERCIAL-LICENSE.md). The same terms apply to the corresponding compiled project code. This is not a blanket license for the repository or its dependencies. See [NOTICE](NOTICE) for scope and [third-party notices](THIRD_PARTY_NOTICES.md) for preserved upstream terms and resources. The repository and current SDK remain private alpha.
+The project's own Rust and Pascal source, including the bridge, SDK wrappers, tests and examples, is available under [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires a separate agreement with the copyright holder: [contact alexeydott](COMMERCIAL-LICENSE.md). The same terms apply to the corresponding compiled project code. This is not a blanket license for the repository or its dependencies. See [NOTICE](NOTICE) for scope and [third-party notices](THIRD_PARTY_NOTICES.md) for preserved upstream terms and resources. The repository and SDK distribution are private.
 
 PolyForm permits noncommercial use and changes, personal projects without an anticipated commercial application, and use by the specified categories of nonprofit or public institutions. Its distribution and notice conditions still apply. Read the actual license for the precise permissions and obligations. For other use, request a separate agreement rather than assuming that a downloaded DLL or SDK grants commercial rights.
 

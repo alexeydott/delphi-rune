@@ -1,4 +1,4 @@
-# Independent acceptance: executable private alpha SDK
+# Independent acceptance: executable private SDK
 
 The release version/filename alone does not establish compatibility. Verify the
 exact immutable DLL/SO, the generated C headers/prototypes, the Pascal include

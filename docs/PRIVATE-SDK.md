@@ -1,6 +1,6 @@
-# Private Delphi Rune SDK (desktop alpha)
+# Private Delphi Rune desktop SDK
 
-Use the C header, Pascal sources and native library **from the same SDK archive**. Both platforms currently report product version **0.5.0**; that number alone does not identify a compatible alpha API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 42 application entries include the bootstrap itself and 41 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
+Use the C header, Pascal sources and native library **from the same SDK archive**. Native libraries built from this version report product version **0.5.0**; that number alone does not identify a compatible API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 42 application entries include the bootstrap itself and 41 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
 
 ## License and redistribution
 
@@ -88,4 +88,4 @@ Applications do not need the four benchmark exports. On both desktop targets, `r
 
 A maintainer can run `python ci/package_private_sdk.py --help` in the source checkout. Use the two native leaf files, their verified build receipts/normal-dependency inventories, and the matching toolchain's `COPYRIGHT-library.html`. The packager neither needs nor ships generated XML. Check the Pascal XMLDoc comments separately in a source checkout with RAD Studio 23.0: run `.\build-delphi-docs.ps1`. Its default `build/local/xmldoc/` directory is for local verification only. Build twice from the same exact files, checking the two external ZIP SHA-256 values before distribution. Entry order, timestamps, Unix modes and text-source provenance are fixed; the archive uses stored ZIP entries so results do not depend on the machine’s compression library. This is archive reproducibility, not a claim that recompiling two Rust toolchains yields identical machine code.
 
-This is a private alpha SDK, not a public release. The applicable terms are in the included LICENSE and NOTICE; for commercial licensing, see COMMERCIAL-LICENSE.md.
+This is a private SDK distribution, separate from the tagged native platform releases. The applicable terms are in the included LICENSE and NOTICE; for commercial licensing, see COMMERCIAL-LICENSE.md.

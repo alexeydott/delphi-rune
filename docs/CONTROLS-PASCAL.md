@@ -148,7 +148,7 @@ calling-thread guard from unit `RuneFpcFloatEnv`, as shown by the included
 for a native toolkit loop. The standalone `TRuneHostController` establishes and
 restores the environment for its native window call.
 
-All 16 ordinary widget kinds and both versioned entry points belong to the same mandatory alpha SDK contract. `LoadBridgeLib` reports a mismatched native module before any host is created. Do not select different widget implementations based on a DLL release number.
+All 16 ordinary widget kinds and both versioned entry points belong to the same mandatory SDK contract. `LoadBridgeLib` reports a mismatched native module before any host is created. Do not select different widget implementations based on a DLL release number.
 
 ### Repeat the consumer checks
 

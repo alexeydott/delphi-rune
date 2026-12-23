@@ -6,7 +6,7 @@ def build(repo, out):
     win=os.name=='nt'; out.mkdir(parents=True,exist_ok=True)
     manifest=json.loads((repo/'sdk/rune_bridge_contract.json').read_text())
     symbols={e['name']:e['result'] for e in manifest['exports']}
-    assert symbols.get('rune_host_destroy')=='code', 'Current alpha SDK requires checked destruction'
+    assert symbols.get('rune_host_destroy')=='code', 'Current SDK requires checked destruction'
     stamp=bytes.fromhex(re.search(r"RUNE_SDK_CONTRACT_HEX[^=]*=\s*'([0-9a-f]{64})'",(repo/'delphi/RuneSdkContract.inc').read_text()).group(1))
     code=['#ifdef _WIN32\n#define FN __declspec(dllexport)\n#else\n#define FN __attribute__((visibility("default")))\n#endif',
           'typedef void (*event_cb)(void *, const char *, const char *, const char *);',

@@ -46,7 +46,7 @@ end.
 
 Save the listing as `RichClient.dpr` and use the same compiler, search paths and matching library as the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project). The selected file must match the requested library. On Linux its argument is UTF-8, independent of the current locale. The program prints the host's revision after the edit, not a document length or a frame count.
 
-The matching alpha SDK includes all five rich control kinds; there is no disposable feature-probe host. The loader verifies the fixed-width ABI, event/JSON schema and exact contract fingerprint before creating the first host. A matching SDK does not guarantee that the current machine can decode or present a video: handle the real media status/error event separately.
+The matching SDK includes all five rich control kinds; there is no disposable feature-probe host. The loader verifies the fixed-width ABI, event/JSON schema and exact contract fingerprint before creating the first host. A matching SDK does not guarantee that the current machine can decode or present a video: handle the real media status/error event separately.
 
 ## State and events
 

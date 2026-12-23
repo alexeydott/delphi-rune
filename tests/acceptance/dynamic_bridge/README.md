@@ -36,7 +36,7 @@ A request for that path is rejected with code 183; ordinary calls still use the 
 
 Both import modes must load current Ribbon XML, apply a patch, and return a real versioned snapshot. Constituent Ribbon/theme/control functions are not separate optional groups.
 
-## Alpha SDK contract (required)
+## SDK contract (required)
 
 The bootstrap `rune_bridge_sdk_contract_v1` must return the exact 32-byte SDK identity. Every required application export must then resolve to the selected module. An incompatible module, an absent required name, or a malformed bootstrap result is rejected before a host is created. There is no older-library feature fallback. New tests generate local non-rendering synthetic fixtures for these paths; the test-local host counter must remain zero. `RUNE_BRIDGE_STATIC` validates the process-bound image during unit initialization; the OS may itself reject missing imports before Pascal runs. On Windows, a mismatch detected by Pascal during initialization also writes its exact reason to an existing standard-error handle and debugger output (no new window or dialog); the application cannot catch a pre-main failure in its main block. A correctly stamped library can still return a protocol-domain error, e.g. inconsistent theme metadata. A separate readback fixture starts from a real current Ribbon snapshot, removes serialized keys and corrupts required scalar fields. Delphi and FPC must reject each malformed snapshot while accepting both the real response and explicit JSON null for unauthored surfaces. These rules do not change sparse user event payloads.
 

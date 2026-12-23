@@ -93,7 +93,7 @@ The low-level `TRuneEmbeddedSession` implements the same lifecycle for custom to
 - The `System`, `Light`, and `Dark` Rune theme policies are independent of native toolkit style ownership. The application is responsible for matching its native sibling palette to the selected policy. No DLL call changes global toolkit or OS settings. In the extended RuneHybridLcl demo the operating-system-painted GTK2 buttons and combo retain their native chrome and text colors; the document panel and Rune Ribbon follow the selected theme.
 - The embedded child occupies a native rectangular surface. Keep its region reserved and axis-aligned; don't overlap it with ordinary FMX visuals or expect the toolkit to apply arbitrary opacity/transforms. Rune popups are drawn within this surface, so allow enough room when designing a Ribbon or popup region.
 
-The seven new C exports, numeric statuses, input kinds and descriptor layouts are in `include/rune_bridge.h` and the canonical SDK contract. Use the matching native library and Pascal units from one build. This alpha SDK does not support mixing earlier binaries or obsolete Pascal import tables.
+The seven new C exports, numeric statuses, input kinds and descriptor layouts are in `include/rune_bridge.h` and the canonical SDK contract. Use the matching native library and Pascal units from one build. The SDK does not support mixing earlier binaries or obsolete Pascal import tables.
 
 Platform input methods and compositor support vary. Do not infer full IME, accessibility-provider, clipboard, global popup, or non-X11 support from a working basic keyboard and pointer demonstration.
 

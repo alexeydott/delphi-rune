@@ -37,7 +37,7 @@ To open the interactive window **instead**, run the compiled program on a workin
 
 Only a no-argument invocation opens a window. Use `--headless-out <PNG file>` to export, or `--help` for usage without loading the library. Unknown options, a missing filename and invalid POSIX UTF-8 filenames exit nonzero without opening a GUI. On Linux, paths to the SDK and PNG may contain spaces and non-ASCII characters, including under the C locale.
 
-The headless run paints a 480 x 160 PNG whose label reads **Count: 1**. The interactive run starts fresh: click **Add one** to reach the same value. A working display is needed only for the interactive window. The regular example uses lazy linking. The SDK is alpha: pair Pascal sources and the native library from the same contract.
+The headless run paints a 480 x 160 PNG whose label reads **Count: 1**. The interactive run starts fresh: click **Add one** to reach the same value. A working display is needed only for the interactive window. The regular example uses lazy linking. Pair Pascal sources and the native library from the same build and SDK contract.
 
 ## Event ownership
 
