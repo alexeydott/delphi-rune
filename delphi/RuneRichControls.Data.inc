@@ -7,6 +7,14 @@ const
   Base64Chars: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 procedure CountMax(N,Max:Integer;const What:string);begin if (N<0) or (N>Max) then Bad(What+' exceeds its size limit') end;
+{ One graph-wide budget. A dense node may use every port in one direction. }
+function PortBudget(Used:Integer;Inputs,Outputs:NativeInt):Integer;
+begin
+ if (Used<0) or (Used>MaxPorts) or (Inputs<0) or (Inputs>MaxPorts-Used) or
+    (Outputs<0) or (Outputs>MaxPorts-Used-Inputs) then
+   raise ERuneBridgeInputError.CreateStatus('rich graph ports',RUNE_BAD_RANGE,'Graph exceeds 16384 total input/output ports');
+ Result:=Used+Integer(Inputs)+Integer(Outputs)
+end;
 procedure ShortText(const S,Name:string;Max:Integer);
 begin NeedLine(S,Name);if (Length(S)>Max) or (Length(InputUtf8(S))>Max) then Bad(Name+' exceeds its UTF-8 byte limit') end;
 procedure KeyText(const S:string);begin ShortText(S,'key',512) end;
@@ -47,7 +55,7 @@ class function TRuneGraphPort.Make(const Key,LabelText:string;const DataType:str
 begin Result.Key:=Key;Result.LabelText:=LabelText;Result.DataType:=DataType end;
 class function TRuneGraphNode.Make(const Key,LabelText:string;X,Y:Double;const Inputs,Outputs:array of TRuneGraphPort):TRuneGraphNode;
 var I:Integer;
-begin CountMax(Length(Inputs),MaxItems,'inputs');CountMax(Length(Outputs),MaxItems,'outputs');
+begin PortBudget(0,Length(Inputs),Length(Outputs));
  Result.Key:=Key;Result.LabelText:=LabelText;Result.X:=X;Result.Y:=Y;
  SetLength(Result.Inputs,Length(Inputs));for I:=0 to High(Inputs) do Result.Inputs[I]:=Inputs[I];
  SetLength(Result.Outputs,Length(Outputs));for I:=0 to High(Outputs) do Result.Outputs[I]:=Outputs[I] end;
@@ -142,7 +150,7 @@ class function TRuneRichSpec.NodeGraph(const LabelText:string;const Nodes:array 
 var I,Total:Integer;
 begin
  CountMax(Length(Nodes),MaxItems,'nodes');CountMax(Length(Edges),MaxItems,'edges');Total:=0;
- for I:=0 to High(Nodes) do begin CountMax(Length(Nodes[I].Inputs),MaxItems,'inputs');CountMax(Length(Nodes[I].Outputs),MaxItems,'outputs');Inc(Total,Length(Nodes[I].Inputs)+Length(Nodes[I].Outputs));CountMax(Total,MaxPorts,'total ports') end;
+ for I:=0 to High(Nodes) do Total:=PortBudget(Total,Length(Nodes[I].Inputs),Length(Nodes[I].Outputs));
  Result:=Initial(rrkNodeGraph,LabelText);
  SetLength(Result.Nodes,Length(Nodes));for I:=0 to High(Nodes) do begin Result.Nodes[I]:=Nodes[I];
    Result.Nodes[I].Inputs:=Copy(Nodes[I].Inputs,0,Length(Nodes[I].Inputs));Result.Nodes[I].Outputs:=Copy(Nodes[I].Outputs,0,Length(Nodes[I].Outputs)) end;

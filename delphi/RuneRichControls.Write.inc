@@ -33,8 +33,8 @@ var NId,EId,Inputs,Outputs,Ends,Ports:TRichMap;K,InN,OutN,I,J,A,B,Idx,Tail,At,Se
 begin
  CountMax(Length(S.Nodes),MaxItems,'nodes');CountMax(Length(S.Edges),MaxItems,'edges');InN:=0;OutN:=0;
  for I:=0 to High(S.Nodes) do begin
-   CountMax(Length(S.Nodes[I].Inputs),MaxItems,'inputs');CountMax(Length(S.Nodes[I].Outputs),MaxItems,'outputs');
-   Inc(InN,Length(S.Nodes[I].Inputs));Inc(OutN,Length(S.Nodes[I].Outputs));CountMax(InN+OutN,MaxPorts,'total ports')
+   PortBudget(InN+OutN,Length(S.Nodes[I].Inputs),Length(S.Nodes[I].Outputs));
+   Inc(InN,Length(S.Nodes[I].Inputs));Inc(OutN,Length(S.Nodes[I].Outputs))
  end;
  NId.Init(Length(S.Nodes));EId.Init(Length(S.Edges));Ends.Init(Length(S.Edges));
  Ports.Init(InN+OutN);Inputs.Init(InN);Outputs.Init(OutN);SetLength(InType,InN);SetLength(OutType,OutN);InN:=0;OutN:=0;
@@ -96,7 +96,7 @@ begin CountMax(Length(V),MaxItems,'series');Count:=0;B:=Default(TWireBuilder);B.
  end;B.Put(']');Result:=B.Done end;
 function PortsJson(const V:TRuneGraphPorts):string;
 var B:TWireBuilder;I:Integer;
-begin CountMax(Length(V),MaxItems,'ports');B:=Default(TWireBuilder);B.Put('[');
+begin PortBudget(0,Length(V),0);B:=Default(TWireBuilder);B.Put('[');
  for I:=0 to High(V) do begin KeyText(V[I].Key);LabelText(V[I].LabelText);if V[I].DataType<>'' then KeyText(V[I].DataType);Comma(B,I);
   B.Put('{"key":'+Quoted(V[I].Key,512)+',"label":'+Quoted(V[I].LabelText,4096)+',"data_type":'+Nullable(V[I].DataType)+'}') end;
  B.Put(']');Result:=B.Done end;
@@ -104,8 +104,7 @@ function NodesJson(const V:TRuneGraphNodes):string;
 var B:TWireBuilder;I,Count:Integer;
 begin CountMax(Length(V),MaxItems,'nodes');Count:=0;B:=Default(TWireBuilder);B.Put('[');
  for I:=0 to High(V) do begin KeyText(V[I].Key);LabelText(V[I].LabelText);
-  CountMax(Length(V[I].Inputs),MaxItems,'inputs');CountMax(Length(V[I].Outputs),MaxItems,'outputs');
-  Inc(Count,Length(V[I].Inputs)+Length(V[I].Outputs));CountMax(Count,MaxPorts,'total ports');Comma(B,I);
+  Count:=PortBudget(Count,Length(V[I].Inputs),Length(V[I].Outputs));Comma(B,I);
   B.Put('{"key":'+Quoted(V[I].Key,512)+',"label":'+Quoted(V[I].LabelText,4096)+',"x":'+Number(V[I].X)+',"y":'+Number(V[I].Y)+',"inputs":'+PortsJson(V[I].Inputs)+',"outputs":'+PortsJson(V[I].Outputs)+'}') end;
  B.Put(']');Result:=B.Done end;
 function EdgeJson(const E:TRuneGraphEdge):string;

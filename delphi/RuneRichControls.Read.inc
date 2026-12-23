@@ -37,7 +37,7 @@ begin
 end;
 function ReadPorts(N:TWireNode;const Key:string;var Count:Integer):TRuneGraphPorts;
 var A:TJSONArray;I:Integer;
-begin Result:=nil;A:=Arr(N,Key,MaxItems);Inc(Count,A.Count);CountMax(Count,MaxPorts,'total ports');SetLength(Result,A.Count);
+begin Result:=nil;A:=Arr(N,Key,MaxPorts-Count);Inc(Count,A.Count);SetLength(Result,A.Count);
  for I:=0 to A.Count-1 do Result[I]:=TRuneGraphPort.Make(SValue(A.Items[I],'key'),SValue(A.Items[I],'label'),NullText(A.Items[I],'data_type',True)) end;
 function ReadNodes(N:TWireNode):TRuneGraphNodes;
 var A:TJSONArray;E:TWireNode;I,Count:Integer;
