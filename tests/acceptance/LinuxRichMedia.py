@@ -56,6 +56,29 @@ def app(library, clip, trace):
             print(compact({"t_ms": round((time.monotonic()-t0)*1000), "kind": kind, **row}), file=f)
 
     class Client(Host):
+        def snapshot(self):
+            # The decoder publishes status concurrently. The size probe is advisory:
+            # accept a shorter *successful* response and retry BUFFER_SHORT on growth.
+            ident=b"Clip"; needed=c.c_uint32()
+            need(self.get(self.h,ident,None,0,c.byref(needed))==0,"measure public media state")
+            for _ in range(6):
+                cap=needed.value
+                need(1<cap<=16*1024*1024,"unreasonable media snapshot size")
+                buf=c.create_string_buffer(cap+8)
+                c.memset(c.addressof(buf)+cap,0xa5,8)
+                rc=self.get(self.h,ident,buf,cap,c.byref(needed))
+                need(c.string_at(c.addressof(buf)+cap,8)==b"\xa5"*8,"snapshot buffer guard overwritten")
+                if rc==-8:
+                    need(needed.value>cap,"BUFFER_SHORT without growth")
+                    continue
+                need(rc==0 and 1<needed.value<=cap,"invalid public media snapshot")
+                payload=c.string_at(buf,needed.value)
+                need(payload[-1:]==b"\0" and b"\0" not in payload[:-1],"invalid media snapshot terminator")
+                value=json.loads(payload[:-1].decode("utf-8"))
+                need(value.get("id")=="Clip" and value.get("widget",{}).get("type")=="media","wrong live media identity")
+                return value
+            raise AssertionError("live media size did not settle after bounded retries")
+
         def collect(self, ctx, name, kind, raw):
             k, ident = kind.decode(), name.decode()
             try:
@@ -87,16 +110,26 @@ def app(library, clip, trace):
                 if ident is None:
                     return
                 try:
-                    v = owner.state("Clip")
-                    patch = {"Run":{"transport":"playing"}, "Hold":{"transport":"paused"},
-                             "Seek":{"position_ms":2400}, "Reset":{"transport":"stopped","position_ms":0}}.get(ident)
-                    if ident == "Run" and v["widget"]["status"] in ("ended","error"):
-                        patch["position_ms"] = 0
-                    if patch is not None:
-                        packet = {"generation":v["generation"],"revision":v["revision"],"set":patch}
-                        rc = owner.update(owner.h,b"Clip",compact(packet).encode())
-                        need(rc == 0,f"owner patch {ident}: {rc}")
-                    w = owner.state("Clip")["widget"]
+                    for _ in range(6):
+                        v = owner.snapshot()
+                        patch = {"Run":{"transport":"playing"}, "Hold":{"transport":"paused"},
+                                 "Seek":{"position_ms":2400}, "Reset":{"transport":"stopped","position_ms":0}}.get(ident)
+                        if ident == "Run" and v["widget"]["status"]=="unloaded" and os.environ.get("RUNE_MEDIA_BAD_CURSOR")=="1":
+                            # Duration is not yet known; the decoder must later reject this exact seek coherently.
+                            patch["position_ms"]=90_000
+                        if ident == "Run" and v["widget"]["status"]=="ended":
+                            patch["position_ms"]=0
+                        if patch is None:
+                            break
+                        packet={"generation":v["generation"],"revision":v["revision"],"set":patch}
+                        rc=owner.update(owner.h,b"Clip",compact(packet).encode())
+                        if rc==2:  # STALE: recompute an intent against the latest known target.
+                            continue
+                        need(rc==0,f"owner patch {ident}: {rc}")
+                        break
+                    else:
+                        raise AssertionError(f"owner intent {ident} did not settle")
+                    w=owner.snapshot()["widget"]
                     log("owner", id=ident, state={k:w.get(k) for k in ("status","transport","position_ms","duration_ms","error")})
                 except Exception as ex:
                     log("error", message=repr(ex))
@@ -185,7 +218,8 @@ def test(library,clip,out,temp):
             need(act("Check")["state"]["status"]=="unloaded","opened by mount")
             need(not any(x["kind"]=="control_status" for x in oklog()),"unsolicited media backend")
             act("Run")
-            if mode=="only" or os.environ.get("RUNE_MEDIA_EXPECT_ERROR")=="1":
+            bad_cursor=os.environ.get("RUNE_MEDIA_BAD_CURSOR")=="1"
+            if mode=="only" or bad_cursor or os.environ.get("RUNE_MEDIA_EXPECT_ERROR")=="1":
                 err=state("error")["detail"]
                 if mode=="only":
                     need("GPU" in err["error"],"CPU failure must name surface policy")
@@ -193,7 +227,11 @@ def test(library,clip,out,temp):
                     need(err["error"] and "renderer" not in err["error"].lower(),"expected decoder diagnostic, not renderer rejection")
                 check=act("Check")["state"]
                 need(check["transport"]=="stopped" and check["status"]=="error","sibling failed after playback rejection")
-                receipt["observations"]["error"]=err["error"]
+                if bad_cursor:
+                    need("past the end" in err["error"] and check["duration_ms"]==5000 and check["position_ms"]==5000,
+                         f"bad before-metadata cursor did not yield a canonical bounded terminal receipt: {check}")
+                    need(not any(x["kind"]=="control_status" and x["detail"]["status"]=="playing" for x in oklog()),"invalid resume briefly started playing")
+                receipt["observations"].update(error=err["error"],position_ms=check["position_ms"],duration_ms=check["duration_ms"])
             else:
                 start=state("playing")
                 need(start["detail"]["duration_ms"] in range(4850,5201),"expected actual five-second stream")
@@ -205,12 +243,50 @@ def test(library,clip,out,temp):
                 act("Hold")
                 paused=state("paused")
                 need(0<paused["detail"]["position_ms"]<2100,"pause did not freeze actual native progress")
+                paused_view=act("Check")["state"]
+                need(paused_view["status"]=="paused" and paused_view["transport"]=="paused"
+                     and paused_view["position_ms"]==paused["detail"]["position_ms"],f"stable paused readback diverged {paused_view}")
                 time.sleep(.25); held=capture(win)
                 time.sleep(.32); need(capture(win)==held,"video changed after confirmed pause")
                 act("Seek"); amber=image("amber"); png(report/"amber-paused-seek.png",amber)
                 time.sleep(.24); need(amber==capture(win),"paused seek still playing")
+                at_seek=act("Check")["state"]
+                need(at_seek["status"]=="paused" and at_seek["transport"]=="paused" and abs(at_seek["position_ms"]-2400)<=85,
+                     f"stable paused seek readback diverged {at_seek}")
                 after=paused["t_ms"]+1
-                act("Run"); state("playing",after)
+                resumed=act("Run"); state("playing",resumed["t_ms"])
+                # Unmap this test-owned XID on its private display, not a Delphi stub.
+                import ctypes as c
+                unmap=win.x.XUnmapWindow; unmap.argtypes=[c.c_void_p,c.c_ulong];unmap.restype=c.c_int
+                remap=win.x.XMapRaised; remap.argtypes=[c.c_void_p,c.c_ulong];remap.restype=c.c_int
+                image("amber");time.sleep(.12)
+                need(unmap(win.d,win.xid),"XUnmapWindow");win.sync(win.d,0)
+                hidden=state("paused",resumed["t_ms"]+1)
+                hp=hidden["detail"]["position_ms"]
+                need(2100<=hp<4400,f"hide lost actual playback position {hp}")
+                time.sleep(.36)
+                need(remap(win.d,win.xid),"XMapRaised"); win.sync(win.d,0)
+                win.wait(lambda:win.window()==win.xid,"same visible native XID")
+                time.sleep(.38)
+                view=act("Check")["state"]
+                need(view["status"]=="paused" and view["transport"]=="paused" and abs(view["position_ms"]-hp)<=120,
+                     f"unmap/remap implicitly restarted or lost checkpoint: {view} after {hp}")
+                need(not any(x["kind"]=="control_status" and x["t_ms"]>hidden["t_ms"] and x["detail"]["status"]=="playing" for x in oklog()),"reopened automatically after mapping")
+                restart=act("Run");state("playing",restart["t_ms"])
+                sampled=[]
+                end_of_probe=time.monotonic()+.80
+                while time.monotonic()<end_of_probe:
+                    actual_pixels=capture(win);actual_phase=phase(actual_pixels)
+                    if actual_phase:
+                        if not sampled: png(report/"resume-first.png",actual_pixels)
+                        sampled.append(actual_phase)
+                    time.sleep(.075)
+                png(report/"resume-last.png",actual_pixels)
+                receipt["observations"].update(hidden_paused_ms=hp,remap_without_replay=True,
+                    paused_seek_ms=at_seek["position_ms"],explicit_resume_phases=sampled)
+                need(sampled and "blue" not in sampled and set(sampled)<={"amber","teal"} and any(i in sampled for i in ("amber","teal")),
+                     f"explicit resume after map returned to a different source time {sampled} from {hp}ms")
+                after=restart["t_ms"]
                 green=image("teal"); png(report/"teal.png",green)
                 ended=state("ended",after)
                 final=act("Check")["state"]
@@ -230,6 +306,10 @@ def test(library,clip,out,temp):
             receipt["status_count"]=len(notices)
             win.close()
         receipt["passed"]=True
+    except BaseException as ex:
+        receipt["passed"]=False
+        receipt["failure"]=str(ex)[:4096]
+        raise
     finally:
         if win.log.exists():
             (report/"app.log").write_bytes(win.log.read_bytes())
