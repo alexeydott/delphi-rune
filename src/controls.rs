@@ -211,7 +211,7 @@ pub(crate) struct Control {
     /// Worker-local token for this control's physical eligibility, not displayed state.
     pub(crate) scope: u64,
     pub(crate) reachable: bool,
-    // Source-name index is immutable between validated replacements. No O(itemsР В Р’В Р Р†Р вЂљРІвЂћСћР В Р’В Р Р†Р вЂљР’В ) search while walking a tree.
+    // Index section children once per replacement. A tree walk does not scan every section per child.
     section_gates: Option<Arc<std::collections::HashMap<String, (bool, bool)>>>,
     choice_positions: Option<Arc<std::collections::HashMap<String, usize>>>,
 }
@@ -223,14 +223,14 @@ impl<'de> Deserialize<'de> for Control {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+// The public SDK also recognizes reserved "outside"/"swipe". The pinned Kit
+// does not distinguish those from a regular Drawer/Sheet dismissal.
 pub(crate) enum OpenReason {
     Trigger,
     Hover,
     Focus,
     Escape,
-    Outside,
     Close,
-    Swipe,
 }
 #[derive(Clone, Debug)]
 pub(crate) enum Gesture {
