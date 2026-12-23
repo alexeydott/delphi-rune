@@ -807,3 +807,160 @@ fn reentrant_cancel(reload: bool) {
     assert!(rt.find(&choice(&current, "picker", "one")).is_some());
     assert_eq!(&*sink.phases.borrow(), &["preview", "cancel"]);
 }
+
+#[test]
+fn keyboard_collection_selection_survives_stationary_pointer_and_virtual_row_reuse() {
+    // At End the old pointer is above a different, non-final row. Re-laying
+    // out that row, or receiving the same window coordinate again, is not input.
+    for tag in ["undoList", "gallery", "colorPalette"] {
+        for finish in ["keyboard", "motion", "click"] {
+            test_app(652., |rt, host, _, events| {
+                let sizing = if tag == "undoList" {
+                    ""
+                } else {
+                    "columns='1' itemHeight='38'"
+                };
+                let mut body = format!("<{tag} id='picker' label='Picker' keytip='P' {sizing} onPreview='Preview' onAction='Choose'>");
+                for j in 0..40 {
+                    let paint = if tag == "colorPalette" {
+                        format!(" color='#{:06X}'", 0x300000 + j)
+                    } else {
+                        String::new()
+                    };
+                    body.push_str(&format!("<item id='r{j}' label='r{j}'{paint}/>"));
+                }
+                body.push_str(&format!("</{tag}>"));
+                let o = install(rt, host, &body);
+                if finish == "keyboard" {
+                    for k in [
+                        Key::Function(10),
+                        Key::Text("h".into()),
+                        Key::Text("p".into()),
+                    ] {
+                        key(rt, k);
+                    }
+                } else {
+                    click(rt, &o.key("command", "picker"));
+                }
+                let [lx, ly, w, h] = rect(rt, &choice(&o, "picker", "r1"));
+                let (x, y) = (lx + w * 0.5, ly + h * 0.5);
+                rt.pointer_move(x, y);
+                frames(rt);
+                assert_eq!(
+                    events.borrow().last().unwrap().1["item_id"],
+                    "r1",
+                    "actual initial motion: {tag}"
+                );
+                events.borrow_mut().clear();
+                key(rt, Key::End);
+                for _ in 0..30 {
+                    rt.frame(0.04);
+                }
+                let keys = || {
+                    events
+                        .borrow()
+                        .iter()
+                        .filter(|(k, p)| k == "ribbon_preview" && p["phase"] == "preview")
+                        .map(|(_, p)| p["item_id"].as_str().unwrap().to_owned())
+                        .collect::<Vec<_>>()
+                };
+                let role = if tag == "undoList" {
+                    "option"
+                } else {
+                    "gridcell"
+                };
+                let under = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| {
+                        let [l, t, w, h] = e.rect;
+                        e.role == role
+                            && !e.exiting
+                            && x >= l
+                            && x + 1. < l + w
+                            && y >= t
+                            && y < t + h
+                    })
+                    .expect("a different recycled row must now be under the unchanged point")
+                    .label
+                    .unwrap();
+                assert_ne!(under, "r1");
+                assert_ne!(under, "r39");
+                assert_eq!(
+                    keys(),
+                    ["r39"],
+                    "{tag}: layout re-hit stole End; pointer over {under}"
+                );
+                rt.pointer_move(x, y); // The platform may resend the same coordinate, too.
+                frames(rt);
+                assert_eq!(
+                    keys(),
+                    ["r39"],
+                    "{tag}: a duplicate coordinate stole the keyboard"
+                );
+                if finish == "motion" {
+                    rt.pointer_move(x + 1., y); // Real movement within the *already hovered* row.
+                    frames(rt);
+                    assert_eq!(keys(), ["r39".to_owned(), under.clone()]);
+                    key(rt, Key::Enter);
+                } else if finish == "click" {
+                    // A mouse click always addresses its own row, without a prior move.
+                    rt.pointer_down(x, y);
+                    rt.pointer_up(x, y);
+                    frames(rt);
+                } else {
+                    key(rt, Key::Enter);
+                }
+                let expected = if finish == "keyboard" { "r39" } else { &under };
+                let ev = events.borrow();
+                let commits: Vec<_> = ev.iter().filter(|(_, p)| p["phase"] == "commit").collect();
+                assert_eq!(commits.len(), 1, "{tag}/{finish}: {ev:?}");
+                assert_eq!(commits[0].1["item_id"], expected, "{tag}/{finish}");
+                if tag == "undoList" {
+                    let cutoff: usize = expected[1..].parse().unwrap();
+                    let ids: Vec<_> = (0..=cutoff).map(|i| format!("r{i}")).collect();
+                    assert_eq!(commits[0].1["undo_ids"], serde_json::json!(ids));
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn keyboard_other_color_request_without_a_preview_is_not_replaced_by_a_stationary_swatch() {
+    test_app(652., |rt, host, _, events| {
+        let o = install(rt, host, PALETTE);
+        click(rt, &o.key("command", "paint"));
+        let [l, t, w, h] = rect(rt, &choice(&o, "paint", "blue"));
+        let (x, y) = (l + w / 2., t + h / 2.);
+        rt.pointer_move(x, y);
+        frames(rt);
+        assert_eq!(events.borrow().last().unwrap().1["item_id"], "blue");
+        events.borrow_mut().clear();
+        key(rt, Key::End); // "More colors" is an owner request, with no preview of its own.
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(events.borrow()[0].1["phase"], "cancel");
+        // This is the same open chooser. A harmless owner revision must not
+        // discard its keyboard modality or send an adapter-level color change.
+        host.change(|s| {
+            s.patch_ribbon(
+                "MainRibbon",
+                r#"{"controls":[{"id":"paint","label":"Paint options"}]}"#,
+            )
+        })
+        .unwrap();
+        frames(rt);
+        rt.pointer_move(x, y);
+        frames(rt);
+        key(rt, Key::Enter);
+        let e = events.borrow();
+        assert_eq!(
+            e.len(),
+            2,
+            "a stationary swatch replaced the owner's request: {e:?}"
+        );
+        assert_eq!(e[1].1["phase"], "request");
+        assert_eq!(e[1].1["action"], "other_color");
+        assert_eq!(o.doc(&rt.state).unwrap().revision, o.revision + 1);
+    });
+}

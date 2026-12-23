@@ -232,14 +232,12 @@ fn tile(
     if !allowed {
         return out.opacity(0.55);
     }
-    let for_hover = a.clone();
-    let hover_ch = ch.clone();
+    let for_move = a.clone();
+    let move_ch = ch.clone();
     let for_click = a.clone();
     out.cursor(Cursor::Pointer)
-        .on_hover_change(move |s: &mut WindowState, on, _| {
-            if on {
-                for_hover.preview(s, &hover_ch, false);
-            }
+        .on_pointer_move_local(move |s: &mut WindowState, p, tx| {
+            for_move.pointer_preview(s, &move_ch, (p.window_x, p.window_y), tx);
         })
         .on_press(move |s: &mut WindowState, tx: &mut Tx| {
             for_click.commit(s, &ch, tx);

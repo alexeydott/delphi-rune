@@ -5,7 +5,7 @@ use super::*;
 use crate::ribbon::{CollectionEntry, CompoundChoice as Choice, CompoundPhase as Phase};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 #[path = "gui_ribbon_collection_plan.rs"]
 mod plan;
 use plan::Plan;
@@ -158,6 +158,40 @@ impl Address {
             self.retire_preview(s);
         }
     }
+    /// Only actual window-coordinate movement may replace a keyboard preview. Rune
+    /// re-hits CSS hover when rows are virtualized or a popup finishes placement.
+    fn pointer_preview(&self, s: &mut WindowState, ch: &Choice, pos: (f32, f32), tx: &mut Tx) {
+        if self.doc(s).is_none() {
+            tx.live_only();
+            return;
+        }
+        let local = &mut s.ribbon_ui.collections;
+        let same_point = local.last_pointer.replace(pos) == Some(pos);
+        // A keyboard destination need not have an owner preview ("More colors"
+        // is just a request). The mount's existing focus tracks that destination.
+        if same_point
+            && matches!(&self.site,
+            Site::Panel(_, level) if local.keyboard_level.ptr_eq(&Rc::downgrade(level)))
+        {
+            tx.live_only();
+            return;
+        }
+        local.keyboard_level = Weak::new();
+        if let Some(t) = local.trace.as_mut().filter(|t| t.addr.eq(self)) {
+            if &t.choice == ch {
+                // Even a small movement inside a cell returns it to pointer
+                // control. Its preview and painting have not otherwise changed.
+                t.keyboard = false;
+                tx.live_only();
+                return;
+            }
+        }
+        if matches!(ch, Choice::Other) && local.trace.is_none() {
+            tx.live_only();
+            return;
+        }
+        self.preview(s, ch, false);
+    }
     /// Back out of this chooser, not its parent collapsed group. A pointer
     /// opens a submenu without necessarily transferring keyboard focus into it.
     fn nested_escape(&self, s: &mut WindowState, tx: &mut Tx) -> bool {
@@ -276,6 +310,11 @@ pub(super) struct Local {
     inline: RefCell<HashMap<String, (Owner, Rc<()>)>>,
     sheet: RefCell<Option<Sheet>>,
     trace: Option<Trace>,
+    // Window DIP, not row-local position. Independent of recycled tile identity.
+    last_pointer: Option<(f32, f32)>,
+    // Survives an owner caption change, but cannot keep a closed/replaced
+    // chooser alive or protect an unrelated occurrence that reuses its IDs.
+    keyboard_level: Weak<()>,
     requested: Option<(Address, (f32, f32))>,
 }
 impl Local {
@@ -454,6 +493,9 @@ pub(super) fn navigation(s: &mut WindowState, g: &menu::Gate, ev: &KeyEvent, tx:
     }
     if let Some(j) = p.travel(at, &ev.key) {
         let cell = &p.cells[j];
+        if let Site::Panel(_, level) = &a.site {
+            s.ribbon_ui.collections.keyboard_level = Rc::downgrade(level);
+        }
         a.preview(s, &cell.choice, true);
         if a.doc(s).is_some() {
             let viewport = a.o.key("collection-view", &a.id);
