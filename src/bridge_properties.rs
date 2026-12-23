@@ -195,7 +195,7 @@ impl Harness {
 }
 impl Drop for Harness {
     fn drop(&mut self) {
-        unsafe { rune_host_destroy(self.host) }
+        assert_eq!(unsafe { rune_host_destroy(self.host) }, crate::OK);
     }
 }
 

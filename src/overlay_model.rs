@@ -285,7 +285,7 @@ mod tests {
         struct Guard(*mut RuneHost);
         impl Drop for Guard {
             fn drop(&mut self) {
-                unsafe { rune_host_destroy(self.0) }
+                assert_eq!(unsafe { rune_host_destroy(self.0) }, crate::OK);
             }
         }
         assert!(!raw.is_null());

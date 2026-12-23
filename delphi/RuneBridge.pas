@@ -301,12 +301,14 @@ function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PR
 /// <remarks>The trigger and all ancestors must be visible and enabled to open. Opening replaces the current popup or toast in its own slot. Hidden owners and reloaded trees retire open overlays.</remarks>
 function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
 
-/// <summary>Destroy and join the command worker of a live host. Nil is a no-op.</summary>
+/// <summary>Try to consume an idle host and join its command worker. Nil always returns RUNE_OK.</summary>
 /// <remarks>
 /// Close all embedded sessions and the standalone window first; wait for every call and callback to return. Destroy
-/// once; do not reuse the address.
+/// once; do not reuse the address. On RUNE_BUSY the host and context remain owned by the caller: retry after the
+/// callback has returned or the target window/session has closed. No cross-thread lifetime synchronization is implied.
 /// </remarks>
-procedure rune_host_destroy(AHost: PRuneHost); cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <returns>RUNE_OK consumes a non-nil handle; RUNE_BUSY leaves it valid and owned by the caller.</returns>
+function rune_host_destroy(AHost: PRuneHost): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
 /// <summary>
 /// Synchronously replace the control snapshot from an AJsonUtf8 NUL-terminated JSON
 /// object.

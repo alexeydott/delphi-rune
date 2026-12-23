@@ -18,6 +18,7 @@ type
   TRuneFmxHost = class(TPresentedControl)
   private
     FAdapter: TRuneEmbeddedWin;
+    FAttachmentSerial: UInt64;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested: TNotifyEvent;
     procedure ViewChanged;
@@ -43,6 +44,8 @@ type
     procedure RequestFrame;
     /// <summary>Current framework-neutral Windows adapter, owned by this component; nil before AttachHost.</summary>
     property Adapter: TRuneEmbeddedWin read FAdapter;
+    /// <summary>Monotonic identity of the last successful host attachment; HWND recreation retains it.</summary>
+    property AttachmentSerial: UInt64 read FAttachmentSerial;
     /// <summary>Reports asynchronous bridge errors on the form thread without opening a modal exception dialog.</summary>
     property OnHostError: TRuneEmbeddedWinError read FOnError write SetOnError;
     /// <summary>Called when Rune asks the owning application to close; the component never closes the form itself.</summary>
@@ -172,10 +175,12 @@ begin
   if (Original<>nil) and (Kind=nil) then
     raise ERuneError.CreateFmt('Unsupported FireMonkey parent canvas %s for an embedded Rune surface. '+
       'Call ConfigureRuneFmxHostCanvas before Application.Initialize to select GDI+.',[Original.ClassName]);
+  if FAttachmentSerial=High(UInt64) then raise ERuneError.Create('No more FMX attachment identities are available');
   FAdapter:=TRuneEmbeddedWin.Create(AHost);
   try
     FAdapter.OnError:=FOnError;FAdapter.OnCloseRequested:=FOnCloseRequested;
     ViewChanged;
+    Inc(FAttachmentSerial);
   except FreeAndNil(FAdapter);raise end;
 end;
 

@@ -76,7 +76,7 @@ begin
       raise Exception.Create('Expected one press and the selected light theme');
     Writeln('OK: one Accept/press callback, light theme');
   finally
-    rune_host_destroy(Host); // State remains alive until this synchronous call finishes.
+    CheckRune('destroy host', rune_host_destroy(Host)); // State remains alive until ownership is consumed.
   end;
 end;
 

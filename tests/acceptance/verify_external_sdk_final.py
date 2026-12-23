@@ -31,10 +31,20 @@ REQUIRED = {
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",
     "delphi/RuneBridge.pas", "delphi/RuneEmbedded.pas", "delphi/RuneEmbeddedWin.pas",
     "delphi/RuneEmbeddedFmx.pas", "delphi/RuneEmbeddedVcl.pas", "delphi/RuneEmbeddedLcl.pas",
-    "delphi/RuneEmbeddedLcl.Gtk2.inc", "docs/EMBEDDED-CONTROLS.md", "notices/Rust-Standard-Library.html",
+    "delphi/RuneEmbeddedLcl.Gtk2.inc", "delphi/RuneProjection.pas", "delphi/VclToRuneJson.pas",
+    "delphi/LclToRuneJson.pas", "delphi/RuneHostController.pas", "delphi/RuneApplication.pas",
+    "delphi/RuneControllerVcl.pas", "delphi/RuneControllerFmx.pas", "delphi/RuneControllerLcl.pas",
+    "delphi/RuneControllerBinding.pas", "delphi/RuneControllerQueue.pas", "delphi/RuneLclDispatchQueue.pas",
+    "docs/PROJECTION.md", "docs/HOST-CONTROLLER.md",
+    "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr",
+    "delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dpr",
+    "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
+    "delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr",
+    "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.dfm",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm", "docs/EMBEDDED-CONTROLS.md", "notices/Rust-Standard-Library.html",
 }
 TEXT_TYPES = {".md", ".txt", ".json", ".h", ".inc", ".pas", ".dpr", ".lpr", ".xml",
-              ".c", ".hpp", ".cmake", ".fmx", ".dproj"}
+              ".c", ".hpp", ".cmake", ".fmx", ".dfm", ".lfm", ".dproj"}
 BUILD_ARTIFACTS = {".pdb", ".map", ".dcu", ".ppu", ".dcp", ".obj", ".o", ".pyc",
                    ".psess", ".user", ".local", ".tlog", ".log", ".rsm"}
 MAX_MEMBERS = 1024

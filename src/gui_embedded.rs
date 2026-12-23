@@ -6,7 +6,7 @@ use crate::{host::WindowScope, Code, RuneHost, BAD_ARGUMENT, BUSY, OUT_OF_RANGE,
             STALE, UNKNOWN_CONTROL, UNSUPPORTED, WRONG_THREAD};
 use rune::embed::LayerHost;
 use rune::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use std::{cell::{Cell,RefCell}, collections::HashMap, ffi::{c_char,c_void},
+use std::{cell::RefCell, collections::HashMap, ffi::{c_char,c_void},
           rc::Rc, sync::{Arc, LazyLock, Mutex, MutexGuard, atomic::{AtomicU64,Ordering}}, thread::{self,ThreadId}};
 #[path="gui_embedded_input.rs"] mod input;
 #[cfg(test)] #[path="gui_embedded_tests.rs"] mod tests;
@@ -30,7 +30,6 @@ pub type EmbedWakeCallback=extern "C" fn(*mut c_void,u64,u32);
 // handle, Rune state, Rust Rc or Pascal GUI object is shared through the registry.
 struct Binding { callback: EmbedWakeCallback, ctx:usize, generation:u32, active:bool, pending:bool }
 struct WakeGate { id:u64, state:Mutex<Option<Binding>> }
-thread_local! { static IN_WAKE:Cell<bool>=const {Cell::new(false)}; }
 fn lock<T>(v:&Mutex<T>)->MutexGuard<'_,T>{v.lock().unwrap_or_else(|e| e.into_inner())}
 impl WakeGate {
     fn new(id:u64)->Self {Self{id,state:Mutex::new(None)}}
@@ -46,14 +45,11 @@ impl WakeGate {
         b.pending=true;
         // The OS post must not block or call into the bridge: holding this mutex
         // guarantees unbind/close are barriers before the caller frees wake ctx.
-        IN_WAKE.with(|flag|{let prior=flag.replace(true);
-            (b.callback)(b.ctx as *mut c_void,self.id,b.generation);
-            flag.set(prior);
-        });
+        crate::host::with_callback(|| (b.callback)(b.ctx as *mut c_void,self.id,b.generation));
     }
 }
 fn may_enter()->Result<(),Code>{
-    if crate::host::in_callback()||IN_WAKE.with(Cell::get){Err(BUSY)}else{Ok(())}
+    if crate::host::in_callback(){Err(BUSY)}else{Ok(())}
 }
 static OWNERS:LazyLock<Mutex<HashMap<u64,ThreadId>>>=LazyLock::new(Default::default);
 static NEXT:AtomicU64=AtomicU64::new(1);

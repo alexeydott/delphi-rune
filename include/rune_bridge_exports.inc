@@ -38,7 +38,7 @@ RUNE_SDK_APP(rune_bridge_set_value, int32_t, (RuneHost *host, const char *name, 
 RUNE_SDK_DIAGNOSTIC(rune_bridge_stress_protocol_version, uint32_t, (void))
 RUNE_SDK_APP(rune_bridge_validate_png, int32_t, (const uint8_t *data, size_t length))
 RUNE_SDK_APP(rune_host_create, RuneHost *, (RuneEventCallback callback, void *user_data))
-RUNE_SDK_APP(rune_host_destroy, void, (RuneHost *host))
+RUNE_SDK_APP(rune_host_destroy, int32_t, (RuneHost *host))
 RUNE_SDK_APP(rune_bridge_embed_open_v1, int32_t, (RuneHost *host, const RuneEmbedSurfaceV1 *surface, RuneEmbedWakeV1 wake, void *ctx, uint64_t *out_session, uint32_t *out_generation))
 RUNE_SDK_APP(rune_bridge_embed_bind_v1, int32_t, (uint64_t session, const RuneEmbedSurfaceV1 *surface, RuneEmbedWakeV1 wake, void *ctx, uint32_t *out_generation))
 RUNE_SDK_APP(rune_bridge_embed_unbind_v1, int32_t, (uint64_t session))

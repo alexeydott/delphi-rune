@@ -16,6 +16,7 @@ type
   TRuneVclHost = class(TCustomControl)
   private
     FHost: PRuneHost;
+    FAttachmentSerial:UInt64;
     FWin: TRuneEmbeddedWin;
     FOnCloseRequested: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
@@ -48,6 +49,8 @@ type
     procedure RequestFrame;
     /// <summary>The borrowed host; nil until attached or after successful Close.</summary>
     property Host: PRuneHost read FHost;
+    /// <summary>Monotonic identity of the last successful host attachment; native HWND recreation retains it.</summary>
+    property AttachmentSerial:UInt64 read FAttachmentSerial;
     /// <summary>Borrowed session for diagnostics; nil before attachment. Do not close or free it directly.</summary>
     property Session: TRuneEmbeddedSession read GetSession;
     /// <summary>Number of explicit frame calls made by this UI scheduler, not presented or scanned frames.</summary>
@@ -116,6 +119,7 @@ begin
   if FHost = AHost then Exit;
   if FWin <> nil then raise ERuneError.Create('Close the current embedded session before replacing its host');
   if (Parent = nil) and (ParentWindow = 0) then raise ERuneError.Create('Set a parent before attaching the Rune host');
+  if FAttachmentSerial=High(UInt64) then raise ERuneError.Create('VCL host attachment serial exhausted');
   HandleNeeded;
   W := Handle;
   Candidate := TRuneEmbeddedWin.Create(AHost);
@@ -129,6 +133,7 @@ begin
   end;
   FWin := Candidate;
   FHost := AHost;
+  Inc(FAttachmentSerial);
 end;
 
 procedure TRuneVclHost.Close;

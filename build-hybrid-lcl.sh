@@ -3,7 +3,8 @@
 set -euo pipefail
 usage() {
   cat <<'HELP'
-Usage: bash build-hybrid-lcl.sh [--with-input-test]
+Usage: bash build-hybrid-lcl.sh [--with-input-test] [--projection]
+  --projection also builds the compatible LFM projection demo.
   --with-input-test builds an extra acceptance-only X11 input fixture under UNIT_DIR/input-test.
 Optional environment:
   FPC             Free Pascal compiler executable (default: fpc).
@@ -20,8 +21,14 @@ HELP
 }
 if [[ ${1:-} == --help && $# -eq 1 ]]; then usage; exit; fi
 with_input=false
-if [[ ${1:-} == --with-input-test && $# -eq 1 ]]; then with_input=true;shift;fi
-if (($#)); then usage >&2; exit 2; fi
+with_projection=false
+for arg in "$@"; do
+  case $arg in
+    --with-input-test) $with_input && { usage >&2; exit 2; }; with_input=true ;;
+    --projection) $with_projection && { usage >&2; exit 2; }; with_projection=true ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
 r=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 fpc=${FPC:-fpc}
 command -v -- "$fpc" >/dev/null || { echo "Free Pascal compiler not found: $fpc" >&2; exit 2; }
@@ -66,9 +73,19 @@ fi
   "-Fu$r/delphi" "-Fu$r/delphi/demo/shared" "$r/delphi/demo/RuneHybridLcl/RuneHybridLcl.lpr"
 echo "Built $out/RuneHybridLcl. Run under X11 with the matching librune_bridge.so."
 
+if "$with_projection"; then
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$out" "${args[@]}" \
+    "-Fu$r/delphi" "$r/delphi/demo/RuneProjectionLcl/RuneProjectionLcl.lpr"
+  echo "Built $out/RuneProjectionLcl."
+fi
+
 if "$with_input"; then
   mkdir -p -- "$obj/input-test"
   "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/RuneHybridLclInput.lpr"
   echo "Built acceptance-only fixture: $obj/input-test/RuneHybridLclInput"
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+    "-Fu$r/delphi" "$r/tests/acceptance/controller/lcl/RuneControllerLclProbe.lpr"
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+    "-Fu$r/delphi" "$r/delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr"
 fi

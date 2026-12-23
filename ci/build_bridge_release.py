@@ -171,7 +171,7 @@ def _check_payload_in_process(lib, work, is_windows):
     dll.rune_host_create.argtypes = [C.c_void_p, C.c_void_p]
     dll.rune_host_create.restype = C.c_void_p
     dll.rune_host_destroy.argtypes = [C.c_void_p]
-    dll.rune_host_destroy.restype = None
+    dll.rune_host_destroy.restype = C.c_int32
     dll.rune_bridge_load_tree.argtypes = [C.c_void_p, C.c_char_p]
     dll.rune_bridge_load_tree.restype = C.c_int
     dll.rune_bridge_render_headless_png.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_char_p]
@@ -267,7 +267,8 @@ def _check_payload_in_process(lib, work, is_windows):
                 raise RuntimeError(f"Ribbon example render failed: {sample.name}")
             print(f"Ribbon markup {sample.name}: {len(data['tabs'])} tabs, {len(data['controls'])} controls", flush=True)
     finally:
-        dll.rune_host_destroy(h)
+        if dll.rune_host_destroy(h) != 0:
+            raise RuntimeError("ABI smoke: idle host was not consumed")
     print(f"ABI smoke passed; exactly {len(sdk['exports'])} own exports and the current SDK digest are present", flush=True)
     return sdk
 
@@ -283,6 +284,8 @@ def check_fpc(lib, work):
     env["RUNE_RIBBON_TEST_FONT"] = str(ROOT / "tests" / "ru-signs-font" / "RuSignsFont-Regular.ttf")
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
+                         ("rune-projection-tests", "tests/acceptance/RuneProjectionTests.dpr"),
+                         ("rune-controller-demo", "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"),
                          ("rune-control-gallery", "delphi/demo/RuneControlGallery/RuneControlGallery.dpr"),
                          ("rune-fpc-full-fenv", "tests/acceptance/RuneFpcFloatEnvTests.lpr"),
@@ -319,6 +322,13 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    run(stage / "rune-projection-tests", cwd=stage, env=env)
+    run(sys.executable, "-B", ROOT / "tests/acceptance/verify_projection.py", stage / "rune-projection-tests", lib, cwd=stage, env=env)
+    run(stage / "rune-controller-demo", "--headless-out", stage / "controller.png", cwd=stage, env=env)
+    if not (stage / "controller.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Controller demo did not produce PNG")
+    run(sys.executable, "-B", ROOT / "tests/acceptance/controller/run_controller.py", lib,
+        "--output", work / "controller-acceptance", cwd=stage, env=env)
     # Exercise both FPC import modes against this exact prebuilt ELF. The loader
     # matrix builds its small probes/fixtures only; no second Cargo or GPU run.
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "dynamic_bridge" / "run_native.py",

@@ -29,7 +29,7 @@ def main():
         raise RuntimeError(f"Missing optional system fonts: {set(FAMILIES) - set(installed)}")
     dll = C.CDLL(str(lib))
     ptr, text, num = C.c_void_p, C.c_char_p, C.c_uint32
-    signatures = {"rune_host_create": ([ptr, ptr], ptr), "rune_host_destroy": ([ptr], None),
+    signatures = {"rune_host_create": ([ptr, ptr], ptr), "rune_host_destroy": ([ptr], C.c_int32),
                   "rune_bridge_load_tree": ([ptr, text], C.c_int),
                   "rune_bridge_ribbon_load_v1": ([ptr, text, text], C.c_int),
                   "rune_bridge_ribbon_patch_v1": ([ptr, text, text], C.c_int),
@@ -75,7 +75,7 @@ def main():
             rows.append({"family": family, "save_sha256": a, "more_sha256": b, "invalid_glyph_rejected": True})
             print("PASS", family, flush=True)
     finally:
-        dll.rune_host_destroy(h)
+        if dll.rune_host_destroy(h) != 0: raise RuntimeError("idle host was not consumed")
     (out / "report.json").write_text(json.dumps({"dll_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(), "fonts": rows, "skipped": sorted(set(FAMILIES) - set(installed))}, indent=2), encoding="utf-8")
 
 

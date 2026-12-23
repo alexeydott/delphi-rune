@@ -127,7 +127,7 @@ def prepare():
         # itself a Rune bridge: missing own exports must not be inherited transitively.
         adapter.parent.mkdir(exist_ok=True)
         client=fx/'normal_adapter.c'
-        client.write_text('extern void rune_host_destroy(void*); void qa_adapter_noop(void){rune_host_destroy((void*)0);}',encoding='ascii')
+        client.write_text('#include <stdint.h>\nextern int32_t rune_host_destroy(void*); void qa_adapter_noop(void){(void)rune_host_destroy((void*)0);}',encoding='ascii')
         run(['gcc','-fPIC','-shared','-o',adapter,client,'-L'+str(pathgood.parent),'-Wl,-rpath,$ORIGIN/../path-good','-l:'+libname])
         own,_=run(['nm','-D','--defined-only',adapter]); needed,_=run(['readelf','-d',adapter])
         ensure('qa_adapter_noop' in own and 'rune_host_create' not in own and libname in needed,'client adapter fixture malformed')

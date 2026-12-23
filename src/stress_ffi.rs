@@ -134,7 +134,7 @@ mod tests {
             } else {
                 load
             };
-            unsafe { crate::rune_host_destroy(host) };
+            assert_eq!(unsafe { crate::rune_host_destroy(host) }, crate::OK);
             assert_eq!(load, crate::OK);
             assert_eq!(run, crate::INVALID_SCHEMA);
             assert!(fs::symlink_metadata(&path).is_err());
@@ -176,7 +176,7 @@ mod tests {
         } else {
             load
         };
-        unsafe { crate::rune_host_destroy(host) };
+        assert_eq!(unsafe { crate::rune_host_destroy(host) }, crate::OK);
         assert_eq!(load, crate::OK);
         assert_eq!(run, crate::IO_ERROR);
         assert_eq!(fs::read_to_string(path).unwrap(), "original trace");
@@ -203,7 +203,7 @@ mod tests {
         let host = crate::rune_host_create(None, ptr::null_mut());
         assert!(!host.is_null());
         let res = unsafe { rune_bridge_run_stress(host, c"Stress".as_ptr(), 0, 680, 240, 48, 0) };
-        unsafe { crate::rune_host_destroy(host) };
+        assert_eq!(unsafe { crate::rune_host_destroy(host) }, crate::OK);
         assert_eq!(res, OUT_OF_RANGE);
     }
 }

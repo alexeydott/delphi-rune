@@ -45,10 +45,10 @@ begin
   Result := TSetOverlayOpen(RequireBridgeProc(rbSetOverlayOpen))(AHost, AName, AOpen);
 end;
 
-procedure rune_host_destroy(AHost: PRuneHost); cdecl;
+function rune_host_destroy(AHost: PRuneHost): Integer; cdecl;
 begin
-  if AHost = nil then Exit; // Freeing nil never causes a lazy load.
-  THostDestroy(RequireBridgeProc(rbHostDestroy))(AHost);
+  if AHost = nil then Exit(RUNE_OK); // Freeing nil never causes a lazy load.
+  Result := THostDestroy(RequireBridgeProc(rbHostDestroy))(AHost);
 end;
 
 function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl;

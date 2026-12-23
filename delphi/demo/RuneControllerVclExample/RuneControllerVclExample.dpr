@@ -1,0 +1,59 @@
+program RuneControllerVclExample;
+{$APPTYPE GUI}
+{$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
+
+uses System.Classes, System.SysUtils, Winapi.Windows, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls,
+  RuneEmbeddedVcl,RuneControllerVcl,RuneHostController,RuneRibbon;
+
+type
+  TDocumentForm=class(TForm)
+  private
+    FDocument:TEdit;
+    FRune:TRuneHostController;
+    procedure Edited(Sender:TObject);
+    procedure Apply(const Event:TRuneRibbonEvent);
+  public
+    constructor Create(AOwner:TComponent);override;
+  end;
+
+const
+  Scene='{"kind":"form","name":"Shell","w":700,"h":150,"fmx_layout":true,'+
+    '"children":[{"kind":"ribbon","name":"Tools","x":0,"y":0,"w":700,"h":132,"align":"top"}]}';
+  Markup='<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">'+
+    '<ribbon><tabs><tab id="home" label="Home"><group id="doc" label="Document">'+
+    '<button id="apply" label="Apply" size="large" onAction="Apply"/>'+
+    '</group></tab></tabs></ribbon></customUI>';
+
+constructor TDocumentForm.Create(AOwner:TComponent);
+var Slot:TRuneVclHost;
+ function Px(V:Integer):Integer;begin Result:=MulDiv(V,CurrentPPI,96) end;
+begin
+  inherited CreateNew(AOwner);
+  ClientWidth:=Px(700);ClientHeight:=Px(320);
+  Slot:=TRuneVclHost.Create(Self);
+  Slot.Parent:=Self;Slot.Align:=alTop;Slot.Height:=Px(150);
+  FDocument:=TEdit.Create(Self);
+  FDocument.Parent:=Self;FDocument.SetBounds(Px(16),Px(180),Px(430),Px(32));FDocument.Text:='Untitled';
+  FRune:=TRuneHostController.Create(Self);
+  FRune.LoadTree(Scene);
+  FRune.Ribbon('Tools').LoadXml(Markup);
+  FRune.SetRibbonHandler('Tools',rhAction,Apply);
+  BindRuneVcl(FRune,Slot); // Slot owns the binding; there is no global application hook.
+  FDocument.OnChange:=Edited;
+  Edited(FDocument);
+end;
+
+procedure TDocumentForm.Edited(Sender:TObject);
+begin
+  FRune.Ribbon('Tools').SetLabel('apply','Apply '+Copy(FDocument.Text,1,18));
+  Caption:='VCL document: '+FDocument.Text;
+end;
+
+procedure TDocumentForm.Apply(const Event:TRuneRibbonEvent);
+begin if Event.Callback='Apply' then FDocument.Text:='Applied in Rune' end;
+
+var Document:TDocumentForm;
+begin
+  Application.Initialize;Application.MainFormOnTaskbar:=True;
+  Application.CreateForm(TDocumentForm,Document);Application.Run;
+end.

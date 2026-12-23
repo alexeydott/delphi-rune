@@ -1,0 +1,837 @@
+unit RuneHostController;
+
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$ENDIF}
+{$B-}
+
+interface
+
+uses
+{$IFDEF FPC}
+  Classes, SysUtils, SyncObjs,
+{$ELSE}
+  System.Classes, System.SysUtils, System.SyncObjs,
+{$ENDIF}
+  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme;
+
+type
+  /// <summary>Copied event fields from one host callback; identifiers and kind are case-sensitive wire strings.</summary>
+  TRuneHostEvent = record
+    /// <summary>Exact name of the originating tree node; not a translated label.</summary>
+    ControlId: string;
+    /// <summary>Event name as emitted by the native SDK, for example press or control_change.</summary>
+    Kind: string;
+    /// <summary>Copied UTF-8 payload decoded to Unicode; use a typed handler to validate widget events.</summary>
+    Payload: string;
+  end;
+  /// <summary>Receives one copied application event on the host's owning thread.</summary>
+  TRuneHostEventHandler = procedure(Sender: TObject; const Event: TRuneHostEvent) of object;
+  /// <summary>Receives a validated ordinary Rune widget event for its registered node and kind.</summary>
+  TRuneOrdinaryEventHandler = procedure(Sender: TObject; const Event: TRuneControlEvent) of object;
+  /// <summary>Receives a validated rich Rune widget event for its registered node and kind.</summary>
+  TRuneRichEventHandler = procedure(Sender: TObject; const Event: TRuneRichEvent) of object;
+  /// <summary>Allow or veto an operating-system close request on the standalone window's owner thread.</summary>
+  TRuneHostCloseQuery = procedure(Sender: TObject; var AllowClose: Boolean) of object;
+  /// <summary>Which of the Ribbon's public application callbacks to register through a lifetime-aware controller.</summary>
+  TRuneHostRibbonHandlerKind = (rhAction, rhPreview, rhChange, rhNavigation);
+  /// <summary>Opaque nonowning token for one native embedding; a copied or foreign token cannot end a newer attachment.</summary>
+  TRuneHostLease = record
+  private
+    FOwner: Pointer;
+    FTicket: UInt64;
+  end;
+
+  /// <summary>Own one lazily created Rune host, its tree and exact event routes; no native GUI toolkit is required.</summary>
+  /// <remarks>Confined to its creating thread. Use one controller per native form or standalone window.
+  /// Model patches are allowed from a Rune handler. Never destroy a form/component owner or synchronously
+  /// change the native window, tree or attachment from inside its own or another Rune callback.
+  /// Post that work back to the toolkit. This rule includes legacy, non-controller native callbacks and raw ABI consumers.
+  /// A component cannot undo its owner's partially executed destructor. Standalone runs block; they are not concurrent child windows.</remarks>
+  TRuneHostController = class(TComponent)
+  private type
+    TRouteType = (rtRaw, rtOrdinary, rtRich);
+    TRoute = record Id, Kind: string; RouteType: TRouteType; Target: TMethod end;
+    TRibbonBinding = record Id: string; Instance: TRuneRibbon; Provider: TRuneRibbonProvider end;
+  private
+    FOwnerThread: NativeUInt;
+    FHost: PRuneHost;
+    FHasTree, FRunning, FTransition: Boolean;
+    FGeneration, FTicket: UInt64;
+    FRoutes: array of TRoute;
+    FRibbons: array of TRibbonBinding;
+    FGuard: TCriticalSection;
+    FPending: ERuneDispatchError;
+    FFatalPending: Boolean;
+    FOnControlEvent: TRuneHostEventHandler;
+    FOnCloseQuery: TRuneHostCloseQuery;
+    FErrorSignal, FDetachHandler: TNotifyEvent;
+    FRefreshing:Boolean;
+    FRefreshIndex:Integer;
+    FQueuedDeferred:Boolean;
+    FDeferredNext:TRuneHostController;
+    procedure OwnerOnly(const Op:string);
+    procedure Lifecycle(const Op:string);
+    procedure RequireTree;
+    procedure ClearRibbons;
+    procedure ClearHost;
+    function NeedHost:PRuneHost;
+    procedure ValidateLease(const Op:string;const Lease:TRuneHostLease);
+    function FindRoute(const Id, Kind:string; out Index:Integer):Boolean;
+    procedure ChangeRoute(const Id, Kind:string; R:TRouteType; const Target:TMethod);
+    procedure RemoveAt(Index:Integer);
+    procedure Watch(const Target:TMethod);
+    procedure SetOnEvent(Value:TRuneHostEventHandler);
+    procedure SetOnQuery(Value:TRuneHostCloseQuery);
+    procedure ValidateResult(const Op:string; Code:Integer);
+    procedure Route(const Event:TRuneHostEvent);
+    procedure Capture(const Node, Kind:string; Cause:TObject);
+    procedure ForwardProvider(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
+    procedure UnlinkDeferred;
+    procedure FlagFailure;
+    procedure LoadBytes(const Bytes:UTF8String);
+    function GetAttached:Boolean;
+  protected
+    /// <summary>Remove routes targeting destroyed components; non-component method targets must unregister before destruction.</summary>
+    procedure Notification(AComponent:TComponent; Operation:TOperation);override;
+  public
+    /// <summary>Create a lightweight component. No DLL, host, toolkit or window is initialized here.</summary>
+    constructor Create(AOwner:TComponent);override;
+    /// <summary>Reject unsafe destruction before the object is dismantled; optionally detach via the toolkit's registered lease handler.</summary>
+    procedure BeforeDestruction;override;
+    /// <summary>Release the tree, borrowed Ribbon wrappers and callback registry after owner-thread teardown.</summary>
+    destructor Destroy;override;
+    /// <summary>Release the native host for reuse. Idempotent before creation; refuses active binding, callback or window.</summary>
+    procedure Close;
+    /// <summary>Check the controller's local owner-thread, lease and callback/transition/standalone guards without creating or changing the native host.</summary>
+    /// <remarks>A third-party raw callback may still make the final native Close return BUSY. Only a successful Close consumes the host.</remarks>
+    procedure CheckCanClose;
+    /// <summary>Atomically replace the tree. The previous tree, generation and Ribbon references survive any rejected native load.</summary>
+    /// <remarks>At most 16 MiB strictly encoded UTF-8. Exact handler subscriptions persist by node ID/kind after reload.</remarks>
+    procedure LoadTree(const Json:string);overload;
+    /// <summary>Read bounded, strict UTF-8 JSON (optional BOM) from the current position, including nonseekable streams.</summary>
+    /// <remarks>No seek, close or rewind; at most 16 MiB excluding the optional three-byte BOM. Failed loads leave the old tree intact.</remarks>
+    procedure LoadTree(Stream:TStream);overload;
+    /// <summary>Register or replace the single handler for one exact ID/kind pair. A nil method removes it.</summary>
+    procedure RegisterHandler(const Id,Kind:string; Handler:TRuneHostEventHandler);
+    /// <summary>Install a typed, validated ordinary handler for control_action or control_change, replacing any prior route.</summary>
+    procedure RegisterOrdinary(const Id,Kind:string; Handler:TRuneOrdinaryEventHandler);
+    /// <summary>Install a typed rich handler for control_action, control_change or control_status, replacing any prior route.</summary>
+    procedure RegisterRich(const Id,Kind:string; Handler:TRuneRichEventHandler);
+    /// <summary>Remove the exact subscription if present; a general fallback may then handle the event.</summary>
+    procedure Unregister(const Id,Kind:string);
+    /// <summary>Return a borrowed name-bound Ribbon wrapper for the current tree generation. Never free the result.</summary>
+    /// <remarks>After any successful LoadTree, Close or controller destruction the reference is invalid.
+    /// Fetch Ribbon again before using it. Cache Generation only if external code must retain a reference.
+    /// Install Ribbon handlers on this object. A matching installed Ribbon handler takes precedence over exact/fallback dispatch.</remarks>
+    function Ribbon(const NodeName:string):TRuneRibbon;
+    /// <summary>Install a Ribbon handler whose component receiver is weakly observed. Nil clears the selected handler.</summary>
+    /// <remarks>Prefer this over directly assigning a raw TRuneRibbon event. Raw method targets must otherwise outlive the wrapper or unregister in their own teardown.</remarks>
+    procedure SetRibbonHandler(const NodeName:string;Kind:TRuneHostRibbonHandlerKind;Handler:TRuneRibbonAction);
+    /// <summary>Install a weakly observed Ribbon property provider; controller will clear the method when its receiving component is removed.</summary>
+    procedure SetRibbonProvider(const NodeName:string;Provider:TRuneRibbonProvider);
+    /// <summary>Run the registered Ribbon property provider. Prevent tree or host teardown while polling; recheck the weak receiver for each item.</summary>
+    procedure RefreshRibbon(const NodeName:string);
+    /// <summary>Read an ordinary widget through its existing versioned control API.</summary>
+    function ReadControl(const Id:string):TRuneControlState;
+    /// <summary>Apply selected ordinary fields with the native snapshot's generation and revision checks.</summary>
+    procedure ApplyControl(const Desired:TRuneControlState; Fields:TRuneControlFields);
+    /// <summary>Read a rich widget through its existing versioned control API.</summary>
+    function ReadRich(const Id:string):TRuneRichState;
+    /// <summary>Apply selected rich fields against the supplied snapshot; no second shadow state is maintained.</summary>
+    procedure ApplyRich(const Desired:TRuneRichState;Fields:TRuneRichFields);
+    /// <summary>Patch the authoritative text of a supported node without generating a synthetic application event.</summary>
+    procedure SetText(const Id,Value:string);
+    /// <summary>Enable or disable interaction with the named node.</summary>
+    procedure SetEnabled(const Id:string;Value:Boolean);
+    /// <summary>Show or hide the named subtree without replacing the tree or invalidating its handles.</summary>
+    procedure SetVisible(const Id:string;Value:Boolean);
+    /// <summary>Set this host's System/Light/Dark policy independently of any native siblings.</summary>
+    procedure SetTheme(Value:TRuneThemeMode);
+    /// <summary>Inspect requested and effective theme and the native source of the decision.</summary>
+    function Theme:TRuneThemeState;
+    /// <summary>Render the current tree into a local PNG using Rune's headless CPU renderer. This is not an OS/compositor screenshot.</summary>
+    procedure RenderHeadlessPng(const FileName:string;Width,Height:Cardinal);
+    /// <summary>Invoke the native press command and report any synchronous callback error after returning from the ABI.</summary>
+    procedure Press(const Id:string);
+    /// <summary>Start one borrowing native attachment. The returned host is valid only through the matching EndAttach.</summary>
+    function BeginAttach(out Lease:TRuneHostLease):PRuneHost;
+    /// <summary>Release after the native session has closed successfully; never use this to mask failed shutdown.</summary>
+    procedure EndAttach(var Lease:TRuneHostLease);
+    /// <summary>Associate a transport-only post/wake with a lease, once per pending failure. Nil clears the signal.</summary>
+    /// <remarks>Do not run application logic, destroy objects or call back into Rune here. CheckCallbackError on the queued owner-thread turn.</remarks>
+    procedure SetDeferredErrorSignal(const Lease:TRuneHostLease; Signal:TNotifyEvent);
+    /// <summary>For a posted error delivery that finds a nested native callback, rearm one notification after the outermost callback unwinds.</summary>
+    procedure DeferErrorSignal(const Lease:TRuneHostLease);
+    /// <summary>Optionally detach the real toolkit surface synchronously on normal controller destruction; it must call EndAttach on success.</summary>
+    procedure SetDetachHandler(const Lease:TRuneHostLease; Detach:TNotifyEvent);
+    /// <summary>Run the real native blocking window on the owner thread, using OnCloseQuery if assigned.</summary>
+    /// <remarks>Not a second embedded view or a programmatic close operation. Native callback failures are reported after the loop exits.</remarks>
+    procedure RunStandalone(const Title:string;Width,Height:Cardinal);
+    /// <summary>Raise and clear the first retained callback error on the owner thread, never across a foreign callback frame.</summary>
+    procedure CheckCallbackError;
+    /// <summary>Whether this thread is inside any controller callback; destructive work must be deferred.</summary>
+    function CallbackActive:Boolean;
+    /// <summary>Whether this controller has accepted a tree that is still live.</summary>
+    property HasTree:Boolean read FHasTree;
+    /// <summary>Tree identity serial. A successful replacement or a live Close invalidates old Ribbon references.</summary>
+    property Generation:UInt64 read FGeneration;
+    /// <summary>True while the toolkit has an outstanding native host lease.</summary>
+    property Attached:Boolean read GetAttached;
+    /// <summary>True only while this controller's native blocking window is running.</summary>
+    property RunningStandalone:Boolean read FRunning;
+    /// <summary>Receiving fallback when no installed Ribbon handler or exact typed/raw route consumed an event.</summary>
+    property OnControlEvent:TRuneHostEventHandler read FOnControlEvent write SetOnEvent;
+    /// <summary>Optional synchronous user close query. An exception is retained and the close request is vetoed.</summary>
+    property OnCloseQuery:TRuneHostCloseQuery read FOnCloseQuery write SetOnQuery;
+  end;
+
+/// <summary>True on this thread while the portable native event/close-query callbacks or their deferred notifications are unwinding.</summary>
+function RuneHostCallbackActive:Boolean;
+
+implementation
+
+uses RuneWireUtf8
+{$IF DEFINED(MSWINDOWS)}
+  , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
+{$ENDIF}
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  , RuneFpcFloatEnv
+{$ENDIF}
+  ;
+
+const MaxBytes = 16 * 1024 * 1024;
+threadvar NativeCallbackDepth, StandaloneDepth: Integer;
+          DeferredHead:TRuneHostController;
+var TicketLock: TCriticalSection;
+    LastTicket: UInt64;
+
+function RuneHostCallbackActive:Boolean;
+begin Result:=NativeCallbackDepth<>0 end;
+
+function ThreadIdNow: NativeUInt; inline;
+begin
+{$IF DEFINED(MSWINDOWS)}
+  Result:=GetCurrentThreadId;
+{$ELSEIF DEFINED(FPC)}
+  Result:=System.GetCurrentThreadID;
+{$ELSE}
+  Result:=TThread.CurrentThread.ThreadID;
+{$ENDIF}
+end;
+
+procedure Busy(const Op,Why:string);
+begin raise ERuneBridgeBusyError.CreateStatus(Op,RUNE_BUSY,Why) end;
+
+function WireName(const Name:string):UTF8String;
+begin
+  if Name='' then raise ERuneProtocolError.Create('A nonempty wire identifier is required');
+  Result:=WireEncode(Name);
+  if Length(Result)>MaxBytes then raise ERuneProtocolError.Create('Identifier exceeds the native UTF-8 limit');
+end;
+
+function TextOrEmpty(const S:UTF8String):PAnsiChar; inline;
+const Empty:AnsiChar=#0;
+begin if Length(S)=0 then Result:=@Empty else Result:=PAnsiChar(S) end;
+
+function CompareExact(const A,B:string):Integer;
+var I,N:Integer;
+begin
+  N:=Length(A);if Length(B)<N then N:=Length(B);
+  for I:=1 to N do if A[I]<>B[I] then Exit(Ord(A[I])-Ord(B[I]));
+  if Length(A)<Length(B) then Exit(-1);
+  if Length(A)>Length(B) then Exit(1);
+  Result:=0;
+end;
+
+function OwnedUtf8(P:PAnsiChar):string;
+var Bytes:UTF8String;Tail:PAnsiChar;
+begin
+  if P=nil then Exit('');
+  Tail:=P;while Tail^<>#0 do Inc(Tail);
+  SetString(Bytes,P,Tail-P);
+  Result:={$IFDEF FPC}UTF8Decode(Bytes){$ELSE}UTF8ToString(Bytes){$ENDIF};
+end;
+
+procedure NotifyNative(Ctx:Pointer;Name,Kind,Payload:PAnsiChar);cdecl;forward;
+function QueryNative(Ctx:Pointer):Integer;cdecl;forward;
+
+constructor TRuneHostController.Create(AOwner:TComponent);
+begin
+  inherited Create(AOwner);
+  FOwnerThread:=ThreadIdNow;
+  FGuard:=TCriticalSection.Create;
+end;
+
+procedure TRuneHostController.OwnerOnly(const Op:string);
+begin
+  if ThreadIdNow<>FOwnerThread then raise ERuneBridgeThreadError.CreateStatus(Op,RUNE_WRONG_THREAD,'controller owner thread required');
+end;
+
+procedure TRuneHostController.Lifecycle(const Op:string);
+begin
+  OwnerOnly(Op);
+  if (NativeCallbackDepth<>0) or FTransition or FRunning then Busy(Op,'defer until the current callback, transition or window run has returned');
+end;
+
+function TRuneHostController.GetAttached:Boolean;
+begin Result:=FTicket<>0 end;
+
+function TRuneHostController.CallbackActive:Boolean;
+begin OwnerOnly('callback state'); Result:=NativeCallbackDepth<>0 end;
+
+procedure TRuneHostController.ClearRibbons;
+var I:Integer;
+begin
+  for I:=0 to High(FRibbons) do FRibbons[I].Instance.Free;
+  SetLength(FRibbons,0);
+end;
+
+procedure TRuneHostController.ClearHost;
+begin
+  if FHost<>nil then begin
+    CheckRune('destroy host',rune_host_destroy(FHost)); // BUSY preserves the handle, callbacks, Ribbon wrappers and error transport
+    FHost:=nil;FHasTree:=False;Inc(FGeneration);
+  end;
+  UnlinkDeferred;ClearRibbons;
+end;
+
+procedure TRuneHostController.BeforeDestruction;
+var D:TNotifyEvent;
+begin
+  if FOwnerThread<>0 then begin
+    Lifecycle('destroy controller');
+    if FTicket<>0 then begin
+      D:=FDetachHandler;
+      if Assigned(D) then begin
+        FTransition:=True;
+        try D(Self) finally FTransition:=False end;
+      end;
+      if FTicket<>0 then Busy('destroy controller','detach the toolkit session before destroying its controller');
+    end;
+    // A legacy/raw callback can be invisible to Pascal's threadvar. Ask the native
+    // owner before Delphi enters the destructor, which may otherwise free Self on an exception.
+    ClearHost;
+  end;
+  inherited BeforeDestruction;
+end;
+
+destructor TRuneHostController.Destroy;
+begin
+  ClearHost;
+  FPending.Free; FreeAndNil(FGuard);
+  inherited Destroy;
+end;
+
+procedure TRuneHostController.CheckCanClose;
+begin
+  Lifecycle('close controller');
+  if FTicket<>0 then Busy('close controller','a toolkit surface still borrows this host');
+end;
+
+procedure TRuneHostController.Close;
+begin
+  CheckCanClose;ClearHost;
+end;
+
+function TRuneHostController.NeedHost:PRuneHost;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}var Env:TRuneFpcFloatEnvironment;{$ENDIF}
+begin
+  OwnerOnly('access host');
+  if FHost=nil then begin
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    Env:=EnterRuneFpcFloatEnvironment;try
+{$ENDIF}
+      FHost:=rune_host_create(@NotifyNative,Self);
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    finally LeaveRuneFpcFloatEnvironment(Env) end;
+{$ENDIF}
+    if FHost=nil then raise ERuneBridgeError.CreateStatus('create host',RUNE_RUNTIME_ERROR);
+  end;
+  Result:=FHost;
+end;
+
+procedure TRuneHostController.RequireTree;
+begin
+  OwnerOnly('access tree');
+  if not FHasTree then raise ERuneBridgeInputError.CreateStatus('access tree',RUNE_BAD_TARGET,'load a tree first');
+end;
+
+procedure TRuneHostController.ValidateResult(const Op:string; Code:Integer);
+begin
+  if NativeCallbackDepth=0 then CheckCallbackError;
+  CheckRune(Op,Code);
+end;
+
+procedure TRuneHostController.LoadBytes(const Bytes:UTF8String);
+var Code:Integer;
+begin
+  Lifecycle('load tree');
+  if Attached then Busy('load tree','detach before replacing the tree');
+  if (Length(Bytes)=0) or (Length(Bytes)>MaxBytes) then raise ERuneProtocolError.Create('Tree UTF-8 length is outside 1..16777216 bytes');
+  if Pos(AnsiChar(#0),Bytes)<>0 then raise ERuneProtocolError.Create('Tree contains an embedded NUL');
+  CheckCallbackError;
+  Code:=rune_bridge_load_tree(NeedHost, PAnsiChar(Bytes));CheckRune('load tree',Code);
+  ClearRibbons;FHasTree:=True;Inc(FGeneration);
+end;
+
+procedure TRuneHostController.LoadTree(const Json:string);
+var Bytes:UTF8String;
+begin
+  Lifecycle('load tree');if Attached then Busy('load tree','detach before replacing the tree');
+  if Length(Json)>MaxBytes then raise ERuneProtocolError.Create('Tree text exceeds the UTF-8 byte limit');
+  Bytes:=WireEncode(Json);LoadBytes(Bytes);
+end;
+
+procedure TRuneHostController.LoadTree(Stream:TStream);
+const Chunk=8192;
+var Bytes:UTF8String;Buf:array[0..Chunk-1] of Byte;N,Used,Cap,NewCap:Integer;
+begin
+  Lifecycle('load tree');if Attached then Busy('load tree','detach before replacing the tree');
+  if Stream=nil then raise ERuneProtocolError.Create('A readable UTF-8 stream is required');
+  Used:=0;Cap:=0;
+  FTransition:=True;
+  try
+  repeat
+    N:=Stream.Read(Buf,Chunk);
+    if (N<0) or (N>Chunk) then raise EReadError.Create('Invalid byte count from stream');
+    if N=0 then Break;
+    if Used>MaxBytes+3-N then raise ERuneProtocolError.Create('Tree stream exceeds the UTF-8 byte limit');
+    if Used+N>Cap then begin
+      NewCap:=Cap*2;if NewCap<Used+N then NewCap:=Used+N;
+      if NewCap>MaxBytes+3 then NewCap:=MaxBytes+3;
+      SetLength(Bytes,NewCap);Cap:=NewCap
+    end;
+    Move(Buf[0],Bytes[Used+1],N);Inc(Used,N);
+  until False;
+  finally FTransition:=False end;
+  SetLength(Bytes,Used);
+  if (Used>=3) and (Ord(Bytes[1])=$EF) and (Ord(Bytes[2])=$BB) and (Ord(Bytes[3])=$BF) then Delete(Bytes,1,3);
+  LoadBytes(Bytes); // the native transactional decoder rejects non-UTF8, schema errors and invalid node names
+end;
+
+
+function TRuneHostController.FindRoute(const Id,Kind:string;out Index:Integer):Boolean;
+var L,H,M,C:Integer;
+begin
+  L:=0;H:=Length(FRoutes);
+  while L<H do begin
+    M:=L+(H-L) div 2;C:=CompareExact(FRoutes[M].Id,Id);
+    if C=0 then C:=CompareExact(FRoutes[M].Kind,Kind);
+    if C<0 then L:=M+1 else H:=M;
+  end;
+  Index:=L;
+  Result:=(L<Length(FRoutes)) and (CompareExact(FRoutes[L].Id,Id)=0) and (CompareExact(FRoutes[L].Kind,Kind)=0);
+end;
+
+procedure TRuneHostController.RemoveAt(Index:Integer);
+var J:Integer;
+begin for J:=Index to High(FRoutes)-1 do FRoutes[J]:=FRoutes[J+1];SetLength(FRoutes,Length(FRoutes)-1) end;
+
+procedure TRuneHostController.Watch(const Target:TMethod);
+var O:TObject;
+begin
+  if (Target.Code=nil) or (Target.Data=nil) then Exit;
+  O:=TObject(Target.Data);
+  if (O<>Self) and (O is TComponent) then begin
+    if csDestroying in TComponent(O).ComponentState then raise ERuneProtocolError.Create('Cannot register an event receiver being destroyed');
+    TComponent(O).FreeNotification(Self)
+  end;
+end;
+
+procedure TRuneHostController.Notification(AComponent:TComponent;Operation:TOperation);
+var I:Integer;R:TRuneRibbon;
+begin
+  inherited Notification(AComponent,Operation);
+  if Operation<>opRemove then Exit;
+  for I:=High(FRoutes) downto 0 do if FRoutes[I].Target.Data=Pointer(AComponent) then RemoveAt(I);
+  for I:=0 to High(FRibbons) do begin
+    R:=FRibbons[I].Instance;
+    if TMethod(R.OnAction).Data=Pointer(AComponent) then R.OnAction:=nil;
+    if TMethod(R.OnPreview).Data=Pointer(AComponent) then R.OnPreview:=nil;
+    if TMethod(R.OnChange).Data=Pointer(AComponent) then R.OnChange:=nil;
+    if TMethod(R.OnNavigation).Data=Pointer(AComponent) then R.OnNavigation:=nil;
+    if TMethod(FRibbons[I].Provider).Data=Pointer(AComponent) then FRibbons[I].Provider:=nil;
+    if TMethod(R.OnResolve).Data=Pointer(AComponent) then R.OnResolve:=nil;
+  end;
+  if TMethod(FOnControlEvent).Data=Pointer(AComponent) then FOnControlEvent:=nil;
+  if TMethod(FOnCloseQuery).Data=Pointer(AComponent) then FOnCloseQuery:=nil;
+  if TMethod(FDetachHandler).Data=Pointer(AComponent) then FDetachHandler:=nil;
+  if (FGuard<>nil) then begin
+    FGuard.Acquire;try if TMethod(FErrorSignal).Data=Pointer(AComponent) then FErrorSignal:=nil finally FGuard.Release end;
+  end;
+end;
+
+procedure TRuneHostController.ChangeRoute(const Id, Kind:string; R:TRouteType; const Target:TMethod);
+var I,J:Integer;Found:Boolean;
+begin
+  OwnerOnly('register event');WireName(Id);WireName(Kind);
+  Found:=FindRoute(Id,Kind,I);
+  if Target.Code=nil then begin if Found then RemoveAt(I);Exit end;
+  if (R=rtOrdinary) and not TRuneControl.IsEvent(Kind) then
+    raise ERuneProtocolError.Create('Ordinary routes require control_action or control_change');
+  if (R=rtRich) and not (TRuneControl.IsEvent(Kind) or (Kind='control_status')) then
+    raise ERuneProtocolError.Create('Rich routes require control_action, control_change or control_status');
+  Watch(Target);
+  if not Found then begin
+    SetLength(FRoutes,Length(FRoutes)+1);
+    for J:=High(FRoutes) downto I+1 do FRoutes[J]:=FRoutes[J-1];
+    FRoutes[I].Id:=Id;FRoutes[I].Kind:=Kind
+  end;
+  FRoutes[I].RouteType:=R;FRoutes[I].Target:=Target;
+end;
+
+procedure TRuneHostController.RegisterHandler(const Id,Kind:string;Handler:TRuneHostEventHandler);
+begin ChangeRoute(Id,Kind,rtRaw,TMethod(Handler)) end;
+
+procedure TRuneHostController.RegisterOrdinary(const Id,Kind:string;Handler:TRuneOrdinaryEventHandler);
+begin ChangeRoute(Id,Kind,rtOrdinary,TMethod(Handler)) end;
+
+procedure TRuneHostController.RegisterRich(const Id,Kind:string;Handler:TRuneRichEventHandler);
+begin ChangeRoute(Id,Kind,rtRich,TMethod(Handler)) end;
+
+procedure TRuneHostController.Unregister(const Id,Kind:string);
+var M:TMethod;
+begin M.Code:=nil;M.Data:=nil;ChangeRoute(Id,Kind,rtRaw,M) end;
+
+procedure TRuneHostController.SetOnEvent(Value:TRuneHostEventHandler);
+begin OwnerOnly('set event fallback');Watch(TMethod(Value));FOnControlEvent:=Value end;
+
+procedure TRuneHostController.SetOnQuery(Value:TRuneHostCloseQuery);
+begin OwnerOnly('set close query');Watch(TMethod(Value));FOnCloseQuery:=Value end;
+
+procedure TRuneHostController.Route(const Event:TRuneHostEvent);
+var I:Integer;R:TRuneRibbon;T:TRoute;Raw:TRuneHostEventHandler;
+    Ordinary:TRuneOrdinaryEventHandler;Rich:TRuneRichEventHandler;E:TRuneRichEvent;
+begin
+  OwnerOnly('dispatch event');
+  for I:=0 to High(FRibbons) do if FRibbons[I].Id=Event.ControlId then begin
+    R:=FRibbons[I].Instance;
+    if (((Event.Kind='ribbon_action') or (Event.Kind='ribbon_select_tab')) and Assigned(R.OnAction)) or
+       ((Event.Kind='ribbon_preview') and Assigned(R.OnPreview)) or
+       ((Event.Kind='ribbon_change') and Assigned(R.OnChange)) or
+       ((Event.Kind='ribbon_navigation') and Assigned(R.OnNavigation)) then begin
+      if R.HandleEvent(FRibbons[I].Id,Event.Kind,Event.Payload) then Exit
+    end;
+    Break
+  end;
+  if FindRoute(Event.ControlId,Event.Kind,I) then begin
+    T:=FRoutes[I]; // handlers may change subscriptions; never retain a pointer into the live array
+    case T.RouteType of
+      rtRaw:begin TMethod(Raw):=T.Target;Raw(Self,Event) end;
+      rtOrdinary:begin TMethod(Ordinary):=T.Target;
+        Ordinary(Self,TRuneControl.DecodeEvent(Event.ControlId,Event.Kind,Event.Payload)) end;
+      rtRich:begin
+        if not TRuneRichControl.TryDecodeEvent(Event.ControlId,Event.Kind,Event.Payload,E) then
+          raise ERuneProtocolError.Create('The registered rich route received a non-rich event');
+        TMethod(Rich):=T.Target;Rich(Self,E)
+      end;
+    end;
+    Exit
+  end;
+  Raw:=FOnControlEvent;if Assigned(Raw) then Raw(Self,Event);
+end;
+
+procedure TRuneHostController.UnlinkDeferred;
+var C,Prior:TRuneHostController;
+begin
+  if not FQueuedDeferred then Exit;
+  C:=DeferredHead;Prior:=nil;
+  while C<>nil do begin
+    if C=Self then begin
+      if Prior=nil then DeferredHead:=FDeferredNext else Prior.FDeferredNext:=FDeferredNext;
+      Break
+    end;
+    Prior:=C;C:=C.FDeferredNext
+  end;
+  FDeferredNext:=nil;FQueuedDeferred:=False
+end;
+
+procedure TRuneHostController.FlagFailure;
+begin
+  if FGuard<>nil then begin FGuard.Acquire;try FFatalPending:=True finally FGuard.Release end end;
+end;
+
+procedure TRuneHostController.Capture(const Node,Kind:string;Cause:TObject);
+var E:ERuneDispatchError;Signal:TNotifyEvent;
+begin
+  Signal:=nil;E:=nil;
+  try
+    E:=ERuneDispatchError.CreateCause(Node,Kind,Cause);
+    FGuard.Acquire;
+    try
+      if (FPending=nil) and not FFatalPending then begin FPending:=E;E:=nil;
+        if ThreadIdNow=FOwnerThread then Signal:=FErrorSignal end;
+    finally FGuard.Release end;
+  finally E.Free end;
+  if Assigned(Signal) then begin try Signal(Self) except end end; // transport only; never replace the original error
+end;
+
+procedure LeaveCallback;
+var C,Next:TRuneHostController;S:TNotifyEvent;
+begin
+  Dec(NativeCallbackDepth);
+  if NativeCallbackDepth<>0 then Exit;
+  // No app code here. Each transport may only post an owner-thread notification.
+  C:=DeferredHead;DeferredHead:=nil;
+  // We are still on the C stack. A transport's OS-post hook cannot destroy either host.
+  // Only drain the detached snapshot; deferred notifications raised by a nested OS loop
+  // must await a later unwind, not spin within this one.
+  Inc(NativeCallbackDepth);
+  try while C<>nil do begin
+    Next:=C.FDeferredNext;C.FDeferredNext:=nil;C.FQueuedDeferred:=False;
+    try
+      S:=nil;C.FGuard.Acquire;
+      try if (C.FPending<>nil) or C.FFatalPending then S:=C.FErrorSignal finally C.FGuard.Release end;
+      if Assigned(S) then S(C);
+    except end;
+    C:=Next
+  end finally Dec(NativeCallbackDepth) end;
+end;
+
+procedure NotifyNative(Ctx:Pointer;Name,Kind,Payload:PAnsiChar);cdecl;
+var C:TRuneHostController;E:TRuneHostEvent;
+begin
+  if Ctx=nil then Exit;C:=TRuneHostController(Ctx);
+  Inc(NativeCallbackDepth);
+  try
+    try
+      C.OwnerOnly('native event');E.ControlId:=OwnedUtf8(Name);E.Kind:=OwnedUtf8(Kind);E.Payload:=OwnedUtf8(Payload);
+      C.Route(E)
+    except
+      try C.Capture(E.ControlId,E.Kind,ExceptObject)
+      except try C.FlagFailure except end end
+    end;
+  finally LeaveCallback end;
+end;
+
+function QueryNative(Ctx:Pointer):Integer;cdecl;
+var C:TRuneHostController;Allow:Boolean;Query:TRuneHostCloseQuery;
+begin
+  Result:=0;if Ctx=nil then Exit;C:=TRuneHostController(Ctx);Inc(NativeCallbackDepth);
+  try
+    try
+      C.OwnerOnly('native close query');Allow:=True;Query:=C.FOnCloseQuery;
+      if Assigned(Query) then Query(C,Allow);Result:=Ord(Allow)
+    except
+      try C.Capture('','close_query',ExceptObject)
+      except try C.FlagFailure except end end
+    end;
+  finally LeaveCallback end;
+end;
+
+procedure TRuneHostController.CheckCallbackError;
+var E:ERuneDispatchError;Fatal:Boolean;
+begin
+  OwnerOnly('check callback error');
+  if NativeCallbackDepth<>0 then Busy('check callback error','check on the next owner-thread turn');
+  FGuard.Acquire;
+  try
+    E:=FPending;FPending:=nil;Fatal:=FFatalPending;FFatalPending:=False;
+  finally FGuard.Release end;
+  if E<>nil then raise E;
+  if Fatal then raise ERuneDispatchError.CreateEvent('','','could not retain the original callback exception');
+end;
+
+function TRuneHostController.Ribbon(const NodeName:string):TRuneRibbon;
+var I:Integer;R:TRuneRibbon;
+begin
+  RequireTree;WireName(NodeName);
+  for I:=0 to High(FRibbons) do if FRibbons[I].Id=NodeName then Exit(FRibbons[I].Instance);
+  R:=TRuneRibbon.Create(FHost,NodeName);
+  try
+    I:=Length(FRibbons);SetLength(FRibbons,I+1);FRibbons[I].Id:=NodeName;FRibbons[I].Instance:=R;
+    Result:=R;R:=nil
+  finally R.Free end;
+end;
+
+procedure TRuneHostController.SetRibbonHandler(const NodeName:string;Kind:TRuneHostRibbonHandlerKind;Handler:TRuneRibbonAction);
+var R:TRuneRibbon;
+begin
+  R:=Ribbon(NodeName);Watch(TMethod(Handler));
+  case Kind of rhAction:R.OnAction:=Handler;rhPreview:R.OnPreview:=Handler;
+    rhChange:R.OnChange:=Handler;rhNavigation:R.OnNavigation:=Handler;
+  end
+end;
+
+procedure TRuneHostController.SetRibbonProvider(const NodeName:string;Provider:TRuneRibbonProvider);
+var R:TRuneRibbon;I:Integer;
+begin
+  R:=Ribbon(NodeName);Watch(TMethod(Provider));
+  for I:=0 to High(FRibbons) do if FRibbons[I].Instance=R then begin
+    FRibbons[I].Provider:=Provider;
+    if Assigned(Provider) then R.OnResolve:=ForwardProvider else R.OnResolve:=nil;
+    Exit
+  end
+end;
+
+procedure TRuneHostController.ForwardProvider(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
+var H:TRuneRibbonProvider;
+begin
+  if not FRefreshing then raise ERuneProtocolError.Create('Use RefreshRibbon for a controller-managed provider');
+  H:=FRibbons[FRefreshIndex].Provider;
+  if Assigned(H) then H(Current,Delta)
+end;
+
+procedure TRuneHostController.RefreshRibbon(const NodeName:string);
+var R:TRuneRibbon;I:Integer;
+begin
+  OwnerOnly('refresh ribbon');
+  if FTransition or FRefreshing then Busy('refresh ribbon','defer nested Ribbon refresh');
+  R:=Ribbon(NodeName);for I:=0 to High(FRibbons) do if FRibbons[I].Instance=R then begin
+    FTransition:=True;FRefreshing:=True;FRefreshIndex:=I;
+    try R.Refresh finally FRefreshing:=False;FTransition:=False end;
+    Exit
+  end
+end;
+
+function TRuneHostController.ReadControl(const Id:string):TRuneControlState;
+begin RequireTree;Result:=TRuneControl.ReadState(FHost,Id);if NativeCallbackDepth=0 then CheckCallbackError end;
+
+procedure TRuneHostController.ApplyControl(const Desired:TRuneControlState;Fields:TRuneControlFields);
+begin RequireTree;TRuneControl.ApplyAt(FHost,Desired,Fields);if NativeCallbackDepth=0 then CheckCallbackError end;
+
+function TRuneHostController.ReadRich(const Id:string):TRuneRichState;
+begin RequireTree;Result:=TRuneRichControl.ReadState(FHost,Id);if NativeCallbackDepth=0 then CheckCallbackError end;
+
+procedure TRuneHostController.ApplyRich(const Desired:TRuneRichState;Fields:TRuneRichFields);
+begin RequireTree;TRuneRichControl.ApplyAt(FHost,Desired,Fields);if NativeCallbackDepth=0 then CheckCallbackError end;
+
+procedure TRuneHostController.SetText(const Id,Value:string);
+var N,V:UTF8String;
+begin RequireTree;N:=WireName(Id);V:=WireEncode(Value);
+  ValidateResult('set text',rune_bridge_push_text(FHost,PAnsiChar(N),TextOrEmpty(V)))
+end;
+
+procedure TRuneHostController.SetEnabled(const Id:string;Value:Boolean);
+var N:UTF8String;
+begin RequireTree;N:=WireName(Id);ValidateResult('set enabled',rune_bridge_set_enabled(FHost,PAnsiChar(N),Ord(Value))) end;
+
+function JsonName(const S:string):string;
+const HexDigits='0123456789ABCDEF';
+var I,J,N:Integer;C:Char;
+begin
+  WireName(S);N:=2;
+  for I:=1 to Length(S) do begin
+    case S[I] of '"','\':Inc(N,2);#0..#31:Inc(N,6);else Inc(N) end;
+    if N>MaxBytes then raise ERuneProtocolError.Create('Escaped identifier exceeds the native UTF-8 limit')
+  end;
+  SetLength(Result,N);J:=1;Result[J]:='"';
+  for I:=1 to Length(S) do begin
+    C:=S[I];case C of
+      '"','\':begin Inc(J);Result[J]:='\';Inc(J);Result[J]:=C end;
+      #0..#31:begin Inc(J);Result[J]:='\';Inc(J);Result[J]:='u';Inc(J);Result[J]:='0';Inc(J);Result[J]:='0';
+        Inc(J);Result[J]:=HexDigits[1+(Ord(C) shr 4)];Inc(J);Result[J]:=HexDigits[1+(Ord(C) and 15)] end;
+    else Inc(J);Result[J]:=C end;
+  end;
+  Result[N]:='"';
+end;
+
+procedure TRuneHostController.SetVisible(const Id:string;Value:Boolean);
+var J:UTF8String;Flag:string;
+begin RequireTree;if Value then Flag:='true' else Flag:='false';
+  J:=WireEncode('[{"name":'+JsonName(Id)+',"visible":'+Flag+'}]');
+  ValidateResult('set visible',rune_bridge_patch_visibility(FHost,PAnsiChar(J))) end;
+
+procedure TRuneHostController.SetTheme(Value:TRuneThemeMode);
+begin SetRuneTheme(NeedHost,Value);if NativeCallbackDepth=0 then CheckCallbackError end;
+function TRuneHostController.Theme:TRuneThemeState;
+begin Result:=GetRuneTheme(NeedHost);if NativeCallbackDepth=0 then CheckCallbackError end;
+
+procedure TRuneHostController.RenderHeadlessPng(const FileName:string;Width,Height:Cardinal);
+var P:UTF8String;Code:Integer;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}Env:TRuneFpcFloatEnvironment;{$ENDIF}
+begin
+  RequireTree;P:=WireName(FileName);
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  Env:=EnterRuneFpcFloatEnvironment;try
+{$ENDIF}
+    Code:=rune_bridge_render_headless_png(FHost,Width,Height,PAnsiChar(P));
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  finally LeaveRuneFpcFloatEnvironment(Env) end;
+{$ENDIF}
+  ValidateResult('render headless PNG',Code);
+end;
+
+procedure TRuneHostController.Press(const Id:string);
+var N:UTF8String;
+begin
+  RequireTree;if NativeCallbackDepth<>0 then Busy('press','do not recursively initiate application events');
+  CheckCallbackError;N:=WireName(Id);ValidateResult('press',rune_bridge_press(FHost,PAnsiChar(N)));
+end;
+
+function TRuneHostController.BeginAttach(out Lease:TRuneHostLease):PRuneHost;
+begin
+  Lifecycle('begin attach');RequireTree;if FTicket<>0 then Busy('begin attach','this controller already has a toolkit lease');
+  CheckCallbackError;
+  TicketLock.Acquire;try
+    if LastTicket=High(UInt64) then raise ERuneError.Create('Native attachment identity exhausted');
+    Inc(LastTicket);FTicket:=LastTicket
+  finally TicketLock.Release end;
+  Lease.FOwner:=Self;Lease.FTicket:=FTicket;Result:=FHost;
+end;
+
+procedure TRuneHostController.ValidateLease(const Op:string;const Lease:TRuneHostLease);
+begin
+  OwnerOnly(Op);
+  if (FTicket=0) or (Lease.FOwner<>Self) or (FTicket<>Lease.FTicket) then
+    raise ERuneBridgeInputError.CreateStatus(Op,RUNE_BAD_TARGET,'stale or foreign toolkit lease');
+end;
+
+procedure TRuneHostController.EndAttach(var Lease:TRuneHostLease);
+begin
+  ValidateLease('end attach',Lease);if (NativeCallbackDepth<>0) or FRunning then Busy('end attach','detach outside the native callback/window');
+  FGuard.Acquire;try FErrorSignal:=nil finally FGuard.Release end;
+  UnlinkDeferred;FDetachHandler:=nil;FTicket:=0;Lease:=Default(TRuneHostLease);
+end;
+
+procedure TRuneHostController.SetDeferredErrorSignal(const Lease:TRuneHostLease;Signal:TNotifyEvent);
+var Pending,Changed:Boolean;
+begin
+  ValidateLease('set deferred error signal',Lease);
+  if NativeCallbackDepth<>0 then Busy('set deferred error signal','configure the transport outside dispatch');
+  Watch(TMethod(Signal));FGuard.Acquire;
+  try Changed:=(TMethod(FErrorSignal).Code<>TMethod(Signal).Code) or (TMethod(FErrorSignal).Data<>TMethod(Signal).Data);
+    FErrorSignal:=Signal;Pending:=Changed and ((FPending<>nil) or FFatalPending) finally FGuard.Release end;
+  if Pending and Assigned(Signal) then begin Inc(NativeCallbackDepth);
+    try try Signal(Self) except end finally LeaveCallback end end;
+end;
+
+procedure TRuneHostController.DeferErrorSignal(const Lease:TRuneHostLease);
+var Pending:Boolean;
+begin
+  ValidateLease('defer error signal',Lease);
+  if NativeCallbackDepth=0 then Exit;
+  if FQueuedDeferred then Exit;
+  FGuard.Acquire;try Pending:=(FPending<>nil) or FFatalPending finally FGuard.Release end;
+  if Pending then begin FDeferredNext:=DeferredHead;DeferredHead:=Self;FQueuedDeferred:=True end;
+end;
+
+procedure TRuneHostController.SetDetachHandler(const Lease:TRuneHostLease;Detach:TNotifyEvent);
+begin ValidateLease('set detach handler',Lease);Watch(TMethod(Detach));FDetachHandler:=Detach end;
+
+procedure TRuneHostController.RunStandalone(const Title:string;Width,Height:Cardinal);
+var S:UTF8String;Code:Integer;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    Env:TRuneFpcFloatEnvironment;
+{$ENDIF}
+begin
+  Lifecycle('run window');RequireTree;
+  if Attached or (StandaloneDepth<>0) then Busy('run window','already attached or running a standalone window on this thread');
+  CheckCallbackError;S:=WireEncode(Title);FRunning:=True;Inc(StandaloneDepth);
+  try
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    Env:=EnterRuneFpcFloatEnvironment;
+    try
+{$ENDIF}
+      Code:=rune_bridge_run_window_checked(FHost,TextOrEmpty(S),Width,Height,@QueryNative,Self);
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    finally LeaveRuneFpcFloatEnvironment(Env) end;
+{$ENDIF}
+  finally Dec(StandaloneDepth);FRunning:=False end;
+  CheckCallbackError;CheckRuneWindow(Code);
+end;
+
+initialization
+  TicketLock:=TCriticalSection.Create;
+finalization
+  TicketLock.Free;
+end.

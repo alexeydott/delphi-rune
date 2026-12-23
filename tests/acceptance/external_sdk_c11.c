@@ -153,7 +153,7 @@ static void positive(const RunePathChar *path) {
     need(strcmp(owner.copied_id, "Action") == 0 && strcmp(owner.copied_kind, "press") == 0 &&
          strcmp(owner.copied_payload, "{}") == 0 && owner.echoed_status == 0,
          "borrowed callback payload/reentrant owner patch");
-    api.rune_host_destroy(owner.host);
+    need(api.rune_host_destroy(owner.host) == RUNE_BRIDGE_OK, "host destruction did not consume ownership");
     owner.host = NULL;
     rune_example_close(&api);
     need(api.module == NULL && api.rune_host_create == NULL, "close retained the stale table");

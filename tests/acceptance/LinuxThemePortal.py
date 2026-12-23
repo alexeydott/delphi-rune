@@ -97,7 +97,7 @@ def app(library, detached=False):
     host = function("rune_host_create", P, P, P)(None, None)
     if not host:
         raise RuntimeError("host creation failed")
-    destroy = function("rune_host_destroy", None, P)
+    destroy = function("rune_host_destroy", C.c_int32, P)
     get = function("rune_bridge_get_theme_v1", C.c_int, P, *(C.POINTER(Word),) * 3)
     set_mode = function("rune_bridge_set_theme_v1", C.c_int, P, Word)
     def state():
@@ -126,7 +126,7 @@ def app(library, detached=False):
         assert function("rune_bridge_run_window", C.c_int, P, Raw, Word, Word)(
             host, TITLE.encode(), 250, 150) == 0
     finally:
-        destroy(host)
+        if destroy(host) != 0: raise RuntimeError("idle host was not consumed")
 
 
 def read_line(p, timeout=8):

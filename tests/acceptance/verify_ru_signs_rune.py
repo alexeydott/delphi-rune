@@ -38,7 +38,7 @@ def main():
     h=d.rune_host_create(None,None); check(h, 'Cannot create Rune host')
     d.rune_bridge_load_tree.argtypes=[C.c_void_p,C.c_char_p]
     d.rune_bridge_render_headless_png.argtypes=[C.c_void_p,C.c_uint32,C.c_uint32,C.c_char_p]
-    d.rune_host_destroy.argtypes=[C.c_void_p];d.rune_host_destroy.restype=None
+    d.rune_host_destroy.argtypes=[C.c_void_p];d.rune_host_destroy.restype=C.c_int32
     w,step,nx=56,48,6; cw=w*2
     try:
         def render(entries, negative, path):
@@ -60,7 +60,7 @@ def main():
         ng=render(selected,True,opt.out/'liga-off-pua.png')
         check(reg(FAMILY)==0 and reg('Unregistered Late Family')==2,'Late registration/lifecycle contract broken')
     finally:
-        d.rune_host_destroy(h)
+        if d.rune_host_destroy(h) != 0: raise RuntimeError("idle host was not consumed")
     def pair(src,i):
         x=(i%nx)*cw;y=(i//nx)*step
         return [src.crop((x+j*w,y,x+(j+1)*w,y+step)) for j in range(2)]

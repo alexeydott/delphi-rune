@@ -26,6 +26,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Delphi compilation failed' }
 
 On either system the expected output is `OK: one Accept/press callback, light theme`. A mismatch is an error, not a feature probe. The public C headers live under `include/` and must remain together. For MSVC and GCC compile/run commands see [the standalone C example](../examples/c/README.md).
 
+## Use a Pascal controller for application code
+
+The minimal [counter](../delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr) uses `TRuneApplication` and `TRuneHostController`, without C callbacks, native toolkit dependencies or a global idle event. See [host controller](HOST-CONTROLLER.md) for registered control and Ribbon events, error handling, and the native application bindings. The SDK includes small VCL, FMX and LCL binding examples and trusted compiled DFM/LFM projection examples. Use [projection](PROJECTION.md) when Rune should draw the compatible form tree, and [embedded controls](EMBEDDED-CONTROLS.md) when real toolkit controls should remain visible alongside Rune.
+
 ## Which files to keep
 
 | Directory | Purpose |

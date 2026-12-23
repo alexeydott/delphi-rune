@@ -273,7 +273,7 @@ class Bridge:
         p, s, u, i = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_int
         functions = {
             "create": ("rune_host_create", p, [p, p]),
-            "destroy": ("rune_host_destroy", None, [p]),
+            "destroy": ("rune_host_destroy", ctypes.c_int32, [p]),
             "tree": ("rune_bridge_load_tree", i, [p, s]),
             "load": ("rune_bridge_ribbon_load_v1", i, [p, s, s]),
             "patch": ("rune_bridge_ribbon_patch_v1", i, [p, s, s]),
@@ -396,7 +396,7 @@ class Bridge:
                                     tabs=len(expected_tabs), verified_selections=selections,
                                     verified_typed_controls=typed, verified_wave3_surfaces=typed_surfaces))
         finally:
-            self.destroy(host)
+            if self.destroy(host) != 0: raise RuntimeError("idle host was not consumed")
 
 
 def first_result(cmd, reference, source, case, *, show=False, golden=None, twice=False, licensed=None):

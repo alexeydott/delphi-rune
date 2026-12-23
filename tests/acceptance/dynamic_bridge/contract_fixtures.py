@@ -46,11 +46,13 @@ def build(core, out, msvc=None, *, manifest=None, only=None):
         body = [
             "/* LOCAL FUNCTIONAL TEST ONLY. No UI, external calls or files. */",
             '#ifdef _WIN32\n#define FN __declspec(dllexport)\n#else\n#define FN __attribute__((visibility("default")))\n#endif',
+            "typedef signed int qa_status;",
+            "typedef char qa_status_must_be_32_bits[(sizeof(qa_status) == 4) ? 1 : -1];",
             "static unsigned int calls;",
             "FN unsigned int qa_host_create_calls(void) { return calls; }",
             "typedef void (*qa_callback)(void*,const char*,const char*,const char*);",
             "FN void *rune_host_create(qa_callback cb,void *owner) {(void)cb;(void)owner;++calls;return &calls;}",
-            "FN void rune_host_destroy(void *host) {(void)host;}",
+            "FN qa_status rune_host_destroy(void *host) {(void)host;return 0;}",
         ]
         if case == "embed-session":
             body[-2] = ("static qa_callback qa_cb; static void *qa_ctx;\n"

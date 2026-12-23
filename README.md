@@ -6,6 +6,8 @@ Build native windows with Delphi or Free Pascal and the [Rune UI engine](https:/
 
 - **Ribbon interfaces.** Load the supported [Office RibbonX markup](docs/RIBBON-UI.md) from a string or stream, or convert an MFC Ribbon Designer resource. Delphi can activate tabs, change commands, populate galleries and update an undo history. User actions return to Pascal handlers. Office is not required.
 - **FireMonkey forms rendered by Rune.** Design a form in RAD Studio as a `.fmx` resource. The [FMX adapter](delphi/FmxToRuneJson.pas) projects the loaded form's supported controls, alignment and anchors into the Rune window. It does not run a second FMX window or translate arbitrary FMX styles and resize handlers.
+- **VCL and Lazarus form projection.** Load trusted compiled `.dfm` or `.lfm` forms and project a supported control tree into a Rune window. Existing Pascal handlers receive typed control events. See [form projection](docs/PROJECTION.md) for the supported subset and layout limitations.
+- **Pascal application controllers.** A `TRuneHostController` owns one native host, loads a tree, manages Ribbon and control events, and keeps exceptions on the Pascal side. `TRuneApplication` optionally owns document controllers; VCL, FMX and LCL bindings use their existing application loops without replacing global handlers. See the [controller guide](docs/HOST-CONTROLLER.md).
 - **Mixed native and Rune interfaces.** Embed a Rune-rendered Ribbon or control tree in a real VCL, FMX (Windows native presentation, GDI+ parent canvas), or Lazarus GTK2/X11 child surface. Native editors and controls continue to use their own toolkit; the same Pascal model handles both sets of events. See [embedded controls](docs/EMBEDDED-CONTROLS.md) for scope and GPU requirements.
 - **Desktop controls.** Use text editors, trees, editable tables, dialogs, charts, Markdown and node graphs. The bridge also supports animations, per-window themes and headless PNG export. The [control matrix](tests/RUNE-CAPABILITY-MATRIX.md) lists supported operations and limits.
 - **Rendering.** Choose CPU, GPU or Auto. Auto starts on CPU and switches if a hardware adapter is available. Tested: hardware DX12 on Windows; Vulkan on a software adapter on Linux. The stress demo can switch renderers in place. PNG export uses CPU.
@@ -14,8 +16,8 @@ Build native windows with Delphi or Free Pascal and the [Rune UI engine](https:/
 
 | Target | Tested Pascal compiler | Native library | UI authoring |
 | --- | --- | --- | --- |
-| Windows x64 | Delphi 12 (RAD Studio 23.0), `dcc64` | `rune_bridge.dll` | FireMonkey projection or a control tree; Ribbon markup; VCL/FMX native embedding |
-| Linux x86-64 (glibc), including WSL2 | Free Pascal 3.2.2 | `librune_bridge.so` | Control tree and Ribbon markup; Lazarus GTK2/X11 native embedding; no FireMonkey dependency |
+| Windows x64 | Delphi 12 (RAD Studio 23.0), `dcc64` | `rune_bridge.dll` | FireMonkey/VCL projection or a control tree; Ribbon markup; VCL/FMX native embedding |
+| Linux x86-64 (glibc), including WSL2 | Free Pascal 3.2.2 | `librune_bridge.so` | LCL projection, control tree and Ribbon markup; Lazarus GTK2/X11 native embedding; no FireMonkey dependency |
 
 The native library is built with Rust 1.99.1. To run a first client, follow the [SDK quick start](docs/PRIVATE-SDK.md). To build from source, see [Windows](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux](docs/DEVELOPMENT.md#linux--free-pascal).
 

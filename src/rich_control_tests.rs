@@ -15,7 +15,7 @@ struct Owner {
 }
 impl Drop for Owner {
     fn drop(&mut self) {
-        unsafe { rune_host_destroy(self.h) }
+        assert_eq!(unsafe { rune_host_destroy(self.h) }, crate::OK);
     }
 }
 impl Owner {

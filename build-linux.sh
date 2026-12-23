@@ -85,8 +85,8 @@ fi
 
 stage="$cache/fpc-stage"
 if [[ $with_lcl == true ]]; then
-    OUT_DIR="$stage" UNIT_DIR="$stage/lcl-units" bash "$root/build-hybrid-lcl.sh"
-elif [[ -e $out/RuneHybridLcl || -L $out/RuneHybridLcl ]]; then
+    OUT_DIR="$stage" UNIT_DIR="$stage/lcl-units" bash "$root/build-hybrid-lcl.sh" --projection
+elif [[ -e $out/RuneHybridLcl || -L $out/RuneHybridLcl || -e $out/RuneProjectionLcl || -L $out/RuneProjectionLcl ]]; then
     printf 'Existing optional LCL demo needs a matching rebuild; use --lcl.\n' >&2
     exit 1
 fi
@@ -99,12 +99,23 @@ fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/shared" "-FU$stage/units" "-F
 preview=$(mktemp "$stage/preview-XXXXXXXX")
 abi_run=$(mktemp -d "$stage/abi-smoke-XXXXXXXX")
 cleanup() {
-    rm -f -- "$preview" "$abi_run/switch-before.png" "$abi_run/switch-after.png" "$abi_run/switch-after-rejected.png"
+    rm -f -- "$abi_run/controller.png" "$preview" "$abi_run/switch-before.png" "$abi_run/switch-after.png" "$abi_run/switch-after-rejected.png"
     rmdir -- "$abi_run" || true
 }
 trap cleanup EXIT
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-demo" --png "$preview"
 test -s "$preview"
+
+# Compile the portable application controller and the projection contract against this ELF.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-controller-demo "$root/delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-controller-demo" --headless-out "$abi_run/controller.png"
+test -s "$abi_run/controller.png"
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-projection-tests "$root/tests/acceptance/RuneProjectionTests.dpr"
+"$stage/rune-projection-tests"
+python3 -B "$root/tests/acceptance/verify_projection.py" "$stage/rune-projection-tests" "$stage/librune_bridge.so"
+python3 -B "$root/tests/acceptance/controller/run_controller.py" "$stage/librune_bridge.so" --output "$cache/controller-acceptance"
 
 # Also call extended ABI entries from FPC rather than running only the notebook demo.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
@@ -185,10 +196,12 @@ install -m 755 -- "$stage/rune-fpc-demo" "$out/rune-fpc-demo.pending"
 mv -f -- "$out/librune_bridge.so.pending" "$out/librune_bridge.so"
 mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
 install -m 644 -- "$preview" "$out/fpc-preview.png"
+install -m 755 -- "$stage/rune-controller-demo" "$out/rune-controller-demo.pending"
+mv -f -- "$out/rune-controller-demo.pending" "$out/rune-controller-demo"
 mkdir -p -- "$out/licenses" "$out/docs"
 guides=(THEMES RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES
        RIBBON-COMMANDS-PASCAL RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL
-       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY EMBEDDED-CONTROLS)
+       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER)
 for guide in "${guides[@]}"; do install -m 644 -- "$root/docs/$guide.md" "$out/docs/"; done
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
@@ -198,11 +211,13 @@ for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licen
 # Hash only the installed payload, never a wildcard walk of an existing package.
 payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-control-gallery rune-ribbon-demo
          rune-ribbon-gallery mfc-ribbon-to-ribbonx media-samples/observatory-transit.mp4
-         ru-signs-font/RuSignsFont-Regular.ttf)
+         ru-signs-font/RuSignsFont-Regular.ttf rune-controller-demo)
 if [[ $with_lcl == true ]]; then
     install -m 755 -- "$stage/RuneHybridLcl" "$out/RuneHybridLcl.pending"
     mv -f -- "$out/RuneHybridLcl.pending" "$out/RuneHybridLcl"
-    payload+=(RuneHybridLcl)
+    install -m 755 -- "$stage/RuneProjectionLcl" "$out/RuneProjectionLcl.pending"
+    mv -f -- "$out/RuneProjectionLcl.pending" "$out/RuneProjectionLcl"
+    payload+=(RuneHybridLcl RuneProjectionLcl)
 fi
 for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done
 for notice in "$root"/licenses/*.txt; do payload+=("licenses/${notice##*/}"); done

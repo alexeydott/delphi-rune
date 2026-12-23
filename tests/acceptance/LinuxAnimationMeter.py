@@ -45,7 +45,7 @@ def app(library, trace):
     ui_thread = threading.get_ident()
     calls = []
     errors = []
-    with owner:
+    with owner, Host(library, {}) as idle:
         root = {"kind": "form", "name": "RuneAnimationBridge", "w": 360, "h": 190,
                 "children": [{"kind": "rect", "name": "Patch", "x": 20, "y": 30, "w": 94, "h": 54,
                               "fill": "#ff3851"},
@@ -58,6 +58,10 @@ def app(library, trace):
         @QUERY
         def close(_):
             try:
+                rc = idle.destroy(idle.h)
+                if rc == 0:
+                    idle.h = None  # Never call destroy twice even if this negative gate fails.
+                need(rc == -9, f"real WM_DELETE callback consumed or failed to protect idle sibling host: {rc}")
                 need(threading.get_ident() == ui_thread, "close query was not on the GUI owner thread")
                 m = []
                 off = threading.Thread(target=lambda: m.append(inactive()))
@@ -84,6 +88,8 @@ def app(library, trace):
                 errors.append(repr(ex)); write({"error": repr(ex)})
                 return 1
         need(run(owner.h, TITLE.encode(), 360, 190, close, None) == 0, "real window failed")
+        if not errors:
+            need(idle.load(idle.h, b'{"kind":"form","name":"StillOwned"}') == 0, "idle sibling not usable after callback")
     need(not errors and len(calls) == 2, f"GUI meter failed: {errors}")
     write({"after": inactive()})
 

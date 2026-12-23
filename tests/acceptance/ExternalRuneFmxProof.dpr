@@ -9,7 +9,7 @@ uses
 type
   PProof = ^TProof;
   TProof = record
-    Host: PRuneHost;
+    Host, IdleHost: PRuneHost;
     SourceStatus: TLabel;
     Trace: THandleStream;
     Presses, Closes: Integer;
@@ -47,12 +47,16 @@ begin
 end;
 
 function ConfirmClose(Context: Pointer): Integer; cdecl;
-var P: PProof;
+var P: PProof; Status: Integer;
 begin
   Result:=0; P:=PProof(Context);
   if P=nil then Exit;
   try
     Inc(P^.Closes);
+    // A real WM_CLOSE callback must not consume another, idle host either.
+    Status:=rune_host_destroy(P^.IdleHost);
+    if Status=RUNE_OK then P^.IdleHost:=nil; // never retry a consumed address on a failure path
+    if Status<>RUNE_BUSY then begin P^.Failed:=True; Exit(1) end;
     if (P^.Presses=1) and not P^.Failed then begin
       RecordProof(P,'close accepted after real owner action');
       Result:=1;
@@ -89,6 +93,7 @@ begin
         P.Host:=rune_host_create(@Receive,@P);
         Require(P.Host<>nil,'native host creation');
         try
+          P.IdleHost:=rune_host_create(nil,nil); Require(P.IdleHost<>nil,'second idle host');
           SetRuneTheme(P.Host,rtmLight);
           CheckRune('load standalone FMX snapshot',rune_bridge_load_tree(P.Host,PAnsiChar(Scene)));
           Require(P.Presses=0,'projection echoed a user action');
@@ -100,7 +105,8 @@ begin
           Require(P.SourceStatus.Text=('Owner accepted '+WideChar($D83D)+WideChar($DE42)),
                   'FMX owner state not updated');
         finally
-          rune_host_destroy(P.Host);
+          CheckRune('consume second idle host',rune_host_destroy(P.IdleHost));
+          CheckRune('consume owner host',rune_host_destroy(P.Host));
         end;
       finally F.Free end;
     finally P.Trace.Free end;

@@ -211,7 +211,7 @@ fn optional_abi_rejects_bad_commands_and_tracks_last_legacy_takeover() {
     struct Close(*mut RuneHost);
     impl Drop for Close {
         fn drop(&mut self) {
-            unsafe { rune_host_destroy(self.0) }
+            assert_eq!(unsafe { rune_host_destroy(self.0) }, crate::OK);
         }
     }
     let _close = Close(h);

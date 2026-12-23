@@ -733,18 +733,43 @@ pub unsafe extern "C" fn rune_bridge_emit_test_event(
     })
 }
 
+/// Destroy an idle host. OK consumes the handle; BUSY leaves it live and unchanged.
+/// A null pointer is always a successful no-op, even during a callback.
 /// # Safety
-/// Pass null, or exactly one live host allocated by rune_host_create, after all
-/// operations and callbacks have completed. Destruction in a callback is not allowed.
+/// Pass null or a live pointer from rune_host_create, never a dangling or previously
+/// consumed pointer. The caller must serialize destruction against every other host
+/// operation and callback on other threads. A guarded attempt from an event, close
+/// query, or wake callback on the current thread (on any host), or against a target
+/// holding a standalone/embedded window lease, returns BUSY without consuming it.
+#[must_use = "only OK consumes the host; keep the handle and callback context on BUSY"]
 #[no_mangle]
-pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) {
-    // Defensive no-op for a mistakenly reentrant callback/window destruction.
-    // This does not synchronize a foreign caller racing a different API call.
-    if !host.is_null() && !host::in_callback() && !unsafe { (*host).window_active() } {
-        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(host) })));
+pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) -> Code {
+    if host.is_null() {
+        return OK;
     }
+    if host::in_callback() || unsafe { (*host).window_active() } {
+        return BUSY;
+    }
+    // Ownership moves here. In particular, the generic call() wrapper must NOT
+    // return HOST_ERROR if cleanup unwinds: a retry would use an invalid pointer.
+    // The ordinary host teardown drains/closes the queue and joins its worker;
+    // success reports consumption, not the success of earlier worker jobs.
+    consume_host(unsafe { Box::from_raw(host) })
 }
 
+fn consume_host<T>(owned: Box<T>) -> Code {
+    // The default panic hook retains diagnostics. Never drop a possibly
+    // panicking panic payload across the foreign boundary.
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(owned))) {
+        if let Err(nested) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+            std::mem::forget(nested);
+        }
+    }
+    OK
+}
+
+#[cfg(test)]
+mod destruction_tests;
 #[cfg(test)]
 mod bridge_properties;
 #[cfg(test)]

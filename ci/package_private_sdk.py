@@ -24,18 +24,34 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = "rune_bridge"
 C = ("include/rune_bridge.h","include/rune_bridge_contract.h","include/rune_bridge_exports.inc")
 C_EXAMPLE = ("README.md","rune_example.c","rune_loader.c","rune_loader.h")
-P_EXAMPLE = "examples/pascal/RuneSdkExample.dpr"
+P_EXAMPLES = {
+    "examples/pascal/RuneSdkExample.dpr",
+    "delphi/demo/RuneControllerDemo/RuneControllerDemo.dpr",
+    "delphi/demo/RuneControllerDemo/RuneControllerDemo.dproj",
+    "delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dpr",
+    "delphi/demo/RuneControllerVclExample/RuneControllerVclExample.dproj",
+    "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
+    "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dproj",
+    "delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr",
+    "delphi/demo/RuneProjectionVcl/RuneProjectionVcl.dpr",
+    "delphi/demo/RuneProjectionVcl/RuneProjectionVcl.dproj",
+    "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.pas",
+    "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.dfm",
+    "delphi/demo/RuneProjectionLcl/RuneProjectionLcl.lpr",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.pas",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm",
+}
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneHostController RuneApplication""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
-RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx""".split())
-WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl"}
-LCL = {"RuneEmbeddedLcl"}
+RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx RuneControllerFmx""".split())
+WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl"}
+LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER""".split()
 PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
 RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
 WIN = "bin/win64/rune_bridge.dll"
@@ -97,7 +113,7 @@ def src_payload(rev):
             if dest not in items: todo.add(dest)
     includes={p for p in tracked_names if re.fullmatch(r"delphi/[^/]+\.inc",p,re.I)}
     need(includes=={p for p in items if p.endswith(".inc")},"unreferenced root include; review its shipping scope")
-    same=docs|set(C)|{P_EXAMPLE,CONTRACT}|{"examples/c/"+p for p in C_EXAMPLE}
+    same=docs|set(C)|P_EXAMPLES|{CONTRACT}|{"examples/c/"+p for p in C_EXAMPLE}
     for key in sorted(same): items[key]=tracked(rev,key)
     bundled=set(items)
     def link(key,m):

@@ -99,7 +99,7 @@ class Host:
         self.notices=[]
         self.cb=CB(self.collect)
         self.create=self.bind("rune_host_create",C.c_void_p,CB,C.c_void_p)
-        self.destroy=self.bind("rune_host_destroy",None,C.c_void_p)
+        self.destroy=self.bind("rune_host_destroy",C.c_int32,C.c_void_p)
         self.load=self.bind("rune_bridge_load_tree",C.c_int,C.c_void_p,C.c_char_p)
         self.get=self.bind("rune_bridge_control_get_v1",C.c_int,C.c_void_p,C.c_char_p,
                            C.c_void_p,C.c_uint32,C.POINTER(C.c_uint32))
@@ -131,7 +131,7 @@ class Host:
 
     def __exit__(self,*_):
         if self.h:
-            self.destroy(self.h)
+            require(self.destroy(self.h) == OK, "idle host was not consumed")
             self.h=None
 
     def state(self,name,*,buffer_test=False):

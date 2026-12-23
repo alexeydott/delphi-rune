@@ -72,7 +72,7 @@ def child(
         return f
 
     create = bind("rune_host_create", P, callback_type, P)
-    destroy = bind("rune_host_destroy", None, P)
+    destroy = bind("rune_host_destroy", C.c_int32, P)
     load = bind("rune_bridge_load_tree", I, P, S)
     run = bind("rune_bridge_run_window", I, P, S, U, U)
     animate = bind("rune_bridge_animation_v1", I, P, S, U, C.c_float, U, P)
@@ -141,7 +141,7 @@ def child(
         require(load(host, json.dumps(scene).encode()) == 0, "could not load scene")
         status = run(host, NAME.encode(), 960, 600)
     finally:
-        destroy(host)
+        if destroy(host) != 0: raise RuntimeError("idle host was not consumed")
     detail = {} if watch is None else {"native_witness": watch.data}
     dump_new(state, {"result": status, "receipts": logs, **detail})
     return status

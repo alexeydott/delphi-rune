@@ -49,7 +49,7 @@ impl Host {
 }
 impl Drop for Host {
     fn drop(&mut self) {
-        unsafe { rune_host_destroy(self.0) }
+        assert_eq!(unsafe { rune_host_destroy(self.0) }, crate::OK);
     }
 }
 
@@ -609,8 +609,10 @@ extern "C" fn ui_test_callback(
         ctx.reply_code.set(Some(reentered));
         return;
     }
-    unsafe {
-        rune_host_destroy(ctx.host.get());
+    let status = unsafe { rune_host_destroy(ctx.host.get()) };
+    if status != BUSY {
+        ctx.reply_code.set(Some(status));
+        return;
     }
     callback(data, name, kind, payload);
 }

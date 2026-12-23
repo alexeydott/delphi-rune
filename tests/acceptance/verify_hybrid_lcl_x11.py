@@ -87,7 +87,7 @@ def reject_invalid_xid(w, library):
             if status==0:bind(native,"rune_bridge_embed_close_v1",C.c_int,C.c_uint64)(sess.value)
             assert (status,sess.value,generation.value)==(-1,0,0),(xid,status,sess.value,generation.value)
     finally:
-        bind(native,"rune_host_destroy",None,V)(host)
+        if bind(native,"rune_host_destroy",C.c_int32,V)(host) != 0: raise RuntimeError("idle host was not consumed")
 
 
 def pulse(w, modifier, key):

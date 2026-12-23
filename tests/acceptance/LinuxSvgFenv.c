@@ -12,7 +12,7 @@
 
 typedef void (*event_fn)(void *, const char *, const char *, const char *);
 typedef void *(*create_fn)(event_fn, void *);
-typedef void (*destroy_fn)(void *);
+typedef int32_t (*destroy_fn)(void *);
 typedef int (*tree_fn)(void *, const char *);
 typedef int (*ribbon_fn)(void *, const char *, const char *);
 typedef int (*press_fn)(void *, const char *);
@@ -100,8 +100,9 @@ int main(int argc, char **argv) {
              expect("malformed SVG rollback", tree(h, TREE_BEGIN "not XML" TREE_END), -3, before);
     obs.want = before;
     ok = ok && expect("Delphi-style callback", press(h, "Click"), 0, before) && obs.called == 1 && obs.valid;
-    destroy(h);
+    int consumed = destroy(h) == 0;
     if (fesetenv(&original)) return 2;
+    if (!consumed) return 1;
     dlclose(lib);
     if (!ok) return 1;
     puts("PASS SVG FP boundary: raw tree, Ribbon import, inherited-traps FIFO patch, rejected SVG, callback; x87 and MXCSR retained.");

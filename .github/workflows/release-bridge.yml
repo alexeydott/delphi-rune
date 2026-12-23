@@ -77,12 +77,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y --no-install-recommends lcl-units lcl-gtk2 fp-units-gtk2 python3-pil
+          sudo apt-get install -y --no-install-recommends lcl-units lcl-gtk2 fp-units-gtk2 fp-units-misc python3-pil
           scratch=$(mktemp -d "$RUNNER_TEMP/rune-lcl.XXXXXXXX")
-          OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --with-input-test
+          OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --with-input-test --projection
           library="$PWD/target/ci-release/out/librune_bridge.so"
           /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_x11.py "$scratch/RuneHybridLcl" "$library" --dpi 96
           /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_input.py "$scratch/units/input-test/RuneHybridLclInput" "$library"
+          /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 96 --out "$scratch/projection-96" --exe "$scratch/RuneProjectionLcl" --lib "$library"
+          /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 144 --out "$scratch/projection-144" --exe "$scratch/RuneProjectionLcl" --lib "$library"
+          /usr/bin/python3 -B tests/acceptance/controller/lcl/verify-controller-lcl.py --out "$scratch/controller-lcl" --exe "$scratch/units/input-test/RuneControllerLclProbe" --lib "$library"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
         shell: bash

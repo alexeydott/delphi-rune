@@ -145,7 +145,10 @@ int main(int argc, char **argv)
     if (!owner.failed) { fputs("owner\tcomplete\n", trace); result = 0; }
 done:
     /* The window call and every synchronous callback have already returned. */
-    if (owner.host != NULL) api.rune_host_destroy(owner.host);
+    if (owner.host != NULL && api.rune_host_destroy(owner.host) != RUNE_BRIDGE_OK) {
+        fputs("Host is still busy; cannot unload Rune.\n", stderr);
+        return 1;
+    }
     free(before); free(after);
     if (trace && trace != stdout && fclose(trace) != 0) result = 1;
     rune_example_close(&api);

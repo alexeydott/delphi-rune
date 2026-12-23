@@ -45,7 +45,7 @@ class ContractTests(unittest.TestCase):
         # only the current-width or calling-convention check can fail.
         for file, before, after in (
             ("RuneBridge.Imports.inc", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Single)", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Double)"),
-            ("RuneBridge.Imports.inc", "THostDestroy = procedure(AHost: PRuneHost); cdecl;", "THostDestroy = procedure(AHost: PRuneHost); stdcall;"),
+            ("RuneBridge.Imports.inc", "THostDestroy = function(AHost: PRuneHost): Integer; cdecl;", "THostDestroy = function(AHost: PRuneHost): Integer; stdcall;"),
             ("RuneBridge.pas", "RUNE_BAD_UTF8 = -2;", "RUNE_BAD_UTF8 = -3;"),
             ("RuneBridge.pas", "Position, Target: Single;", "Target, Position: Single;"),
             ("RuneBridge.pas", "    Display: NativeUInt;", "    Window: NativeUInt;"),

@@ -21,7 +21,12 @@ extern "C" {
 
 /* An incomplete type: never allocate, copy or dereference a host. NULL from
  * rune_host_create means creation failed. Keep its module loaded until every
- * host, window, in-flight call and callback is finished, then destroy once. */
+ * host, window, in-flight call and callback is finished, then destroy once.
+ * rune_host_destroy(NULL) is OK. BUSY leaves a live handle owned by the caller;
+ * only OK consumes it. Never retry a consumed handle. A non-null handle passed
+ * from an event, close-query or wake callback on this thread, even on another
+ * host, returns BUSY. A target with a retained embedded/standalone window lease
+ * also returns BUSY. The caller must serialize against users on other threads. */
 typedef struct RuneHost RuneHost;
 
 /* These three strings are borrowed, NUL-terminated UTF-8 valid ONLY until

@@ -151,7 +151,7 @@ class Api:
         self.library = C.CDLL(str(path))
         f = lambda n, r, *a: function(self.library, n, r, *a)
         self.create_host = f("rune_host_create", PTR, EVENT, PTR)
-        self.destroy_host = f("rune_host_destroy", None, PTR)
+        self.destroy_host = f("rune_host_destroy", C.c_int32, PTR)
         self.load = f("rune_bridge_load_tree", STATUS, PTR, CHARP)
         self.press = f("rune_bridge_press", STATUS, PTR, CHARP)
         self.set_theme = f("rune_bridge_set_theme_v1", STATUS, PTR, U32)
@@ -318,6 +318,11 @@ def validate(dll):
 
         equal("unbind", api.unbind(a), 0)
         equal("detached frame has initialized outputs", api.frame(a), (STALE, 0, IDLE))
+        # An unbound session still retains its host even though no native surface is attached.
+        rc = api.destroy_host(hosts[1])
+        if rc == 0:
+            del hosts[1]  # On unexpected consumption never re-use a dangling pointer.
+        checks["retained_detached_host"] = equal("detached session is still a lease", rc, BUSY)
         equal("duplicate unbind", api.unbind(a), STALE)
         windows.check_child(pairs[1])
         windows.remove(pairs[1])  # caller destroys the retired child only after successful unbind.
@@ -343,7 +348,7 @@ def validate(dll):
         for sid in list(live):
             equal("cleanup session before its native window/host", api.close(sid), 0)
         for h in hosts.values():
-            api.destroy_host(h)
+            equal("idle host consumption", api.destroy_host(h), 0)
         windows.close()
 
 

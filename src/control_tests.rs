@@ -39,7 +39,7 @@ impl Host {
 }
 impl Drop for Host {
     fn drop(&mut self) {
-        unsafe { rune_host_destroy(self.0) }
+        assert_eq!(unsafe { rune_host_destroy(self.0) }, crate::OK);
     }
 }
 fn read(root: *mut RuneHost, id: &str) -> Value {

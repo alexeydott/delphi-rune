@@ -1,0 +1,33 @@
+unit ProjectionLclFixture;
+{$mode objfpc}{$H+}{$codepage utf8}
+interface
+uses Classes, Forms, Controls, ExtCtrls, StdCtrls;
+type
+  TProjectionLclForm=class(TForm)
+    Body,HiddenGroup,DisabledGroup:TPanel;
+    Heading,Details:TLabel;
+    Draft:TEdit;
+    Apply,HiddenButton,BlockedButton:TButton;
+    Included:TCheckBox;
+    procedure DraftChange(Sender:TObject);
+    procedure ApplyClick(Sender:TObject);
+    procedure IncludeChange(Sender:TObject);
+    procedure SourceShow(Sender:TObject);
+    procedure ForbiddenClick(Sender:TObject);
+  public
+    Edits,Applies,Toggles,Shows,Forbidden:Integer;
+  end;
+
+implementation
+{$R *.lfm}
+procedure TProjectionLclForm.DraftChange(Sender:TObject);
+begin Inc(Edits);if Details<>nil then Details.Caption:='Edited: '+Draft.Text end;
+procedure TProjectionLclForm.ApplyClick(Sender:TObject);
+begin Inc(Applies);Details.Caption:='Applied: '+Draft.Text end;
+procedure TProjectionLclForm.IncludeChange(Sender:TObject);
+begin Inc(Toggles);if Included.Checked then Details.Caption:='Included' else Details.Caption:='Not included' end;
+procedure TProjectionLclForm.SourceShow(Sender:TObject);
+begin Inc(Shows) end;
+procedure TProjectionLclForm.ForbiddenClick(Sender:TObject);
+begin Inc(Forbidden) end;
+end.

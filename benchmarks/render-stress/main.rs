@@ -13,7 +13,9 @@ const HEIGHT: u32 = 680;
 struct Host(*mut RuneHost);
 impl Drop for Host {
     fn drop(&mut self) {
-        unsafe { rune_host_destroy(self.0) };
+        // This private owner is destroyed only after its blocking window call returns.
+        let status = unsafe { rune_host_destroy(self.0) };
+        if status != OK { eprintln!("RuneRenderStress: host is still active (destroy status {status})"); }
     }
 }
 

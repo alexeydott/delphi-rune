@@ -240,7 +240,7 @@ var M,P,D:string; Fit:Boolean; EC:Integer;
 begin
   try
     M:=Arg(1); P:=Arg(2);
-    if M='idle' then begin rune_host_destroy(nil); Writeln('idle=1'); Show('loaded',RuneBridgeLoadedPath) end
+    if M='idle' then begin if rune_host_destroy(nil)<>RUNE_OK then raise Exception.Create('nil destroy must succeed without loading'); Writeln('idle=1'); Show('loaded',RuneBridgeLoadedPath) end
     else if M='load' then begin LoadOne(P); if RuneBridgeLoadedPath<>'' then RealCall end
     else if M='retry' then begin LoadOne(P);
 {$IFNDEF FPC} Writeln('retained=',Ord(GetModuleHandleW(PWideChar(P))<>0)); {$ENDIF}

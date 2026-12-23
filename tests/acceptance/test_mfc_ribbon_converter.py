@@ -256,7 +256,7 @@ class ConverterTests(unittest.TestCase):
     def test_real_sources_import_into_paired_bridge_and_patches_roundtrip(self):
         lib = ctypes.CDLL(os.path.abspath(os.environ["RUNE_BRIDGE_LIB_PATH"]))
         ptr, cstr, u32 = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32
-        signatures = {"rune_host_create": ([ptr, ptr], ptr), "rune_host_destroy": ([ptr], None),
+        signatures = {"rune_host_create": ([ptr, ptr], ptr), "rune_host_destroy": ([ptr], ctypes.c_int32),
                       "rune_bridge_load_tree": ([ptr, cstr], ctypes.c_int),
                       "rune_bridge_ribbon_load_v1": ([ptr, cstr, cstr], ctypes.c_int),
                       "rune_bridge_ribbon_patch_v1": ([ptr, cstr, cstr], ctypes.c_int),
@@ -284,7 +284,7 @@ class ConverterTests(unittest.TestCase):
                     self.assertEqual(state["controls"][ab]["label"], "Owner")
                     self.assertTrue(state["controls"][ab]["pressed"])
         finally:
-            lib.rune_host_destroy(host)
+            if lib.rune_host_destroy(host) != 0: raise RuntimeError("idle host was not consumed")
 
 
 if __name__ == "__main__":

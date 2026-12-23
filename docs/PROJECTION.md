@@ -12,3 +12,30 @@
 ## Checks
 
 `RuneProjectionTests.dpr` builds in RAD Studio 23 Win64 and FPC 3.2.2 Linux. Independent `verify_projection.py EXE LIBRARY` parses the executable's `--fixture` output and feeds it to the actual bridge. It verifies the positive fixture and a negative edit-length mutation. It never installs a DLL or displays a window. Compiler outputs and captures are local and must not be packaged. The test project is under `tests/acceptance`; its outputs stay under the ignored project target directory.
+
+
+## Toolkit adapters and a hidden blueprint
+
+The VCL reader lives in `delphi/VclToRuneJson.pas`; the Linux GTK2 Lazarus
+reader is `delphi/LclToRuneJson.pas`. Both accept an already-created,
+trusted form, use its **resolved parent-client geometry** and retain weak
+typed event targets for that snapshot. The standalone window is drawn by
+Rune. The toolkit source form remains hidden; this is separate from
+[embedding real native controls](EMBEDDED-CONTROLS.md).
+
+```pascal
+// A normal form created from your application's trusted DFM or LFM.
+Json := SerializeVclFormToRuneJson(Blueprint); // or SerializeLclFormToRuneJson
+// For event routing, retain TVclRuneProjection or TLclRuneProjection:
+// Controller.LoadTree(Projection.ToJson);
+// Controller.OnControlEvent := HandleControlEvent;
+// Controller.RunStandalone('Projected document', 510, 300);
+```
+
+The exact supported class family is the common form/panel/label/button/edit/
+two-state-checkbox subset. Password or nonnormal echo, unsupported native
+filters, hidden/disabled ancestor interactions, invalid IDs or event payloads
+and unsupported control classes are rejected explicitly. This reference version
+does not reproduce arbitrary native styles, control subclasses, tab ordering or
+complex responsive layout; rebuild the snapshot if the trusted blueprint
+structure or source properties change. There is no arbitrary DFM/LFM parser.

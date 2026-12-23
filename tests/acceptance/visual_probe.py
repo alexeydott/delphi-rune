@@ -110,7 +110,7 @@ class Bridge:
         self.dll, self.path, self.seq = C.CDLL(str(dll)), path, 0
         self.cb_type = C.CFUNCTYPE(None, C.c_void_p, C.c_char_p, C.c_char_p, C.c_char_p)
         self.declare("rune_host_create", C.c_void_p, self.cb_type, C.c_void_p)
-        self.declare("rune_host_destroy", None, C.c_void_p)
+        self.declare("rune_host_destroy", C.c_int32, C.c_void_p)
         self.declare("rune_bridge_load_tree", C.c_int, C.c_void_p, C.c_char_p)
         self.declare(
             "rune_bridge_patch_edit", C.c_int, C.c_void_p, C.c_char_p, C.c_char_p
@@ -159,7 +159,7 @@ class Bridge:
         try:
             return fn(h)
         finally:
-            self.dll.rune_host_destroy(h)
+            if self.dll.rune_host_destroy(h) != 0: raise RuntimeError("idle host was not consumed")
 
     def load(self, h, tree):
         rc = self.dll.rune_bridge_load_tree(h, encode(tree))

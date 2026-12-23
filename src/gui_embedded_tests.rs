@@ -110,3 +110,26 @@ fn lone_alt_release_fires_real_menu_bar_once_and_ordinary_keyup_stays_distinct()
     assert_eq!(input::queue_key(&mut rt,ordinary,false,false),Some(false));
     rt.frame(0.);assert_eq!(rt.state,1);
 }
+
+#[test]
+fn native_wake_callback_may_not_destroy_an_unrelated_idle_host() {
+    use std::sync::atomic::AtomicI32;
+    struct Context { other:usize, destroy:AtomicI32, nil:AtomicI32 }
+    extern "C" fn on_wake(p:*mut c_void,_:u64,_:u32){
+        let c=unsafe{&*p.cast::<Context>()};
+        c.destroy.store(unsafe{crate::rune_host_destroy(c.other as *mut RuneHost)},Ordering::Release);
+        c.nil.store(unsafe{crate::rune_host_destroy(std::ptr::null_mut())},Ordering::Release);
+    }
+    let other=crate::rune_host_create(None,std::ptr::null_mut());
+    assert!(!other.is_null());
+    let context=Context{other:other as usize,destroy:AtomicI32::new(1),nil:AtomicI32::new(1)};
+    let gate=WakeGate::new(901);
+    gate.install(on_wake,(&raw const context).cast_mut().cast(),1);
+    // Exercise the actual worker-thread post boundary without starting a desktop renderer.
+    std::thread::scope(|s| { s.spawn(|| gate.notify()).join().unwrap(); });
+    assert_eq!(context.destroy.load(Ordering::Acquire),BUSY);
+    assert_eq!(context.nil.load(Ordering::Acquire),crate::OK);
+    gate.clear();
+    assert_eq!(unsafe{crate::rune_bridge_load_tree(other,c"{\"name\":\"F\",\"kind\":\"form\"}".as_ptr())},crate::OK);
+    assert_eq!(unsafe{crate::rune_host_destroy(other)},crate::OK);
+}

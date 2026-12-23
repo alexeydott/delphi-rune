@@ -22,7 +22,7 @@ type
   TBridgeModule = NativeUInt;
   THostCreate = function(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
   TSetOverlayOpen = function(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl;
-  THostDestroy = procedure(AHost: PRuneHost); cdecl;
+  THostDestroy = function(AHost: PRuneHost): Integer; cdecl;
   TLoadTree = function(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl;
   TPatchVisibility = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TPushText = function(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl;

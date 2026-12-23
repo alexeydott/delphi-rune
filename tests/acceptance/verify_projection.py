@@ -33,7 +33,7 @@ def main():
     lib.rune_host_create.argtypes = [C.c_void_p, C.c_void_p]
     lib.rune_host_create.restype = C.c_void_p
     lib.rune_host_destroy.argtypes = [C.c_void_p]
-    lib.rune_host_destroy.restype = None
+    lib.rune_host_destroy.restype = C.c_int32
     lib.rune_bridge_load_tree.argtypes = [C.c_void_p, C.c_char_p]
     lib.rune_bridge_load_tree.restype = C.c_int32
     host = lib.rune_host_create(None, None)
@@ -44,7 +44,7 @@ def main():
         edit["max_length"] = 2
         assert lib.rune_bridge_load_tree(host, json.dumps(root).encode()) < 0
     finally:
-        lib.rune_host_destroy(host)
+        assert lib.rune_host_destroy(host) == 0
     if args.capture:
         args.capture.write_bytes(data)
     print("PASS: fixed portable snapshot decoded independently; genuine shared library accepts the fixture and rejects a UTF-16 overflow")

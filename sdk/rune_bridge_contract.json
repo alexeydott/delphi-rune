@@ -1024,7 +1024,7 @@
     {
       "name": "rune_host_destroy",
       "group": "app",
-      "result": "void",
+      "result": "code",
       "args": [
         [
           "host",
@@ -1180,7 +1180,8 @@
       "ownership": "create gives one opaque host or NULL; destroy only after callers/window are done. No exception crosses ABI. FIFO mutations precede user callbacks. Host callbacks may issue checked updates, never concurrent self-destruction.",
       "get": "get_edit, ribbon_get_v1, control_get_v1: NULL/0 measures bytes including trailing NUL; too small returns BUFFER_SHORT without partial writes; required is per call. Size/read are distinct snapshots and may change between calls.",
       "input_bytes": 16777216,
-      "ownership_of_actions": "Controlled owner rebinds/patches are quiet. Genuine user input is filtered for current generation/revision and effective visibility, enabled state, modal scope and surface ownership."
+      "ownership_of_actions": "Controlled owner rebinds/patches are quiet. Genuine user input is filtered for current generation/revision and effective visibility, enabled state, modal scope and surface ownership.",
+      "host_destroy": "NULL is OK, including in callbacks. For a non-NULL live handle, BUSY means not consumed: the current thread is inside any event, close-query or wake callback, or this host has a standalone/retained embedded window lease. OK consumes the handle irrevocably; never reuse or retry it. The owner serializes teardown against all calls/callbacks on other threads and keeps the module and callback context alive until successful destruction."
     },
     "tree": {
       "protocol": 1,

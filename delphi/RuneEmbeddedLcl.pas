@@ -21,6 +21,7 @@ type
   TRuneEmbeddedLclControl = class(TCustomControl)
   private
     FHost: PRuneHost;
+    FAttachmentSerial:UInt64;
     FSession: TRuneEmbeddedSession;
     FArea, FThemeSettings, FWake, FIMContext: Pointer;
     FPreeditSignal, FPreeditEndSignal, FCommitSignal: NativeUInt;
@@ -41,6 +42,7 @@ type
     FLastError: string;
     FOnError: TRuneLclSurfaceError;
     FOnFrame, FOnCloseRequested: TNotifyEvent;
+    function GetHostAttached:Boolean;
     procedure CheckThread;
     procedure Report(const Detail: string);
     procedure CancelFrames;
@@ -82,6 +84,8 @@ type
   public
     /// <summary>Create an unbound focusable control on the native GUI thread.</summary>
     constructor Create(AOwner: TComponent); override;
+    /// <summary>Close a live session before native object teardown begins; rejection preserves the control.</summary>
+    procedure BeforeDestruction;override;
     /// <summary>Close the embedded session before native widget teardown.</summary>
     destructor Destroy; override;
     /// <summary>Borrow a prepared Rune host. The surface opens after a nonzero mapped allocation.</summary>
@@ -92,6 +96,10 @@ type
     procedure RefreshRune;
     /// <summary>Request an on-demand frame on the GUI thread, coalesced with existing paint work.</summary>
     procedure RequestFrame;
+    /// <summary>True while a raw host is borrowed, including before realization and during temporary unmap.</summary>
+    property HostAttached:Boolean read GetHostAttached;
+    /// <summary>Lifetime-local identity of the last successful raw attachment, separate from XID generation.</summary>
+    property AttachmentSerial:UInt64 read FAttachmentSerial;
     /// <summary>Number of frames reported drawn by Rune, not monitor presents.</summary>
     property DrawnFrames: QWord read FFrameCount;
     /// <summary>Whether the real native X11 surface is currently bound.</summary>
@@ -252,6 +260,10 @@ begin
   TabStop := True; FScale := 1.0;
 end;
 
+function TRuneEmbeddedLclControl.GetHostAttached:Boolean;
+begin Result:=FHost<>nil end;
+procedure TRuneEmbeddedLclControl.BeforeDestruction;
+begin if FHost<>nil then DetachHost;inherited end;
 destructor TRuneEmbeddedLclControl.Destroy;
 begin
   DetachHost; inherited Destroy;
@@ -288,7 +300,8 @@ begin
   CheckThread;
   if AHost=nil then raise ERuneBridgeInputError.CreateStatus('LCL AttachHost', RUNE_BAD_ARGUMENT, 'a live, prepared Rune host is required');
   if FHost=AHost then Exit;
-  DetachHost; FHost:=AHost; FLastError:=''; Schedule;
+  if FAttachmentSerial=High(UInt64) then raise ERuneError.Create('LCL attachment identity exhausted');
+  DetachHost; FHost:=AHost; FLastError:=''; Inc(FAttachmentSerial); Schedule;
 end;
 
 procedure TRuneEmbeddedLclControl.DetachHost;
