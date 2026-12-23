@@ -46,7 +46,7 @@ The helper creates and transfers a generation-bound projection to the controller
 The caller still owns `Blueprint`. An applicable accepted Rune event invokes the
 authored native handler once; an invalid, stale or blocked event cannot be routed
 a second time. Explicit controller event registrations and Ribbon handlers keep
-their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an unavailable projected source or an exception also vetoes it. Explicit controller teardown is not a user close request. For owner-driven
+their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an exception or a lost required receiver policy also vetoes it. If the still-live adapter has observed destruction of its blueprint, it allows the source vote on the next close request; stale events remain rejected and the application's query still runs. Source destruction during a query vetoes that request. Explicit controller teardown is not a user close request. For owner-driven
 visible changes, patch the current Rune model using `SetText`, `SetChecked`, `SetEnabled`, or
 other appropriate control APIs; native property animation is not automatically
 mirrored. For a one-shot JSON string without event ownership, use
