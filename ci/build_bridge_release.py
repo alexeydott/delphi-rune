@@ -237,6 +237,7 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-to-ribbonx", "delphi/demo/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
+                         ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
                          ("rune-fpc-minimal-client", "tests/acceptance/RuneFpcMinimalClient.dpr"),
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
@@ -249,6 +250,7 @@ def check_fpc(lib, work):
     run(stage / "rune-fpc-minimal-client", "--missing", cwd=stage, env=bare_env)
     run(stage / "rune-fpc-minimal-client", lib, cwd=stage, env=bare_env)
     run(stage / "rune-ribbon-surface-tests", ROOT / "tests" / "acceptance" / "RibbonSurfaceConsumer.xml", cwd=stage, env=env)
+    run(stage / "rune-ribbon-utilities-tests", ROOT / "tests" / "acceptance" / "RibbonUtilitiesConsumer.xml", cwd=stage, env=dict(env, LC_ALL="C", LANG="C"))
     preview = stage / "fpc-preview.png"
     run(stage / "rune-fpc-demo", "--png", preview, cwd=stage, env=env)
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
@@ -272,6 +274,8 @@ def check_fpc(lib, work):
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonEditorGui.py",
         stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonSurfaceGui.py",
+        stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRibbonUtilitiesGui.py",
         stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
