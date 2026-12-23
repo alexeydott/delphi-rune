@@ -119,7 +119,7 @@ function Copy-RuneBuildInputs([string]$Root,[string]$Stage) {
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\render-stress\main.rs') -Destination (Join-Path $Stage 'benchmarks\render-stress')
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\rune-compare\live.rs') -Destination (Join-Path $Stage 'benchmarks\rune-compare')
 }
-function Assert-RuneBridgeVersion([string]$Root,[string]$Dll) {
+function Assert-RuneBridgeVersion([string]$Root,[string]$Dll,[string]$ContractReceipt='') {
     $expected=[regex]::Match([IO.File]::ReadAllText((Join-Path $Root 'Cargo.toml')),'(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
     $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($Dll)
     if(-not $expected -or $info.FileVersion -ne $expected -or $info.ProductVersion -ne $expected -or
@@ -129,11 +129,10 @@ function Assert-RuneBridgeVersion([string]$Root,[string]$Dll) {
        "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$expected.0"){
         throw "Bridge VERSIONINFO does not match Cargo package version $expected : $Dll"
     }
-    & (Join-Path $Root 'tests\acceptance\check_exports_win64.ps1') -Path $Dll -Required @(
-        'rune_bridge_register_font_v1','rune_bridge_animation_v1','rune_bridge_patch_fill','rune_bridge_patch_layout_v1',
-        'rune_bridge_ribbon_load_v1','rune_bridge_ribbon_patch_v1','rune_bridge_ribbon_get_v1',
-        'rune_bridge_control_get_v1','rune_bridge_control_patch_v1',
-        'rune_bridge_stress_protocol_version','rune_bridge_run_stress','rune_bridge_run_stress_with_trace')
+    $verify=@('-B',(Join-Path $Root 'ci\verify_native_contract.py'),$Dll)
+    if($ContractReceipt){$verify+=@('--json',$ContractReceipt)}
+    & python @verify
+    if($LASTEXITCODE -ne 0){throw "Native library failed the current private SDK contract: $Dll"}
 }
 function Remove-RuneBuildStage([string]$Root,[string]$Stage) {
     if(-not(Test-Path -LiteralPath $Stage)){return}

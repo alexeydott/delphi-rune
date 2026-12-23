@@ -107,11 +107,14 @@ function Copy-VerifiedNativeLeaf([string]$Source,[string]$Destination,[string]$S
 if ($prebuilt) { Assert-RuneDelphiManifest $prebuilt }
 if ($prebuiltGui) { Assert-Win64Gui $prebuiltGui; Assert-RuneDelphiManifest $prebuiltGui }
 
+$oldEncodedRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location -LiteralPath $root
 try {
     if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
         throw 'rustup is required. Install it from https://rustup.rs/ and reopen PowerShell.'
     }
+    & python -B (Join-Path $root 'tools\generate_sdk_contract.py') --check
+    Assert-ExitCode 'Validate generated SDK contract' $LASTEXITCODE
     $env:CARGO_TARGET_DIR = $targetDir
     $env:RUSTUP_HOME = $rustupHome
     $env:CARGO_HOME = $cargoHome
@@ -121,6 +124,9 @@ try {
     }
     $env:RUNE_RC=Find-RuneResourceCompiler
     $runeSource=Initialize-RuneWin64Source $root
+    $releaseFlags = & python -B (Join-Path $root 'ci\native_release_paths.py') --target $target --shared $targetDir --upstream $runeSource
+    Assert-ExitCode 'Prepare private-path remapping' $LASTEXITCODE
+    $env:CARGO_ENCODED_RUSTFLAGS = $releaseFlags
     $stage=New-RuneWin64BuildStage $root $runeSource
     Copy-RuneBuildInputs $root $stage
     $manifest=Join-Path $stage 'Cargo.toml'
@@ -130,7 +136,7 @@ try {
     & rustup run $toolchain cargo @cargoConfig metadata --format-version 1 --filter-platform $target --manifest-path $manifest | Out-Null
     Assert-ExitCode 'Resolve patched Rune lock' $LASTEXITCODE
     Assert-RuneRegistryLock (Join-Path $root 'Cargo.lock') (Join-Path $stage 'Cargo.lock')
-    & rustup run $toolchain cargo @cargoConfig test --locked --target $target --manifest-path $manifest --features $features
+    & rustup run $toolchain cargo @cargoConfig test --release --locked --target $target --manifest-path $manifest --features $features
     Assert-ExitCode 'Rust tests' $LASTEXITCODE
     # Only dependencies use the shared cache. The builder verifies the staged
     # manifest, primary build-script receipt, exact rustc leaves and feature set.
@@ -253,7 +259,7 @@ try {
         $oldLayoutOracle = $env:RUNE_FMX_LAYOUT_ORACLE
         try {
             $env:RUNE_FMX_LAYOUT_ORACLE = $layoutOracle
-            & rustup run $toolchain cargo @cargoConfig test --locked --target $target --manifest-path $manifest --features $features real_delphi_fmx_layout_oracle -- --ignored --nocapture
+            & rustup run $toolchain cargo @cargoConfig test --release --locked --target $target --manifest-path $manifest --features $features real_delphi_fmx_layout_oracle -- --ignored --nocapture
             Assert-ExitCode 'Rune vs native FMX resize geometry' $LASTEXITCODE
         } finally {
             $env:RUNE_FMX_LAYOUT_ORACLE = $oldLayoutOracle
@@ -265,6 +271,7 @@ try {
     Write-Output "Verified Win64 demo: $exe"
     Write-Output "PNG previews: $(Join-Path $out 'headless_preview.png'), $(Join-Path $out 'fmx_preview.png')"
 } finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $oldEncodedRustFlags
     $env:CARGO_TARGET_DIR = $envTarget
     $env:RUSTUP_HOME = $oldRustupHome
     $env:CARGO_HOME = $oldCargoHome

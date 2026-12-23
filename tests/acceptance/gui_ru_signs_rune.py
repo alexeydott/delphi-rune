@@ -1,73 +1,20 @@
 """Drive the real Rune+Delphi process on an isolated non-interactive Win32 desktop (no real pointer or clipboard).
 Example: python gui_ru_signs_rune.py --exe build/win64/RuneSignsBridge.exe --out NEW_DIR
 """
-import argparse,ctypes as C,hashlib,json,os,re,subprocess,sys,time
+import argparse,ctypes as C,hashlib,json,os,re,sys,time
 from pathlib import Path
 from PIL import Image,ImageChops
 sys.dont_write_bytecode=True
 def require(flag,msg):
     if not flag: raise RuntimeError(msg)
-def check_legacy_start(exe,lib,evidence,ng,TestDesktop):
-    # Confirm the behaviour seen by a user, as opposed to just calling SupportsLayout.
-    lib=lib.resolve(strict=True);exe=exe.resolve(strict=True)
-    opt='RUNE_BRIDGE_LIB_PATH';old=os.environ.get(opt);os.environ[opt]=str(lib)
-    try:
-        with TestDesktop() as desktop:
-            win=ng.WindowSystem(desktop);p=desktop.spawn(exe,[],evidence)
-            try:
-                def dialog():
-                    for hwnd,name in win.windows(p.pid):
-                        klass=C.create_unicode_buffer(256)
-                        win.get_class(hwnd,klass,len(klass))
-                        require(klass.value!='RuneWindow','A nonfunctional gallery was opened')
-                        if klass.value=='#32770' and name=='Road Signs - Rune Bridge':return hwnd
-                    require(p.poll() is None,'App exited without a visible missing-layout diagnosis')
-                hwnd=ng.await_observed('matching DLL startup message',dialog,7)
-                user=C.WinDLL('user32',use_last_error=True)
-                enum=ng.api(user,'EnumChildWindows',C.wintypes.BOOL,C.wintypes.HWND,win.visit,C.wintypes.LPARAM)
-                get=ng.api(user,'SendMessageTimeoutW',C.c_size_t,C.wintypes.HWND,C.wintypes.UINT,
-                           C.c_size_t,C.c_void_p,C.wintypes.UINT,C.wintypes.UINT,C.POINTER(C.c_size_t))
-                texts=[];buttons=[]
-                @win.visit
-                def collect(h,_):
-                    klass=C.create_unicode_buffer(128);win.get_class(h,klass,len(klass))
-                    if klass.value=='Button':buttons.append(h)
-                    buf=C.create_unicode_buffer(2048);copied=C.c_size_t()
-                    if get(h,0x000D,len(buf),C.cast(buf,C.c_void_p),2,400,C.byref(copied)) and copied.value:
-                        texts.append(buf.value)
-                    return True
-                enum(hwnd,collect,0);message=' '.join(texts)
-                require('ERuneLayoutUnavailableError' in message and 'rune_bridge.dll' in message
-                        and 'layout v1' in message,'Unexpected startup diagnosis: '+message)
-                require(len(buttons)==1,'Expected one acknowledgement button')
-                require(win.post(buttons[0],0x00F5,0,0),'Cannot acknowledge the owned dialog') # BM_CLICK
-                try:rc=p.wait(2)
-                except subprocess.TimeoutExpired:
-                    require(win.post(hwnd,0x0010,0,0),'Cannot dismiss the owned error dialog')
-                    rc=p.wait(5)
-                require(rc==1,'Missing dependency must return nonzero exit code 1')
-            finally:
-                if p.poll() is None:p.kill();p.wait(3)
-                p.close()
-    finally:
-        if old is None:os.environ.pop(opt,None)
-        else:os.environ[opt]=old
-    result=dict(exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
-                legacy_dll_sha256=hashlib.sha256(lib.read_bytes()).hexdigest(),
-                native_gallery_opened=False,exit_code=rc,diagnosis=message)
-    (evidence/'result.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
-    print(result)
 def run():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--exe',type=Path,required=True);ap.add_argument('--out',type=Path,required=True)
-    scope=ap.add_mutually_exclusive_group()
-    scope.add_argument('--zoom-only',action='store_true',help='Stop after validating filtered draft and scrolled-gallery zoom round trips.')
-    scope.add_argument('--legacy-dll',type=Path,help='Instead of the normal gallery suite, check fail-fast on a real library with private fonts and no layout v1.')
+    ap.add_argument('--zoom-only',action='store_true',help='Stop after validating filtered draft and scrolled-gallery zoom round trips.')
     ap.add_argument('--helpers',type=Path,default=Path(__file__).parent);op=ap.parse_args()
     sys.path.insert(0,str(op.helpers.resolve()))
     import native_gui_probe as ng
     from isolated_win32 import TestDesktop
     ev=op.out.resolve();ev.mkdir(parents=True,exist_ok=False)
-    if op.legacy_dll:return check_legacy_start(op.exe,op.legacy_dll,ev,ng,TestDesktop)
     exe=op.exe.resolve();res={k:hashlib.sha256(v.read_bytes()).hexdigest() for k,v in {
         'exe_sha256':exe, 'dll_sha256':exe.parent/'rune_bridge.dll',
         'font_sha256':exe.parent/'ru-signs-font/RuSignsFont-Regular.ttf'}.items()}; tag='Road Signs - Rune Bridge'

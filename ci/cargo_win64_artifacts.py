@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 
+import native_release_paths as native_paths
+
 
 class ArtifactError(RuntimeError):
     """Cargo did not prove which canonical leaves it built."""
@@ -92,8 +94,8 @@ def build(manifest, shared, toolchain, config=None):
     fingerprint = build_input_id(manifest, sources)
     final.mkdir()
     frozen.mkdir()
-    env = {**os.environ, "CARGO_BUILD_BUILD_DIR": str(shared),
-           "RUNE_BRIDGE_BUILD_INPUT_ID": fingerprint}
+    env, roots = native_paths.release_environment(TARGET, shared, native_paths.upstream_from_config(config))
+    env.update(CARGO_BUILD_BUILD_DIR=str(shared), RUNE_BRIDGE_BUILD_INPUT_ID=fingerprint)
     # Keep the caller's working directory so the repository .cargo/config.toml,
     # including +crt-static, is active exactly as in the other build steps.
     cargo = ["rustup", "run", toolchain, "cargo"]
@@ -115,6 +117,7 @@ def build(manifest, shared, toolchain, config=None):
                "RuneRenderStress", "--message-format=json"]
     leaves, dependency_count, dependencies_rebuilt, finished = {}, 0, 0, False
     script_seen = False
+    messages = []
     process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env)
     try:
         for line in process.stdout:
@@ -127,6 +130,7 @@ def build(manifest, shared, toolchain, config=None):
                 checked_script(m, shared, fingerprint)
                 script_seen = True
             elif m["reason"] == "compiler-artifact":
+                messages.append(m)
                 name = m["target"]["name"]
                 if m["package_id"] != package:
                     dependency_count += 1
@@ -148,7 +152,9 @@ def build(manifest, shared, toolchain, config=None):
             process.kill()
         process.wait()
         process.stdout.close()
-    return {"package": package, "manifest": str(manifest), "features": sorted(FEATURES),
+    (stage / "release-artifacts.jsonl").write_text("".join(json.dumps(m)+"\n" for m in messages), encoding="utf-8")
+    privacy = {name: native_paths.verify_binary(leaf["path"], roots) for name, leaf in leaves.items()}
+    return {"package": package, "manifest": str(manifest), "features": sorted(FEATURES), "privacy": privacy,
             "input_id": fingerprint, "leaves": leaves, "dependencies": dependency_count,
             "dependencies_rebuilt": dependencies_rebuilt}
 

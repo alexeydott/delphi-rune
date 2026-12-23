@@ -14,6 +14,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci"))
 import cargo_win64_artifacts as gate
 import build_bridge_release as release
+import native_release_paths as native_paths
 from unittest.mock import patch
 
 
@@ -152,6 +153,7 @@ def exercise_cargo(base, toolchain):
             gate_args = ["rustup","run",toolchain,"cargo","build","--locked","--release","--target",gate.TARGET,
                          "--target-dir",str(dest),"--manifest-path",str(old),"--features","live-render-switch,bench-telemetry",
                          "--lib","--bin","RuneRenderStress","--message-format=json"]
+            old_env, _ = native_paths.release_environment(gate.TARGET, cache, env=old_env)
             output = subprocess.check_output(gate_args,text=True,env=old_env)
             artifacts = [m for m in map(json.loads,output.splitlines()) if m.get("reason")=="compiler-artifact"]
             shared = next(m for m in artifacts if m["target"]["name"] == "shared_probe")

@@ -58,6 +58,7 @@ cd -- "$root"
 # A raw Cargo invocation would select the original upstream MediaStream reader.
 # Share CI's exact Git revision, reviewed patches, source-resolution and registry lock;
 # use one dependency cache and accept only the library chosen by Cargo's JSON.
+python3 -B "$root/tools/generate_sdk_contract.py" --check
 python3 -B "$root/ci/atlas_assets.py"
 args=(--cache "$cache")
 if [[ $verify_sources == true ]]; then args+=(--resolve-only); fi
@@ -88,7 +89,7 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-fpc-extended-tests"
 )
 
-# The standalone controls are optional in a legacy consumer, not in this release.
+# Standalone controls are part of the one mandatory SDK contract.
 # Compile the external Pascal consumer and exercise its exact default UTF-8 ABI.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-controls-consumer-tests "$root/tests/acceptance/RuneControlsConsumerTests.dpr"

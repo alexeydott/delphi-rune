@@ -14,7 +14,6 @@ uses
 
 const
   Scene: UTF8String = '{"kind":"form","name":"Root","w":200,"h":60,"fill":"#ffffff","children":[{"kind":"rect","name":"Marker","x":10,"y":12,"w":12,"h":12,"fill":"#ff0000","event_graphics":{"motion":[120,0],"opacity_motion":[1,0.5]}}]}';
-  LegacyScene: UTF8String = '{"kind":"form","name":"Root","w":200,"h":60,"children":[{"kind":"rect","name":"Marker","x":10,"y":12,"w":12,"h":12,"event_graphics":{"motion":[120,0]}}]}';
 function Arg(Index: Integer): string;
 begin
 {$IFDEF FPC}
@@ -32,7 +31,7 @@ end;
 procedure Run;
 var H: PRuneHost; A:TRuneAnimation; S:TRuneAnimationState; P:UTF8String; V:Single;
 begin
-  if ParamCount < 1 then raise Exception.Create('Usage: AnimationProbe <absolute library> [legacy | output.png]');
+  if ParamCount < 1 then raise Exception.Create('Usage: AnimationProbe <absolute library> [output.png]');
 {$IFNDEF RUNE_BRIDGE_STATIC}
   LoadBridgeLib(Arg(1));
 {$ENDIF}
@@ -40,17 +39,6 @@ begin
   Must(H<>nil,'create');
   try
     A:=TRuneAnimation.Bind(H,'Marker');
-    if Arg(2)='legacy' then
-    begin
-      Must(not TRuneAnimation.Supported,'unexpected capability');
-      CheckRune('load legacy',rune_bridge_load_tree(H,PAnsiChar(LegacyScene)));
-      CheckRune('legacy spring',rune_bridge_set_value(H,'Marker',1));
-      try A.PlayTo(1,1); raise Exception.Create('legacy command accepted') except
-        on E:ERuneAnimationError do Must(E.Status=RUNE_ANIMATION_UNAVAILABLE,'legacy error class/status');
-      end;
-      Exit
-    end;
-    Must(TRuneAnimation.Supported,'optional capability unavailable');
     CheckRune('load',rune_bridge_load_tree(H,PAnsiChar(Scene)));
     Must(A.ReadState.Phase=rapIdle,'initial');
     A.PlayTo(1,3000); Sleep(90); A.Pause; S:=A.ReadState;
@@ -65,8 +53,8 @@ begin
     end;
     A.PlayTo(0.25,0); S:=A.ReadState; Must((S.Phase=rapAtTarget) and (S.Position=0.25),'instant');
     A.Stop;S:=A.ReadState;Must((S.Phase=rapStopped) and (S.Position=0),'stop');
-    CheckRune('legacy command',rune_bridge_set_value(H,'Marker',1)); S:=A.ReadState;
-    Must((S.Phase=rapIdle) and (S.Position=1),'legacy takeover');
+    CheckRune('direct value',rune_bridge_set_value(H,'Marker',1)); S:=A.ReadState;
+    Must((S.Phase=rapIdle) and (S.Position=1),'direct value takes over');
     CheckRune('replace',rune_bridge_load_tree(H,'{"kind":"form","name":"Root","w":10,"h":10}'));
     try A.ReadState;raise Exception.Create('missing accepted') except
       on E:ERuneAnimationError do Must(E.Status=RUNE_BAD_TARGET,'removed target status')

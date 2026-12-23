@@ -18,6 +18,9 @@ import tempfile
 import tomllib
 import zipfile
 
+import native_release_paths as native_paths
+import verify_native_contract as sdk_contract
+
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
 PATCHES = {
@@ -132,18 +135,14 @@ def prepare(work, source):
 
 
 def check_payload(lib, work, is_windows):
-    # Check the actual DLL/SO, in addition to the Rust unit tests. Every Pascal
-    # imported symbol must exist; the benchmark/stress exports are also required.
-    imp = (ROOT / "delphi" / "RuneBridge.Imports.inc").read_text(encoding="utf-8-sig")
-    syms = set(re.findall(r"'(rune_(?:host|bridge)_\w+)'", imp))
-    if len(syms) < 27:
-        raise RuntimeError("Pascal ABI list missing or malformed")
-    syms |= {"rune_bridge_stress_protocol_version", "rune_bridge_run_stress", "rune_bridge_run_stress_with_trace"}
+    # Bind only the current complete application + diagnostic contract.
     if is_windows:
         # The existing project checker parses PE32+/AMD64 imports and exports;
         # also verifies Cargo version-resource fields, not just file naming.
         ps = str(ROOT / "ci" / "verify_bridge_win64.ps1")
-        run("pwsh", "-NoProfile", "-File", ps, "-Dll", lib)
+        report = work / "sdk-contract-check.json"
+        run("pwsh", "-NoProfile", "-File", ps, "-Dll", lib, "-ContractReceipt", report)
+        sdk = json.loads(report.read_text("utf-8"))
     else:
         header = run("readelf", "-h", lib, capture=True)
         if not (re.search(r"Class:\s+ELF64", header) and re.search(r"Type:\s+DYN", header)
@@ -153,9 +152,8 @@ def check_payload(lib, work, is_windows):
         print(deps, flush=True)
         if "not found" in deps:
             raise RuntimeError("Linux shared-library dependency missing")
+        sdk = sdk_contract.verify(lib)
     dll = C.CDLL(str(lib))
-    for name in sorted(syms):
-        getattr(dll, name)
     dll.rune_host_create.argtypes = [C.c_void_p, C.c_void_p]
     dll.rune_host_create.restype = C.c_void_p
     dll.rune_host_destroy.argtypes = [C.c_void_p]
@@ -256,7 +254,8 @@ def check_payload(lib, work, is_windows):
             print(f"Ribbon markup {sample.name}: {len(data['tabs'])} tabs, {len(data['controls'])} controls", flush=True)
     finally:
         dll.rune_host_destroy(h)
-    print(f"ABI smoke passed; all {len(syms)} exports are present", flush=True)
+    print(f"ABI smoke passed; exactly {len(sdk['exports'])} own exports and the current SDK digest are present", flush=True)
+    return sdk
 
 
 def check_fpc(lib, work):
@@ -345,7 +344,7 @@ def check_fpc(lib, work):
         "--converter", stage / "mfc-ribbon-to-ribbonx", cwd=stage, env=env)
 
 
-def package(out, lib, version, target, toolchain):
+def package(out, lib, version, target, toolchain, sdk, privacy):
     # Direct binaries for download, plus a self-contained licensed archive.
     out.mkdir(parents=True, exist_ok=False)
     shutil.copy2(lib, out / lib.name)
@@ -353,7 +352,9 @@ def package(out, lib, version, target, toolchain):
                 "rune_revision": PIN, "patches": PATCHES, "features": FEATURES,
                 "linux_appsrc_source_sha256": MEDIA_SOURCE_SHA256,
                 "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
-                "binary_sha256": digest(out / lib.name)}
+                "binary_sha256": digest(out / lib.name), "sdk_contract_sha256": sdk["abi_sha256"],
+                "app_exports": sdk["app_exports"], "diagnostic_exports": sdk["diagnostic_exports"],
+                "privacy": privacy}
     contents = [(out / lib.name, lib.name)]
     for p in sorted((ROOT / "licenses").glob("*.txt")):
         contents.append((p, "licenses/" + p.name))
@@ -395,6 +396,9 @@ def main():
     target = "x86_64-pc-windows-msvc" if is_windows else "x86_64-unknown-linux-gnu"
     # Both hosts validate data/markup. The FMX Atlas EXE itself is Windows-only.
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_atlas_assets.py", cwd=ROOT)
+    run(sys.executable, "-B", ROOT / "tools/generate_sdk_contract.py", "--check")
+    for test in ("test_sdk_contract_generator.py", "test_sdk_native_contract_gate.py"):
+        run(sys.executable, "-B", ROOT / "tests" / "acceptance" / test, cwd=ROOT)
     target_root = ROOT / "target" / "ci-release"
     target_root.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("CARGO_TARGET_DIR", str(target_root / "compile"))
@@ -419,10 +423,25 @@ def main():
                                     cwd=stage, capture=True))
         resolved_media(resolution, work / "upstream")
         if not args.prepare_only:
-            run(*base, "test", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
-            run(*base, "build", "--locked", "--release", "--target", target, "--lib", "--features", FEATURES, cwd=stage)
-            lib = Path(os.environ["CARGO_TARGET_DIR"]) / target / "release" / ("rune_bridge.dll" if is_windows else "librune_bridge.so")
-            check_payload(lib, work, is_windows)
+            # Separate final-output dirs prevent another manifest with this package
+            # name/version from supplying the release leaf. Only dependencies are shared.
+            import cargo_win64_artifacts as witness
+            shared = Path(os.environ["CARGO_TARGET_DIR"])
+            release_env, roots = native_paths.release_environment(target, shared, work/"upstream")
+            release_env["CARGO_BUILD_BUILD_DIR"] = str(shared)
+            options = ["--locked", "--release", "--target", target, "--features", FEATURES]
+            release_env["RUNE_BRIDGE_BUILD_INPUT_ID"] = witness.build_input_id(
+                stage/"Cargo.toml", [p for p in stage.rglob("*") if p.is_file()])
+            run(*base, "test", "--lib", *options, "--target-dir", work/"cargo-tests", cwd=stage, env=release_env)
+            if is_windows:
+                linked = witness.build(stage/"Cargo.toml", shared, toolchain, cfg)
+                lib = Path(linked["leaves"]["rune_bridge"]["path"])
+            else:
+                from build_fpc_native import compile_leaf
+                os.utime(stage/"build.rs", None)
+                lib = compile_leaf(list(base), options, stage, shared, resolution["resolve"]["root"], release_env)
+            privacy = native_paths.verify_binary(lib, roots)
+            sdk = check_payload(lib, work, is_windows)
             test_env = dict(os.environ, RUNE_BRIDGE_LIB_PATH=str(lib.resolve()))
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_mfc_ribbon_converter.py", cwd=ROOT, env=test_env)
             run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_ribbon_controls_wave1.py",
@@ -443,7 +462,7 @@ def main():
                 "--out", work / "standalone-controls-wave5", cwd=ROOT, env=test_env)
             if not is_windows:
                 check_fpc(lib, work)
-            package(args.out.resolve(), lib, version, target, toolchain)
+            package(args.out.resolve(), lib, version, target, toolchain, sdk, privacy)
     if digest(ROOT / "Cargo.lock") != original_lock:
         raise RuntimeError("Original Cargo.lock unexpectedly changed")
     print(f"Verified patched Rune {PIN}, original registry lock unchanged", flush=True)

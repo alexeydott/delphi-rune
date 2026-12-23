@@ -55,7 +55,6 @@ begin
   SavedMask := EnterRuneFpcFloatScope;
   try
     LoadBridgeLib(UTF8Decode(UTF8String(System.ParamStr(1))));
-    if not TRuneAnimation.Supported then raise Exception.Create('Animation extension unavailable');
     H := rune_host_create(@ObserveButton,nil);
     if H = nil then raise Exception.Create('Host creation failed');
     try

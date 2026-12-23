@@ -1,6 +1,6 @@
 # Managed Delphi animation acceptance
 
-`AnimationProbe.dpr` is a console check of the public, typed Delphi/FPC API against a real bridge. Pass an absolute DLL or SO in dynamic mode. The probe verifies advancing/paused logical time, seek/resume, instant and rejected targets, no drift while paused, release to the legacy setter, and target removal. An optional second argument saves a PNG at exactly half progress. Use `legacy` instead with an original library without `rune_bridge_animation_v1`; existing imports and the old spring must work and the managed call must raise the typed unsupported error. Static mode uses the native library selected by the OS.
+`AnimationProbe.dpr` is a console check of the public, typed Delphi/FPC API against a real bridge. Pass an absolute DLL or SO in dynamic mode. The probe verifies advancing/paused logical time, seek/resume, instant and rejected targets, no drift while paused, release to the direct value setter, and target removal. An optional second argument saves a PNG at exactly half progress. A current SDK library is required; the loader refuses an incompatible contract before host creation. Static mode uses the native library selected by the OS.
 
 Example from the repository root in an environment configured for Delphi 23 Win64:
 

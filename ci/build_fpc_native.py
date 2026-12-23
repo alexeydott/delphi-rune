@@ -18,6 +18,8 @@ import tomllib
 
 import build_bridge_release as release
 import cargo_win64_artifacts as witness
+import native_release_paths as native_paths
+import verify_native_contract as sdk_contract
 
 TARGET = "x86_64-unknown-linux-gnu"
 MEDIA = "rune-media-av"
@@ -118,7 +120,7 @@ def compile_leaf(cargo, options, stage, shared, package, env):
     # is private to this invocation. Never copy a best-guess file from that cache.
     cmd = [*cargo, "build", "--lib", *options, "--target-dir", str(final), "--message-format=json"]
     complete = script = False
-    leaves = []
+    leaves, messages = [], []
     with subprocess.Popen(cmd, cwd=stage, env=env, stdout=subprocess.PIPE, text=True) as p:
         assert p.stdout is not None
         try:
@@ -128,6 +130,8 @@ def compile_leaf(cargo, options, stage, shared, package, env):
                     print(m["message"]["rendered"], file=sys.stderr, end="")
                 if why == "build-finished":
                     complete = m.get("success") is True
+                if why == "compiler-artifact":
+                    messages.append(m)
                 if m.get("package_id") != package:
                     continue
                 if why == "build-script-executed":
@@ -145,6 +149,7 @@ def compile_leaf(cargo, options, stage, shared, package, env):
         rc = p.wait()
     if rc or not complete or not script or leaves != [expected] or expected.is_symlink() or not expected.is_file():
         raise RuntimeError(f"Cargo did not verify a unique fresh Linux bridge (exit {rc})")
+    (stage / "release-artifacts.jsonl").write_text("".join(json.dumps(m)+"\n" for m in messages), encoding="utf-8")
     with expected.open("rb") as f:
         ident = f.read(20)
     if ident[:6] != b"\x7fELF\x02\x01" or ident[16:20] != b"\x03\x00\x3e\x00":
@@ -180,11 +185,13 @@ def build(cache, mirror, resolve_only=False):
             # The nonce affects only the OUT_DIR witness, never ELF metadata. It
             # forces this root (not all dependencies) to relink on repeated runs.
             fingerprint = hashlib.sha256(source_id.encode("ascii") + os.urandom(16)).hexdigest()
-            env = dict(os.environ, CARGO_BUILD_BUILD_DIR=str(shared),
-                       RUNE_BRIDGE_BUILD_INPUT_ID=fingerprint)
+            env, roots = native_paths.release_environment(TARGET, shared, upstream)
+            env.update(CARGO_BUILD_BUILD_DIR=str(shared), RUNE_BRIDGE_BUILD_INPUT_ID=fingerprint)
             options = ["--locked","--release","--target",TARGET,"--features",release.FEATURES]
             release.run(*cargo, "test", "--lib", *options, "--target-dir", str(work/"cargo-final"), cwd=stage, env=env)
             lib = compile_leaf(cargo, options, stage, shared, package, env)
+            native_paths.verify_binary(lib, roots)
+            sdk = sdk_contract.verify(lib)
             dest = cache/"fpc-stage/librune_bridge.so"
             dest.parent.mkdir(parents=True,exist_ok=True)
             if dest.is_symlink() or (dest.exists() and not dest.is_file()):
@@ -194,7 +201,7 @@ def build(cache, mirror, resolve_only=False):
                 digest = witness.freeze(lib, frozen)
                 frozen.chmod(0o755)
                 os.replace(frozen, dest)
-            print(f"Verified Linux library: {dest} ({digest})", flush=True)
+            print(f"Verified Linux library: {dest} ({digest}); SDK {sdk['abi_sha256']}", flush=True)
     if release.digest(release.ROOT/"Cargo.lock") != original:
         raise RuntimeError("The original Cargo.lock changed during the separate build")
 
