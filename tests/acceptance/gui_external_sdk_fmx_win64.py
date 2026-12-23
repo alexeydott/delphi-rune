@@ -40,6 +40,7 @@ def main():
             old=win.set_dpi(C.c_void_p(-4))
             try:
                 with ng.Demo(win,exe,TITLE,out/"window",[str(dll),str(trace)]) as d:
+                    d.start()  # Match our actual Rune HWND before observing its modules.
                     report["module"]=witness(d.process.pid,dll)
                     report["actual_dpi"]=d.scale()*96
                     tick=0
@@ -71,8 +72,7 @@ def main():
                     report["before_label"]=before["name"]
                     report["after_label"]="Owner accepted \U0001f642"
                     d.save_frame("02-fmx-owner-accepted")
-                    d.post(ng.WM_CLOSE,0,0)
-                    require(d.process.wait(6)==0,"clean external window did not close normally")
+                    d.close()
                     require(trace.read_text(encoding="utf-8").splitlines()==[
                         *lines,"close accepted after real owner action"],"unexpected close callback count")
                     report["owner_trace"]=trace.read_text(encoding="utf-8").splitlines()

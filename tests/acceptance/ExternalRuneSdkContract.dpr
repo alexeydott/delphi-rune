@@ -19,7 +19,7 @@ type
     Reentry: Integer;
   end;
 {$IFNDEF RUNE_BRIDGE_STATIC}
-  TCount = function: Integer; cdecl;
+  TCount = function: UInt32; cdecl;
 {$ENDIF}
 
 procedure Need(Yes: Boolean; const Explanation: string);
@@ -100,8 +100,8 @@ begin
     CheckRune('quiet owner text',rune_bridge_push_text(T.Host,'Output','owner pre-state'));
     Need(T.Calls=0,'owner text echoed into Pascal');
     CheckRune('dispatch actual public action',rune_bridge_press(T.Host,'Activate'));
-    Need((T.Calls=1) and (T.Id='Activate') and (T.Kind='press') and
-         (T.Payload='{}') and (T.Reentry=RUNE_OK),'typed callback/copy/reentrant owner patch');
+    Need((T.Calls=1) and (T.Id=UTF8String('Activate')) and (T.Kind=UTF8String('press')) and
+         (T.Payload=UTF8String('{}')) and (T.Reentry=RUNE_OK),'typed callback/copy/reentrant owner patch');
     TRuneRibbon.PrepareStandalone(T.Host,'tools');
     R := TRuneRibbon.Create(T.Host,'tools');
     try
@@ -139,6 +139,11 @@ end;
 
 {$IFNDEF RUNE_BRIDGE_STATIC}
 procedure Negative;
+{$IFNDEF FPC}
+const
+  QALibrarySearchLoadDirectory = $00000100;
+  QALibrarySearchDefaults = $00001000;
+{$ENDIF}
 var
   Code, Expected: Integer;
   MessageText, FileName, Mode: string;
@@ -168,12 +173,12 @@ begin
   H:=DynLibs.LoadLibrary(AnsiString(U));
 {$ELSE}
   H:=LoadLibraryExW(PWideChar(FileName),0,
-      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR or LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+      QALibrarySearchLoadDirectory or QALibrarySearchDefaults);
 {$ENDIF}
   Need(H<>0,'cannot acquire owned synthetic module witness');
   try
 {$IFDEF FPC}
-    Pointer(CountCalls):=DynLibs.GetProcedureAddress(H,'qa_host_create_calls');
+    CountCalls:=TCount(DynLibs.GetProcedureAddress(H,'qa_host_create_calls'));
 {$ELSE}
     CountCalls:=TCount(Winapi.Windows.GetProcAddress(H,'qa_host_create_calls'));
 {$ENDIF}

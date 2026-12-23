@@ -7,8 +7,8 @@ checks the 39 physical exports (35 application including the mandatory bootstrap
 4 separate diagnostics). These tests use no older bridge builds.
 
 - Run verify_external_sdk_final.py with distinct archive files made twice from the
-  same inputs, full commit SHA, both native hashes, frozen contract SHA and a new
-  output directory. It compares actual archive bytes, rejects unsafe extraction
+  same inputs, full SDK and native source commit SHAs, both binary hashes, the
+  frozen contract SHA and a new output directory. It compares actual archive bytes, rejects unsafe extraction
   names, checks their independently read SHA256SUMS, linked identity, header/include
   agreement, packing omissions, debug files/private publisher paths, and extracts
   exactly one SDK. This attests repeatable ZIP bytes from frozen inputs, not
@@ -40,11 +40,13 @@ checks the 39 physical exports (35 application including the mandatory bootstrap
   the visible Unicode label. The actual close returns normally. Autopilot is
   appropriate for an instrumented Delphi form; the projected retail HWND is
   independently verified by Win UIA instead.
-- The separate exact retail stage uses the current SDK contract: bounded
-  Atlas File cancellation and Expedition, Observatory default Auto real frames,
-  pause/seek/minimize/resume/close and explicit CPU graceful error. Do not infer
-  playback from the status string, rendered poster or headless image codec.
-  Linux physical media receipts come from the separate actual Vulkan/X11 owner.
+- The final exact retail stage uses the current SDK contract. Run
+  gui_external_sdk_retail_win64.py for Atlas Backstage/File cancellation, the
+  actual Expedition owner callback, and Observatory default Auto start,
+  original decoded frame and Stop. Keep the separately pinned provisional
+  media lifecycle and explicit CPU error receipts distinct. Do not infer
+  playback from a status string, rendered poster or headless image codec.
+  Linux physical playback is verified separately on actual Vulkan/X11.
 
 Record exact input/output checksums, emitted diagnostic status, actual files and
 compile paths, GUI outcomes, process cleanup and evidence limits. Keep compact

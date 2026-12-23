@@ -29,7 +29,7 @@ HEADERS = (
 )
 REQUIRED = {
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",
-    "delphi/RuneBridge.pas",
+    "delphi/RuneBridge.pas", "notices/Rust-Standard-Library.html",
 }
 TEXT_TYPES = {".md", ".txt", ".json", ".h", ".inc", ".pas", ".dpr", ".lpr", ".xml",
               ".c", ".hpp", ".cmake", ".fmx", ".dproj"}
@@ -89,23 +89,14 @@ def load_json(text):
                       (_ for _ in ()).throw(AssertionError(f"nonfinite JSON value {p}")))
 
 
-def strings(obj):
-    if isinstance(obj,dict):
-        for v in obj.values():
-            yield from strings(v)
-    elif isinstance(obj,list):
-        for v in obj:
-            yield from strings(v)
-    elif isinstance(obj,str):
-        yield obj
-
-
 def index(archive):
     seen={}
     regular={}
     total=0
     infos=archive.infolist()
     require(0<len(infos)<=MAX_MEMBERS,"archive entry budget exceeded")
+    require([i.filename for i in infos]==sorted(i.filename for i in infos),
+            "deterministic ZIP not in sorted member order")
     for item in infos:
         require(item.orig_filename==item.filename,"truncated ZIP filename")
         name=safe_name(item.filename)
@@ -117,6 +108,8 @@ def index(archive):
         require(kind in ({0,stat.S_IFDIR} if item.is_dir() else {0,stat.S_IFREG}),
                 f"special file or link in SDK ZIP: {name}")
         require(not item.flag_bits & 1,"encrypted member prevents reproducible verification")
+        require(item.date_time==(1980,1,1,0,0,0) and item.compress_type==zipfile.ZIP_STORED
+                and item.create_system==3,"documented deterministic archive metadata differs")
         require(0<=item.file_size<=MAX_FILE,f"entry is oversized: {name}")
         if item.is_dir():
             continue
@@ -125,7 +118,7 @@ def index(archive):
         suffix=PurePosixPath(name).suffix.casefold()
         require(suffix not in BUILD_ARTIFACTS and "debug" not in name.casefold().split("/"),
                 f"debug/build artifact shipped: {name}")
-        require(suffix in TEXT_TYPES or name in (WIN,ELF),
+        require(suffix in TEXT_TYPES or name in (WIN,ELF,"notices/Rust-Standard-Library.html"),
                 f"unreviewed SDK member type: {name}")
         regular[name]=item
     for name in regular:
@@ -207,16 +200,83 @@ def read_contract(archive, paths):
             and sum(g=="app" for g in declared.values())==35
             and declared.get(MARKER)=="app","missing, duplicate or unclassified ABI exports")
     inc=archive.read(HEADERS[2]).decode("utf-8-sig")
-    parsed=re.findall(r"^\s*RUNE_SDK_(APP|DIAGNOSTIC)\s*\(\s*(\w+)\s*,",inc,re.M)
-    require(len(parsed)==39 and {n:g.lower() for g,n in parsed}==declared,
+    parsed=re.findall(r"^\s*RUNE_SDK_(APP|DIAGNOSTIC)\s*\(\s*(\w+)\s*,\s*"
+                      r"([^,\r\n]+),\s*\(([^\r\n]*)\)\s*\)[ \t]*$",inc,re.M)
+    require(len(parsed)==39 and {n:g.lower() for g,n,_,_ in parsed}==declared,
             "shipped C prototypes do not cover the same app/diagnostic export sets")
-    for path in (HEADERS[1],"delphi/RuneSdkContract.inc"):
-        require(path in paths and digest in archive.read(path).decode("utf-8-sig").casefold(),
+    # Independent x64 public ABI widths, indirection and constness; do not
+    # compare the generator's output with itself, or count names alone.
+    ctype={"code":"int32_t","void":"void","host":"RuneHost *",
+           "u32":"uint32_t","u32_out":"uint32_t *","u64_out":"uint64_t *",
+           "utf8":"const char *","utf8_out":"char *","bytes":"const uint8_t *",
+           "bytes_out":"uint8_t *","size":"size_t","f32":"float","context":"void *",
+           "animation_info":"RuneAnimationInfo *","close_query":"RuneCloseQuery",
+           "event_callback":"RuneEventCallback"}
+    prototypes={n:(ret,args) for _,n,ret,args in parsed}
+    sig=lambda text: re.sub(r"\s*([*,])\s*",r"\1"," ".join(text.split()))
+    for r in rows:
+        ret,args=prototypes[r["name"]]
+        wanted=",".join(f"{ctype[typ]} {name}" for name,typ in r["args"]) or "void"
+        require(sig(ret)==sig(ctype[r["result"]]) and sig(args)==sig(wanted),
+                f"C parameter/result ABI differs from the canonical contract: {r['name']}")
+    for path,pattern,byte in ((HEADERS[1],r"RUNE_BRIDGE_CONTRACT_BYTES\s*\{([^}]+)\}",r"0x([0-9a-f]{2})"),
+                             ("delphi/RuneSdkContract.inc",r"RUNE_SDK_CONTRACT_V1[^=]+=\s*\(([^)]+)\)",r"\$([0-9a-f]{2})")):
+        require(path in paths,f"required generated file is not shipped: {path}")
+        contents=archive.read(path).decode("utf-8-sig")
+        m=re.search(pattern,contents)
+        require(m is not None and digest in contents.casefold() and
+                "".join(re.findall(byte,m[1].casefold()))==digest,
                 f"cross-language canonical ABI identity differs: {path}")
     return digest,declared,match[0]
 
 
-def verify(a,b,source,win,elf,expected_contract,out):
+# Current native SDK includes pinned Rune UCD data and the AccessKit/Chromium
+# attribution inside Rune's a11y component, not just package-level SPDX.
+NOTICE_WITNESSES={
+    "rune-a11y": ("crates/rune-a11y/THIRD_PARTY_NOTICES.md",
+        "9d913071222ef70d1c88f162256ff5b0e487eca5cfa70672f06ade2931828966"),
+    "rune-font": ("UCD-17.0.0-generated-table-notice",
+        "b3a203fc8ee5ce4c21d85ec86bec06383ce212d5db2c152cc40e2920790c6295"),
+    "rune-unicode": ("UCD-17.0.0-generated-table-notice",
+        "b3a203fc8ee5ce4c21d85ec86bec06383ce212d5db2c152cc40e2920790c6295"),
+}
+
+
+def notice_inventory(archive,data,receipts):
+    path="notices/COMPONENTS.json"
+    require(path in data,"component notice inventory is missing")
+    rows=load_json(archive.read(path).decode("utf-8-sig"))["components"]
+    identities=set()
+    targets=set()
+    referenced=set()
+    witnesses=set()
+    for r in rows:
+        name=r["name"]
+        identity=(name,r["version"])
+        if name in NOTICE_WITNESSES:
+            kind,expected=NOTICE_WITNESSES[name]
+            require(r["notices"].get(kind)==f"notices/text/{expected}.txt",
+                    f"required compiled code/data attribution differs: {name}")
+            witnesses.add(name)
+        require(identity not in identities,f"duplicate component notice: {identity}")
+        identities.add(identity)
+        uses=set(r["platforms"])
+        require(uses and uses<={"win64","linux-x64"},f"invalid component targets: {identity}")
+        targets.update(uses)
+        for ref in r["notices"].values():
+            require(ref.startswith("notices/text/") and ref in data and
+                    PurePosixPath(ref).stem==receipts[ref],
+                    f"invalid/missing referenced dependency notice: {identity}")
+            referenced.add(ref)
+    require({"rune","rune-svg","rune-highlights","rune-text-fonts","roxmltree"}
+            <={name for name,_ in identities}, "important shipped code assets are absent from notices")
+    require(witnesses==set(NOTICE_WITNESSES) and targets=={"win64","linux-x64"} and
+            referenced=={x for x in data if x.startswith("notices/text/")},
+            "notice references, active asset attributions or target coverage are incomplete")
+    return len(identities),len(referenced)
+
+
+def verify(a,b,source,native_source,win,elf,expected_contract,out):
     require(not a.samefile(b),"two independent packings are required, not the same inode")
     az,bz=sha(a),sha(b)
     require(az==bz,"two same-input SDK packings differ at the ZIP byte level")
@@ -228,8 +288,20 @@ def verify(a,b,source,win,elf,expected_contract,out):
         receipts=hashes(z,data)
         require(receipts[WIN]==win and receipts[ELF]==elf,"archive has the wrong immutable binaries")
         provenance=load_json(z.read("PROVENANCE.json").decode("utf-8-sig"))
-        require(source in {s.lower() for s in strings(provenance)},
-                "package provenance does not identify the exact expected source revision")
+        require(provenance["sdk_source_revision"].lower()==source,
+                "package provenance does not identify the exact SDK source revision")
+        require(provenance["abi_contract_sha256"].lower()==expected_contract,
+                "package provenance does not identify the frozen ABI")
+        for label,file,expected in (("win64",WIN,win),("linux-x64",ELF,elf)):
+            native=provenance["native_binaries"][label]
+            require(native["file"]==file and native["sha256"].lower()==expected and
+                    native["native_source"].lower()==native_source and
+                    native["observed_sdk_contract_sha256"].lower()==expected_contract,
+                    f"native provenance does not attest the exact {label} input")
+        component_count,notice_files=notice_inventory(z,data,receipts)
+        require(provenance["rust_standard_library"]["notice_sha256"]==
+                receipts["notices/Rust-Standard-Library.html"],
+                "the original Rust standard library notice differs from its toolchain receipt")
         require(any(k.startswith("examples/c/") and k.endswith(".c") for k in data)
                 and any(k.startswith("examples/pascal/") and k.endswith((".dpr",".lpr",".pas")) for k in data),
                 "external C/Pascal example sources are missing")
@@ -262,7 +334,9 @@ def verify(a,b,source,win,elf,expected_contract,out):
                 require(sha(dest)==receipts[name],f"extracted file failed independent readback: {name}")
         result={"ok":True,"scope":"Archive and identity only. Native compiler, loader and GUI checks separate.",
                 "zip_rebuild_a_sha256":az,"zip_rebuild_b_sha256":bz,"archive_entries":len(data),
-                "unpacked_bytes":total,"source_commit":source,"dll_sha256":win,"elf_sha256":elf,
+                "unpacked_bytes":total,"source_commit":source,"native_source_commit":native_source,
+                "components_in_notice_inventory":component_count,"matched_notice_text_files":notice_files,
+                "dll_sha256":win,"elf_sha256":elf,
                 "canonical_contract_sha256":stamp,"contract_manifest_member":manifest,
                 "mandatory_app_exports":35,"separate_diagnostic_exports":4,
                 "exports":exports,"member_sha256":receipts}
@@ -276,16 +350,18 @@ def main():
     p.add_argument("--zip-a",type=Path,required=True)
     p.add_argument("--zip-b",type=Path,required=True)
     p.add_argument("--source-commit",required=True)
+    p.add_argument("--native-source-commit",required=True)
     p.add_argument("--win-sha",required=True)
     p.add_argument("--linux-sha",required=True)
     p.add_argument("--contract-sha",required=True)
     p.add_argument("--out",type=Path,required=True)
     a=p.parse_args()
-    require(re.fullmatch(r"[a-fA-F0-9]{40}",a.source_commit) and
+    require(all(re.fullmatch(r"[a-fA-F0-9]{40}",v) for v in (a.source_commit,a.native_source_commit)) and
             all(re.fullmatch(r"[a-fA-F0-9]{64}",v) for v in (a.win_sha,a.linux_sha,a.contract_sha)),
             "full source and native artifact pins are required")
     verify(a.zip_a.resolve(strict=True),a.zip_b.resolve(strict=True),a.source_commit.lower(),
-           a.win_sha.lower(),a.linux_sha.lower(),a.contract_sha.lower(),a.out.resolve())
+           a.native_source_commit.lower(),a.win_sha.lower(),a.linux_sha.lower(),
+           a.contract_sha.lower(),a.out.resolve())
 
 
 if __name__=="__main__":
