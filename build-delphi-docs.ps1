@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string] $DelphiRoot = 'D:\Embarcadero RAD Studio\23.0',
-    [string] $OutputDir = ''
+    [string] $OutputDir = '',
+    [string] $ReceiptOut = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +30,21 @@ $output = if (-not $OutputDir) { Join-Path $root 'build\win64\docs' }
           else { [IO.Path]::GetFullPath((Join-Path $root $OutputDir)) }
 [void] [IO.Directory]::CreateDirectory($raw)
 [void] [IO.Directory]::CreateDirectory($dcu)
+# For a source SDK, bind the compilation to the exact public units/includes
+# (the staged bytes may use Git LF rather than the Windows checkout CRLF).
+function Get-RuneDocSources {
+    $result = [ordered]@{}
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($p in (Get-ChildItem -LiteralPath $delphi -File | Where-Object { $_.Extension -in @('.pas','.inc') } | Sort-Object Name)) {
+            $bytes = [IO.File]::ReadAllBytes($p.FullName)
+            $str = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).Replace("`r`n","`n")
+            $result["delphi/"+$p.Name] = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($str)))).Replace('-','').ToLowerInvariant()
+        }
+    } finally { $sha.Dispose() }
+    return $result
+}
+$sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
@@ -215,6 +231,20 @@ if (Test-Path -LiteralPath $retiredPath) {
 }
 foreach ($file in $files) {
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $output $file.Name) -Force
+}
+if ($ReceiptOut) {
+    $sourceAfter = Get-RuneDocSources
+    if (($sourceBefore|ConvertTo-Json -Compress) -cne ($sourceAfter|ConvertTo-Json -Compress)) {
+        throw 'Public Pascal inputs changed while DCC XML was compiling.'
+    }
+    $xmlHashes = [ordered]@{}
+    foreach ($file in $files) {
+        $xmlHashes["docs/xml/"+$file.Name]=(Get-FileHash -LiteralPath (Join-Path $output $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $inventory = [ordered]@{format=1;compiler='DCC64';platform='Win64';verified_summaries=$coverage;pascal_sources=$sourceAfter;xml=$xmlHashes}
+    $r=if ([IO.Path]::IsPathRooted($ReceiptOut)) {[IO.Path]::GetFullPath($ReceiptOut)} else {[IO.Path]::GetFullPath((Join-Path $root $ReceiptOut))}
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $r))
+    [IO.File]::WriteAllText($r, ($inventory|ConvertTo-Json -Depth 4)+"`n", [Text.UTF8Encoding]::new($false))
 }
 Write-Output "Validated $coverage Win64 Delphi API summaries in $($files.Count) XML files."
 Write-Output "Delphi XML documentation: $output"

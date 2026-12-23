@@ -397,7 +397,7 @@ def main():
     # Both hosts validate data/markup. The FMX Atlas EXE itself is Windows-only.
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_atlas_assets.py", cwd=ROOT)
     run(sys.executable, "-B", ROOT / "tools/generate_sdk_contract.py", "--check")
-    for test in ("test_sdk_contract_generator.py", "test_sdk_native_contract_gate.py"):
+    for test in ("test_sdk_contract_generator.py", "test_sdk_native_contract_gate.py", "test_private_sdk_package.py"):
         run(sys.executable, "-B", ROOT / "tests" / "acceptance" / test, cwd=ROOT)
     target_root = ROOT / "target" / "ci-release"
     target_root.mkdir(parents=True, exist_ok=True)

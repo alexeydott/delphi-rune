@@ -70,6 +70,19 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"bootstrap"):
             sdk.read_native("win64",dll,cand,"a"*64)
 
+    def test_compiler_inventory_binds_source_and_output(self):
+        src={"delphi/A.pas":b"unit A;\r\n","README.md":b"text"}
+        xml={"docs/xml/A.xml":b"<namespace/>"}
+        receipt=self.tmp/"dcc-inputs.json"
+        m={"format":1,"compiler":"DCC64","platform":"Win64","verified_summaries":4,
+           "pascal_sources":{"delphi/A.pas":sdk.digest(b"unit A;\n")},"xml":{n:sdk.digest(b) for n,b in xml.items()}}
+        receipt.write_bytes(sdk.json_bytes(m))
+        self.assertEqual(sdk.xml_provenance(receipt,src,xml)["verified_summaries"],4)
+        with self.assertRaisesRegex(ValueError,"Pascal sources"):
+            sdk.xml_provenance(receipt,{**src,"delphi/A.pas":b"older"},xml)
+        with self.assertRaisesRegex(ValueError,"XML bytes"):
+            sdk.xml_provenance(receipt,src,{k:b"changed" for k in xml})
+
     def test_elf_glibc_verneed_not_embedded_text(self):
         # Minimal ELF64 with a real string table + GNU version-needed record.
         obj=bytearray(64+3*64)

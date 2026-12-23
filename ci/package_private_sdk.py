@@ -133,6 +133,19 @@ def xml_docs(directory,stamp):
     return out
 
 
+def xml_provenance(receipt,payload,xml):
+    r=json_read(receipt.read_bytes())
+    need(r.get("format")==1 and r.get("compiler")=="DCC64" and r.get("platform")=="Win64" and
+         isinstance(r.get("verified_summaries"),int) and r["verified_summaries"]>0,
+         "expected compiler-generated XML provenance")
+    sources={n:digest(b.replace(b"\r\n",b"\n")) for n,b in payload.items() if n.startswith("delphi/")}
+    need(r["pascal_sources"]==sources,"Pascal sources are different from those used for XML documentation")
+    need(r["xml"]=={n:digest(b) for n,b in xml.items()},"XML bytes differ from DCC compilation")
+    return {"compiler":r["compiler"],"platform":r["platform"],"verified_summaries":r["verified_summaries"],
+            "source_inventory_sha256":digest(json_bytes(sources)),
+            "xml_inventory_sha256":digest(json_bytes(r["xml"]))}
+
+
 def glibc_requirement(elf):
     """Minimum GLIBC symbol version from ELF64 DT_VERNEED sections, not arbitrary strings."""
     need(elf[:6] == b"\x7fELF\x02\x01" and len(elf)>=64,"expected little-endian ELF64")
@@ -179,6 +192,15 @@ def read_native(platform,library,candidate,contract):
     sha=digest(data)
     need(rec["leaves"][APP]["sha256"].lower()==sha,f"{platform}: native bytes do not match build receipt")
     need(rec["sdk_contract_sha256"].lower()==contract,f"{platform}: native bootstrap not the packaged SDK contract")
+    target={"win64":"x86_64-pc-windows-msvc","linux-x64":"x86_64-unknown-linux-gnu"}[platform]
+    need(rec["target"]==target,platform+": compiler target mismatch")
+    tool=rec["toolchain"]
+    need(re.fullmatch(r"[a-z0-9._-]+",tool),"unsafe toolchain identifier")
+    raw_check=(candidate.parent/"native-contract.json").read_bytes()
+    checked=json_read(raw_check)
+    need(rec["native_contract_sha256"]==digest(raw_check) and checked["binary_sha256"]==sha and
+         checked["abi_sha256"]==contract and checked["app_exports"]==35 and checked["diagnostic_exports"]==4 and
+         len(set(checked["exports"]))==39,platform+": unverified exported interface")
     portable_file=candidate.parent/"normal-dependencies-portable.json"
     private_file=candidate.parent/"normal-dependencies.json"
     po=portable_file.read_bytes()
@@ -196,6 +218,11 @@ def read_native(platform,library,candidate,contract):
          "rune_patches":e["patches"],"observed_sdk_contract_sha256":contract}
     if platform=="linux-x64":
         out["glibc_required"]=glibc_requirement(data)
+    need(isinstance(e["patch_order"],list) and len(e["patch_order"])==len(e["patches"]) and
+         set(e["patch_order"])==set(e["patches"]),"missing ordered engine patch proof")
+    out.update({"toolchain":tool,"target":target,"native_contract_report_sha256":digest(raw_check),
+                "rune_patch_order":e["patch_order"],"observed_app_exports":35,
+                "observed_diagnostic_exports":4})
     out["normal_dependency_inventory_file"]="notices/dependencies-"+platform+".json"
     return data,out,(json_read(private_file.read_bytes()),json_read(po)),po
 
@@ -270,7 +297,7 @@ def assemble(a):
         payload[info["normal_dependency_inventory_file"]]=po
         payload[FORMATS[plat]]=data
         binaries[plat]=info; deps[plat]=inventory
-    for key in ("native_source","native_source_manifest_sha256","rune_revision","rune_patches"):
+    for key in ("native_source","native_source_manifest_sha256","rune_revision","rune_patches","rune_patch_order"):
         need(binaries["win64"][key]==binaries["linux-x64"][key],"different binary pair: "+key)
     # Native and SDK commits may differ only by packaging/docs/tests etc.;
     # guard against accidentally shipping an ABI-compatible but stale library.
@@ -280,7 +307,9 @@ def assemble(a):
     changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
                 "benchmarks/rune-compare/*.patch","benchmarks/render-stress").decode().splitlines()
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
-    payload.update(xml_docs(a.xml,stamp))
+    xml=xml_docs(a.xml,stamp)
+    compiled=xml_provenance(a.xml/"dcc-inputs.json",payload,xml)
+    payload.update(xml)
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
     payload.update(collect_notices(deps,a.upstream,notices))
     standard=a.rust_std_notice.read_bytes()
@@ -291,7 +320,7 @@ def assemble(a):
     payload["README.md"]=b"# Private Delphi Rune SDK\n\nStart with [the setup and run instructions](docs/PRIVATE-SDK.md).\n"
     payload["PROVENANCE.json"]=json_bytes({"format":1,"product":"Private Delphi Rune SDK","product_version":version,
         "sdk_source_revision":rev,"abi_contract_sha256":stamp,"abi_contract_file":CONTRACT,
-        "native_binaries":binaries,"xml":"RAD Studio Win64 XML for 19 documented public units; not an FPC output",
+        "native_binaries":binaries,"xml":compiled,
         "packaging":"Stored ZIP, sorted regular entries, 1980-01-01 UTC, deterministic permissions; no release signature."})
     validate_links(payload)
     validate_private_paths(payload,[ROOT,Path.home(),a.upstream.resolve().parent,Path(a.xml).resolve()])
