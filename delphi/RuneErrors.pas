@@ -64,6 +64,15 @@ type
   /// <summary>The host rejected an argument, encoding, schema, target or range.</summary>
   ERuneBridgeInputError = class(ERuneBridgeError);
 
+  /// <summary>An owner-thread transition or callback is active. Defer the operation until it has returned.</summary>
+  ERuneBridgeBusyError = class(ERuneBridgeError);
+
+  /// <summary>An owner-thread-only session was used from a different thread.</summary>
+  ERuneBridgeThreadError = class(ERuneBridgeError);
+
+  /// <summary>The native library cannot provide the requested surface or renderer capability.</summary>
+  ERuneBridgeUnsupportedError = class(ERuneBridgeError);
+
   /// <summary>A bridge operation failed to write its requested output.</summary>
   ERuneBridgeIOError = class(ERuneBridgeError);
 

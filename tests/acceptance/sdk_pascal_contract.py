@@ -14,11 +14,13 @@ NATIVE = {
     "u32": "cardinal", "u32_out": "pcardinal", "f32": "single", "context": "pointer",
     "event_callback": "truneeventcallback", "close_query": "truneclosequery",
     "size": "nativeuint", "animation_info": "pointer",
+    "u64": "uint64", "u64_out": "pruneembedsessionid", "uintptr": "nativeuint",
+    "embed_surface": "pruneembedsurfacev1", "embed_input": "pruneembedinputv1", "embed_wake": "truneembedwakev1",
 }
 STATUS = {"OK":"OK", "NO_CALLBACK":"NO_CALLBACK", "STALE":"STALE", "BAD_ARGUMENT":"BAD_ARGUMENT",
           "BAD_UTF8":"BAD_UTF8", "INVALID_SCHEMA":"BAD_DATA", "IO_ERROR":"IO_ERROR",
           "UNKNOWN_CONTROL":"BAD_TARGET", "OUT_OF_RANGE":"BAD_RANGE", "HOST_ERROR":"RUNTIME_ERROR",
-          "BUFFER_SHORT":"BUFFER_TOO_SMALL"}
+          "BUFFER_SHORT":"BUFFER_TOO_SMALL", "BUSY":"BUSY", "WRONG_THREAD":"WRONG_THREAD", "UNSUPPORTED":"UNSUPPORTED"}
 
 
 def clean(src):
@@ -105,20 +107,25 @@ def check(src, manifest):
         same(name, procedures[alias.lower()], expected[name])
         cast_slots.add(slot.lower())
     exact_keys("typed dynamic Pascal calls", cast_slots, slots)
-    for name in ("RuneEventCallback","RuneCloseQuery"):
+    for name in ("RuneEventCallback","RuneCloseQuery","RuneEmbedWakeV1"):
         same(name, procedures["t"+name.lower()], manifest["callbacks"][name])
     if not re.search(r"\bPRuneHost\s*=\s*Pointer\s*;",unit,FLAGS):
         raise ValueError("PRuneHost is not an opaque pointer")
-    info = re.search(r"TNativeAnimationInfo\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)
-    if not info:
-        raise ValueError("missing Pascal native animation info layout")
-    layout = []
-    for line in info[1].strip().rstrip(";").split(";"):
-        names,typ = line.split(":")
-        layout.extend((name.strip().lower().replace("_",""),typ.strip().lower()) for name in names.split(","))
-    fields = manifest["structs"]["RuneAnimationInfo"]["fields"]
-    if layout != [(name.replace("_",""),NATIVE[typ]) for name,typ,_ in fields]:
-        raise ValueError("Pascal native animation layout differs")
+    for native, pascal in (("RuneAnimationInfo", "TNativeAnimationInfo"),
+                           ("RuneEmbedSurfaceV1", "TRuneEmbedSurfaceV1"),
+                           ("RuneEmbedInputV1", "TRuneEmbedInputV1")):
+        info = re.search(pascal+r"\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)
+        if not info:
+            raise ValueError("missing Pascal native layout: "+pascal)
+        layout = []
+        for line in info[1].strip().rstrip(";").split(";"):
+            names,typ = line.split(":")
+            layout.extend((name.strip().lower().replace("_",""),typ.strip().lower()) for name in names.split(","))
+        fields = manifest["structs"][native]["fields"]
+        if layout != [(name.replace("_",""),NATIVE[typ]) for name,typ,_ in fields]:
+            raise ValueError("Pascal native layout differs: "+pascal)
+    if not re.search(r"\bPRuneEmbedSessionId\s*=\s*\^UInt64\s*;",unit,FLAGS):
+        raise ValueError("Pascal session output does not point at UInt64")
     for key,value in manifest["status"].items():
         if not re.search(r"\bRUNE_"+STATUS[key]+r"\s*=\s*"+str(value)+r"\s*;", intf, FLAGS):
             raise ValueError("Pascal status differs: "+key)

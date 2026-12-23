@@ -128,3 +128,27 @@ The Linux Ribbon Gallery with the imported Tulip sample, Quick Access and contex
 ![Tulip Ribbon on Linux](images/linux-ribbon.png)
 
 [Sample provenance](../delphi/demo/RuneRibbonGallery/samples/ribbon-sample-sources.md)
+
+
+## Embedded Rune Ribbon with native Pascal controls
+
+These are genuine mixed-toolkit windows, not projected copies of native forms.
+The top region is a Rune GPU child surface. The remaining labels, editors, list or
+combo box, checkbox and buttons are real VCL, FireMonkey or LCL controls.
+The same `THybridDemoModel` owns document state and Ribbon callbacks. Each
+light capture shows the result of a real Rune Apply command in the native edit.
+
+| Windows / Delphi VCL | Windows / Delphi FMX | Linux / Free Pascal LCL |
+| --- | --- | --- |
+| ![Rune Ribbon with real VCL controls](images/windows-hybrid-vcl-light.png) | ![Rune Ribbon with real FMX controls](images/windows-hybrid-fmx-light.png) | ![Rune Ribbon with real GTK2 LCL controls](images/linux-hybrid-lcl-light.png) |
+
+The Windows images use 144 DPI hardware DX12 in the Rune region. The FMX
+parent uses GDI+; the Linux capture is an actual X11 client at 96 DPI.
+The native surface and application retain their own rendering and event loop.
+
+| VCL dark theme | FMX dark theme | LCL dark theme |
+| --- | --- | --- |
+| ![Hybrid VCL dark theme](images/windows-hybrid-vcl-dark.png) | ![Hybrid FMX dark theme](images/windows-hybrid-fmx-dark.png) | ![Hybrid LCL dark theme](images/linux-hybrid-lcl-dark.png) |
+
+See [embedded controls](EMBEDDED-CONTROLS.md) for the implementation, supported
+combinations, and documented native-surface restrictions.

@@ -444,25 +444,28 @@ struct GuiEndpoint {
 pub(crate) struct GuiClient(Weak<GuiEndpoint>);
 
 #[cfg(any(windows, target_os = "linux"))]
-pub(crate) struct WindowScope(Rc<GuiEndpoint>);
+pub(crate) struct WindowScope(Rc<GuiEndpoint>, bool);
 
 #[cfg(any(windows, target_os = "linux"))]
 impl RuneHost {
     pub(crate) fn open_gui(&self) -> Result<WindowScope, Code> {
-        if in_callback() {
-            return Err(HOST_ERROR);
-        }
-        // Check before claiming the global guard: no shell or Rune runtime is created
-        // for an incomplete host or invalid setup.
+        self.open_gui_scope(true)
+    }
+    pub(crate) fn open_embedded_gui(&self) -> Result<WindowScope, Code> {
+        self.open_gui_scope(false)
+    }
+    fn open_gui_scope(&self, standalone: bool) -> Result<WindowScope, Code> {
+        let busy = if standalone { HOST_ERROR } else { crate::BUSY };
+        if in_callback() { return Err(busy); }
         self.run(|s| s.tree.as_ref().map(|_| ()).ok_or(UNKNOWN_CONTROL))?;
-        WINDOW_ACTIVE
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| HOST_ERROR)?;
-        self.queue.window_active.store(true, Ordering::Release);
-        Ok(WindowScope(Rc::new(GuiEndpoint {
-            queue: self.queue.clone(),
-            events: self.events,
-        })))
+        if standalone {
+            WINDOW_ACTIVE.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).map_err(|_| busy)?;
+        }
+        if self.queue.window_active.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            if standalone { WINDOW_ACTIVE.store(false, Ordering::Release); }
+            return Err(busy);
+        }
+        Ok(WindowScope(Rc::new(GuiEndpoint { queue: self.queue.clone(), events: self.events }), standalone))
     }
 }
 
@@ -478,7 +481,7 @@ impl Drop for WindowScope {
     fn drop(&mut self) {
         let _ = self.0.queue.swap_waker(None);
         self.0.queue.window_active.store(false, Ordering::Release);
-        WINDOW_ACTIVE.store(false, Ordering::Release);
+        if self.1 { WINDOW_ACTIVE.store(false, Ordering::Release); }
     }
 }
 

@@ -15,6 +15,8 @@
 | `RuneCompareFmx.exe`, `RuneCompareBridge.exe`, `RuneCompareNative.exe` | Run the same update workload through three different implementations. Record the actual renderer; requested Auto does not prove hardware GPU use. |
 | `RuneAnimationFmx.exe`, `RuneAnimationBridge.exe`, `RuneAnimationNative.exe` | Set the grid and active object count while stopped, then choose Start. The title counts completed engine work, not frames scanned out by the monitor. |
 
+**Mixed native controls.** Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe`. Both use the same document model and Ribbon markup, with genuine native editors, buttons, selection controls and an embedded Rune-rendered region. See [embedded controls](docs/EMBEDDED-CONTROLS.md); these demos require a supported GPU compositor.
+
 The Atlas requests **Auto** by default. On a machine without a suitable GPU compositor and system H.264 decoder the rest of the Atlas still works, but live video cannot play. Do not replace the DLL with one from a different SDK; the alpha contract is checked before a host is created. Keep the accompanying notices with the package.
 
 For Delphi integration, see the [ordinary widget API](docs/CONTROLS-PASCAL.md), [rich widget API](docs/CONTROLS-RICH-PASCAL.md) and [typed Ribbon API](docs/RIBBON-COMMANDS-PASCAL.md). The native libraries and annotated Pascal sources for developing your own application are supplied in the separate private SDK. Compiler-generated XML help is deliberately not distributed.

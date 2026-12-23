@@ -1,0 +1,211 @@
+unit RuneEmbeddedVcl;
+
+interface
+
+uses
+  Winapi.Windows, Winapi.Messages, System.Classes, Vcl.Controls,
+  RuneBridge, RuneEmbedded, RuneEmbeddedWin;
+
+type
+  /// <summary>A VCL child window in which Rune renders part of a native form.</summary>
+  /// <remarks>The form and its message loop belong to VCL. Only this rectangular window
+  /// belongs to the Rune renderer; sibling edits, menus and other controls remain VCL.
+  /// Call all methods on the owning GUI thread. The application retains ownership of
+  /// the Rune host and must close this control's session before destroying the host.
+  /// Do not free it from inside a Rune callback; post a form-level close instead.</remarks>
+  TRuneVclHost = class(TCustomControl)
+  private
+    FHost: PRuneHost;
+    FWin: TRuneEmbeddedWin;
+    FOnCloseRequested: TNotifyEvent;
+    FOnError: TRuneEmbeddedWinError;
+    function GetSession: TRuneEmbeddedSession;
+    function GetFrameCalls: UInt64;
+    function GetTimerArmed: Boolean;
+    procedure HandleClose(Sender: TObject);
+    procedure HandleError(Sender: TObject; const AMessage: string);
+    procedure CNKeyDown(var M: TWMKeyDown); message CN_KEYDOWN;
+  protected
+    procedure CreateParams(var Params: TCreateParams); override;
+    procedure CreateWnd; override;
+    procedure DestroyWnd; override;
+  public
+    /// <summary>Create an unbound tab-stop control. Assign Parent and a nonzero size before attaching.</summary>
+    constructor Create(AOwner: TComponent); override;
+    /// <summary>Close the embedded session; never destroys the borrowed Rune host.</summary>
+    procedure BeforeDestruction; override;
+    /// <summary>Attach a borrowed host to this child window; repeated attachment to the same host is a no-op.</summary>
+    /// <remarks>Changing hosts requires Close first. Binding errors are synchronous
+    /// and leave the control unbound. The first visible nonzero surface opens lazily; rendering errors go to OnSurfaceError. There is no silent fallback to a top-level Rune window.</remarks>
+    procedure AttachHost(AHost: PRuneHost);
+    /// <summary>Terminate the embedded session. If the backend reports busy, retry later outside the callback.</summary>
+    procedure Close;
+    /// <summary>Toolkit-neutral spelling of Close: detach the borrowed host and terminate its session.</summary>
+    procedure DetachHost;
+    /// <summary>Recreate the VCL HWND while preserving the attached Rune runtime and its document.</summary>
+    procedure RecreateSurface;
+    /// <summary>Request a coalesced frame after an external state change. No polling timer is needed.</summary>
+    procedure RequestFrame;
+    /// <summary>The borrowed host; nil until attached or after successful Close.</summary>
+    property Host: PRuneHost read FHost;
+    /// <summary>Borrowed session for diagnostics; nil before attachment. Do not close or free it directly.</summary>
+    property Session: TRuneEmbeddedSession read GetSession;
+    /// <summary>Number of explicit frame calls made by this UI scheduler, not presented or scanned frames.</summary>
+    property FrameCalls: UInt64 read GetFrameCalls;
+    /// <summary>Whether the adapter currently has a one-shot Rune animation deadline.</summary>
+    property TimerArmed: Boolean read GetTimerArmed;
+  published
+    /// <summary>Align the native window within its VCL parent; Rune receives the resulting client size.</summary>
+    property Align;
+    /// <summary>Pin edges of this VCL child to the chosen edges of its parent during resizing.</summary>
+    property Anchors;
+    /// <summary>Set limits on the size that the parent VCL layout can assign to this control.</summary>
+    property Constraints;
+    /// <summary>Allow input in the Rune island only when this control and its ancestors are enabled.</summary>
+    property Enabled;
+    /// <summary>Set the island's place among its native siblings in the VCL dialog traversal order.</summary>
+    property TabOrder;
+    /// <summary>Participate in VCL dialog traversal by default; unhandled Tab returns to native sibling controls.</summary>
+    property TabStop default True;
+    /// <summary>Show or hide the island; rendering is suspended while its native window is not visible.</summary>
+    property Visible;
+    /// <summary>Rune requested that its owner close the document. Defer actual destruction.</summary>
+    property OnCloseRequested: TNotifyEvent read FOnCloseRequested write FOnCloseRequested;
+    /// <summary>Reports an asynchronous surface/input failure on the GUI thread, outside the C callback.</summary>
+    property OnSurfaceError: TRuneEmbeddedWinError read FOnError write FOnError;
+  end;
+
+implementation
+
+uses System.SysUtils, Vcl.Forms, RuneErrors;
+
+constructor TRuneVclHost.Create(AOwner: TComponent);
+begin
+  inherited;
+  ControlStyle := (ControlStyle + [csOpaque]) - [csAcceptsControls];
+  TabStop := True;
+  ParentDoubleBuffered := False;
+  DoubleBuffered := False;
+end;
+
+procedure TRuneVclHost.CreateParams(var Params: TCreateParams);
+begin
+  inherited;
+  Params.Style := Params.Style or WS_CLIPCHILDREN or WS_CLIPSIBLINGS;
+  Params.WindowClass.hbrBackground := 0;
+end;
+
+procedure TRuneVclHost.CreateWnd;
+begin
+  inherited;
+  if FWin <> nil then FWin.Bind(Handle);
+end;
+
+procedure TRuneVclHost.DestroyWnd;
+begin
+  if (FWin <> nil) and (FWin.Child <> 0) then FWin.Unbind;
+  inherited;
+end;
+
+procedure TRuneVclHost.AttachHost(AHost: PRuneHost);
+var
+  W: HWND;
+  Candidate: TRuneEmbeddedWin;
+begin
+  if AHost = nil then raise EArgumentNilException.Create('Rune host');
+  if FHost = AHost then Exit;
+  if FWin <> nil then raise ERuneError.Create('Close the current embedded session before replacing its host');
+  if (Parent = nil) and (ParentWindow = 0) then raise ERuneError.Create('Set a parent before attaching the Rune host');
+  HandleNeeded;
+  W := Handle;
+  Candidate := TRuneEmbeddedWin.Create(AHost);
+  try
+    Candidate.OnCloseRequested := HandleClose;
+    Candidate.OnError := HandleError;
+    Candidate.Bind(W);
+  except
+    Candidate.Free;
+    raise;
+  end;
+  FWin := Candidate;
+  FHost := AHost;
+end;
+
+procedure TRuneVclHost.Close;
+begin
+  if FWin = nil then Exit;
+  FWin.Close;
+  FreeAndNil(FWin);
+  FHost := nil;
+end;
+
+procedure TRuneVclHost.DetachHost;
+begin
+  Close;
+end;
+
+procedure TRuneVclHost.BeforeDestruction;
+begin
+  Close;
+  inherited;
+end;
+
+procedure TRuneVclHost.RecreateSurface;
+begin
+  if HandleAllocated then RecreateWnd;
+end;
+
+function TRuneVclHost.GetSession: TRuneEmbeddedSession;
+begin
+  if FWin = nil then Result := nil else Result := FWin.Session;
+end;
+
+procedure TRuneVclHost.RequestFrame;
+begin
+  if FWin <> nil then FWin.RequestFrame;
+end;
+
+function TRuneVclHost.GetFrameCalls: UInt64;
+begin
+  if FWin = nil then Result := 0 else Result := FWin.FrameCalls;
+end;
+
+function TRuneVclHost.GetTimerArmed: Boolean;
+begin
+  Result := (FWin <> nil) and FWin.TimerArmed;
+end;
+
+procedure TRuneVclHost.HandleClose(Sender: TObject);
+begin
+  if Assigned(FOnCloseRequested) then FOnCloseRequested(Self);
+end;
+
+procedure TRuneVclHost.HandleError(Sender: TObject; const AMessage: string);
+begin
+  if Assigned(FOnError) then FOnError(Self, AMessage)
+  else try raise ERuneError.Create(AMessage) except Application.HandleException(Self) end;
+end;
+
+procedure TRuneVclHost.CNKeyDown(var M: TWMKeyDown);
+var
+  Form: TCustomForm;
+begin
+  // VCL normally moves focus BEFORE DispatchMessage reaches the subclassed HWND.
+  // Give the focused Rune island one chance, then invoke native traversal/default
+  // actions. Do not forward the same physical keydown again to a second dispatcher.
+  if (FWin <> nil) and Focused and (M.CharCode in [VK_TAB, VK_LEFT, VK_RIGHT, VK_UP,
+    VK_DOWN, VK_RETURN, VK_ESCAPE]) and (GetKeyState(VK_CONTROL) >= 0) and
+    (GetKeyState(VK_MENU) >= 0) then
+  begin
+    if not FWin.ForwardDialogKey(M.CharCode) then
+    begin
+      Form := GetParentForm(Self);
+      if Form <> nil then Form.Perform(CM_DIALOGKEY, M.CharCode, M.KeyData);
+    end;
+    M.Result := 1;
+  end
+  else
+    inherited;
+end;
+
+end.

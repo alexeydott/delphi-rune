@@ -130,7 +130,9 @@ def check_header_source(manifest):
                  close_query="RuneCloseQuery", utf8="const char *", utf8_out="char *",
                  bytes="const uint8_t *", bytes_out="uint8_t *", u32="uint32_t",
                  u32_out="uint32_t *", u64_out="uint64_t *", size="size_t", f32="float",
-                 animation_info="RuneAnimationInfo *", code="int32_t", void="void")
+                 animation_info="RuneAnimationInfo *", code="int32_t", void="void",
+                 u64="uint64_t", uintptr="uintptr_t", embed_surface="const RuneEmbedSurfaceV1 *",
+                 embed_input="const RuneEmbedInputV1 *", embed_wake="RuneEmbedWakeV1")
     doc = json.loads(manifest.read_text(encoding="utf-8"))
     lines = ['#define RUNE_BRIDGE_ENABLE_DIAGNOSTICS 1', '#include "rune_bridge.h"',
              '#include "rune_bridge.h"', '_Static_assert(sizeof(void*) == 8 && sizeof(size_t) == 8, "SDK x64");']

@@ -60,6 +60,25 @@
       ],
       "nullable": true,
       "lifetime": "Close confirmation on window owning thread; context valid until window entry returns; only 1 permits closing, all other results defer."
+    },
+    "RuneEmbedWakeV1": {
+      "result": "void",
+      "args": [
+        [
+          "ctx",
+          "context"
+        ],
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "generation",
+          "u32"
+        ]
+      ],
+      "nullable": false,
+      "lifetime": "May run on the state worker or GUI owner thread. Only post a coalesced wake to the owning UI thread; do not call embedding APIs, touch toolkit objects, unwind or destroy the host. Context remains valid until successful unbind or close. Ignore stale session/generation notifications."
     }
   },
   "structs": {
@@ -89,6 +108,115 @@
           12
         ]
       ]
+    },
+    "RuneEmbedSurfaceV1": {
+      "repr": "C",
+      "size": 40,
+      "alignment": 8,
+      "fields": [
+        [
+          "size",
+          "u32",
+          0
+        ],
+        [
+          "kind",
+          "u32",
+          4
+        ],
+        [
+          "display",
+          "uintptr",
+          8
+        ],
+        [
+          "window",
+          "uintptr",
+          16
+        ],
+        [
+          "width_px",
+          "u32",
+          24
+        ],
+        [
+          "height_px",
+          "u32",
+          28
+        ],
+        [
+          "scale",
+          "f32",
+          32
+        ],
+        [
+          "reserved",
+          "u32",
+          36
+        ]
+      ]
+    },
+    "RuneEmbedInputV1": {
+      "repr": "C",
+      "size": 48,
+      "alignment": 8,
+      "fields": [
+        [
+          "size",
+          "u32",
+          0
+        ],
+        [
+          "kind",
+          "u32",
+          4
+        ],
+        [
+          "modifiers",
+          "u32",
+          8
+        ],
+        [
+          "code",
+          "u32",
+          12
+        ],
+        [
+          "x",
+          "f32",
+          16
+        ],
+        [
+          "y",
+          "f32",
+          20
+        ],
+        [
+          "dx",
+          "f32",
+          24
+        ],
+        [
+          "dy",
+          "f32",
+          28
+        ],
+        [
+          "text",
+          "utf8",
+          32
+        ],
+        [
+          "text_len",
+          "u32",
+          40
+        ],
+        [
+          "reserved",
+          "u32",
+          44
+        ]
+      ]
     }
   },
   "status": {
@@ -102,7 +230,10 @@
     "UNKNOWN_CONTROL": -5,
     "OUT_OF_RANGE": -6,
     "HOST_ERROR": -7,
-    "BUFFER_SHORT": -8
+    "BUFFER_SHORT": -8,
+    "BUSY": -9,
+    "WRONG_THREAD": -10,
+    "UNSUPPORTED": -11
   },
   "exports": [
     {
@@ -900,6 +1031,147 @@
           "host"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_embed_open_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "surface",
+          "embed_surface"
+        ],
+        [
+          "wake",
+          "embed_wake"
+        ],
+        [
+          "ctx",
+          "context"
+        ],
+        [
+          "out_session",
+          "u64_out"
+        ],
+        [
+          "out_generation",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_bind_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "surface",
+          "embed_surface"
+        ],
+        [
+          "wake",
+          "embed_wake"
+        ],
+        [
+          "ctx",
+          "context"
+        ],
+        [
+          "out_generation",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_unbind_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_close_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_resize_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "width_px",
+          "u32"
+        ],
+        [
+          "height_px",
+          "u32"
+        ],
+        [
+          "scale",
+          "f32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_frame_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "out_flags",
+          "u32_out"
+        ],
+        [
+          "out_next_ms",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_input_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "input",
+          "embed_input"
+        ],
+        [
+          "out_handled",
+          "u32_out"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -1478,6 +1750,47 @@
         "scope": "Process-private single-face SFNT; exact family; no OS installation. Register before first renderer; byte-identical registration is idempotent."
       },
       "run_window": "Blocking owning-thread entry; one active native window per host. Do not reenter a window call or destroy the host from its callback."
+    },
+    "embedded_surface": {
+      "surface_kind": {
+        "win32": 1,
+        "xlib": 2,
+        "wayland_reserved_unsupported": 3
+      },
+      "host_ownership": "The Pascal toolkit owns the native window, GUI loop and controls. A live dedicated child HWND or Xlib window plus its matching borrowed Display* outlives its attached GPU LayerHost; no reparented Rune top-level or pointer substitution. One attached/retained embed session per RuneHost; owner thread only for embed calls. Keep host alive until close succeeds and all callbacks return.",
+      "surface_geometry": "Physical client pixels (up to 32768) plus finite DPI scale >= 1.0; nonzero dimensions to open/bind, zero resize suspends rendering; input and logical viewport use DIPs. Explicitly sized C records require size==sizeof(record), reserved=0. Host retires the bound surface before destroying its handle; unbind then bind a new surface to retained state. No standalone/native window ownership transfer. Unsupported handles/backend return a diagnostic status.",
+      "frame_flags": {
+        "drawn": 1,
+        "animating": 2,
+        "host_close_requested": 4
+      },
+      "frame_next_ms": "0xffffffff means no scheduled timer. Host schedules bounded one-shot wake, not perpetual polling. Hide or unbind suspends rendering/timers; show/resume requests a new frame. Host owns close/minimize/window geometry; Rune popups constrained by the embedded surface unless an explicit host mechanism is supplied.",
+      "input_kinds": {
+        "pointer_move": 1,
+        "left_down": 2,
+        "left_up": 3,
+        "pointer_leave": 4,
+        "lost_capture": 5,
+        "wheel": 6,
+        "key_down": 7,
+        "key_up": 8,
+        "text_commit": 9,
+        "ime_preedit": 10,
+        "ime_cancel": 11,
+        "focus": 12,
+        "visible": 13,
+        "system_dark": 14
+      },
+      "modifier_bits": {
+        "shift": 1,
+        "control": 2,
+        "alt": 4,
+        "meta": 8,
+        "repeat": 16
+      },
+      "input_payload": "x/y and wheel dx/dy are logical DIPs. code is 0/1 for focus/visible/system_dark; key_down/up use portable Rune key name in text; text/IME use a borrowed exact UTF-8 byte span with no implicit NUL, copy before return. Physical key and committed text are distinct. Handled=0 gives framework a chance to continue Tab or other native routing. Reserved fields are zero.",
+      "renderer": "Embedded LayerHost uses a GPU-capable surface and does not provide the standalone CpuPainter fallback. OS System/Light/Dark mode remains per host; native toolkit styling is the application owner's job.",
+      "callbacks": "Wake context valid through successful unbind/close, generation guards stale posts; normal bridge reads and patches remain permitted from input callback, nested embedded input/frame/lifecycle operations reject busy or defer to owner loop."
     }
   }
 }

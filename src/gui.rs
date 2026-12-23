@@ -154,6 +154,9 @@ mod animation_bench;
 #[path="theme_contract_tests.rs"]
 mod theme_contract_tests;
 
+#[path = "gui_embedded.rs"]
+pub(crate) mod embedded;
+
 struct WindowState {
     theme:crate::theme::WindowTheme,
     #[cfg(all(feature = "bench-telemetry", windows))]

@@ -30,6 +30,8 @@ def main():
         ("atlas","RuneGuiDemo.exe","Rune FMX - Field Atlas",[],True),
         ("theme","RuneThemeDemo.exe","Theme Lab - Delphi / Rune",[],True),
         ("control-gallery","RuneControlGallery.exe","Rune control gallery - Pascal / Rune",[],True),
+        ("hybrid-vcl","RuneHybridVcl.exe","delphi-rune | Hybrid VCL",[],True),
+        ("hybrid-fmx","RuneHybridFmx.exe","Delphi / Rune | FMX hybrid document",[],True),
         ("ribbon","RuneRibbonDemo.exe","Ribbon UI - Delphi / Rune",[],True),
         ("ribbon-gallery","RuneRibbonGallery.exe","Ribbon Gallery - Delphi / Rune",[],True),
         ("font-rune","RuneSignsBridge.exe","Road Signs - Rune Bridge",[],True),

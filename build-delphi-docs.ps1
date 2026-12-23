@@ -69,7 +69,7 @@ $sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','MfcRibbonToRibbonX')) {
+    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','MfcRibbonToRibbonX')) {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
@@ -95,6 +95,9 @@ $required = [ordered] @{
         'RUNE_OK', 'RUNE_NO_CALLBACK', 'RUNE_STALE',
         'RUNE_BAD_ARGUMENT', 'RUNE_BAD_UTF8', 'RUNE_BAD_DATA', 'RUNE_IO_ERROR',
         'RUNE_BAD_TARGET', 'RUNE_BAD_RANGE', 'RUNE_RUNTIME_ERROR', 'RUNE_BUFFER_TOO_SMALL',
+        'RUNE_BUSY', 'RUNE_WRONG_THREAD', 'RUNE_UNSUPPORTED', 'TRuneEmbedSurfaceV1','TRuneEmbedInputV1','TRuneEmbedWakeV1',
+        'rune_bridge_embed_open_v1','rune_bridge_embed_bind_v1','rune_bridge_embed_unbind_v1','rune_bridge_embed_close_v1',
+        'rune_bridge_embed_resize_v1','rune_bridge_embed_frame_v1','rune_bridge_embed_input_v1',
         'rune_host_create', 'rune_host_destroy', 'rune_bridge_load_tree', 'rune_bridge_patch_visibility',
         'rune_bridge_set_overlay_open', 'rune_bridge_patch_input', 'rune_bridge_patch_canvas',
         'rune_bridge_set_image_png', 'rune_bridge_validate_png', 'rune_bridge_set_value', 'rune_bridge_push_text', 'rune_bridge_patch_list_items', 'rune_bridge_patch_edit',
@@ -103,6 +106,10 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
+    RuneEmbedded = @('TRuneEmbedFrameResult','TRuneEmbeddedSession','Close','Unbind','Frame','CommitText','IMEPreedit','RuneEmbedWin32','RuneEmbedXlib')
+    RuneEmbeddedWin = @('TRuneEmbeddedWinError','TRuneEmbeddedWin','Bind','Unbind','Close','RequestFrame','ForwardDialogKey')
+    RuneEmbeddedVcl = @('TRuneVclHost','AttachHost','DetachHost','Close','RecreateSurface','RequestFrame','OnSurfaceError')
+    RuneEmbeddedFmx = @('TRuneFmxHost','AttachHost','DetachHost','RequestFrame','OnHostError','ConfigureRuneFmxHostCanvas')
     RuneTheme = @('TRuneThemeMode', 'TRuneEffectiveTheme', 'TRuneThemeSource', 'TRuneThemeState', 'SetRuneTheme', 'GetRuneTheme')
     RuneRibbonFmx = @('TRuneRibbonLayout', 'ConfigureRuneRibbon', 'IsRuneRibbonLayout', 'ValidateRuneRibbonLeaf')
     RuneRibbon = @(

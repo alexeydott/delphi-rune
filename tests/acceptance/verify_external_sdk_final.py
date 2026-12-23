@@ -29,7 +29,9 @@ HEADERS = (
 )
 REQUIRED = {
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",
-    "delphi/RuneBridge.pas", "notices/Rust-Standard-Library.html",
+    "delphi/RuneBridge.pas", "delphi/RuneEmbedded.pas", "delphi/RuneEmbeddedWin.pas",
+    "delphi/RuneEmbeddedFmx.pas", "delphi/RuneEmbeddedVcl.pas", "delphi/RuneEmbeddedLcl.pas",
+    "delphi/RuneEmbeddedLcl.Gtk2.inc", "docs/EMBEDDED-CONTROLS.md", "notices/Rust-Standard-Library.html",
 }
 TEXT_TYPES = {".md", ".txt", ".json", ".h", ".inc", ".pas", ".dpr", ".lpr", ".xml",
               ".c", ".hpp", ".cmake", ".fmx", ".dproj"}
@@ -196,13 +198,14 @@ def read_contract(archive, paths):
     digest=hashlib.sha256(wire).hexdigest()
     rows=obj["exports"]
     declared={r["name"]:r["group"] for r in rows}
-    require(len(rows)==len(declared)==39 and set(declared.values())=={"app","diagnostic"}
-            and sum(g=="app" for g in declared.values())==35
-            and declared.get(MARKER)=="app","missing, duplicate or unclassified ABI exports")
+    required_embed = {"rune_bridge_embed_" + op + "_v1" for op in ("open","bind","unbind","close","resize","frame","input")}
+    require(len(rows)==len(declared) and set(declared.values())=={"app","diagnostic"}
+            and all(declared.get(n)=="app" for n in required_embed | {MARKER}),
+            "missing, duplicate or unclassified ABI exports")
     inc=archive.read(HEADERS[2]).decode("utf-8-sig")
     parsed=re.findall(r"^\s*RUNE_SDK_(APP|DIAGNOSTIC)\s*\(\s*(\w+)\s*,\s*"
                       r"([^,\r\n]+),\s*\(([^\r\n]*)\)\s*\)[ \t]*$",inc,re.M)
-    require(len(parsed)==39 and {n:g.lower() for g,n,_,_ in parsed}==declared,
+    require(len(parsed)==len(declared) and {n:g.lower() for g,n,_,_ in parsed}==declared,
             "shipped C prototypes do not cover the same app/diagnostic export sets")
     # Independent x64 public ABI widths, indirection and constness; do not
     # compare the generator's output with itself, or count names alone.
@@ -211,7 +214,9 @@ def read_contract(archive, paths):
            "utf8":"const char *","utf8_out":"char *","bytes":"const uint8_t *",
            "bytes_out":"uint8_t *","size":"size_t","f32":"float","context":"void *",
            "animation_info":"RuneAnimationInfo *","close_query":"RuneCloseQuery",
-           "event_callback":"RuneEventCallback"}
+           "event_callback":"RuneEventCallback","u64":"uint64_t","uintptr":"uintptr_t",
+           "embed_surface":"const RuneEmbedSurfaceV1 *","embed_input":"const RuneEmbedInputV1 *",
+           "embed_wake":"RuneEmbedWakeV1"}
     prototypes={n:(ret,args) for _,n,ret,args in parsed}
     sig=lambda text: re.sub(r"\s*([*,])\s*",r"\1"," ".join(text.split()))
     for r in rows:
@@ -342,7 +347,8 @@ def verify(a,b,source,native_source,win,elf,expected_contract,out):
                 "components_in_notice_inventory":component_count,"matched_notice_text_files":notice_files,
                 "dll_sha256":win,"elf_sha256":elf,
                 "canonical_contract_sha256":stamp,"contract_manifest_member":manifest,
-                "mandatory_app_exports":35,"separate_diagnostic_exports":4,
+                "mandatory_app_exports":sum(v=="app" for v in exports.values()),
+                "separate_diagnostic_exports":sum(v=="diagnostic" for v in exports.values()),
                 "exports":exports,"member_sha256":receipts}
         (out/"archive-receipt.json").write_text(json.dumps(result,indent=2,ensure_ascii=False)+"\n",
                                               encoding="utf-8",newline="\n")

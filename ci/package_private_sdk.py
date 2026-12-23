@@ -28,12 +28,14 @@ P_EXAMPLE = "examples/pascal/RuneSdkExample.dpr"
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
-RuneInputs RuneOverlayControls RuneRibbonFmx""".split())
+RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx""".split())
+WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl"}
+LCL = {"RuneEmbeddedLcl"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS""".split()
 PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
 RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
 WIN = "bin/win64/rune_bridge.dll"
@@ -76,8 +78,8 @@ def tree(rootrev):
 def src_payload(rev):
     tracked_names=tree(rev)
     docs={"docs/"+x+".md" for x in GUIDES}
-    initial={"delphi/"+u+".pas" for u in PORTABLE|FMX}
-    # Each newly added public unit needs a deliberate portable/FMX classification.
+    initial={"delphi/"+u+".pas" for u in PORTABLE|FMX|WINDOWS|LCL}
+    # Each newly added public unit needs a deliberate portable, FMX, Windows or LCL classification.
     present={p for p in tracked_names if re.fullmatch(r"delphi/[^/]+\.pas",p,re.I)}
     need(initial==present, "classify all and only current root Pascal units: "+repr(sorted(initial^present)))
     todo=initial.copy()
@@ -166,8 +168,8 @@ def read_native(platform,library,candidate,contract):
     raw_check=(candidate.parent/"native-contract.json").read_bytes()
     checked=json_read(raw_check)
     need(rec["native_contract_sha256"]==digest(raw_check) and checked["binary_sha256"]==sha and
-         checked["abi_sha256"]==contract and checked["app_exports"]==35 and checked["diagnostic_exports"]==4 and
-         len(set(checked["exports"]))==39,platform+": unverified exported interface")
+         checked["abi_sha256"]==contract and checked["app_exports"]==42 and checked["diagnostic_exports"]==4 and
+         len(set(checked["exports"]))==46,platform+": unverified exported interface")
     portable_file=candidate.parent/"normal-dependencies-portable.json"
     private_file=candidate.parent/"normal-dependencies.json"
     po=portable_file.read_bytes()
@@ -188,7 +190,7 @@ def read_native(platform,library,candidate,contract):
     need(isinstance(e["patch_order"],list) and len(e["patch_order"])==len(e["patches"]) and
          set(e["patch_order"])==set(e["patches"]),"missing ordered engine patch proof")
     out.update({"toolchain":tool,"target":target,"native_contract_report_sha256":digest(raw_check),
-                "rune_patch_order":e["patch_order"],"observed_app_exports":35,
+                "rune_patch_order":e["patch_order"],"observed_app_exports":42,
                 "observed_diagnostic_exports":4})
     out["normal_dependency_inventory_file"]="notices/dependencies-"+platform+".json"
     return data,out,(json_read(private_file.read_bytes()),json_read(po)),po

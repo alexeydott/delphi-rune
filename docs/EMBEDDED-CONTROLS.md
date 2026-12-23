@@ -1,0 +1,86 @@
+# Embedded Rune surfaces in native Pascal applications
+
+The embedded API lets a Delphi or Free Pascal application retain its own native window, controls, application state and message loop while Rune renders a rectangular child surface. It is distinct from FMX form projection: it does not replace the native siblings, create another top-level Rune window, or reparent another application's window.
+
+| Adapter | Supported combination | Surface |
+| --- | --- | --- |
+| `RuneEmbeddedVcl.TRuneVclHost` | Delphi Win64 / VCL | VCL child HWND |
+| `RuneEmbeddedFmx` | Delphi Win64 / FMX (GDI+ parent canvas) | Native Windows presentation |
+| `RuneEmbeddedLcl.TRuneEmbeddedLclControl` | FPC x86-64 / Lazarus GTK2 on X11 | Dedicated native GTK drawing area |
+| `RuneEmbedded.TRuneEmbeddedSession` | Delphi/FPC on the respective x64 targets | Owner-provided Win32 HWND or Xlib Display + Window |
+
+On Win64 FireMonkey, initialize the application's FMX parent canvas with GDI+ before `Application.Initialize` via `ConfigureRuneFmxHostCanvas` (`GlobalUseDirect2D := False; GlobalUseGPUCanvas := False`). Rune still uses its hardware GPU compositor in the child. The RAD Studio 23 Direct2D parent path produced a blank FMX body in real Windows compositor capture; do not claim D2D/GPU FMX parent support from this release. The component checks the actual FMX canvas at attachment and raises a descriptive unsupported-canvas error rather than silently changing an existing application's global canvas settings.
+
+The embedded renderer requires a working GPU compositor; there is no automatic CPU fallback for this path. An unsupported or unavailable surface must report an error rather than silently create a top-level window. The independent Rune window and headless APIs retain their existing renderer modes. Wayland, GTK3, Qt, macOS, mobile and embedding arbitrary native controls over a Rune surface are not supported by these adapters.
+
+## Demos
+
+Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `delphi/demo/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library.
+
+All three use the shared `THybridDemoModel`. Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
+
+## Ownership and events
+
+A minimal VCL integration (after creating the ordinary `PRuneHost` and loading its tree):
+
+```pascal
+// Uses Vcl.Controls, RuneBridge, RuneEmbeddedVcl.
+RibbonHost := TRuneVclHost.Create(Self);
+RibbonHost.Parent := Self;
+RibbonHost.Align := alTop;
+RibbonHost.Height := 240; // Logical size; adapter obtains actual HWND pixels/DPI.
+RibbonHost.AttachHost(RuneHost);
+
+// Later, outside an immediate Rune event callback, before destroying RuneHost:
+RibbonHost.DetachHost;
+FreeAndNil(RibbonHost);
+rune_host_destroy(RuneHost);
+RuneHost := nil;
+```
+
+The corresponding FMX and LCL adapter classes expose the same `AttachHost`,
+`DetachHost` and `RequestFrame` methods. The native framework provides the
+component ownership, alignment/layout and window lifecycle. When handling
+a callback, update your Pascal model and use its existing Rune/Ribbon
+methods; the native callback must not free the adapter. The complete examples
+use one shared document/controller and real toolkit-specific controls.
+
+1. Create the ordinary Rune host and load the control tree, including any Ribbon markup, using the existing bridge API. The Pascal application retains ownership of the host. The toolkit adapter borrows it.
+2. Create the native child control, parent and size it using the toolkit. Call `AttachHost` on its UI thread. Do not try to use the same host with both a stand-alone Rune window and an embedded session.
+3. Route the normal Rune callback through the existing typed Ribbon/controller handler. Keep application state in Pascal. Post operations that change the embedded session or destroy the control until the callback returns.
+4. Close/detach the adapter before destroying the borrowed host. The native parent owns the child drawable; Rune never destroys that handle. A failed close is not permission to release the host or callback context.
+
+The low-level `TRuneEmbeddedSession` implements the same lifecycle for custom toolkit integrations. Supply the real native drawable (not a GTK widget pointer), its physical pixel dimensions, DPI scale, and a wake callback.
+
+- Open, bind, unbind, resize, input, frame and close run on the thread opening the session. The asynchronous wake callback may be called from a worker. It must only post a notification to the UI loop, without calling Rune or touching toolkit objects.
+- The wake carries the session ID and generation. Coalesce notifications, ignore stale generations, and schedule at most one frame/timer on the UI thread. `RUNE_EMBED_IDLE` means no timer. Stop frame scheduling when hidden or minimized; send visibility and resume on show. The frame flags are renderer outcomes, not monitor scanout.
+- Resize sends physical dimensions and physical pixels per DIP (finite scale >= 1.0, each dimension <= 32768; zero dimension suspends drawing). Pointer/wheel coordinates are local DIPs. Send physical keys separately from committed Unicode; do not commit the same text through both paths. Forward focus, capture loss and native theme notifications. Return unhandled Tab/navigation keys to the toolkit.
+- Pascal `CommitText` is a character-message convenience. It strips C0 characters (including LF and Tab) and DEL to prevent duplicate Enter/Tab handling. It is not a multiline paste API: use normal toolkit/renderer clipboard handling. For a genuine multiline IME commit, a custom adapter can use raw `rune_bridge_embed_input_v1` (text commit, explicit UTF-8 byte length); the raw ABI accepts LF and Tab.
+- Before the toolkit releases a child drawable, unbind the session. After recreation, bind it to the replacement drawable with a new generation. The host and its Rune tree remain in place. Close the session on its owner thread when finished.
+- The `System`, `Light`, and `Dark` Rune theme policies are independent of native toolkit style ownership. The application is responsible for matching its native sibling palette to the selected policy. No DLL call changes global toolkit or OS settings. In the LCL demo the operating-system-painted GTK2 buttons and combo retain their native chrome and text colors; the document panel and Rune Ribbon follow the selected theme.
+- The embedded child occupies a native rectangular surface. Keep its region reserved and axis-aligned; don't overlap it with ordinary FMX visuals or expect the toolkit to apply arbitrary opacity/transforms. Rune popups are drawn within this surface, so allow enough room when designing a Ribbon or popup region.
+
+The seven new C exports, numeric statuses, input kinds and descriptor layouts are in `include/rune_bridge.h` and the canonical SDK contract. Use the matching native library and Pascal units from one build. This alpha SDK does not support mixing earlier binaries or obsolete Pascal import tables.
+
+Platform input methods and compositor support vary. Do not infer full IME, accessibility-provider, clipboard, global popup, or non-X11 support from a working basic keyboard and pointer demonstration.
+
+## Lifecycle acceptance
+
+Run [the lifecycle test](../tests/acceptance/verify_embed_lifecycle.py) from the repository root against the exact library you intend to ship. It uses Python's standard library and creates its own native child windows; it does not interact with an open demo.
+
+**Windows x64 (PowerShell)**
+
+```powershell
+$lib = (Resolve-Path './build/win64/rune_bridge.dll').Path
+python -B tests/acceptance/verify_embed_lifecycle.py --library $lib
+```
+
+**Linux x86-64 (X11)**
+
+```sh
+xvfb-run -a python3 -B tests/acceptance/verify_embed_lifecycle.py --library "$PWD/build/linux-x64/librune_bridge.so"
+```
+
+The test reports the library SHA-256 and exits nonzero on failure. It checks two simultaneous hosts with independent themes, rejection of invalid records and wrong-thread calls, deferred lifecycle changes during an application callback, no wake after a hidden mutation, and replacement of the child drawable without replacing the session. It verifies the toolkit still owns the old drawable, obsolete IDs stay invalid, and the other host remains usable.
+
+This is a lifecycle test, not a screenshot, input-method or performance test. A key-down can present a frame while Rune decides whether to consume the key. Do not use the number of explicit `Frame` calls as a total presentation count or as FPS.

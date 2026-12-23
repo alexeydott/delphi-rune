@@ -1,0 +1,199 @@
+program RuneEmbeddedSdkTests;
+
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
+{$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
+
+{ Default non-rendering owner mode accepts ONLY the dedicated embed-session fixture.
+  Use --native-invalid for the genuine library: it never creates a native window and
+  passes no made-up OS handle/display to a renderer. Real GUI tests are separate. }
+uses
+{$IF DEFINED(FPC) AND DEFINED(UNIX)}cthreads,{$ENDIF}
+{$IFDEF FPC}SysUtils, Classes,{$ELSE}System.SysUtils, System.Classes,{$ENDIF}
+  RuneBridge, RuneEmbedded, RuneErrors;
+
+type
+  TWrongThread = class(TThread)
+  public
+    Target: TRuneEmbeddedSession;
+    Rejected, RejectedInvalidText: Boolean;
+    procedure Execute; override;
+  end;
+
+const FixtureSession = UInt64($1122334455667788);
+var
+  S: TRuneEmbeddedSession;
+  Host: PRuneHost;
+  WakeCount, ReentryFlags: Cardinal;
+  WakeId: UInt64;
+  WakeGen: Cardinal;
+  Checks: Integer;
+
+procedure Need(Condition: Boolean; const Msg: string);
+begin
+  Inc(Checks);
+  if not Condition then raise Exception.Create({$IFDEF FPC}UTF8Encode(Msg){$ELSE}Msg{$ENDIF});
+end;
+
+procedure Wake(Ctx: Pointer; Id: UInt64; Generation: Cardinal); cdecl;
+begin
+  { The fixture delivers on this thread. Production wake callbacks only post a tagged UI wake. }
+  if Ctx=@WakeCount then begin Inc(WakeCount); WakeId:=Id; WakeGen:=Generation end;
+end;
+
+procedure Event(Ctx: Pointer; Node, Kind, Payload: PAnsiChar); cdecl;
+begin
+  { Exercise nested calls on the user's ordinary synchronous callback, NOT on the wake. }
+  try
+    if Ctx<>@ReentryFlags then Exit;
+    try S.Close except on E: ERuneBridgeBusyError do if E.Status=RUNE_BUSY then ReentryFlags:=ReentryFlags or 1 end;
+    try S.Free except on E: ERuneBridgeBusyError do if E.Status=RUNE_BUSY then ReentryFlags:=ReentryFlags or 2 end;
+  except
+    ReentryFlags:=$FFFFFFFF; { never unwind through C }
+  end;
+end;
+
+procedure TWrongThread.Execute;
+begin
+  try Target.Close except on E: ERuneBridgeThreadError do Rejected:=E.Status=RUNE_WRONG_THREAD end;
+  try Target.IMEPreedit('a',-7) except on E: ERuneBridgeThreadError do RejectedInvalidText:=E.Status=RUNE_WRONG_THREAD end;
+end;
+
+procedure Exercise;
+var
+  A, B, Bad: TRuneEmbedSurfaceV1;
+  Raw: TRuneEmbedInputV1;
+  Res: TRuneEmbedFrameResult;
+  T: TWrongThread;
+  Rejected: Boolean;
+  OldGen: Cardinal;
+  Text: UnicodeString;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Need(ParamCount=0,'direct binding selects the sibling embed-session fixture');
+{$ELSE}
+  Need(ParamCount=1,'expected the explicit local embed-session fixture path');
+{$ENDIF}
+  Need(SizeOf(Pointer)=8,'x64 fixture only');
+  Need(SizeOf(A)=40,'surface layout size');
+  Need((NativeUInt(@A.Display)-NativeUInt(@A)=8) and (NativeUInt(@A.Window)-NativeUInt(@A)=16) and
+    (NativeUInt(@A.WidthPx)-NativeUInt(@A)=24) and (NativeUInt(@A.Scale)-NativeUInt(@A)=32),'surface layout offsets');
+  Need((SizeOf(Raw)=48) and (NativeUInt(@Raw.Text)-NativeUInt(@Raw)=32) and
+    (NativeUInt(@Raw.TextLen)-NativeUInt(@Raw)=40),'input layout');
+{$IFDEF RUNE_BRIDGE_STATIC}
+  LoadBridgeLib;
+{$ELSE}
+  LoadBridgeLib(UnicodeString(ParamStr(1)));
+{$ENDIF}
+  Host:=rune_host_create(Event,@ReentryFlags);
+  Need(Host<>nil,'host create');
+  A:=RuneEmbedWin32(7,96,50,1.5);
+  B:=RuneEmbedXlib(9,7,96,50,1.5);
+  Need((A.Window=7) and (A.Display=0) and (A.Kind=1) and (A.Reserved=0) and (A.Size=40)
+    and (B.Kind=2) and (B.Display=9) and (B.Window=7) and (B.Reserved=0),'descriptor constructors');
+  Bad:=A;Bad.Kind:=3;Rejected:=False;
+  try S:=TRuneEmbeddedSession.Create(Host,Bad,Wake,@WakeCount)
+  except on E: ERuneBridgeUnsupportedError do Rejected:=E.Status=RUNE_UNSUPPORTED end;
+  Need(Rejected and (S=nil) and (WakeCount=0),'unsupported surface did not leak an ownership callback');
+  S:=TRuneEmbeddedSession.Create(Host,A,Wake,@WakeCount);
+  Need((S.SessionId=FixtureSession) and (S.Generation<>0) and (WakeId=S.SessionId)
+    and (WakeGen=S.Generation) and (WakeCount=1),'full-width session and wake identity');
+  OldGen:=S.Generation;
+  T:=TWrongThread.Create(True);
+  try
+    T.Target:=S; T.Start; T.WaitFor;
+    Need(T.Rejected and (S.SessionId=FixtureSession),'wrong-thread Close is observable and preserves ownership');
+    Need(T.RejectedInvalidText,'wrong-thread refusal precedes text preparation or IME validation');
+  finally T.Free end;
+  Rejected:=False;
+  try S.Bind(B,Wake,@WakeCount) except on ERuneBridgeBusyError do Rejected:=True end;
+  Need(Rejected and (S.Generation=OldGen),'no rebind of a live drawable');
+  S.Resize(211,111,1.25);
+  Rejected:=False;
+  try S.Resize(111,211,1.25) except on E: ERuneBridgeInputError do Rejected:=E.Status=RUNE_BAD_RANGE end;
+  Need(Rejected and (S.Generation=OldGen),'native status preserved');
+  Res:=S.Frame;
+  Need((Res.Flags=(RUNE_EMBED_DREW or RUNE_EMBED_ANIMATING)) and (Res.NextMs=17),'both frame outputs');
+  Need(S.PointerMove(1.5,2.5,3),'pointer coordinates and modifiers');
+  Need(S.PointerDown(1.5,2.5,3),'button down');
+  Need((ReentryFlags=3) and (S.SessionId=FixtureSession) and (S.Generation=OldGen),'reentrant Close/Free preserve wrapper');
+  Need(S.PointerUp(1.5,2.5,3),'button up');
+  Need(S.CaptureLost and S.PointerLeave and S.Wheel(1.5,2.5,-7.25,11,3),'capture, leave and signed DIP wheel');
+  Need(not S.KeyDown('Tab', RUNE_EMBED_SHIFT or RUNE_EMBED_REPEAT),'unhandled keydown returns to toolkit');
+  Need(not S.KeyUp('Tab', RUNE_EMBED_SHIFT or RUNE_EMBED_REPEAT),'unhandled keyup');
+  Text:=UnicodeString('A')+#1+#0+#$D83D+#$DE42+#127+'Z'+#13;
+  Need(S.CommitText(Text),'UTF-8 boundary, filtering C0 + DEL without losing surrogate pairs');
+  Need(not S.CommitText(#0#9#13#127),'all-control commits do not reach native input');
+  Rejected:=False;
+  try S.CommitText(#$D83D#0#$DE42) except on ERuneProtocolError do Rejected:=True end;
+  Need(Rejected,'control removal must not turn invalid UTF-16 into a valid scalar');
+  Need(S.IMEPreedit(#$03B1) and S.IMEPreedit(#$03B1,2) and S.IMECancel,'IME preedit + optional byte caret and cancel');
+  Rejected:=False;
+  try S.IMEPreedit(#$03B1,1) except on E: ERuneBridgeInputError do Rejected:=E.Status=RUNE_BAD_RANGE end;
+  Need(Rejected,'caret inside a continuation byte rejected');
+  S.SetFocused(True);S.SetFocused(False);S.SystemThemeChanged(False);S.SystemThemeChanged(True);
+  S.SetVisible(False); Res:=S.Frame; Need((Res.Flags=0) and (Res.NextMs=RUNE_EMBED_IDLE),'hidden = idle one-shot');
+  S.SetVisible(True); S.Unbind; S.Unbind;
+  Need((S.Generation=0) and (S.SessionId=FixtureSession),'unbind fences old generation without ending session');
+  Rejected:=False;
+  try S.Frame except on ERuneBridgeInputError do Rejected:=True end;
+  Need(Rejected,'no frame on detached session');
+  S.Bind(B,Wake,@WakeCount);
+  Need((S.SessionId=FixtureSession) and (S.Generation<>OldGen) and (S.Generation=WakeGen)
+    and (WakeCount=2),'rebind uses new generation and original session');
+  Rejected:=False;
+  try S.Close except on E:ERuneBridgeBusyError do Rejected:=E.Status=RUNE_BUSY end;
+  Need(Rejected and (S.SessionId=FixtureSession) and (S.Generation=WakeGen),'failed native Close retains ownership');
+  S.Close; S.Close;
+  Need((S.SessionId=0) and (S.Generation=0),'successful close retires identity exactly once');
+  Rejected:=False;
+  try S.Resize(1,1,1) except on ERuneBridgeInputError do Rejected:=True end;
+  Need(Rejected,'use after successful close rejected');
+  S.Free;S:=nil;
+  rune_host_destroy(Host);Host:=nil;
+end;
+
+procedure ActualInvalidContracts;
+var Bad: TRuneEmbedSurfaceV1; Id: UInt64; Gen, Flags, Next, Handled: Cardinal; Rejected: Boolean;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Need(ParamCount=1,'expected --native-invalid with genuine sibling library');
+  LoadBridgeLib;
+{$ELSE}
+  Need(ParamCount=2,'expected --native-invalid with explicitly selected genuine library');
+  LoadBridgeLib(UnicodeString(ParamStr(2)));
+{$ENDIF}
+  Host:=rune_host_create(nil,nil);
+  Need(Host<>nil,'genuine bridge host create');
+  try
+    Bad:=Default(TRuneEmbedSurfaceV1);
+    Bad.Size:=SizeOf(Bad);Bad.Kind:=3;Bad.WidthPx:=96;Bad.HeightPx:=50;Bad.Scale:=1;
+    Rejected:=False;
+    try
+      S:=TRuneEmbeddedSession.Create(Host,Bad,Wake,@WakeCount);
+      S.Close;S.Free;S:=nil;
+    except on E: ERuneBridgeUnsupportedError do Rejected:=E.Status=RUNE_UNSUPPORTED end;
+    Need(Rejected and (WakeCount=0) and (S=nil),'genuine unsupported surface is explicit without a callback');
+    Bad.Size:=4; Id:=99; Gen:=99;
+    Need(rune_bridge_embed_open_v1(Host,@Bad,Wake,@WakeCount,@Id,@Gen)=RUNE_BAD_ARGUMENT,'genuine short descriptor rejected');
+    Need((Id=0) and (Gen=0) and (WakeCount=0),'failed native open leaves no binding');
+    Gen:=99;
+    Need((rune_bridge_embed_bind_v1(0,@Bad,Wake,@WakeCount,@Gen)=RUNE_STALE) and (Gen=0),'genuine stale bind fence');
+    Need((rune_bridge_embed_unbind_v1(0)=RUNE_STALE) and (rune_bridge_embed_close_v1(0)=RUNE_STALE)
+      and (rune_bridge_embed_resize_v1(0,10,10,1)=RUNE_STALE),'genuine stale lifecycle');
+    Flags:=99;Next:=99;
+    Need((rune_bridge_embed_frame_v1(0,@Flags,@Next)=RUNE_STALE) and (Flags=0)
+      and (Next=RUNE_EMBED_IDLE),'stale native frame cannot arm timer');
+    Handled:=99;
+    Need((rune_bridge_embed_input_v1(0,nil,@Handled)=RUNE_STALE) and (Handled=0),
+      'stale native input cannot consume a toolkit event');
+  finally rune_host_destroy(Host);Host:=nil end;
+end;
+
+begin
+  try
+    if (ParamCount>0) and (ParamStr(1)='--native-invalid') then ActualInvalidContracts else Exercise;
+    WriteLn('PASS embedded Pascal ABI: ',Checks,' assertions');
+  except
+    on E:Exception do begin WriteLn(ErrOutput,E.ClassName,': ',E.Message); Halt(1) end;
+  end;
+end.

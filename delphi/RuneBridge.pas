@@ -38,6 +38,61 @@ type
   TRuneEventCallback = procedure(AUserData: Pointer;
     AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
 
+  /// <summary>C ABI surface descriptor. Borrowed native handles are never destroyed by Rune.</summary>
+  TRuneEmbedSurfaceV1 = record
+    /// <summary>Set to SizeOf(TRuneEmbedSurfaceV1).</summary>
+    Size: Cardinal;
+    /// <summary>1 = Win32 child HWND, 2 = Xlib drawable; 3 is reserved for Wayland and unsupported.</summary>
+    Kind: Cardinal;
+    /// <summary>On Xlib pass the Display* cast to NativeUInt; on Win32 pass zero.</summary>
+    Display: NativeUInt;
+    /// <summary>Borrowed child HWND on Windows, or a native XID on Xlib. Never a toolkit object pointer.</summary>
+    Window: NativeUInt;
+    /// <summary>Physical client width in pixels, 1..32768 at open or bind.</summary>
+    WidthPx: Cardinal;
+    /// <summary>Physical client height in pixels, 1..32768 at open or bind.</summary>
+    HeightPx: Cardinal;
+    /// <summary>Finite physical pixels per logical (DIP) unit, at least 1.</summary>
+    Scale: Single;
+    /// <summary>Must be zero.</summary>
+    Reserved: Cardinal;
+  end;
+  /// <summary>Borrowed pointer to a surface descriptor, valid for this call only.</summary>
+  PRuneEmbedSurfaceV1 = ^TRuneEmbedSurfaceV1;
+  /// <summary>C ABI input descriptor. Text is borrowed UTF-8 with explicit byte length, not a C string.</summary>
+  TRuneEmbedInputV1 = record
+    /// <summary>Set to SizeOf(TRuneEmbedInputV1).</summary>
+    Size: Cardinal;
+    /// <summary>Toolkit-neutral event kind from the embedded surface ABI, 1..14.</summary>
+    Kind: Cardinal;
+    /// <summary>Bitmask: Shift=1, Control=2, Alt=4, Meta=8, repeated physical key=16.</summary>
+    Modifiers: Cardinal;
+    /// <summary>Boolean for focus/visibility/theme; preedit uses 1 + UTF-8 byte caret (zero = unknown). Otherwise zero.</summary>
+    Code: Cardinal;
+    /// <summary>Local pointer x in DIPs, measured from the child viewport's left edge.</summary>
+    X: Single;
+    /// <summary>Local pointer y in DIPs, measured from the child viewport's top edge.</summary>
+    Y: Single;
+    /// <summary>Horizontal signed wheel delta in DIPs; zero for other kinds.</summary>
+    DX: Single;
+    /// <summary>Vertical signed wheel delta in DIPs; zero for other kinds.</summary>
+    DY: Single;
+    /// <summary>Valid only until the call returns. May be nil for an empty payload.</summary>
+    Text: PAnsiChar;
+    /// <summary>Number of UTF-8 bytes, excluding any terminator.</summary>
+    TextLen: Cardinal;
+    /// <summary>Must be zero.</summary>
+    Reserved: Cardinal;
+  end;
+  /// <summary>Borrowed pointer to a single toolkit input event.</summary>
+  PRuneEmbedInputV1 = ^TRuneEmbedInputV1;
+  /// <summary>Writable session identifier for a successful open.</summary>
+  PRuneEmbedSessionId = ^UInt64;
+  /// <summary>Post one wake to the toolkit loop. May run on a worker; never call into Rune here.</summary>
+  /// <remarks>Do not touch toolkit objects, block, wait or raise across this callback. Discard stale
+  /// session/generation pairs in the UI loop. Context stays valid until a successful unbind or close.</remarks>
+  TRuneEmbedWakeV1 = procedure(ACtx: Pointer; ASession: UInt64; AGeneration: Cardinal); cdecl;
+
   /// <summary>Delphi close query: return one to close, zero to keep editing. Do not raise across the ABI.</summary>
   TRuneCloseQuery = function(AContext: Pointer): Integer; cdecl;
 
@@ -133,6 +188,27 @@ const
   /// buffer.
   /// </summary>
   RUNE_BUFFER_TOO_SMALL = -8;
+  /// <summary>An incompatible host run, lifecycle transition or reentrant embedded call is active.</summary>
+  RUNE_BUSY = -9;
+  /// <summary>An owner-thread-only operation was invoked on another thread.</summary>
+  RUNE_WRONG_THREAD = -10;
+  /// <summary>The requested embedding kind/backend is unavailable on this platform.</summary>
+  RUNE_UNSUPPORTED = -11;
+/// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
+function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Bind a detached session to a new surface on its owner thread. A fresh generation fences stale posted wakes.</summary>
+function rune_bridge_embed_bind_v1(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Detach before the toolkit destroys its surface. Success fences this generation and releases its native context.</summary>
+function rune_bridge_embed_unbind_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Close on the opening thread; do not destroy the host or callback context after a failed close.</summary>
+function rune_bridge_embed_close_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Update native drawable size (0..32768 physical pixels per dimension) and scale (at least 1 pixel per DIP). Zero width or height suspends drawing.</summary>
+function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Render on demand. Flags describe draw, animation and host close; $FFFFFFFF means no next timer.</summary>
+function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
+function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+
 /// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
 /// <remarks>The alpha loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
 function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
@@ -227,7 +303,7 @@ function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen:
 
 /// <summary>Destroy and join the command worker of a live host. Nil is a no-op.</summary>
 /// <remarks>
-/// Close the window first and wait for every call and callback to return. Destroy
+/// Close all embedded sessions and the standalone window first; wait for every call and callback to return. Destroy
 /// once; do not reuse the address.
 /// </remarks>
 procedure rune_host_destroy(AHost: PRuneHost); cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
@@ -738,6 +814,12 @@ begin
     RUNE_OK: Exit;
     RUNE_BAD_ARGUMENT, RUNE_BAD_UTF8, RUNE_BAD_DATA, RUNE_BAD_TARGET, RUNE_BAD_RANGE:
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
+    RUNE_BUSY:
+      raise ERuneBridgeBusyError.CreateStatus(Operation, Code, 'another run or reentrant operation is active');
+    RUNE_WRONG_THREAD:
+      raise ERuneBridgeThreadError.CreateStatus(Operation, Code, 'use the session owner thread');
+    RUNE_UNSUPPORTED:
+      raise ERuneBridgeUnsupportedError.CreateStatus(Operation, Code, 'requested native surface/backend is unavailable');
     RUNE_IO_ERROR:
       raise ERuneBridgeIOError.CreateStatus(Operation, Code);
     RUNE_BUFFER_TOO_SMALL:

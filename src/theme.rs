@@ -36,7 +36,8 @@ pub(crate) struct Info {
 }
 
 // Bits 0..1: requested mode. Bits 2..3: last known native preference
-// (0 unknown, 1 light, 2 dark). Coupled fields are read as one snapshot.
+// (0 unknown, 1 light, 2 dark). Bit 4 marks the owning toolkit override.
+// Coupled fields are read as one snapshot.
 #[derive(Debug, Default)]
 pub(crate) struct ThemeState {
     bits: AtomicU8,
@@ -59,9 +60,16 @@ impl ThemeState {
         let _ = self
             .bits
             .try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+                if bits & 16 != 0 { return None; }
                 let next = (bits & 3) | v;
                 (bits != next).then_some(next)
             });
+    }
+    fn host_override(&self, dark: Option<bool>) {
+        let setting = match dark { Some(false)=>16|4, Some(true)=>16|8, None=>0 };
+        let _=self.bits.try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+            let next=(bits & 3)|setting; (next!=bits).then_some(next)
+        });
     }
     pub(crate) fn info(&self) -> Info {
         let v = self.bits.load(Ordering::Acquire);
@@ -78,15 +86,15 @@ impl ThemeState {
             },
             _ => Info {
                 requested: Mode::System,
-                dark: (v >> 2) != 1,
-                source: if (v >> 2) == 0 { 2 } else { 1 },
+                dark: ((v >> 2) & 3) != 1,
+                source: if ((v >> 2) & 3) == 0 { 2 } else { 1 },
             },
         }
     }
     /// Detached queries use the exact preference reader used by this pinned Rune.
     /// No registry writes, process-global appearance overrides or window creation.
     pub(crate) fn query(&self) -> Info {
-        if self.info().requested == Mode::System {
+        if self.bits.load(Ordering::Acquire) & 19 == 0 {
             #[cfg(windows)]
             {
                 // A plain reread can consume the cache transition before Windows
@@ -262,10 +270,16 @@ pub(crate) struct WindowTheme {
     state: Arc<ThemeState>,
     mode: Mode,
     dark: std::cell::Cell<bool>,
+    embedded_os: std::cell::Cell<Option<bool>>,
     light_kit: rune_kit_core::Kit,
     dark_kit: rune_kit_core::Kit,
 }
 #[cfg(any(windows, target_os = "linux"))]
+impl Drop for WindowTheme {
+    fn drop(&mut self) {
+        if self.embedded_os.get().is_some() {self.state.host_override(None);}
+    }
+}
 impl WindowTheme {
     pub(crate) fn new(state: Arc<ThemeState>) -> Self {
         let info = state.query();
@@ -273,6 +287,7 @@ impl WindowTheme {
             state,
             mode: info.requested,
             dark: std::cell::Cell::new(info.dark),
+            embedded_os: std::cell::Cell::new(None),
             light_kit: rune_kit_core::Kit::neutral(false),
             dark_kit: rune_kit_core::Kit::neutral(true),
         }
@@ -299,10 +314,14 @@ impl WindowTheme {
         // Its bool alone does not distinguish an observed preference from an
         // unsupported compositor. The pinned preference reader is cached by Rune.
         if self.state.info().requested == Mode::System {
-            self.apply_native(rune_host::platform::preferences::dark());
+            self.apply_native(self.embedded_os.get().or_else(rune_host::platform::preferences::dark));
         } else {
             self.dark.set(self.state.info().dark);
         }
+    }
+    pub(crate) fn set_embedded_system(&self, dark: bool) {
+        self.embedded_os.set(Some(dark));
+        self.state.host_override(Some(dark));self.dark.set(self.state.info().dark);
     }
     pub(crate) fn apply_native(&self, os: Option<bool>) {
         self.state.observe(os);

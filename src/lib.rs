@@ -23,6 +23,8 @@ mod fill_patch;
 pub use fill_patch::rune_bridge_patch_fill;
 #[cfg(any(windows, target_os = "linux"))]
 mod gui;
+#[cfg(any(windows,target_os="linux"))]
+pub use gui::embedded::*;
 mod fonts;
 mod theme;
 mod theme_ffi;
@@ -72,6 +74,9 @@ pub const UNKNOWN_CONTROL: Code = -5;
 pub const OUT_OF_RANGE: Code = -6;
 pub const HOST_ERROR: Code = -7;
 pub const BUFFER_SHORT: Code = -8;
+pub const BUSY: Code = -9;
+pub const WRONG_THREAD: Code = -10;
+pub const UNSUPPORTED: Code = -11;
 
 const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) fn valid_size(w: u32, h: u32) -> bool {

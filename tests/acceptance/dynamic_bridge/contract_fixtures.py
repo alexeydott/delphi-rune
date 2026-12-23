@@ -13,12 +13,16 @@ import re
 import subprocess
 
 
-def build(core, out, msvc=None):
+def build(core, out, msvc=None, *, manifest=None, only=None):
     core, out = Path(core).resolve(strict=True), Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     symbols = re.findall(r"'(rune_(?:bridge|host)_[a-z0-9_]+)'",
                          (core / "RuneBridge.Imports.inc").read_text(encoding="utf-8-sig"))
-    assert len(symbols) == len(set(symbols)) == 35 and symbols[0] == "rune_bridge_sdk_contract_v1"
+    manifest = Path(manifest) if manifest is not None else Path(__file__).resolve().parents[3] / "sdk/rune_bridge_contract.json"
+    expected_symbols = [e["name"] for e in json.loads(manifest.read_text(encoding="utf-8"))["exports"] if e["group"] == "app"]
+    if (not symbols or symbols[0] != "rune_bridge_sdk_contract_v1" or len(expected_symbols) != len(set(expected_symbols))
+            or len(symbols) != len(set(symbols)) or set(symbols) != set(expected_symbols)):
+        raise ValueError("Pascal import table differs from the mandatory application exports in " + str(manifest))
     word = re.search(r"(?i)RUNE_SDK_CONTRACT_HEX\s*(?::[^=;]+)?=\s*'([0-9a-f]{64})'",
                      (core / "RuneSdkContract.inc").read_text(encoding="utf-8-sig"))
     if not word:
@@ -32,7 +36,9 @@ def build(core, out, msvc=None):
             if not (msvc / name).is_file():
                 raise FileNotFoundError(msvc / name)
     receipt = {}
-    for case in ("missing-marker", "wrong-stamp", "missing-required", "bad-marker-status", "bad-theme", "snapshot-readback"):
+    for case in ("missing-marker", "wrong-stamp", "missing-required", "bad-marker-status", "bad-theme", "snapshot-readback", "embed-session"):
+        if only is not None and case not in only:
+            continue
         directory = out / case
         directory.mkdir(exist_ok=True)
         lib, src = directory / leaf, directory / "fixture.c"
@@ -46,6 +52,10 @@ def build(core, out, msvc=None):
             "FN void *rune_host_create(qa_callback cb,void *owner) {(void)cb;(void)owner;++calls;return &calls;}",
             "FN void rune_host_destroy(void *host) {(void)host;}",
         ]
+        if case == "embed-session":
+            body[-2] = ("static qa_callback qa_cb; static void *qa_ctx;\n"
+                        "FN void *rune_host_create(qa_callback cb,void *owner) {qa_cb=cb;qa_ctx=owner;++calls;return &calls;}")
+            body.append((Path(__file__).with_name("embed_session.c")).read_text(encoding="ascii"))
         if case != "missing-marker":
             body += ["static const unsigned char bytes[32] = {" + ",".join(map(str, actual)) + "};" if case != "bad-marker-status" else "/* explicit bootstrap failure */",
                      "FN int rune_bridge_sdk_contract_v1(unsigned char *dst,unsigned int capacity) {",
@@ -53,7 +63,7 @@ def build(core, out, msvc=None):
                      "  return -8; }" if case == "bad-marker-status" else
                      "  { unsigned i; for(i=0;i<32;++i) { dst[i]=bytes[i]; } } return 0; }"]
         for symbol in symbols[1:]:
-            if symbol in {"rune_host_create","rune_host_destroy"}:
+            if symbol in {"rune_host_create","rune_host_destroy"} or (case == "embed-session" and symbol.startswith("rune_bridge_embed_")):
                 continue
             if case == "missing-required" and symbol == "rune_bridge_control_get_v1":
                 continue
@@ -91,5 +101,7 @@ if __name__ == "__main__":
     p.add_argument("--units",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--msvc",type=Path,help="Windows compiler x64 tools directory containing cl.exe and link.exe")
+    p.add_argument("--contract", type=Path, help="Canonical SDK JSON paired with the supplied Pascal units")
+    p.add_argument("--only", action="append", choices=("missing-marker", "wrong-stamp", "missing-required", "bad-marker-status", "bad-theme", "snapshot-readback", "embed-session"))
     a=p.parse_args()
-    build(a.units,a.out,a.msvc)
+    build(a.units,a.out,a.msvc,manifest=a.contract,only=a.only)

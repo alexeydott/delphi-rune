@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers fp-compiler fp-units-fcl libexpat1 libssl3t64 dbus-daemon xvfb xauth x11-utils libxtst6 python3-dbus python3-gi
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libx11-xcb1 libxcb1-dev libvulkan1 mesa-vulkan-drivers fp-compiler fp-units-fcl libexpat1 libssl3t64 dbus-daemon xvfb xauth x11-utils libxtst6 python3-dbus python3-gi
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
@@ -66,6 +66,23 @@ jobs:
       - name: Verify failed Win64 payloads propagate errors and release the staged DLL
         if: runner.os == 'Windows'
         run: python -B tests/acceptance/verify_release_stage_cleanup.py target/ci-release/out/rune_bridge.dll --failure-only
+      - name: Verify native embedding lifecycle on X11
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96" python3 -B tests/acceptance/verify_embed_lifecycle.py --library "$PWD/target/ci-release/out/librune_bridge.so"
+      - name: Exercise real Lazarus GTK2 embedded controls
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends lcl-units lcl-gtk2 fp-units-gtk2 python3-pil
+          scratch=$(mktemp -d "$RUNNER_TEMP/rune-lcl.XXXXXXXX")
+          OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --with-input-test
+          library="$PWD/target/ci-release/out/librune_bridge.so"
+          /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_x11.py "$scratch/RuneHybridLcl" "$library" --dpi 96
+          /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_input.py "$scratch/units/input-test/RuneHybridLclInput" "$library"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
         shell: bash

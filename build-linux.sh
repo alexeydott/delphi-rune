@@ -5,10 +5,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 out="$root/build/linux-x64"
 usage() {
-    printf '%s\n' 'Usage: bash build-linux.sh [--output-dir DIR] [--prebuilt-bridge /ABS/verified-native/librune_bridge.so]' \
+    printf '%s\n' 'Usage: bash build-linux.sh [--output-dir DIR] [--lcl] [--prebuilt-bridge /ABS/verified-native/librune_bridge.so]' \
       '       bash build-linux.sh --verify-native-sources'
 }
 verify_sources=false
+with_lcl=false
 prebuilt=''
 output_set=false
 while [[ $# -gt 0 ]]; do
@@ -20,13 +21,16 @@ while [[ $# -gt 0 ]]; do
         --prebuilt-bridge)
             [[ $# -ge 2 && $2 == /* && -z $prebuilt ]] || { usage >&2; exit 2; }
             prebuilt=$2; shift 2 ;;
+        --lcl)
+            [[ $with_lcl == false ]] || { usage >&2; exit 2; }
+            with_lcl=true; shift ;;
         --verify-native-sources)
             [[ $verify_sources == false ]] || { usage >&2; exit 2; }
             verify_sources=true; shift ;;
         *) usage >&2; exit 2 ;;
     esac
 done
-if [[ $verify_sources == true && ( $output_set == true || -n $prebuilt ) ]]; then usage >&2; exit 2; fi
+if [[ $verify_sources == true && ( $output_set == true || -n $prebuilt || $with_lcl == true ) ]]; then usage >&2; exit 2; fi
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
     printf 'The verified Linux build target is x86_64 (including WSL2).\n' >&2
     exit 1
@@ -80,6 +84,12 @@ else
 fi
 
 stage="$cache/fpc-stage"
+if [[ $with_lcl == true ]]; then
+    OUT_DIR="$stage" UNIT_DIR="$stage/lcl-units" bash "$root/build-hybrid-lcl.sh"
+elif [[ -e $out/RuneHybridLcl || -L $out/RuneHybridLcl ]]; then
+    printf 'Existing optional LCL demo needs a matching rebuild; use --lcl.\n' >&2
+    exit 1
+fi
 python3 -B "$root/ci/ribbon_demo_assets.py" --stage "$stage/ribbon-samples"
 # The default FPC build has no static link or rpath dependency on the bridge.
 fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/shared" "-FU$stage/units" "-FE$stage" \
@@ -178,7 +188,7 @@ install -m 644 -- "$preview" "$out/fpc-preview.png"
 mkdir -p -- "$out/licenses" "$out/docs"
 guides=(THEMES RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES
        RIBBON-COMMANDS-PASCAL RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL
-       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY)
+       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY EMBEDDED-CONTROLS)
 for guide in "${guides[@]}"; do install -m 644 -- "$root/docs/$guide.md" "$out/docs/"; done
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
@@ -189,6 +199,11 @@ for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licen
 payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-control-gallery rune-ribbon-demo
          rune-ribbon-gallery mfc-ribbon-to-ribbonx media-samples/observatory-transit.mp4
          ru-signs-font/RuSignsFont-Regular.ttf)
+if [[ $with_lcl == true ]]; then
+    install -m 755 -- "$stage/RuneHybridLcl" "$out/RuneHybridLcl.pending"
+    mv -f -- "$out/RuneHybridLcl.pending" "$out/RuneHybridLcl"
+    payload+=(RuneHybridLcl)
+fi
 for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done
 for notice in "$root"/licenses/*.txt; do payload+=("licenses/${notice##*/}"); done
 while IFS= read -r sample; do payload+=("ribbon-samples/$sample"); done < "$root/ci/ribbon-demo-files.txt"

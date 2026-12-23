@@ -70,7 +70,7 @@ def run(cmd, *, cwd=here, env=None, ok=True, timeout=60):
     if ok and p.returncode: raise RuntimeError(f'{cmd[0]} returned {p.returncode}\n{out[-2700:]}')
     return out, p.returncode
 def source_input_hashes():
-    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneErrors.pas','RuneTheme.pas','RuneWireUtf8.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Contract.inc','RuneSdkContract.inc','RuneBridge.Forwards.inc','RuneRibbon.pas','RuneRibbon.SurfaceTypes.inc','RuneRibbon.SurfaceWire.inc')}
+    return {f:digest(args.core/f) for f in ('RuneBridge.pas','RuneEmbedded.pas','RuneFpcFloatEnv.pas','RuneErrors.pas','RuneTheme.pas','RuneWireUtf8.pas','RuneBridge.Imports.inc','RuneBridge.Loader.inc','RuneBridge.Contract.inc','RuneSdkContract.inc','RuneBridge.Forwards.inc','RuneRibbon.pas','RuneRibbon.SurfaceTypes.inc','RuneRibbon.SurfaceWire.inc')}
 def ensure(a, reason):
     if not a: raise AssertionError(str(reason))
 def hardlink_or_copy(src,dest):
@@ -120,7 +120,7 @@ def prepare():
         run(['gcc','-fPIC','-shared','-fvisibility=hidden','-DQA_LINK_DEP','-o',missingdep,c,'-L'+str(fx),'-lqa_private'])
         deps,_=run(['readelf','-d',missingdep]); ensure('libqa_private.so' in deps, 'missing private ELF dependency not linked')
     global fixtures, last_export
-    fixtures=build_contract_fixtures(args.core,base/'contract-fixtures',MSVC/'x64' if w else None)
+    fixtures=build_contract_fixtures(args.core,base/'contract-fixtures',MSVC/'x64' if w else None,manifest=repo/'sdk'/'rune_bridge_contract.json')
     last_export=fixtures['missing-required']
     if not w:
         # Ordinary client DSO linked to the genuine official Rune library. It is not
@@ -134,29 +134,32 @@ def prepare():
     build_info['source_inputs_before']=source_input_hashes()
     build_info['library']=str(args.lib); build_info['source_sha256']=digest(args.lib)
     build_info['utc']=datetime.now(timezone.utc).isoformat(); build_info['core']=str(args.core)
+def compile_pascal(src, out, mode):
+    units=out/'units'; units.mkdir(exist_ok=True)
+    if w:
+        rad=RAD
+        env=os.environ.copy()
+        env.update(BDS=str(rad), BDSINCLUDE=str(rad/'include'),
+                   BDSCOMMONDIR=str(Path(env['PUBLIC'])/'Documents'/'Embarcadero'/'Studio'/'23.0'),
+                   LANGDIR='EN', PATH=str(rad/'bin')+os.pathsep+env.get('PATH',''))
+        msbuild=Path(env['WINDIR'])/'Microsoft.NET'/'Framework'/'v4.0.30319'/'MSBuild.exe'
+        defines='RUNE_PROJECT_MANIFEST'+('%3BRUNE_BRIDGE_STATIC' if mode=='static' else '')
+        cmd=[msbuild,src.with_suffix('.dproj'),'/t:Rebuild','/p:Config=Release','/p:Platform=Win64',
+             '/p:DCC_UnitSearchPath='+str(args.core),'/p:DCC_ExeOutput='+str(out),
+             '/p:DCC_DcuOutput='+str(units),'/p:BRCC_OutputDir='+str(units)+'\\',
+             '/p:DCC_Define='+defines,'/v:minimal']
+        run(cmd,env=env,timeout=100)
+    else:
+        cmd=[args.fpc,'-B','-O1','-Fu'+str(args.core),'-FU'+str(units),'-FE'+str(out),'-Fl'+str(out),'-k-rpath=$ORIGIN']
+        if mode=='static': cmd+=['-dRUNE_BRIDGE_STATIC']
+        run([*cmd,src], timeout=100)
 def build():
     if w: exe='LoaderProbe.exe'
     else: exe='LoaderProbe'
     src=here/'LoaderProbe.dpr'
     for mode in ('plain','static'):
-        out=base/mode; units=out/'units'; units.mkdir(exist_ok=True)
-        if w:
-            rad=RAD
-            env=os.environ.copy()
-            env.update(BDS=str(rad), BDSINCLUDE=str(rad/'include'),
-                       BDSCOMMONDIR=str(Path(env['PUBLIC'])/'Documents'/'Embarcadero'/'Studio'/'23.0'),
-                       LANGDIR='EN', PATH=str(rad/'bin')+os.pathsep+env.get('PATH',''))
-            msbuild=Path(env['WINDIR'])/'Microsoft.NET'/'Framework'/'v4.0.30319'/'MSBuild.exe'
-            defines='RUNE_PROJECT_MANIFEST'+('%3BRUNE_BRIDGE_STATIC' if mode=='static' else '')
-            cmd=[msbuild,src.with_suffix('.dproj'),'/t:Rebuild','/p:Config=Release','/p:Platform=Win64',
-                 '/p:DCC_UnitSearchPath='+str(args.core),'/p:DCC_ExeOutput='+str(out),
-                 '/p:DCC_DcuOutput='+str(units),'/p:BRCC_OutputDir='+str(units)+'\\',
-                 '/p:DCC_Define='+defines,'/v:minimal']
-            run(cmd,env=env,timeout=100)
-        else:
-            cmd=[args.fpc,'-B','-O1','-Fu'+str(args.core),'-FU'+str(units),'-FE'+str(out),'-Fl'+str(out),'-k-rpath=$ORIGIN']
-            if mode=='static': cmd+=['-dRUNE_BRIDGE_STATIC']
-            run([*cmd,src], timeout=100)
+        out=base/mode
+        compile_pascal(src, out, mode)
         ensure((out/exe).is_file() and (out/exe).stat().st_size>10000, f'{mode} probe missing')
         if w: imports,_=run([MSVC/'x64'/'dumpbin.exe','/nologo','/dependents',out/exe])
         else: imports,_=run(['readelf','-d',out/exe])
@@ -203,7 +206,35 @@ def failure(label, mode,*p, code, terms,**kwargs):
     def one():
         v=invoke(mode,*p,**kwargs); fail(v,code,terms); return v
     test(label,one)
+def embed_owner_fixture():
+    # The fixture checks ABI values, not rendering. Genuine toolkit runs are separate.
+    results={}
+    for mode in ('plain','static'):
+        out=base/('embed-'+mode)
+        out.mkdir()
+        src=here.parent/'RuneEmbeddedSdkTests.dpr'
+        hardlink_or_copy(fixtures['embed-session'],out/libname)
+        compile_pascal(src,out,mode)
+        app=out/(src.stem+('.exe' if w else ''))
+        env=os.environ.copy()
+        for k in ('RUNE_BRIDGE_LIB_PATH','LD_PRELOAD','LD_LIBRARY_PATH'):
+            env.pop(k,None)
+        text,_=run([app]+([] if mode=='static' else [out/libname]),cwd=out,env=env)
+        ensure('PASS embedded Pascal ABI:' in text,mode+': '+text)
+        results[mode+'_fixture']=text.strip()
+        # Exercise all seven *real* exports without a display or fake HWND/XID.
+        actual=base/('embed-real-'+mode)
+        actual.mkdir()
+        hardlink_or_copy(args.lib,actual/libname)
+        real_app=actual/app.name
+        hardlink_or_copy(app,real_app)
+        text,_=run([real_app,'--native-invalid']+([] if mode=='static' else [actual/libname]),cwd=actual,env=env)
+        ensure('PASS embedded Pascal ABI:' in text,mode+': '+text)
+        results[mode+'_real_negative']=text.strip()
+    return results
+
 def suite():
+    test('Pascal embedding ABI/lifecycle and real invalid/stale paths, both bindings',embed_owner_fixture)
     absent=base/'absent'/libname
     for flavor,code,needle in (('missing-marker',127,'rune_bridge_sdk_contract_v1'),
                                ('wrong-stamp',1306,'actual'),('missing-required',127,'rune_bridge_control_get_v1'),

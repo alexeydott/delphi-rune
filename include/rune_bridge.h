@@ -37,6 +37,39 @@ typedef void (RUNE_BRIDGE_CALL *RuneEventCallback)(void *user_data,
     const char *control_name, const char *kind, const char *payload);
 typedef int32_t (RUNE_BRIDGE_CALL *RuneCloseQuery)(void *user_data);
 
+/* Borrowed native surface; Pascal/native toolkit owns the window and event loop.
+ * On Win32, display=0 and window is a dedicated live child HWND; Xlib uses
+ * matching Display* and child XID. Never pass a toolkit widget object in place
+ * of a native handle. Wayland is reserved until a native adapter is accepted.
+ * Scale must be finite and >= 1.0. Open/bind requires nonzero dimensions;
+ * a zero resize suspends drawing. The owner must unbind BEFORE destroying or recreating the native handle. */
+typedef struct RuneEmbedSurfaceV1 {
+    uint32_t size, kind;
+    uintptr_t display, window;
+    uint32_t width_px, height_px;
+    float scale;
+    uint32_t reserved;
+} RuneEmbedSurfaceV1;
+
+/* Explicit borrowed UTF-8 span. Coordinates and wheel deltas are DIPs.
+ * Named keys use portable ASCII names; a printable key can be one Unicode
+ * scalar. Text commit/IME preedit use UTF-8, at most 65536 bytes. No
+ * implicit terminator. A physical key is not a text commit. Set size to
+ * sizeof(record), unused fields including reserved to zero. */
+typedef struct RuneEmbedInputV1 {
+    uint32_t size, kind, modifiers, code;
+    float x, y, dx, dy;
+    const char *text;
+    uint32_t text_len, reserved;
+} RuneEmbedInputV1;
+
+/* May execute on a worker. Only post/coalesce a wake to the owner UI thread.
+ * Ignore obsolete session/generation. Do not access GUI widgets, reenter the
+ * embedding API or destroy a host here. Keep ctx valid until successful
+ * unbind or close; do not throw across C. */
+typedef void (RUNE_BRIDGE_CALL *RuneEmbedWakeV1)(void *ctx,
+    uint64_t session, uint32_t generation);
+
 typedef struct RuneAnimationInfo {
     uint32_t phase;       /* See RUNE_ANIM_... phase constants below. */
     float position;
@@ -54,6 +87,19 @@ RUNE_BRIDGE_ASSERT(sizeof(float) == 4 && sizeof(RuneAnimationInfo) == 16 &&
     offsetof(RuneAnimationInfo, position) == 4 &&
     offsetof(RuneAnimationInfo, target) == 8 &&
     offsetof(RuneAnimationInfo, remaining_ms) == 12, "Invalid RuneAnimationInfo ABI");
+RUNE_BRIDGE_ASSERT(sizeof(uintptr_t) == 8 && sizeof(RuneEmbedSurfaceV1) == 40 &&
+    offsetof(RuneEmbedSurfaceV1, size) == 0 && offsetof(RuneEmbedSurfaceV1, kind) == 4 &&
+    offsetof(RuneEmbedSurfaceV1, display) == 8 && offsetof(RuneEmbedSurfaceV1, window) == 16 &&
+    offsetof(RuneEmbedSurfaceV1, width_px) == 24 && offsetof(RuneEmbedSurfaceV1, height_px) == 28 &&
+    offsetof(RuneEmbedSurfaceV1, scale) == 32 && offsetof(RuneEmbedSurfaceV1, reserved) == 36,
+    "Invalid RuneEmbedSurfaceV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedInputV1) == 48 &&
+    offsetof(RuneEmbedInputV1, size) == 0 && offsetof(RuneEmbedInputV1, kind) == 4 &&
+    offsetof(RuneEmbedInputV1, modifiers) == 8 && offsetof(RuneEmbedInputV1, code) == 12 &&
+    offsetof(RuneEmbedInputV1, x) == 16 && offsetof(RuneEmbedInputV1, y) == 20 &&
+    offsetof(RuneEmbedInputV1, dx) == 24 && offsetof(RuneEmbedInputV1, dy) == 28 &&
+    offsetof(RuneEmbedInputV1, text) == 32 && offsetof(RuneEmbedInputV1, text_len) == 40 &&
+    offsetof(RuneEmbedInputV1, reserved) == 44, "Invalid RuneEmbedInputV1 ABI");
 #undef RUNE_BRIDGE_ASSERT
 
 /* Exports return int32_t, not an enum. Nonzero is not uniformly an error:
@@ -64,7 +110,8 @@ enum {
     RUNE_BRIDGE_BAD_ARGUMENT = -1, RUNE_BRIDGE_BAD_UTF8 = -2,
     RUNE_BRIDGE_INVALID_SCHEMA = -3, RUNE_BRIDGE_IO_ERROR = -4,
     RUNE_BRIDGE_UNKNOWN_CONTROL = -5, RUNE_BRIDGE_OUT_OF_RANGE = -6,
-    RUNE_BRIDGE_HOST_ERROR = -7, RUNE_BRIDGE_BUFFER_SHORT = -8
+    RUNE_BRIDGE_HOST_ERROR = -7, RUNE_BRIDGE_BUFFER_SHORT = -8,
+    RUNE_BRIDGE_BUSY = -9, RUNE_BRIDGE_WRONG_THREAD = -10, RUNE_BRIDGE_UNSUPPORTED = -11
 };
 enum { RUNE_THEME_SYSTEM = 0, RUNE_THEME_LIGHT = 1, RUNE_THEME_DARK = 2 };
 enum { RUNE_ANIM_QUERY, RUNE_ANIM_PLAY_TO, RUNE_ANIM_PAUSE, RUNE_ANIM_RESUME,
@@ -72,7 +119,35 @@ enum { RUNE_ANIM_QUERY, RUNE_ANIM_PLAY_TO, RUNE_ANIM_PAUSE, RUNE_ANIM_RESUME,
 enum { RUNE_ANIM_DORMANT, RUNE_ANIM_PLAYING, RUNE_ANIM_PAUSED,
        RUNE_ANIM_AT_TARGET, RUNE_ANIM_STOPPED };
 
-/* Input strings are readable, NUL-terminated UTF-8; lengths for binary
+enum { RUNE_EMBED_WIN32 = 1, RUNE_EMBED_XLIB = 2, RUNE_EMBED_WAYLAND_RESERVED = 3 };
+enum { RUNE_EMBED_FRAME_DRAWN = 1, RUNE_EMBED_FRAME_ANIMATING = 2,
+       RUNE_EMBED_FRAME_HOST_CLOSE_REQUESTED = 4 };
+#define RUNE_EMBED_IDLE UINT32_MAX
+enum { RUNE_EMBED_POINTER_MOVE = 1, RUNE_EMBED_LEFT_DOWN = 2,
+       RUNE_EMBED_LEFT_UP = 3, RUNE_EMBED_POINTER_LEAVE = 4,
+       RUNE_EMBED_LOST_CAPTURE = 5, RUNE_EMBED_WHEEL = 6,
+       RUNE_EMBED_KEY_DOWN = 7, RUNE_EMBED_KEY_UP = 8, RUNE_EMBED_TEXT_COMMIT = 9,
+       RUNE_EMBED_IME_PREEDIT = 10, RUNE_EMBED_IME_CANCEL = 11,
+       RUNE_EMBED_FOCUS = 12, RUNE_EMBED_VISIBLE = 13, RUNE_EMBED_SYSTEM_DARK = 14 };
+enum { RUNE_EMBED_SHIFT = 1, RUNE_EMBED_CONTROL = 2, RUNE_EMBED_ALT = 4,
+       RUNE_EMBED_META = 8, RUNE_EMBED_REPEAT = 16 };
+
+/* One retained embedded session per host. Open/bind borrow a native surface,
+ * and return an owned opaque session ID and a generation. All session
+ * operations run on the creator GUI thread. After successful unbind the
+ * native surface and old wake context can be destroyed; bind a new surface
+ * to retain the session state. Close the session before rune_host_destroy.
+ * BUSY means retry/defer after a callback returns, not permission to destroy;
+ * WRONG_THREAD and UNSUPPORTED are explicit errors, not silent no-ops.
+ * Frame returns separate status, bit flags and one-shot delay in milliseconds;
+ * RUNE_EMBED_IDLE means no timer. Never drive hidden/detached frames.
+ * Focus/visibility/system_dark use code=0 or 1. An input result handled=0
+ * leaves normal native routing to the application (e.g. Tab). Embedded
+ * LayerHost needs a GPU-capable compositor and cannot promise CpuPainter
+ * fallback. Host owns popup/close policy and theme of native siblings. */
+
+/* Unless explicitly length-counted (RuneEmbedInputV1.text), input strings
+ * are readable, NUL-terminated UTF-8; lengths for binary
  * PNG/font input are size_t BYTES. All input spans are borrowed until the
  * function returns. Supply live aligned nonoverlapping output spans.
  * get_edit, ribbon_get_v1 and control_get_v1 use a uint32_t byte capacity

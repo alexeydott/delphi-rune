@@ -1,0 +1,270 @@
+//! Native GUI toolkits own the child surface, the event loop and focus. Rune owns
+//! only its GPU surface/runtime. All entry points except the post-only wake
+//! callback run on the thread that opened the opaque, nonreused session.
+use super::{poll, setup, view, AppSpec, WindowState};
+use crate::{host::WindowScope, Code, RuneHost, BAD_ARGUMENT, BUSY, OUT_OF_RANGE,
+            STALE, UNKNOWN_CONTROL, UNSUPPORTED, WRONG_THREAD};
+use rune::embed::LayerHost;
+use rune::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+use std::{cell::{Cell,RefCell}, collections::HashMap, ffi::{c_char,c_void},
+          rc::Rc, sync::{Arc, LazyLock, Mutex, MutexGuard, atomic::{AtomicU64,Ordering}}, thread::{self,ThreadId}};
+#[path="gui_embedded_input.rs"] mod input;
+#[cfg(test)] #[path="gui_embedded_tests.rs"] mod tests;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RuneEmbedSurfaceV1 {
+    pub size:u32,pub kind:u32,pub display:usize,pub window:usize,
+    pub width_px:u32,pub height_px:u32,pub scale:f32,pub reserved:u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RuneEmbedInputV1 {
+    pub size:u32,pub kind:u32,pub modifiers:u32,pub code:u32,
+    pub x:f32,pub y:f32,pub dx:f32,pub dy:f32,pub text:*const c_char,
+    pub text_len:u32,pub reserved:u32,
+}
+pub type EmbedWakeCallback=extern "C" fn(*mut c_void,u64,u32);
+
+// Only the Pascal-owned, post-only wake bridge is shared with workers. No native
+// handle, Rune state, Rust Rc or Pascal GUI object is shared through the registry.
+struct Binding { callback: EmbedWakeCallback, ctx:usize, generation:u32, active:bool, pending:bool }
+struct WakeGate { id:u64, state:Mutex<Option<Binding>> }
+thread_local! { static IN_WAKE:Cell<bool>=const {Cell::new(false)}; }
+fn lock<T>(v:&Mutex<T>)->MutexGuard<'_,T>{v.lock().unwrap_or_else(|e| e.into_inner())}
+impl WakeGate {
+    fn new(id:u64)->Self {Self{id,state:Mutex::new(None)}}
+    fn install(&self, cb:EmbedWakeCallback,ctx:*mut c_void,generation:u32){
+        *lock(&self.state)=Some(Binding{callback:cb,ctx:ctx as usize,generation,active:true,pending:false})
+    }
+    fn clear(&self){*lock(&self.state)=None;}
+    fn enable(&self, active:bool){if let Some(b)=lock(&self.state).as_mut(){b.active=active;b.pending=false;}}
+    fn acknowledge(&self){if let Some(b)=lock(&self.state).as_mut(){b.pending=false;}}
+    fn notify(&self){
+        let mut g=lock(&self.state);
+        let Some(b)=g.as_mut() else{return}; if !b.active||b.pending{return}
+        b.pending=true;
+        // The OS post must not block or call into the bridge: holding this mutex
+        // guarantees unbind/close are barriers before the caller frees wake ctx.
+        IN_WAKE.with(|flag|{let prior=flag.replace(true);
+            (b.callback)(b.ctx as *mut c_void,self.id,b.generation);
+            flag.set(prior);
+        });
+    }
+}
+fn may_enter()->Result<(),Code>{
+    if crate::host::in_callback()||IN_WAKE.with(Cell::get){Err(BUSY)}else{Ok(())}
+}
+static OWNERS:LazyLock<Mutex<HashMap<u64,ThreadId>>>=LazyLock::new(Default::default);
+static NEXT:AtomicU64=AtomicU64::new(1);
+thread_local!{static SESSIONS:RefCell<HashMap<u64,Rc<Slot>>>=RefCell::new(HashMap::new());}
+struct Slot{id:u64,value:RefCell<Option<Session>>}
+impl Drop for Slot{fn drop(&mut self){lock(&OWNERS).remove(&self.id);}}
+struct Session {
+    gate:Arc<WakeGate>, ui: LayerHost<WindowState>, _scope:WindowScope,
+    generation:u32, bound:bool, requested_visible:bool, nonzero:bool,
+}
+impl Drop for Session { fn drop(&mut self){self.gate.clear();} }
+impl Session{
+    fn live(&self)->bool{self.bound&&self.nonzero&&self.requested_visible}
+    fn transition(&mut self, before:bool){
+        let now=self.live();if before==now{return}
+        self.gate.enable(now);
+        let rt=self.ui.runtime_mut();rt.set_live_visible(now);
+        if now{rt.invalidate();self.gate.notify()}else{rt.cancel_pointer();rt.window_focus(false)}
+    }
+}
+fn next_id()->Result<u64,Code>{
+    NEXT.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
+}
+fn owner(id:u64)->Result<(),Code>{
+    may_enter()?;
+    match lock(&OWNERS).get(&id){
+        None=>Err(STALE),Some(t) if *t!=thread::current().id()=>Err(WRONG_THREAD),_=>Ok(())
+    }
+}
+fn slot(id:u64)->Result<Rc<Slot>,Code>{
+    owner(id)?;SESSIONS.with(|s|s.borrow().get(&id).cloned().ok_or(STALE))
+}
+// No RefCell borrow or registry lock outlives a call into Rune/foreign code.
+// A nested invocation observes an empty slot and returns BUSY, including close.
+struct InUse {slot:Rc<Slot>, value:Option<Session>}
+impl InUse{
+    fn acquire(id:u64)->Result<Self,Code>{let slot=slot(id)?;let value=slot.value.borrow_mut().take().ok_or(BUSY)?;Ok(Self{slot,value:Some(value)})}
+}
+impl Drop for InUse{fn drop(&mut self){if let Some(v)=self.value.take(){*self.slot.value.borrow_mut()=Some(v);}}}
+fn with_session<T>(id:u64,f:impl FnOnce(&mut Session)->Result<T,Code>)->Result<T,Code>{
+    let mut v=InUse::acquire(id)?;f(v.value.as_mut().expect("live session guard"))
+}
+
+unsafe fn size_checked<T:Copy>(p:*const T)->Result<T,Code>{
+    if p.is_null(){return Err(BAD_ARGUMENT)}
+    // Caller owns at least the header. Inspect it before reading the remaining record.
+    if unsafe{p.cast::<u32>().read_unaligned()} as usize!=std::mem::size_of::<T>(){return Err(BAD_ARGUMENT)}
+    Ok(unsafe{p.read_unaligned()})
+}
+fn geometry(w:u32,h:u32,scale:f32,zero_ok:bool)->Result<(f32,f32),Code>{
+    if !scale.is_finite()||scale<1.0||(!zero_ok&&(w==0||h==0)){return Err(BAD_ARGUMENT)}
+    // wgpu rejects a surface beyond the adapter limit. This is a geometry sanity
+    // check, not permission to exceed the actual native drawable's dimensions.
+    if w>32768||h>32768{return Err(OUT_OF_RANGE)}
+    let vp=(w as f32/scale,h as f32/scale); if !vp.0.is_finite()||!vp.1.is_finite(){return Err(OUT_OF_RANGE)} Ok(vp)
+}
+struct Surface {display:RawDisplayHandle,window:RawWindowHandle,viewport:(f32,f32),scale:f32}
+fn surface(s:RuneEmbedSurfaceV1)->Result<Surface,Code>{
+    if s.reserved!=0{return Err(BAD_ARGUMENT)}
+    let viewport=geometry(s.width_px,s.height_px,s.scale,false)?;
+    let (display,window)=platform_handles(s.kind,s.display,s.window)?;
+    Ok(Surface{display,window,viewport,scale:s.scale})
+}
+#[cfg(windows)]
+fn platform_handles(kind:u32,display:usize,window:usize)->Result<(RawDisplayHandle,RawWindowHandle),Code>{
+    use rune::raw_window_handle::{WindowsDisplayHandle,Win32WindowHandle};
+    use std::num::NonZeroIsize;
+    #[link(name="user32")] unsafe extern "system"{fn GetWindowThreadProcessId(window:isize,pid:*mut u32)->u32;fn GetWindowLongPtrW(window:isize,index:i32)->isize;}
+    #[link(name="kernel32")] unsafe extern "system"{fn GetCurrentThreadId()->u32;fn GetCurrentProcessId()->u32;}
+    if kind!=1{return Err(UNSUPPORTED)}
+    let hwnd=NonZeroIsize::new(window as isize).ok_or(BAD_ARGUMENT)?;
+    if display!=0{return Err(BAD_ARGUMENT)}
+    let mut pid=0; let tid=unsafe{GetWindowThreadProcessId(hwnd.get(),&mut pid)};
+    if tid==0||pid!=unsafe{GetCurrentProcessId()} {return Err(BAD_ARGUMENT)}
+    if tid!=unsafe{GetCurrentThreadId()}{return Err(WRONG_THREAD)}
+    if unsafe{GetWindowLongPtrW(hwnd.get(),-16)}&0x4000_0000==0{return Err(BAD_ARGUMENT)}
+    Ok((RawDisplayHandle::Windows(WindowsDisplayHandle::new()),RawWindowHandle::Win32(Win32WindowHandle::new(hwnd))))
+}
+#[cfg(target_os="linux")]
+fn platform_handles(kind:u32,display:usize,window:usize)->Result<(RawDisplayHandle,RawWindowHandle),Code>{
+    use rune::raw_window_handle::{XlibDisplayHandle,XlibWindowHandle};
+    use std::ptr::NonNull;
+    #[repr(C)] struct Cookie {sequence:u32}
+    #[repr(C)] struct TreeReply {response_type:u8,pad:u8,sequence:u16,length:u32,root:u32,parent:u32}
+    #[link(name="X11")] unsafe extern "C"{
+        fn XFlush(display:*mut c_void)->i32;
+        fn XScreenCount(display:*mut c_void)->i32;
+        fn XRootWindow(display:*mut c_void,screen:i32)->std::ffi::c_ulong;
+    }
+    // The stable SONAME is also present on systems without the Xlib/XCB
+    // development symlink. Never change event-queue ownership on GTK's display.
+    #[link(name="libX11-xcb.so.1",kind="dylib",modifiers="+verbatim")]
+    unsafe extern "C"{fn XGetXCBConnection(display:*mut c_void)->*mut c_void;}
+    #[link(name="xcb")] unsafe extern "C"{
+        fn xcb_query_tree(c:*mut c_void,id:u32)->Cookie;
+        fn xcb_query_tree_reply(c:*mut c_void,cookie:Cookie,error:*mut *mut c_void)->*mut TreeReply;
+    }
+    unsafe extern "C"{fn free(p:*mut c_void);}
+    if kind!=2{return Err(UNSUPPORTED)}
+    let d=NonNull::new(display as *mut c_void).ok_or(BAD_ARGUMENT)?;
+    if window==0 || window>u32::MAX as usize{return Err(BAD_ARGUMENT)}
+    // Xlib display is borrowed for this attachment; the XID must belong to that
+    // display and the calling GUI thread. Never open a second X server connection.
+    let screen=unsafe{
+        // A checked XCB request returns BadWindow here, without installing a
+        // process-wide Xlib error handler or aborting the caller on stale XIDs.
+        XFlush(d.as_ptr());let c=XGetXCBConnection(d.as_ptr());if c.is_null(){return Err(BAD_ARGUMENT)}
+        let mut error=std::ptr::null_mut();let reply=xcb_query_tree_reply(c,xcb_query_tree(c,window as u32),&mut error);
+        if !error.is_null()||reply.is_null(){free(error);free(reply.cast());return Err(BAD_ARGUMENT)}
+        let root=(*reply).root;let parent=(*reply).parent;free(reply.cast());if parent==0||parent==root{return Err(BAD_ARGUMENT)}
+        (0..XScreenCount(d.as_ptr())).find(|&n|XRootWindow(d.as_ptr(),n)==std::ffi::c_ulong::from(root)).ok_or(BAD_ARGUMENT)?
+    };
+    Ok((RawDisplayHandle::Xlib(XlibDisplayHandle::new(Some(d),screen)),RawWindowHandle::Xlib(XlibWindowHandle::new(window as _))))
+}
+
+/// # Safety
+/// The host outlives the session, the native child/display outlive the binding,
+/// and both outputs must be writable. Wake callbacks must be nonblocking posts.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const RuneEmbedSurfaceV1,wake:Option<EmbedWakeCallback>,ctx:*mut c_void,session:*mut u64,generation:*mut u32)->Code{
+    crate::call(||{
+        if session.is_null()||generation.is_null(){return Err(BAD_ARGUMENT)}
+        unsafe{session.write(0);generation.write(0);}
+        may_enter()?;let wake=wake.ok_or(BAD_ARGUMENT)?;
+        let h=unsafe{crate::host_ref(host)?};let s=surface(unsafe{size_checked(s)?})?;
+        let scope=h.open_embedded_gui()?;let client=scope.client();let snapshot=client.snapshot(None)?.ok_or(UNKNOWN_CONTROL)?;
+        let id=next_id()?;let gate=Arc::new(WakeGate::new(id));let weak=Arc::downgrade(&gate);
+        crate::fonts::seal();let mut state=WindowState::from_snapshot(client,snapshot,None);
+        state.studio.set_renderer_policy(rune::CpuFirst::Off);
+        let mut spec=AppSpec::without_init("Embedded Rune",s.viewport,view::view);spec.setup=Some(setup);spec.poll=Some(poll);
+        let scheme=state.theme.mode().scheme();
+        let app=spec.with_state(state).color_scheme(scheme).tab_visits_controls(true)
+            .on_visibility(|s,shown,tx| {s.documents.visibility(shown);super::studio::visibility(s,shown,tx);})
+            .modifier_keys().preserve_host_focus(true);
+        let mut ui=unsafe{LayerHost::from_window_handle_app(s.display,s.window,app,s.viewport,s.scale,h.theme_info().dark,
+                  Arc::new(move||{if let Some(g)=weak.upgrade(){g.notify()}}))}
+                  .map_err(|e|{eprintln!("Rune embedded GPU surface: {e}");UNSUPPORTED})?.with_system_clipboard();
+        // Desktop LayerHost does not apply the App focus handoff flag.
+        ui.runtime_mut().core_mut().set_preserve_host_focus(true);
+        let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true};
+        SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
+        lock(&OWNERS).insert(id,thread::current().id());unsafe{session.write(id);generation.write(1)}
+        gate.install(wake,ctx,1);gate.notify();Ok(())
+    })
+}
+/// # Safety
+/// As for open; caller has already unbound the prior surface and the new surface
+/// must remain valid until unbind/close. Binding does not rebuild the UI runtime.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurfaceV1,wake:Option<EmbedWakeCallback>,ctx:*mut c_void,generation:*mut u32)->Code{
+    crate::call(||{
+        if generation.is_null(){return Err(BAD_ARGUMENT)}unsafe{generation.write(0)}
+        with_session(id,|v|{
+            if v.bound{return Err(BUSY)}
+            let cb=wake.ok_or(BAD_ARGUMENT)?;let s=surface(unsafe{size_checked(s)?})?;
+            let gen=v.generation.checked_add(1).ok_or(OUT_OF_RANGE)?;
+            unsafe{v.ui.attach_window_handle(s.display,s.window,s.viewport,s.scale)}.map_err(|e|{eprintln!("Rune embedded bind: {e}");UNSUPPORTED})?;
+            v.bound=true;v.nonzero=true;v.generation=gen;v.gate.install(cb,ctx,gen);
+            unsafe{generation.write(gen)}
+            if v.requested_visible {v.transition(false)} else {v.gate.enable(false)}
+            Ok(())
+        })
+    })
+}
+#[no_mangle]
+pub extern "C" fn rune_bridge_embed_unbind_v1(id:u64)->Code{
+    crate::call(||with_session(id,|v|{
+        if !v.bound{return Err(STALE)}
+        let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
+    }))
+}
+#[no_mangle]
+pub extern "C" fn rune_bridge_embed_close_v1(id:u64)->Code{
+    crate::call(||{let mut lease=InUse::acquire(id)?;let v=lease.value.take().expect("live session");v.gate.clear();
+        SESSIONS.with(|m|{m.borrow_mut().remove(&id);});lock(&OWNERS).remove(&id);
+        drop(v);Ok(())})
+}
+#[no_mangle]
+pub extern "C" fn rune_bridge_embed_resize_v1(id:u64,w:u32,h:u32,scale:f32)->Code{
+    crate::call(||with_session(id,|v|{
+        if !v.bound{return Err(STALE)}
+        let vp=geometry(w,h,scale,true)?;let before=v.live();v.nonzero=w>0&&h>0;
+        if v.nonzero{v.ui.resize(vp,scale);}
+        v.transition(before);if v.live(){v.gate.notify()} Ok(())
+    }))
+}
+fn frame_policy(drew:bool,animating:bool,close:bool,wake:Option<f64>)->(u32,u32){
+    let flags=u32::from(drew)|(u32::from(animating)<<1)|(u32::from(close)<<2);
+    let ms=wake.filter(|x|x.is_finite()&&*x>=0.0).map(|x|(1000.*x).ceil().clamp(1.,(u32::MAX-1) as f64) as u32).unwrap_or(u32::MAX);
+    (flags,if animating{ms.min(16)}else{ms})
+}
+/// # Safety
+/// Both output pointers must be writable. Idle/hidden means no timer (u32::MAX).
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_frame_v1(id:u64,out_flags:*mut u32,out_next_ms:*mut u32)->Code{
+    crate::call(||{if out_flags.is_null()||out_next_ms.is_null(){return Err(BAD_ARGUMENT)}
+        unsafe{out_flags.write(0);out_next_ms.write(u32::MAX)}
+        with_session(id,|v|{if !v.bound{return Err(STALE)}v.gate.acknowledge();
+            if v.live(){let f=v.ui.frame();let (flags,next)=frame_policy(f.drew,f.animating,v.ui.runtime().state.shutdown.get().is_some(),f.wake_after_secs);
+                unsafe{out_flags.write(flags);out_next_ms.write(next);}}
+            Ok(())
+        })
+    })
+}
+/// # Safety
+/// Input and optional byte-counted UTF-8 text are borrowed only for this call.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_input_v1(id:u64,e:*const RuneEmbedInputV1,out_handled:*mut u32)->Code{
+    crate::call(||{if out_handled.is_null(){return Err(BAD_ARGUMENT)}unsafe{out_handled.write(0)}
+        with_session(id,|v|{if !v.bound{return Err(STALE)}let e=unsafe{size_checked(e)?};
+            let t=unsafe{input::validate(&e)?};let h=input::dispatch(v,&e,t)?;
+            unsafe{out_handled.write(u32::from(h))}Ok(())})
+    })
+}

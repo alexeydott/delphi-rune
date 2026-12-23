@@ -48,6 +48,9 @@ class ContractTests(unittest.TestCase):
             ("RuneBridge.Imports.inc", "THostDestroy = procedure(AHost: PRuneHost); cdecl;", "THostDestroy = procedure(AHost: PRuneHost); stdcall;"),
             ("RuneBridge.pas", "RUNE_BAD_UTF8 = -2;", "RUNE_BAD_UTF8 = -3;"),
             ("RuneBridge.pas", "Position, Target: Single;", "Target, Position: Single;"),
+            ("RuneBridge.pas", "    Display: NativeUInt;", "    Window: NativeUInt;"),
+            ("RuneBridge.pas", "    TextLen: Cardinal;", "    TextLen: NativeUInt;"),
+            ("RuneBridge.pas", "PRuneEmbedSessionId = ^UInt64;", "PRuneEmbedSessionId = ^Cardinal;"),
         ):
             with self.subTest(file=file,before=before):
                 changed = dict(src)
@@ -67,7 +70,7 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(35, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(42, sum(r["group"] == "app" for r in rows))
         self.assertEqual({"rune_bridge_stress_protocol_version", "rune_bridge_run_stress",
                           "rune_bridge_run_stress_with_trace", "rune_bridge_animation_bench_stats_v1"},
                          {r["name"] for r in rows if r["group"] == "diagnostic"})

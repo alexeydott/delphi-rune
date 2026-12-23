@@ -1,5 +1,40 @@
 // Helpers retain the prior named cdecl functions rather than exposing procedure variables.
 
+function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedOpenV1(RequireBridgeProc(rbEmbedOpenV1))(AHost, ASurface, AWake, ACtx, ASession, AGeneration);
+end;
+
+function rune_bridge_embed_bind_v1(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedBindV1(RequireBridgeProc(rbEmbedBindV1))(ASession, ASurface, AWake, ACtx, AGeneration);
+end;
+
+function rune_bridge_embed_unbind_v1(ASession: UInt64): Integer; cdecl;
+begin
+  Result := TEmbedUnbindV1(RequireBridgeProc(rbEmbedUnbindV1))(ASession);
+end;
+
+function rune_bridge_embed_close_v1(ASession: UInt64): Integer; cdecl;
+begin
+  Result := TEmbedCloseV1(RequireBridgeProc(rbEmbedCloseV1))(ASession);
+end;
+
+function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl;
+begin
+  Result := TEmbedResizeV1(RequireBridgeProc(rbEmbedResizeV1))(ASession, AWidthPx, AHeightPx, AScale);
+end;
+
+function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedFrameV1(RequireBridgeProc(rbEmbedFrameV1))(ASession, AFlags, ANextMs);
+end;
+
+function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedInputV1(RequireBridgeProc(rbEmbedInputV1))(ASession, AInput, AHandled);
+end;
+
 function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
 begin
   Result := THostCreate(RequireBridgeProc(rbHostCreate))(ACallback, AUserData);

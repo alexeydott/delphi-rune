@@ -8,8 +8,16 @@ type
     rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue,
     rbRunWindowChecked, rbRunWindow, rbSetEnabled, rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1,
     rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1,
-    rbControlPatchV1, rbControlGetV1
+    rbControlPatchV1, rbControlGetV1,
+    rbEmbedOpenV1, rbEmbedBindV1, rbEmbedUnbindV1, rbEmbedCloseV1, rbEmbedResizeV1, rbEmbedFrameV1, rbEmbedInputV1
   );
+  TEmbedOpenV1 = function(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
+  TEmbedBindV1 = function(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl;
+  TEmbedUnbindV1 = function(ASession: UInt64): Integer; cdecl;
+  TEmbedCloseV1 = function(ASession: UInt64): Integer; cdecl;
+  TEmbedResizeV1 = function(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl;
+  TEmbedFrameV1 = function(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl;
+  TEmbedInputV1 = function(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl;
   TBridgeProcs = array[TBridgeSymbol] of Pointer;
   TBridgeModule = NativeUInt;
   THostCreate = function(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
@@ -74,5 +82,12 @@ const
     'rune_bridge_patch_layout_v1',
     'rune_bridge_ribbon_load_v1', 'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1',
     'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
-    'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1'
+    'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1',
+    'rune_bridge_embed_open_v1',
+    'rune_bridge_embed_bind_v1',
+    'rune_bridge_embed_unbind_v1',
+    'rune_bridge_embed_close_v1',
+    'rune_bridge_embed_resize_v1',
+    'rune_bridge_embed_frame_v1',
+    'rune_bridge_embed_input_v1'
   );

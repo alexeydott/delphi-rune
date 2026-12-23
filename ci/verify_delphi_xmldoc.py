@@ -12,6 +12,10 @@ import xml.etree.ElementTree as ET
 
 FPC_ONLY = ("TRuneFpcFloatEnvironment", "ERuneFloatEnvironmentError",
             "EnterRuneFpcFloatEnvironment", "LeaveRuneFpcFloatEnvironment")
+LCL_ONLY = ("TRuneLclSurfaceError", "TRuneEmbeddedLclControl", "Create", "Destroy",
+            "AttachHost", "DetachHost", "RefreshRune", "RequestFrame", "DrawnFrames", "SurfaceBound", "SessionId",
+            "Generation", "LastError", "OnFrame", "OnSurfaceError", "OnCloseRequested",
+            "CreateWnd", "DestroyWnd", "Resize", "DoEnter", "DoExit", "KeyDown", "KeyUp", "UTF8KeyPress")
 INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
 TOP = {"array", "pointer", "type", "enum", "set", "struct", "class", "anonMethod",
@@ -28,7 +32,7 @@ def source_note(src, name):
     # Only the immediately preceding XMLDoc belongs to this declaration. Never
     # borrow an annotation from a same-named member or an implementation body.
     syntax = src.split("\nimplementation", 1)[0]
-    m = re.search(r"(?im)^((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:(?:function|procedure)\s+)?"
+    m = re.search(r"(?im)^((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:(?:function|procedure|constructor|destructor|property)\s+)?"
                   + re.escape(name) + r"\b", syntax)
     need(m is not None, "missing source XMLDoc: " + name)
     lines = "\n".join(re.sub(r"^[ \t]*/// ?", "", line) for line in m[1].splitlines())
@@ -84,8 +88,11 @@ def audit_file(path, source):
         if n.tag == "const" and n.get("visibility") not in {"public","published"}: continue
         visit(n,path.stem)
         if n.tag not in {"class", "struct", "interface"}: continue  # ignore compiler-synthesized anonMethod.Invoke
-        for m in n: # direct declared members, never inherited RTL/FMX methodrefs.
-            if m.tag in ROUTINE and m.get("file") in known and m.get("visibility") in {"public","published"}:
+        # RAD emits class members in a <members> wrapper, while some
+        # structs use direct children. Exclude inherited RTL/FMX methodrefs.
+        for m in list(n) + n.findall("members/*"):
+            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1"} and m.tag == "field"
+            if (m.tag in ROUTINE or documented_struct_field) and m.get("file") in known and m.get("visibility") in {"public","published"}:
                 visit(m, path.stem+"."+name)
     need(compiled>0, "no public summaries in " + path.name)
     return compiled,aliases
@@ -93,14 +100,16 @@ def audit_file(path, source):
 
 def check_coverage(xml_dir, source, units):
     present = {p.stem for p in source.glob("*.pas")}
-    expected = present - INTERNAL - {"RuneFpcFloatEnv"}
+    expected = present - INTERNAL - {"RuneFpcFloatEnv", "RuneEmbeddedLcl"}
     need(len(units)==len(set(units)) and set(units)==expected,
          "unclassified or missing public units: " + ", ".join(sorted(expected ^ set(units))))
     checked = [audit_file(xml_dir/(u+".xml"), source) for u in units]
     src = (source/"RuneFpcFloatEnv.pas").read_text(encoding="utf-8-sig")
     for name in FPC_ONLY: check_note(source_note(src,name),"RuneFpcFloatEnv."+name)
+    lcl = (source/"RuneEmbeddedLcl.pas").read_text(encoding="utf-8-sig")
+    for name in LCL_ONLY: check_note(source_note(lcl,name),"RuneEmbeddedLcl."+name)
     return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
-            "source_checked_aliases":sum(a for _,a in checked), "fpc_only_source_summaries":len(FPC_ONLY),
+            "source_checked_aliases":sum(a for _,a in checked), "fpc_only_source_summaries":len(FPC_ONLY)+len(LCL_ONLY),
             "internal_mfc_implementation_units":sorted(INTERNAL)}
 
 

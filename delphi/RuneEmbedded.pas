@@ -1,0 +1,439 @@
+unit RuneEmbedded;
+
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$ENDIF}
+{$B-}
+
+interface
+
+uses
+  RuneBridge
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  , RuneFpcFloatEnv
+{$ENDIF}
+  ;
+
+type
+  /// <summary>Native child surface descriptor shared by the typed API and the C ABI.</summary>
+  TRuneEmbedSurfaceV1 = RuneBridge.TRuneEmbedSurfaceV1;
+  /// <summary>Generation-tagged wake notification; post to the UI loop even if called on the UI thread.</summary>
+  TRuneEmbedWakeV1 = RuneBridge.TRuneEmbedWakeV1;
+  /// <summary>Outcome of one on-demand frame. It is not a measurement of monitor scanout.</summary>
+  TRuneEmbedFrameResult = record
+    /// <summary>Bit set for a drawn frame, an active animation, or a close request (see RUNE_EMBED_* flags).</summary>
+    Flags: Cardinal;
+    /// <summary>Milliseconds to the next one-shot wake, or RUNE_EMBED_IDLE for no timer.</summary>
+    NextMs: Cardinal;
+  end;
+
+const
+  /// <summary>A Rune frame was drawn.</summary>
+  RUNE_EMBED_DREW = 1;
+  /// <summary>The embedded runtime reports active animation.</summary>
+  RUNE_EMBED_ANIMATING = 2;
+  /// <summary>The embedded runtime requested a host close. Let the toolkit apply its close policy.</summary>
+  RUNE_EMBED_HOST_CLOSE = 4;
+  /// <summary>No timer should remain armed. Actual model/input changes can post a new wake.</summary>
+  RUNE_EMBED_IDLE = Cardinal($FFFFFFFF);
+  /// <summary>Shift key is down.</summary>
+  RUNE_EMBED_SHIFT = 1;
+  /// <summary>Control key is down.</summary>
+  RUNE_EMBED_CTRL = 2;
+  /// <summary>Alt key is down.</summary>
+  RUNE_EMBED_ALT = 4;
+  /// <summary>Meta/Super/Windows key is down.</summary>
+  RUNE_EMBED_META = 8;
+  /// <summary>The physical key event is an auto-repeat.</summary>
+  RUNE_EMBED_REPEAT = 16;
+
+type
+  /// <summary>UI-thread owner of an embedded Rune GPU layer. The host and toolkit drawable are borrowed.</summary>
+  /// <remarks>Use one real native child drawable per binding. Call Unbind before its destruction and
+  /// Close before destroying the host. The callback only posts a tagged wake; on the UI thread discard
+  /// old session/generation pairs. No event pump is started by this class. Keep callback context alive
+  /// until successful Unbind/Close. Embedded calls from a synchronous event handler are busy; post them
+  /// to the UI loop. Normal host model patches are permitted by the native event contract.
+  /// Call Close explicitly before FreeAndNil, especially from teardown code that can be reentered.</remarks>
+  TRuneEmbeddedSession = class
+  private
+    FSessionId: UInt64;
+    FGeneration: Cardinal;
+    FOwnerThread: NativeUInt;
+    FInCall: Boolean;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+    FFloatEnv: TRuneFpcFloatEnvironment;
+{$ENDIF}
+    procedure CheckAvailable(const Op: string);
+    procedure CheckTextInput;
+    procedure EnterCall(const Op: string);
+    procedure LeaveCall;
+    procedure RequireSession(const Op: string; Bound: Boolean);
+    function DispatchInput(var E: TRuneEmbedInputV1): Boolean;
+    function PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
+    function FlagEvent(Kind, Code: Cardinal): Boolean;
+    function TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
+  public
+    /// <summary>Borrow the loaded host and the current drawable; open the layer without running another message loop.</summary>
+    constructor Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1;
+      AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+    /// <summary>Close on the owner thread before permitting destruction. A failed close must be retried, not ignored.</summary>
+    procedure BeforeDestruction; override;
+    /// <summary>Resume a detached session on a replacement native drawable, preserving runtime state.</summary>
+    procedure Bind(const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+    /// <summary>Detach and disarm callbacks before the toolkit releases its child handle; safe to repeat while detached.</summary>
+    procedure Unbind;
+    /// <summary>Close a bound or detached session; safe to repeat. On error ownership and ID remain intact.</summary>
+    procedure Close;
+    /// <summary>Update physical dimensions (0..32768) and finite scale (at least 1 pixel per DIP). A zero extent suspends drawing.</summary>
+    procedure Resize(AWidthPx, AHeightPx: Cardinal; AScale: Single);
+    /// <summary>Process one frame. Respect visibility, result flags and the one-shot deadline; never continuously poll.</summary>
+    function Frame: TRuneEmbedFrameResult;
+    /// <summary>Send a pointer move. All coordinates and wheel deltas are local logical DIPs.</summary>
+    function PointerMove(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Send a primary-button press at a local DIP position.</summary>
+    function PointerDown(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Send a primary-button release at a local DIP position.</summary>
+    function PointerUp(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Notify that the pointer left the child drawable.</summary>
+    function PointerLeave: Boolean;
+    /// <summary>Cancel any captured primary pointer sequence.</summary>
+    function CaptureLost: Boolean;
+    /// <summary>Dispatch one wheel movement; return false to permit normal toolkit handling.</summary>
+    function Wheel(AX, AY, ADX, ADY: Single; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Send a physical key (Tab, ArrowLeft, F1, or one Unicode scalar). Does not insert text.</summary>
+    function KeyDown(const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Release a physical key. Let the toolkit traverse focus when Tab is unhandled.</summary>
+    function KeyUp(const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Commit OS text once, separately from physical keys. C0 and DEL controls are excluded.</summary>
+    /// <remarks>This convenience method discards all C0 characters, including LF and Tab, and DEL so native
+    /// character messages cannot duplicate Enter or Tab navigation. It is not a general multiline paste API.
+    /// Use the toolkit/renderer clipboard path for paste; a custom adapter handling a confirmed multiline
+    /// IME commit can use the length-counted raw rune_bridge_embed_input_v1 call, whose commit kind permits LF and Tab.</remarks>
+    function CommitText(const AText: UnicodeString): Boolean;
+    /// <summary>Set IME preedit without committing. Optional caret is a zero-based UTF-8 byte boundary, -1 when unknown.</summary>
+    function IMEPreedit(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer = -1): Boolean;
+    /// <summary>Discard IME composition without inserting text.</summary>
+    function IMECancel: Boolean;
+    /// <summary>Notify the embedded runtime of toolkit focus gain/loss.</summary>
+    procedure SetFocused(AValue: Boolean);
+    /// <summary>Hide/show the drawable; cancel the toolkit's outstanding one-shot timer when hiding.</summary>
+    procedure SetVisible(AValue: Boolean);
+    /// <summary>Notify Rune of the OS appearance for its System theme; does not replace an explicit theme.</summary>
+    procedure SystemThemeChanged(ADark: Boolean);
+    /// <summary>Owner-thread session ID, stable across rebinds and zero after successful close.</summary>
+    property SessionId: UInt64 read FSessionId;
+    /// <summary>Current binding generation, or zero while detached/closed. Ignore stale queued notifications.</summary>
+    property Generation: Cardinal read FGeneration;
+  end;
+
+/// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
+function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
+  AScale: Single): TRuneEmbedSurfaceV1;
+/// <summary>Describe a borrowed Xlib Display* and drawable Window. Use physical dimensions 1..32768 and finite scale of at least 1. A GTK widget pointer is not an XID.</summary>
+function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
+  AScale: Single): TRuneEmbedSurfaceV1;
+
+implementation
+
+uses
+  RuneErrors, RuneWireUtf8
+{$IF DEFINED(MSWINDOWS)}
+  , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
+{$ELSE}
+  {$IFNDEF FPC}, System.Classes{$ENDIF}
+{$ENDIF}
+  ;
+
+function UIThreadIdentity: NativeUInt; inline;
+begin
+{$IF DEFINED(MSWINDOWS)}
+  Result := GetCurrentThreadId;
+{$ELSEIF DEFINED(FPC)}
+  Result := System.GetCurrentThreadID;
+{$ELSE}
+  Result := TThread.CurrentThread.ThreadID;
+{$ENDIF}
+end;
+
+function MakeSurface(Kind: Cardinal; Display, Window: NativeUInt;
+  WidthPx, HeightPx: Cardinal; Scale: Single): TRuneEmbedSurfaceV1;
+begin
+  Result := Default(TRuneEmbedSurfaceV1);
+  Result.Size := SizeOf(Result);
+  Result.Kind := Kind;
+  Result.Display := Display;
+  Result.Window := Window;
+  Result.WidthPx := WidthPx;
+  Result.HeightPx := HeightPx;
+  Result.Scale := Scale;
+end;
+
+function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
+  AScale: Single): TRuneEmbedSurfaceV1;
+begin
+  Result := MakeSurface(1, 0, AWindow, AWidthPx, AHeightPx, AScale);
+end;
+
+function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
+  AScale: Single): TRuneEmbedSurfaceV1;
+begin
+  Result := MakeSurface(2, ADisplay, AWindow, AWidthPx, AHeightPx, AScale);
+end;
+
+procedure TRuneEmbeddedSession.CheckAvailable(const Op: string);
+begin
+  if FOwnerThread <> UIThreadIdentity then
+    raise ERuneBridgeThreadError.CreateStatus(Op, RUNE_WRONG_THREAD, 'use the session owner thread');
+  if FInCall then
+    raise ERuneBridgeBusyError.CreateStatus(Op, RUNE_BUSY, 'defer embedded calls until the event handler has returned');
+end;
+
+procedure TRuneEmbeddedSession.CheckTextInput;
+begin
+  { Check identity/lifecycle before allocating or validating caller text, just as
+    for pointer input. An invalid string cannot mask a wrong-thread/busy error. }
+  CheckAvailable('embed input');
+  RequireSession('embed input', True);
+end;
+
+procedure TRuneEmbeddedSession.EnterCall(const Op: string);
+begin
+  CheckAvailable(Op);
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  FFloatEnv := EnterRuneFpcFloatEnvironment;
+{$ENDIF}
+  FInCall := True;
+end;
+
+procedure TRuneEmbeddedSession.LeaveCall;
+begin
+  FInCall := False;
+{$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
+  LeaveRuneFpcFloatEnvironment(FFloatEnv);
+{$ENDIF}
+end;
+
+procedure TRuneEmbeddedSession.RequireSession(const Op: string; Bound: Boolean);
+begin
+  if FSessionId = 0 then
+    raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_TARGET, 'session is closed');
+  if Bound and (FGeneration = 0) then
+    raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_TARGET, 'session is detached');
+end;
+
+constructor TRuneEmbeddedSession.Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1;
+  AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+var Id: UInt64; Gen: Cardinal;
+begin
+  inherited Create;
+  FOwnerThread := UIThreadIdentity;
+  if (AHost = nil) or not Assigned(AWake) then
+    raise ERuneBridgeInputError.CreateStatus('embed open', RUNE_BAD_ARGUMENT, 'host and wake callback are required');
+  Id := 0;
+  Gen := 0;
+  EnterCall('embed open');
+  try
+    CheckRune('embed open', rune_bridge_embed_open_v1(AHost, @ASurface, AWake, ACtx, @Id, @Gen));
+    FSessionId := Id;
+    FGeneration := Gen;
+  finally
+    LeaveCall;
+  end;
+end;
+
+procedure TRuneEmbeddedSession.BeforeDestruction;
+begin
+  if FSessionId <> 0 then Close;
+  inherited;
+end;
+
+procedure TRuneEmbeddedSession.Bind(const ASurface: TRuneEmbedSurfaceV1;
+  AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+var Gen: Cardinal;
+begin
+  EnterCall('embed bind');
+  try
+    RequireSession('embed bind', False);
+    if FGeneration <> 0 then
+      raise ERuneBridgeBusyError.CreateStatus('embed bind', RUNE_BUSY, 'unbind the existing child surface first');
+    if not Assigned(AWake) then
+      raise ERuneBridgeInputError.CreateStatus('embed bind', RUNE_BAD_ARGUMENT, 'wake callback is required');
+    Gen := 0;
+    CheckRune('embed bind', rune_bridge_embed_bind_v1(FSessionId, @ASurface, AWake, ACtx, @Gen));
+    FGeneration := Gen;
+  finally
+    LeaveCall;
+  end;
+end;
+
+procedure TRuneEmbeddedSession.Unbind;
+begin
+  EnterCall('embed unbind');
+  try
+    RequireSession('embed unbind', False);
+    if FGeneration = 0 then Exit;
+    CheckRune('embed unbind', rune_bridge_embed_unbind_v1(FSessionId));
+    FGeneration := 0;
+  finally
+    LeaveCall;
+  end;
+end;
+
+procedure TRuneEmbeddedSession.Close;
+begin
+  EnterCall('embed close');
+  try
+    if FSessionId = 0 then Exit;
+    CheckRune('embed close', rune_bridge_embed_close_v1(FSessionId));
+    FSessionId := 0;
+    FGeneration := 0;
+  finally
+    LeaveCall;
+  end;
+end;
+
+procedure TRuneEmbeddedSession.Resize(AWidthPx, AHeightPx: Cardinal; AScale: Single);
+begin
+  EnterCall('embed resize');
+  try
+    RequireSession('embed resize', True);
+    CheckRune('embed resize', rune_bridge_embed_resize_v1(FSessionId, AWidthPx, AHeightPx, AScale));
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.Frame: TRuneEmbedFrameResult;
+begin
+  EnterCall('embed frame');
+  try
+    RequireSession('embed frame', True);
+    Result.Flags := 0;
+    Result.NextMs := RUNE_EMBED_IDLE;
+    CheckRune('embed frame', rune_bridge_embed_frame_v1(FSessionId, @Result.Flags, @Result.NextMs));
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.DispatchInput(var E: TRuneEmbedInputV1): Boolean;
+var Handled: Cardinal;
+begin
+  EnterCall('embed input');
+  try
+    RequireSession('embed input', True);
+    E.Size := SizeOf(E);
+    Handled := 0;
+    CheckRune('embed input', rune_bridge_embed_input_v1(FSessionId, @E, @Handled));
+    if Handled > 1 then raise ERuneProtocolError.Create('embed input returned a non-Boolean handled flag');
+    Result := Handled <> 0;
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single;
+  Modifiers: Cardinal): Boolean;
+var E: TRuneEmbedInputV1;
+begin
+  E := Default(TRuneEmbedInputV1);
+  E.Kind := Kind; E.Modifiers := Modifiers;
+  E.X := X; E.Y := Y; E.DX := DX; E.DY := DY;
+  Result := DispatchInput(E);
+end;
+
+function TRuneEmbeddedSession.FlagEvent(Kind, Code: Cardinal): Boolean;
+var E: TRuneEmbedInputV1;
+begin
+  E := Default(TRuneEmbedInputV1);
+  E.Kind := Kind; E.Code := Code;
+  Result := DispatchInput(E);
+end;
+
+function TRuneEmbeddedSession.TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
+var E: TRuneEmbedInputV1;
+begin
+  if UInt64(Length(Bytes)) > High(Cardinal) then
+    raise ERuneBridgeInputError.CreateStatus('embed input', RUNE_BAD_RANGE, 'UTF-8 length exceeds the ABI');
+  E := Default(TRuneEmbedInputV1);
+  E.Kind := Kind; E.Code := Code; E.Modifiers := Modifiers;
+  E.TextLen := Cardinal(Length(Bytes));
+  if E.TextLen <> 0 then E.Text := PAnsiChar(Bytes);
+  Result := DispatchInput(E);
+end;
+
+function TRuneEmbeddedSession.PointerMove(AX, AY: Single; AModifiers: Cardinal): Boolean;
+begin Result := PointerEvent(1, AX, AY, 0, 0, AModifiers); end;
+
+function TRuneEmbeddedSession.PointerDown(AX, AY: Single; AModifiers: Cardinal): Boolean;
+begin Result := PointerEvent(2, AX, AY, 0, 0, AModifiers); end;
+
+function TRuneEmbeddedSession.PointerUp(AX, AY: Single; AModifiers: Cardinal): Boolean;
+begin Result := PointerEvent(3, AX, AY, 0, 0, AModifiers); end;
+
+function TRuneEmbeddedSession.PointerLeave: Boolean;
+begin Result := FlagEvent(4, 0); end;
+
+function TRuneEmbeddedSession.CaptureLost: Boolean;
+begin Result := FlagEvent(5, 0); end;
+
+function TRuneEmbeddedSession.Wheel(AX, AY, ADX, ADY: Single; AModifiers: Cardinal): Boolean;
+begin Result := PointerEvent(6, AX, AY, ADX, ADY, AModifiers); end;
+
+function TRuneEmbeddedSession.KeyDown(const AKey: UnicodeString; AModifiers: Cardinal): Boolean;
+begin CheckTextInput; Result := TextEvent(7, 0, AModifiers, WireEncode(AKey)); end;
+
+function TRuneEmbeddedSession.KeyUp(const AKey: UnicodeString; AModifiers: Cardinal): Boolean;
+begin CheckTextInput; Result := TextEvent(8, 0, AModifiers, WireEncode(AKey)); end;
+
+function TRuneEmbeddedSession.CommitText(const AText: UnicodeString): Boolean;
+var I, J: NativeInt; Text: UnicodeString; C: Word; Bytes: UTF8String;
+begin
+  CheckTextInput;
+  { Preserve surrogate boundaries when removing control characters. Two invalid
+    halves separated by a control must never become a valid scalar. }
+  Text := AText;
+  J := 0;
+  for I := 1 to Length(AText) do begin
+    C := Ord(AText[I]);
+    if (C >= $D800) and (C <= $DBFF) then
+      if (I = Length(AText)) or (Ord(AText[I+1]) < $DC00) or (Ord(AText[I+1]) > $DFFF) then
+        raise ERuneProtocolError.Create('embed commit contains an unpaired UTF-16 high surrogate');
+    if (C >= $DC00) and (C <= $DFFF) then
+      if (I = 1) or (Ord(AText[I-1]) < $D800) or (Ord(AText[I-1]) > $DBFF) then
+        raise ERuneProtocolError.Create('embed commit contains an unpaired UTF-16 low surrogate');
+    if (C < 32) or (C = 127) then Continue;
+    Inc(J);
+    if I <> J then Text[J] := AText[I];
+  end;
+  if J = 0 then Exit(False);
+  if J <> Length(Text) then SetLength(Text, J);
+  Bytes := UTF8Encode(Text);
+  Result := TextEvent(9, 0, 0, Bytes);
+end;
+
+function TRuneEmbeddedSession.IMEPreedit(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
+var Bytes: UTF8String; Code: Cardinal;
+begin
+  CheckTextInput;
+  Bytes := WireEncode(AText);
+  if (ACaretUtf8ByteOffset < -1) or (ACaretUtf8ByteOffset > Length(Bytes)) or
+    ((ACaretUtf8ByteOffset >= 0) and (ACaretUtf8ByteOffset < Length(Bytes)) and
+     ((Byte(Bytes[NativeInt(ACaretUtf8ByteOffset)+1]) and $C0) = $80)) then
+    raise ERuneBridgeInputError.CreateStatus('embed preedit', RUNE_BAD_RANGE, 'caret must be -1 or a UTF-8 byte boundary');
+  if ACaretUtf8ByteOffset < 0 then Code := 0 else Code := Cardinal(ACaretUtf8ByteOffset)+1;
+  Result := TextEvent(10, Code, 0, Bytes);
+end;
+
+function TRuneEmbeddedSession.IMECancel: Boolean;
+begin Result := FlagEvent(11, 0); end;
+
+procedure TRuneEmbeddedSession.SetFocused(AValue: Boolean);
+begin FlagEvent(12, Ord(AValue)); end;
+
+procedure TRuneEmbeddedSession.SetVisible(AValue: Boolean);
+begin FlagEvent(13, Ord(AValue)); end;
+
+procedure TRuneEmbeddedSession.SystemThemeChanged(ADark: Boolean);
+begin FlagEvent(14, Ord(ADark)); end;
+
+end.
