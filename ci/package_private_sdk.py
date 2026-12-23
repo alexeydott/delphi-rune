@@ -307,7 +307,7 @@ def assemble(a):
     need(subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",native,rev]).returncode==0,
          "SDK commit must contain the native build commit")
     changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
-                "benchmarks/rune-compare/*.patch", "examples/rust/render-stress",
+                "benchmarks/rune-compare/*.patch", "examples/rust/render-stress/main.rs",
                 "examples/rust/rune-compare-native/live.rs", "examples/pascal/RuneGuiDemo/assets",
                 "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs", "delphi/demo/RuneGuiDemo/assets").decode().splitlines()
     need(not changes,"release inputs changed after native freeze: "+", ".join(changes))

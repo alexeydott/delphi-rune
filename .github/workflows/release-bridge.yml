@@ -41,6 +41,7 @@ jobs:
           python-version: '3.12'
       - name: Verify English docs, demos and build scripts
         run: |
+          python -B tests/acceptance/test_example_layout.py
           python -B tests/acceptance/test_english_sources.py
           python -B ci/check_english_sources.py
       - name: Verify local XMLDoc and SDK packaging boundaries
