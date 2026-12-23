@@ -33,7 +33,7 @@ begin
 end;
 destructor TProof.Destroy;
 begin
- Form.OnModelChanged:=nil;Controller.Free;
+ if Form<>nil then Form.OnModelChanged:=nil;Controller.Free;
  Projection.Free;Form.Free;inherited
 end;
 procedure TProof.RecordState;
