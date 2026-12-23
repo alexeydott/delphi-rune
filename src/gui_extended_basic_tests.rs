@@ -6,8 +6,8 @@ use rune::{Key, KeyEvent, Runtime};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void, CStr, CString};
-type Events = RefCell<Vec<(String, String, Value)>>;
-type Rt = Runtime<WindowState>;
+pub(super) type Events = RefCell<Vec<(String, String, Value)>>;
+pub(super) type Rt = Runtime<WindowState>;
 extern "C" fn record(
     user: *mut c_void,
     id: *const c_char,
@@ -24,18 +24,18 @@ extern "C" fn record(
         ));
     }
 }
-fn node(name: &str, w: f32, h: f32, spec: Value) -> Value {
+pub(super) fn node(name: &str, w: f32, h: f32, spec: Value) -> Value {
     json!({"kind":"widget","name":name,"w":w,"h":h,"widget":spec})
 }
-fn at(mut n: Value, x: f32, y: f32) -> Value {
+pub(super) fn at(mut n: Value, x: f32, y: f32) -> Value {
     n["x"] = x.into();
     n["y"] = y.into();
     n
 }
-fn form(children: Vec<Value>) -> Value {
+pub(super) fn form(children: Vec<Value>) -> Value {
     json!({"kind":"form","name":"Root","w":500,"h":320,"children":children})
 }
-fn with(tree: Value, f: impl FnOnce(&mut Rt, &RuneHost, &Events)) {
+pub(super) fn with(tree: Value, f: impl FnOnce(&mut Rt, &RuneHost, &Events)) {
     let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut ev = Events::default();
     let host = RuneHost::start(Some(record), (&mut ev as *mut Events).cast()).unwrap();
@@ -58,12 +58,12 @@ fn with(tree: Value, f: impl FnOnce(&mut Rt, &RuneHost, &Events)) {
     frames(&mut rt);
     f(&mut rt, &host, &ev);
 }
-fn frames(rt: &mut Rt) {
+pub(super) fn frames(rt: &mut Rt) {
     for _ in 0..5 {
         rt.frame(0.055);
     }
 }
-fn key(rt: &mut Rt, k: Key) {
+pub(super) fn key(rt: &mut Rt, k: Key) {
     rt.key(KeyEvent {
         key: k,
         mods: Default::default(),
@@ -93,14 +93,14 @@ fn click(rt: &mut Rt, role: &str, label: &str) {
     rt.pointer_up(x, y);
     frames(rt);
 }
-fn model<'a>(tree: &'a UiNode, name: &str) -> Option<&'a UiNode> {
+pub(super) fn model<'a>(tree: &'a UiNode, name: &str) -> Option<&'a UiNode> {
     if tree.name == name {
         Some(tree)
     } else {
         tree.children.iter().find_map(|n| model(n, name))
     }
 }
-fn patch(rt: &mut Rt, host: &RuneHost, name: &str, set: Value) {
+pub(super) fn patch(rt: &mut Rt, host: &RuneHost, name: &str, set: Value) {
     let revision = model(&rt.state.snapshot.tree, name)
         .unwrap()
         .widget
@@ -124,7 +124,7 @@ fn patch(rt: &mut Rt, host: &RuneHost, name: &str, set: Value) {
     );
     frames(rt);
 }
-fn points(ev: &Events, id: &str) -> Vec<Value> {
+pub(super) fn points(ev: &Events, id: &str) -> Vec<Value> {
     ev.borrow()
         .iter()
         .filter(|(who, k, _)| who == id && matches!(&**k, "control_action" | "control_change"))

@@ -22,6 +22,10 @@ mod basic;
 mod basic_tests;
 #[path = "gui_extended_advanced.rs"]
 mod advanced;
+#[path = "gui_documents.rs"]
+mod documents;
+#[path = "gui_studio.rs"]
+mod studio;
 #[path = "gui_inputs.rs"]
 mod inputs;
 #[path = "gui_overlays.rs"]
@@ -164,6 +168,8 @@ struct WindowState {
     shutdown: Rc<Cell<Option<Code>>>,
     inputs: inputs::Inputs,
     advanced: advanced::Local,
+    documents: documents::Local,
+    studio: studio::Local,
     pointer: pointer::InputState,
     overlay_input: overlays::Hints,
     ribbon_ui: ribbon::Local,
@@ -196,6 +202,8 @@ impl WindowState {
             self.snapshot.tree.foremost_ribbon_file().map(str::to_owned)
         } else { None };
         self.fields.retain(|name, _| seen.contains(name.as_str()));
+        documents::sync(self, reset);
+        studio::sync(self, reset);
     }
 
     fn refresh(&mut self) -> bool {
@@ -372,6 +380,8 @@ fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
     }) || changed;
     state.animations.tick(std::time::Instant::now(), tx);
     let changed = advanced::tick(state, tx) || changed;
+    let changed = state.documents.visibility(tx.window_visible()) || changed;
+    let changed = studio::tick(state, tx) || changed;
     let changed = overlays::tick(state, tx) || changed;
     #[cfg(all(feature = "bench-telemetry", windows))]
     let changed = if state.compare_live.as_ref().is_some_and(|m| m.tick(tx))
@@ -396,7 +406,7 @@ impl WindowState {
         close_query: Option<CloseQuery>,
     ) -> Self {
         let theme = crate::theme::WindowTheme::new(client.theme_state());
-        Self::with_theme(client, snapshot, close_query, theme)
+        Self::with_theme(client, snapshot, close_query, theme, false)
     }
 
     fn with_theme(
@@ -404,6 +414,7 @@ impl WindowState {
         snapshot: ViewSnapshot,
         close_query: Option<CloseQuery>,
         theme: crate::theme::WindowTheme,
+        render_only: bool,
     ) -> Self {
         let mut state = WindowState {
             theme,
@@ -424,6 +435,8 @@ impl WindowState {
             pointer: pointer::InputState::default(),
             overlay_input: Default::default(),
             advanced: Default::default(),
+            documents: Default::default(),
+            studio: Default::default(),
             ribbon_ui: Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,
@@ -432,6 +445,10 @@ impl WindowState {
             #[cfg(feature = "live-render-switch")]
             live: None,
         };
+        if render_only {
+            // Export paints the authored control but must never start A/V decoding or audio.
+            state.studio.disable_playback_for_preview();
+        }
         state.update_fields(true);
         state
     }
@@ -451,7 +468,7 @@ pub(crate) fn preview_widgets_themed(tree: &UiNode, w: u32, h: u32,dark:bool) ->
     // A snapshot already has its effective palette. Do not query the desktop or
     // construct two extra widget kits just to throw them away before this frame.
     let state = WindowState::with_theme(
-        GuiClient::render_only(), snap, None, crate::theme::WindowTheme::preview(dark),
+        GuiClient::render_only(), snap, None, crate::theme::WindowTheme::preview(dark), true,
     );
     let rt = rune::Runtime::new(
         state,
@@ -514,6 +531,7 @@ pub(crate) fn run_window_with_options(
     // Honor the process-local startup selection before initializing the
     // renderer-switch status. An explicit GPU launch uses CpuFirst::Off.
     let start_policy = start_policy.effective();
+    state.studio.set_renderer_policy(start_policy);
     #[cfg(feature = "render-stress")]
     let meter = options.stress.as_ref().map(|options| {
         let stress = Rc::new(stress::Stress::new(
@@ -576,7 +594,10 @@ pub(crate) fn run_window_with_options(
     // control after the native window closes. In CPU-only mode no GPU startup is required.
     rune::orderly_exit();
     let initial_mode = state.theme.mode();
-    let mut application = app.with_state(state);
+    let mut application = app.with_state(state).on_visibility(|s, shown, tx| {
+        s.documents.visibility(shown);
+        studio::visibility(s, shown, tx);
+    });
     if close_query.is_some() {
         application.on_close_request = Some(|s, _tx| {
             s.flush_edits();

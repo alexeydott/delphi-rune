@@ -392,6 +392,8 @@ mod tests {
                 geometry: Default::default(),
                 overlay_input: Default::default(),
                 advanced: Default::default(),
+                documents: Default::default(),
+                studio: Default::default(),
                 ribbon_ui: Default::default(),
                 close_query: None,
                 client,

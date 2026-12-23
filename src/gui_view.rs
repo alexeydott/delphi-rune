@@ -481,7 +481,11 @@ pub(super) fn control(
     if let Some(widget) = &node.widget {
         // These presenters own their nested content and portals. Do not mount
         // their children a second time in the ordinary FMX containment loop.
-        let frame = if super::advanced::supports(&widget.spec) {
+        let frame = if super::documents::supports(&widget.spec) {
+            super::documents::control(state, placed, out, enabled)
+        } else if super::studio::supports(&widget.spec) {
+            super::studio::control(state, placed, out, enabled, layers)
+        } else if super::advanced::supports(&widget.spec) {
             super::advanced::control(state, placed, out, enabled, layers)
         } else {
             super::basic::control(state, placed, out, enabled, layers, control)
@@ -665,6 +669,7 @@ pub(super) fn control(
 }
 
 pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
+    state.studio.note_render_tier(cx.render_tier());
     state.theme.begin(cx.env().system_dark);
     let t = state.theme.palette();
     #[cfg(all(feature = "bench-telemetry", windows))]
@@ -754,7 +759,11 @@ fn preview_widget(
         let key = node_key(state.snapshot.stamp, &authored.name);
         let (frame, _, _) = base_rect(state, authored, rect, key, inherited);
         let enabled = inherited && authored.enabled;
-        Some(if super::advanced::supports(&widget.spec) {
+        Some(if super::documents::supports(&widget.spec) {
+            super::documents::control(state, node, frame, enabled)
+        } else if super::studio::supports(&widget.spec) {
+            super::studio::control(state, node, frame, enabled, &mut Vec::new())
+        } else if super::advanced::supports(&widget.spec) {
             super::advanced::control(state, node, frame, enabled, &mut Vec::new())
         } else {
             super::basic::control(state, node, frame, enabled, &mut Vec::new(), preview_child)

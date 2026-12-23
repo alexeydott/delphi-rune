@@ -75,6 +75,8 @@ fn collapsed_modal_and_shortcuts_and_pointer_tooltip_compose() {
         geometry: Default::default(),
         overlay_input: Default::default(),
         advanced: Default::default(),
+        documents: Default::default(),
+        studio: Default::default(),
         ribbon_ui: Default::default(),
     };
     state.update_fields(true);
