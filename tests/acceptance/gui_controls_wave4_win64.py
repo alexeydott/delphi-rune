@@ -341,16 +341,18 @@ def hover_focus(g,rec):
                   where=lambda r:(r["id"] or "").endswith("-temporal-second"))
     def card():
         return any(atlas.shown(r) and r["name"]=="Что брать" for r in g.rows())
-    with owned_keyboard(g):
+    def focus_from_editor():
         g.click(editor)
         at=len(g.events())
         for _ in range(5):
             g.d.key(ng.VK_TAB)
             time.sleep(.19)
             if card():
-                break
-        require(card(),"keyboard could not reach and show actual HoverCard")
-        rec["hover_focus"]=g.count_event(at,"labHover",OK,source="widget",action="open")
+                return g.count_event(at,"labHover",OK,source="widget",action="open")
+        raise AssertionError("keyboard could not reach and show actual HoverCard")
+
+    with owned_keyboard(g):
+        rec["hover_focus"]=focus_from_editor()
         rec["open_status"]=g.outcome("Сведения: открыто")
         atlas.paint(g.d,"hover-open")
         rec["hover_escape"]=g.one_change("labHover","close",lambda:g.d.key(atlas.ESC))
@@ -361,6 +363,12 @@ def hover_focus(g,rec):
         time.sleep(.50)
         require(not card(),"dismissed card reappeared with stable focus")
         g.no_widget_since(after,"labHover")
+        # A fresh user focus transfer must re-arm, not blanket-disable, the card.
+        rec["hover_fresh_focus"]=focus_from_editor()
+        g.outcome("Сведения: открыто")
+        rec["hover_fresh_escape"]=g.one_change("labHover","close",lambda:g.d.key(atlas.ESC))
+        ng.await_observed("Escape removed genuinely reopened HoverCard",lambda:not card(),4)
+        g.outcome("Сведения: закрыто")
 
 
 def overlay(g,rec,*,smoke=False):
