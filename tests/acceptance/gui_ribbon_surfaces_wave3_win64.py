@@ -27,9 +27,9 @@ LIST=("List",)
 ITEM=("ListItem",)
 DIALOG=("Window","Pane")
 TAB=("TabItem",)
-VK_RETURN,VK_ESCAPE,VK_DOWN=13,27,40
+VK_RETURN,VK_ESCAPE,VK_END,VK_DOWN=13,27,35,40
 STUDIO_SHA="47bd084871b84ade1c3a8d5e2d6866ca0d427cc92980338b0430845f89e56e32"
-CASES=("color","gallery","undo","qat","file","context","licensed-missing","studio")
+CASES=("color","gallery","undo","undo-input-sources","qat","file","context","licensed-missing","studio","studio-other-keyboard")
 
 
 def native_xml():
@@ -54,6 +54,20 @@ def native_xml():
         require(result.count(old)==1,"native fixture no longer agrees with shared authored XML")
         result=result.replace(old,new)
     return result
+
+
+def undo_input_xml():
+    result=native_xml()
+    old=(b'     <item id="undo_a" label="Newest"/>\n'
+         b'     <item id="undo_b" label="Second"/>\n'
+         b'     <item id="undo_cutoff" label="Unavailable boundary" enabled="false"/>\n'
+         b'     <item id="undo_c" label="Must not cross boundary"/>')
+    new=b"\n".join(f'     <item id="source_row_{i:02}" label="Source row {i:02}"/>'.encode()
+                    for i in range(40))
+    new+=(b'\n     <item id="source_cutoff" label="Protected Undo boundary" enabled="false"/>'
+          b'\n     <item id="source_later" label="Do not cross this boundary"/>')
+    require(result.count(old)==1,"virtual Undo fixture no longer agrees with original authored XML")
+    return result.replace(old,new,1)
 
 
 def roles(r):
@@ -316,6 +330,119 @@ def undo(g,rec):
                keyboard_preview=keyboard,keyboard_commit=done,owner_history_retained=True)
 
 
+def undo_input_sources(g,rec):
+    """Three native message routes on one HWND; a separate X11 test owns physical cursor hold."""
+    label="Undo history"
+    ident="undo"
+    id0="source_row_01"
+    last="source_row_39"
+    mode_cases=("keyboard","pointer-motion","direct-click")
+
+    def phases(mark,phase):
+        return [r for r in events(g.path,mark,ident,"ribbon_preview") if r["phase"]==phase]
+
+    def pref(item_id):
+        n=int(item_id.removeprefix("source_row_"))
+        return [f"source_row_{i:02}" for i in range(n+1)]
+
+    def move(px,py):
+        g.d.post(ng.WM_MOUSEMOVE,0,ng.pack_pt(px,py))
+
+    def item_at_pixel(px,py):
+        rows=[r for r in g.rows() if not r["offscreen"] and r["box"]
+              and roles(r)=="ListItem" and r["enabled"] and r["name"].startswith("Source row ")]
+        for row in rows:
+            x,y,xr,yb=box_in_client(g.d,row)
+            if x+2<=px<xr-3 and y+2<=py<yb-2 and row["name"] not in ("Source row 01","Source row 39"):
+                number=int(row["name"].removeprefix("Source row "))
+                return f"source_row_{number:02}"
+        return None
+
+    for mode_number,mode in enumerate(mode_cases):
+        g.click(g.control(BUTTON,"Options for Undo history"))
+        g.control(LIST,label)
+        if not shown(g,ITEM,"Source row 01"):
+            g.d.key(0x24)  # Home, if this fresh popup restores its earlier scroll position
+        prior=scoped(g,ITEM,"Source row 01",LIST,label)
+        lx,ly,rx,by=box_in_client(g.d,prior)
+        # With the exact 144 DPI row/viewport metrics, the midpoint falls
+        # only two pixels from a recycled row edge after End. Use an interior
+        # point that is well within both realized rows.
+        px,py=(lx+rx)//2+4*mode_number,ly+(by-ly)//4
+        active=rec[mode]={"posted_client_point_px":[px,py]}
+        at=g.mark()
+        move(px,py)
+        single_event(g,at,ident,"ribbon_preview",phase="preview",item_id=id0,undo_ids=pref(id0),count=2)
+        begin=g.mark()
+        g.d.key(VK_END)
+        end=single_event(g,begin,ident,"ribbon_preview",phase="preview",item_id=last,
+                         undo_ids=pref(last),count=40)
+        scoped(g,ITEM,"Source row 39",LIST,label)
+        under=ng.await_observed("real recycled Undo list row under the prior client coordinate",
+                                lambda: item_at_pixel(px,py),5)
+        active.update(end_item=last,visible_item_under_old_point=under)
+        same=g.mark()
+        if mode!="direct-click":
+            move(px,py)
+        # One repeated coordinate is not genuine pointer motion; the virtual
+        # row underneath has changed. Check both the absence of an intervening
+        # preview and the exact operation selected by the subsequent input.
+        time.sleep(.32)
+        require(phases(begin,"preview")==[end] and not phases(same,"cancel"),
+                f"stationary coordinate stole the End draft: {events(g.path,begin,ident)!r}")
+        g.quiet(begin)
+        takeover=None
+        if mode=="pointer-motion":
+            nudge=g.mark()
+            move(px+2,py)  # real change of physical coordinate, still in that same row
+            takeover=single_event(g,nudge,ident,"ribbon_preview",phase="preview",
+                                  item_id=under,undo_ids=pref(under),count=len(pref(under)),
+                                  revision=end["revision"])
+        require(phases(begin,"preview")==([end] if takeover is None else [end,takeover]),
+                "preview followed something other than the latest intentional input")
+        expect=last if mode=="keyboard" else under
+        commit=g.mark()
+        if mode=="keyboard":
+            g.d.key(VK_RETURN)
+        else:
+            # Not Demo.click(): it posts another MouseMove. For the nudge
+            # branch use the new point; the direct branch uses only down/up
+            # at the unchanged point. A posted preview may auto-cancel on the
+            # private Win desktop because no physical cursor was placed there.
+            click_x=px+2 if mode=="pointer-motion" else px
+            g.d.post(ng.WM_LBUTTONDOWN,1,ng.pack_pt(click_x,py))
+            time.sleep(.045)
+            g.d.post(ng.WM_LBUTTONUP,0,ng.pack_pt(click_x,py))
+        done=single_event(g,commit,ident,"ribbon_action",phase="commit",item_id=expect,
+                          undo_ids=pref(expect),count=len(pref(expect)),revision=end["revision"]+1)
+        before_callback=events(g.path,commit,ident)
+        on_press=phases(commit,"preview")
+        # In Rune Win32 a mouse-down also places the pointer at its native
+        # press coordinate. The private HWND previously reported CursorLeft,
+        # so the press may produce a fresh, same-row Preview before Commit.
+        # It is independent of WM_MOUSEMOVE, which this direct arm never posts.
+        cancelled_between=False
+        if mode!="pointer-motion":
+            require(not on_press,"keyboard or direct click fired an unrelated preview")
+        elif on_press:
+            packets=events(g.path,begin,ident,"ribbon_preview")
+            where=[i for i,r in enumerate(packets) if r["phase"]=="preview" and r["item_id"]==expect]
+            require(len(where)==2 and len(on_press)==1 and on_press[0]["item_id"]==expect
+                    and on_press[0]["undo_ids"]==pref(expect) and on_press[0]["revision"]==end["revision"]
+                    and before_callback.index(on_press[0])<before_callback.index(done),
+                    "mouse-button position must not preview an unrelated/doubled row")
+            released=[r for r in packets[where[0]+1:where[1]] if r["phase"]=="cancel"]
+            require(len(released)==1 and released[0]["revision"]==end["revision"],
+                    "same-row preview after press needs one observed intervening pointer Cancel")
+            cancelled_between=True
+        hidden(g,LIST,label)
+        active.update(duplicate_point_unchanged=None if mode=="direct-click" else True,
+                      takeover=None if takeover is None else takeover["item_id"],commit_item=done["item_id"],
+                      same_row_preview_on_press=bool(on_press),observed_cancel_between_same_row_previews=cancelled_between,
+                      count=done["count"],revision=done["revision"])
+    rec["input_scope"]="Scoped native HWND messages and actual virtual/UIA rows, not a physical stationary Win cursor."
+
+
 def qat(g,rec):
     toolbar=("ToolBar",)
     initial=g.control(toolbar,"Shortcuts")
@@ -499,6 +626,46 @@ def studio(g,rec):
     rec["studio_owner_context"]=[context,returned]
 
 
+def studio_other_keyboard(g,rec):
+    """More ink is a request without a color preview, not the previously hovered swatch."""
+    # The sample really modifies its own document description through an
+    # owner patch. Use its resulting revision; do not inject a model edit.
+    at=g.mark()
+    g.click(g.control(BUTTON,"Undo latest: Undo edits"))
+    dropped=single_event(g,at,"surface_undo","ribbon_action",phase="commit",action="apply_current",
+                         count=1,undo_ids=["surface_move"])
+    caption=single_event(g,at,None,"studio_undo",source_id="surface_undo",source_revision=dropped["revision"],
+                         revision=dropped["revision"]+1,document="Cover proof at (0, 0)")
+    g.control(("Text",),"Cover proof at (0, 0)")
+    g.click(g.control(BUTTON,"Options for Ink"))
+    mint=scoped(g,GRID_CELL,"Mint",GRID,"Ink")
+    pt=ng.pack_pt(*g.d.physical(*g.xy(mint)))
+    at=g.mark()
+    g.d.post(ng.WM_MOUSEMOVE,0,pt)
+    single_event(g,at,"surface_ink","ribbon_preview",phase="preview",item_id="surface_mint",
+                 snapshot_color="#346B83",revision=caption["revision"])
+    end=g.mark()
+    g.d.key(VK_END)
+    scoped(g,GRID_CELL,"Use studio ink #8E3B63",GRID,"Ink")
+    time.sleep(.20)
+    g.d.post(ng.WM_MOUSEMOVE,0,pt)
+    time.sleep(.25)
+    require(not [r for r in events(g.path,end,"surface_ink","ribbon_preview") if r["phase"]=="preview"],
+            "a repeated pointer coordinate replaced keyboard End on the non-previewable Other option")
+    g.quiet(end)
+    at=g.mark()
+    g.d.key(VK_RETURN)
+    request=single_event(g,at,"surface_ink","ribbon_action",action="other_color",phase="request",
+                         color=None,snapshot_color="#346B83",revision=caption["revision"])
+    ink=single_event(g,at,None,"studio_ink",source_id="surface_ink",source_revision=request["revision"],
+                     revision=request["revision"]+1,ink="#8E3B63")
+    hidden(g,GRID,"Ink")
+    require(not events(g.path,end,"surface_ink","ribbon_change"),"previous swatch was committed instead of Other")
+    rec.update(owner_caption_revision=caption["revision"],request_revision=request["revision"],
+               owner_ink_revision=ink["revision"],rgb_before="#346B83",rgb_after="#8E3B63",
+               other_request_only=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("gallery","bridge","samples-dir","out"):
@@ -519,25 +686,32 @@ def main():
     helper=snapshots.build_client(out)
     fixture=out/"wave3-authored-native.xml"
     fixture.write_bytes(native_xml())
+    input_fixture=out/"wave3-undo-input-native.xml"
+    if "undo-input-sources" in a.cases:
+        input_fixture.write_bytes(undo_input_xml())
     saved=os.environ.get("RUNE_BRIDGE_LIB_PATH")
     os.environ["RUNE_BRIDGE_LIB_PATH"]=str(lib)
     report=dict(ok=False,exe_sha256=exe_sha,bridge_sha256=lib_sha,fixture_sha256=digest(fixture),
                 native_ime=native_ime_inventory(),cases={})
     probes=dict(color=colors,gallery=gallery,undo=undo,qat=qat,file=backstage,context=contextual,
-                studio=studio,**{"licensed-missing":licensed_missing})
+                studio=studio,**{"licensed-missing":licensed_missing,"undo-input-sources":undo_input_sources,
+                                 "studio-other-keyboard":studio_other_keyboard})
     try:
         for probe in a.cases:
             evidence=out/probe
             evidence.mkdir()
             path=evidence/"window"/"events.txt"
             args=["--samples-dir",str(a.samples_dir.resolve(strict=True)),"--trace",str(path),"--font",str(font)]
-            samples={"licensed-missing":"mfc-gadgets","studio":"surfaces"}
-            args.extend(["--sample",samples[probe]] if probe in samples else ["--xml",str(fixture)])
+            samples={"licensed-missing":"mfc-gadgets","studio":"surfaces","studio-other-keyboard":"surfaces"}
+            selected_fixture=input_fixture if probe=="undo-input-sources" else fixture
+            args.extend(["--sample",samples[probe]] if probe in samples else ["--xml",str(selected_fixture)])
             if probe=="context":
                 args.extend(["--toggle-context","photo_ctx","photo_tab"])
             record=report["cases"][probe]={"ok":False}
             try:
-                if probe=="studio":
+                if probe=="undo-input-sources":
+                    record["input_fixture_sha256"]=digest(input_fixture)
+                if samples.get(probe)=="surfaces":
                     final_studio=a.samples_dir/"ribbon-sample-surfaces.xml"
                     require(digest(final_studio)==STUDIO_SHA,"wrong shipped Studio source")
                     record["sample_sha256"]=STUDIO_SHA
