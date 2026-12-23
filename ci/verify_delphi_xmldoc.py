@@ -21,7 +21,7 @@ FPC_SOURCE_ONLY = {
     "RuneFpcFloatEnv": FPC_ONLY,
     "RuneEmbeddedLcl": LCL_ONLY,
     "LclToRuneJson": ("TLclRuneProjection", "CreateProjection", "Destroy", "ToJson", "DispatchRuneEvent",
-                     "FindWireId", "SourceInfo", "DiagnosticCount", "Diagnostics", "SerializeLclFormToRuneJson"),
+                     "DispatchHostEvent", "FindWireId", "SourceInfo", "DiagnosticCount", "Diagnostics", "SerializeLclFormToRuneJson", "LoadLclForm"),
     "RuneControllerLcl": ("TRuneLclControllerError", "TRuneLclBinding", "Create", "BeforeDestruction",
                           "Destroy", "Close", "WatchErrors", "Active", "BindRuneLcl"),
     "RuneLclDispatchQueue": ("IRuneLclQueuedDelivery", "SignalHandler", "Cancel", "CreateRuneLclQueuedDelivery"),

@@ -15,13 +15,30 @@ The embedded renderer requires a working GPU compositor; there is no automatic C
 
 ## Demos
 
-Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `delphi/demo/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library.
+Open `RuneHybridVcl.exe` or `RuneHybridFmx.exe` from the Win64 demo build. The optional Lazarus GTK2 example is in `delphi/demo/RuneHybridLcl`. Run `bash build-linux.sh --lcl` with compatible Lazarus GTK2 units to build it against the same native library. This build script is available only in the full source checkout.
 
 All three use the shared `THybridDemoModel`. Edit the native document title and notes, select a category and toggle inclusion, then use the Ribbon commands. The Pascal model updates the Ribbon and the native controls in both directions. Switch themes in either UI; use the native surface hide/show and recreation controls to exercise lifetime management.
 
 ## Ownership and events
 
-A minimal VCL integration (after creating the ordinary `PRuneHost` and loading its tree):
+For normal Pascal applications, prefer the [application controller](HOST-CONTROLLER.md) and toolkit binding. Create the controller and the Rune slot as children of the form. No global application hook, idle poll or C callback is needed.
+
+```pascal
+// Uses Vcl.Controls, RuneHostController, RuneEmbeddedVcl, RuneControllerVcl.
+Doc := TRuneHostController.Create(Self);
+Doc.LoadTree(TreeJson);
+Doc.Ribbon('Tools').LoadXml(RibbonXml);
+Doc.SetRibbonHandler('Tools', rhAction, HandleRibbonAction);
+RibbonHost := TRuneVclHost.Create(Self);
+RibbonHost.Parent := Self;
+RibbonHost.Align := alTop;
+RibbonHost.Height := 240;
+Binding := BindRuneVcl(Doc, RibbonHost);
+```
+
+Use `BindRuneFmx` or `BindRuneLcl` for the other toolkits. Keep the ordinary toolkit `Application.Run`. The slot owns its binding and the controller owns the native host. Explicit close and normal component destruction respect the native attachment lease. Defer destructive work until outside callbacks.
+
+For custom low-level integrations, the corresponding VCL example after creating and loading a raw `PRuneHost` is:
 
 ```pascal
 // Uses Vcl.Controls, RuneBridge, RuneEmbeddedVcl.
@@ -34,7 +51,7 @@ RibbonHost.AttachHost(RuneHost);
 // Later, outside an immediate Rune event callback, before destroying RuneHost:
 RibbonHost.DetachHost;
 FreeAndNil(RibbonHost);
-rune_host_destroy(RuneHost);
+CheckRune('destroy host', rune_host_destroy(RuneHost));
 RuneHost := nil;
 ```
 

@@ -41,7 +41,8 @@ REQUIRED = {
     "delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr",
     "delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr",
     "delphi/demo/RuneProjectionVcl/ProjectionVclFixture.dfm",
-    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm", "docs/EMBEDDED-CONTROLS.md", "notices/Rust-Standard-Library.html",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclSelfTest.inc", "docs/EMBEDDED-CONTROLS.md", "notices/Rust-Standard-Library.html",
 }
 TEXT_TYPES = {".md", ".txt", ".json", ".h", ".inc", ".pas", ".dpr", ".lpr", ".xml",
               ".c", ".hpp", ".cmake", ".fmx", ".dfm", ".lfm", ".dproj"}

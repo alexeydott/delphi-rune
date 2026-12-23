@@ -1,52 +1,27 @@
-# VCL DFM projection proof (Win64)
+# Project a VCL form into a Rune window (Win64)
 
-The sole visible window in this example is a standalone **Rune** window. Delphi constructs an ordinary, trusted VCL form from its compiled DFM and never shows that form. The VCL form is the layout blueprint and owns the edit, checkbox, and button handlers. This is a projection, not an embedded child window and not a DFM file importer.
-
-## Two ways to consume the adapter
+Delphi constructs a normal form from its **compiled, trusted DFM**. The form is never shown. Its button, edit and checkbox handlers remain ordinary VCL code; Rune draws the only visible window. This example is a projection, not an embedded native child and not an importer for arbitrary DFM files.
 
 ```pascal
-// One-shot, validated reference snapshot; no object references escape.
-Json := SerializeVclFormToRuneJson(Blueprint);
-
-// Keep the adapter only if the editable Rune scene must route back to this form.
-Projection := TVclRuneProjection.CreateProjection(Blueprint);
-Controller := TRuneHostController.Create(nil);
-Controller.OnControlEvent := HandleControlEvent;
-Controller.LoadTree(Projection.ToJson);
+Controller := TRuneHostController.Create(Self);
+PrepareVclProjectionLayout(Blueprint);
+LoadVclForm(Controller, Blueprint, '', rpmResponsive);  // geometry and typed events
 Controller.RunStandalone('VCL DFM projected by Rune', 510, 300);
 ```
 
-The callback is an ordinary Delphi method. It applies an exact typed press or change to the originating VCL control; an authored VCL handler updates its document. The owner publishes changed values explicitly. Assigning an identical edit or checked value does not replay the handler.
+Editing the field, toggling the checkbox or pressing **Apply** updates the hidden VCL document. An authored model notification calls `Controller.SetText('Details', Blueprint.Details.Caption)` to publish its result without rebuilding the tree. There is no event trampoline or global application hook. Explicit controller routes take precedence; an event for a retired, hidden, protected or disabled source control cannot escape to the app fallback. A failed replacement preserves the preceding document and receiver. A successful ordinary `LoadTree` detaches the previous projection. Keep the source form alive while its commands should work.
+
+For one-way serialization use `SerializeVclFormToRuneJson(Blueprint)`. `TVclRuneProjection` also exposes diagnostics, exact wire IDs, original names and source paths. Use a scope when distinct components reuse local names. Reproject after changing hierarchy; editing or checking does not require a rebuild.
+
+### Responsive VCL layout
 
 ```pascal
-procedure TProof.HandleControlEvent(Sender: TObject; const Event: TRuneHostEvent);
-begin
-  if Projection.DispatchRuneEvent(Event.ControlId, Event.Kind, Event.Payload) then
-    Controller.SetText('Details', Form.Details.Caption);
-end;
+PrepareVclProjectionLayout(Blueprint); // explicit VCL owner operation, not serialization
+LoadVclForm(Controller, Blueprint, '', rpmResponsive);
 ```
 
-Create/use the projection on the VCL main thread; do not destroy the model, controller or adapter in their own event callback. Release the controller and projection before destroying your blueprint. The resizable Rune window uses a **fixed reference snapshot**: no live recreation of arbitrary VCL Align or Anchors, no generic RTTI calls, no automatic diffing of unrelated changes.
+Preparation realizes the native **container** client HWNDs and settles deferred docking. It does not show the form or pump messages; ordinary VCL creation and sizing handlers can run. Keep the source alive throughout the call. The responsive serializer only reads current bounds and rejects unprepared clients, active layout transactions and unsupported settings. Already prepared live forms do not need this step again.
 
-## Supported source contract
+Supported controls: form, plain panel, label, plain nonmodal push button, single-line nonpassword edit and two-state checkbox. Geometry supports standard top/bottom/left/right/client docking, container padding and docked margins, and an undocked control anchored to the near edge, far edge or both on each axis. Rune supplies the actual widget style. This is not an emulator for native AutoSize, constraints, custom resize/docking code, mirrored or scrolled native layout, native border/bevel metrics, mnemonic/default commands, or a negative client area after docking strips consume the window. Unsupported standard properties produce diagnostics rather than approximate behavior. Layout-changing subclass code outside observable properties is not transferred. See the [native vs. rendered geometry test](../../../tests/acceptance/projection/vcl/README.md).
 
-- A normal application TForm descendant as root; exact stock TPanel, TLabel, TButton, single-line TEdit and two-state TCheckBox as descendants. A panel may contain supported controls; unsupported visual classes block the whole snapshot even when hidden.
-- Parent-client bounds are resolved at the actual VCL layout scale (PixelsPerInch); the native HWND monitor DPI need not match after a deliberate ScaleForPPI. No native window is shown to measure layout.
-- Captions, edit Text/TextHint/ReadOnly/MaxLength (UTF-16 units), checked state, individual Visible/Enabled and their ancestors. The unshown blueprint root is conceptually visible. Plain double ampersands become a literal ampersand; an authored keyboard mnemonic or default/split/modal button does not silently degrade to a plain control.
-- An optional owner scope disambiguates component names; nameless controls use deterministic structural paths. Duplicate names, protected edits (including a native password mask), unsupported semantics, ambiguous or invalid Unicode payloads do not dispatch. Rebuild a snapshot after renaming, reparenting, restructuring or changing projected properties.
-- Non-client drawing, VCL style/font fidelity, tab order parity, custom painting, custom component subclasses, frames, grid items, accelerator emulation and arbitrary event names are **not** implemented by this first family. Do not read untrusted DFM input with this example. No new DLL entry point was needed.
-
-## Run and verify
-
-Run `RuneProjectionVcl.exe` from the Windows demo package. The default
-interactive launch writes no report files. For tests, explicitly supply
-`--self-test OUT` or `--gui OUT` with a new output directory. The matching SDK
-library is the single canonical `build/win64/rune_bridge.dll`.
-
-The repository acceptance script is
-`tests/acceptance/verify_projection_vcl_win64.py --exe EXE --bridge DLL --capture-dll WGC_DLL --out OUT`.
-Build the window-only Windows Graphics Capture helper with
-`benchmarks/rune-animation/build-wgc.cmd` in a disposable directory.
-The test sends target-specific messages to its own Rune HWND, compares actual
-compositor pixels and checks the exact native module, authored VCL callbacks
-and the hidden blueprint. It is not a physical-input latency benchmark.
+Run the EXE without arguments for the example; it creates no report in the working directory. `--self-test OUTPUT` runs the independent typed-API checks and emits two 510?300 reference PNGs and a state file. `--gui OUTPUT` emits GUI acceptance evidence for the same scene. The normal demo uses responsive geometry: resize the window to stretch the edit and keep Apply at its right edge. Pass `--fixed` to compare the original fixed snapshot, or `--responsive` to select the default explicitly. Either option can be combined with an acceptance run. The separate differential fixture tests a larger nested DFM.

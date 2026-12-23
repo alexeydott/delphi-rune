@@ -1,0 +1,190 @@
+object GridForm: TProjectedLclLayout
+  Left = 0
+  Top = 0
+  Width = 620
+  Height = 390
+  ClientWidth = 620
+  ClientHeight = 390
+  DesignTimePPI = 96
+  Caption = 'Hidden LCL layout blueprint'
+  object TopBand: TPanel
+    Left = 0
+    Top = 0
+    Width = 620
+    Height = 42
+    Align = alTop
+    AutoSize = False
+    BevelOuter = bvNone
+    Caption = ''
+    object North: TButton
+      Left = 4
+      Top = 4
+      Width = 612
+      Height = 34
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      AutoSize = False
+      Caption = 'North'
+      OnClick = MarkerClick
+    end
+  end
+  object BottomBand: TPanel
+    Left = 0
+    Top = 352
+    Width = 620
+    Height = 38
+    Align = alBottom
+    AutoSize = False
+    BevelOuter = bvNone
+    Caption = ''
+    object South: TButton
+      Left = 4
+      Top = 4
+      Width = 612
+      Height = 30
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      AutoSize = False
+      Caption = 'South'
+      OnClick = MarkerClick
+    end
+  end
+  object LeftBand: TPanel
+    Left = 0
+    Top = 42
+    Width = 70
+    Height = 310
+    Align = alLeft
+    AutoSize = False
+    BevelOuter = bvNone
+    Caption = ''
+    object West: TButton
+      Left = 4
+      Top = 4
+      Width = 62
+      Height = 302
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      AutoSize = False
+      Caption = 'West'
+      OnClick = MarkerClick
+    end
+  end
+  object RightBand: TPanel
+    Left = 544
+    Top = 42
+    Width = 76
+    Height = 310
+    Align = alRight
+    AutoSize = False
+    BevelOuter = bvNone
+    Caption = ''
+    object East: TButton
+      Left = 4
+      Top = 4
+      Width = 68
+      Height = 302
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      AutoSize = False
+      Caption = 'East'
+      OnClick = MarkerClick
+    end
+  end
+  object Body: TPanel
+    Left = 70
+    Top = 42
+    Width = 474
+    Height = 310
+    Align = alClient
+    AutoSize = False
+    BevelOuter = bvNone
+    Caption = ''
+    object Header: TPanel
+      Left = 0
+      Top = 0
+      Width = 474
+      Height = 98
+      Align = alTop
+      AutoSize = False
+      BevelOuter = bvNone
+      Caption = ''
+      object EditorClient: TPanel
+        Left = 0
+        Top = 0
+        Width = 474
+        Height = 98
+        Align = alClient
+        AutoSize = False
+        BevelOuter = bvNone
+        Caption = ''
+    object FixedNW: TButton
+      Left = 10
+      Top = 14
+      Width = 88
+      Height = 28
+      Anchors = [akLeft, akTop]
+      AutoSize = False
+      Caption = 'FixedNW'
+      OnClick = MarkerClick
+    end
+    object MoveNE: TButton
+      Left = 366
+      Top = 14
+      Width = 88
+      Height = 28
+      Anchors = [akRight, akTop]
+      AutoSize = False
+      Caption = 'MoveNE'
+      OnClick = MarkerClick
+    end
+    object StretchEdit: TEdit
+      Left = 10
+      Top = 62
+      Width = 444
+      Height = 26
+      Anchors = [akLeft, akTop, akRight]
+      AutoSize = False
+      Text = 'Field'
+      OnChange = FieldChange
+    end
+      end
+    end
+    object StretchV: TButton
+      Left = 10
+      Top = 105
+      Width = 64
+      Height = 131
+      Anchors = [akLeft, akTop, akBottom]
+      AutoSize = False
+      Caption = 'StretchV'
+      OnClick = MarkerClick
+    end
+    object StretchBoth: TButton
+      Left = 95
+      Top = 105
+      Width = 232
+      Height = 123
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      AutoSize = False
+      Caption = 'StretchBoth'
+      OnClick = MarkerClick
+    end
+    object MoveSW: TButton
+      Left = 10
+      Top = 261
+      Width = 88
+      Height = 27
+      Anchors = [akLeft, akBottom]
+      AutoSize = False
+      Caption = 'MoveSW'
+      OnClick = MarkerClick
+    end
+    object MoveSE: TButton
+      Left = 366
+      Top = 261
+      Width = 88
+      Height = 27
+      Anchors = [akRight, akBottom]
+      AutoSize = False
+      Caption = 'MoveSE'
+      OnClick = MarkerClick
+    end
+  end
+end

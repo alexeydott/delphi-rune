@@ -40,6 +40,7 @@ P_EXAMPLES = {
     "delphi/demo/RuneProjectionLcl/RuneProjectionLcl.lpr",
     "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.pas",
     "delphi/demo/RuneProjectionLcl/ProjectionLclFixture.lfm",
+    "delphi/demo/RuneProjectionLcl/ProjectionLclSelfTest.inc",
 }
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest

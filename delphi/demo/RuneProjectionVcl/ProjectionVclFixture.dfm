@@ -4,6 +4,7 @@ object Blueprint: TProjectionVclForm
   Caption = 'Hidden VCL projection fixture'
   ClientWidth = 510
   ClientHeight = 300
+  AutoScroll = False
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -18,6 +19,7 @@ object Blueprint: TProjectionVclForm
     Top = 14
     Width = 480
     Height = 258
+    Anchors = [akLeft, akTop, akRight, akBottom]
     BevelOuter = bvNone
     Caption = ''
     ShowCaption = False
@@ -35,6 +37,7 @@ object Blueprint: TProjectionVclForm
       Top = 42
       Width = 302
       Height = 28
+      Anchors = [akLeft, akTop, akRight]
       AutoSize = False
       MaxLength = 32
       TabOrder = 0
@@ -47,6 +50,7 @@ object Blueprint: TProjectionVclForm
       Top = 42
       Width = 112
       Height = 30
+      Anchors = [akTop, akRight]
       Caption = 'Apply'
       TabOrder = 1
       OnClick = ApplyClick
@@ -65,6 +69,7 @@ object Blueprint: TProjectionVclForm
       Top = 140
       Width = 430
       Height = 28
+      Anchors = [akLeft, akTop, akRight]
       AutoSize = False
       Caption = 'Waiting for input'
     end

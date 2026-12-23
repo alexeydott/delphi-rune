@@ -159,7 +159,7 @@ The same small document fixture is authored as a native VCL DFM and Lazarus
 LFM. Rune draws the standalone window, forwards each edit, check and button
 action to the source Pascal handler, and updates the visible result. The native
 blueprint form never becomes visible. These are actual native-window captures,
-not headless renders (Windows 144 DPI; Linux X11 96 DPI).
+not headless renders (Windows 144 DPI, dark theme; Linux X11 96 DPI, light theme). Both captures show text entered by their respective native input tests.
 
 | Windows / VCL DFM | Linux / LCL LFM |
 | --- | --- |

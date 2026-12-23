@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libx11-xcb1 libxcb1-dev libvulkan1 mesa-vulkan-drivers fp-compiler fp-units-fcl libexpat1 libssl3t64 dbus-daemon xvfb xauth x11-utils libxtst6 python3-dbus python3-gi
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libx11-xcb1 libxcb1-dev libvulkan1 mesa-vulkan-drivers fp-compiler fp-units-fcl libexpat1 libssl3t64 dbus-daemon xvfb xauth x11-utils x11-xserver-utils libxtst6 python3-dbus python3-gi
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
@@ -86,6 +86,8 @@ jobs:
           /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 96 --out "$scratch/projection-96" --exe "$scratch/RuneProjectionLcl" --lib "$library"
           /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 144 --out "$scratch/projection-144" --exe "$scratch/RuneProjectionLcl" --lib "$library"
           /usr/bin/python3 -B tests/acceptance/controller/lcl/verify-controller-lcl.py --out "$scratch/controller-lcl" --exe "$scratch/units/input-test/RuneControllerLclProbe" --lib "$library"
+          /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 96 --out "$scratch/layout-96"
+          /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 144 --out "$scratch/layout-144"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
         shell: bash

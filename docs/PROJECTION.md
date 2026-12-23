@@ -36,18 +36,39 @@ Rune. The toolkit source form remains hidden; this is separate from
 [embedding real native controls](EMBEDDED-CONTROLS.md).
 
 ```pascal
-// A normal form created from your application's trusted DFM or LFM.
-Json := SerializeVclFormToRuneJson(Blueprint); // or SerializeLclFormToRuneJson
-// For event routing, retain TVclRuneProjection or TLclRuneProjection:
-// Controller.LoadTree(Projection.ToJson);
-// Controller.OnControlEvent := HandleControlEvent;
-// Controller.RunStandalone('Projected document', 510, 300);
+// A normally constructed hidden form from your trusted DFM resource.
+Doc := App.NewDocument;
+LoadVclForm(Doc, Blueprint); // Lazarus: LoadLclForm(Doc, Blueprint)
+Doc.RunStandalone('Projected document', 510, 300);
 ```
+
+The helper creates and transfers a generation-bound projection to the controller.
+The caller still owns `Blueprint`. An applicable accepted Rune event invokes the
+authored native handler once; an invalid, stale or blocked event cannot be routed
+a second time. Explicit controller event registrations and Ribbon handlers keep
+their precedence. The helper does not replace `OnControlEvent`. For owner-driven
+visible changes, patch the current Rune model using `SetText`, `SetEnabled`, or
+other appropriate control APIs; native property animation is not automatically
+mirrored. For a one-shot JSON string without event ownership, use
+`SerializeVclFormToRuneJson` or `SerializeLclFormToRuneJson`; the typed projection
+classes remain available for diagnostics and direct dispatch.
+
+For responsive projection use `rpmResponsive` explicitly. On VCL, call
+`PrepareVclProjectionLayout(Blueprint)` before `LoadVclForm(Doc, Blueprint, '',
+rpmResponsive)`. The preparation resolves hidden HWND layout; it may call the
+application's native sizing events. Preparation itself never calls `Show`; the caller must keep the blueprint alive and hidden and must not destroy or restructure it from those handlers. The serializer
+itself does not create HWNDs or mutate layout; it rejects unprepared responsive
+sources. Custom native resize or alignment handlers are not projected. On LCL,
+`LoadLclForm(Doc, Blueprint, '', rpmResponsive)` calculates the supported reference
+layout read-only from Lazarus's authored anchor baseline, without realizing or
+showing the form. Nonzero LCL BorderSpacing, linked AnchorSide targets, custom
+ChildSizing and constraints are rejected. Fixed mode remains the default in the
+SDK helpers.
 
 The exact supported class family is the common form/panel/label/button/edit/
 two-state-checkbox subset. Password or nonnormal echo, unsupported native
 filters, hidden/disabled ancestor interactions, invalid IDs or event payloads
-and unsupported control classes are rejected explicitly. This reference version
-does not reproduce arbitrary native styles, control subclasses, tab ordering or
-complex responsive layout; rebuild the snapshot if the trusted blueprint
+and unsupported control classes are rejected explicitly. Neither mode
+reproduces arbitrary native styles, control subclasses, tab ordering or
+unsupported native layout policies; rebuild the snapshot if the trusted blueprint
 structure or source properties change. There is no arbitrary DFM/LFM parser.

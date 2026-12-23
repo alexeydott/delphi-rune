@@ -9,20 +9,17 @@ uses Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Ge
 type
  TProof=class
    Form:TProjectionVclForm; Projection:TVclRuneProjection; Controller:TRuneHostController;
-   Output,Stage:string; Emitted:Integer; BaseEdit,BaseToggle:Integer;
+   Output,Stage:string; LayoutMode:TRuneProjectionMode; SnapshotTests:Boolean; Emitted:Integer; BaseEdit,BaseToggle:Integer;
    constructor Create(const AOutput:string);
    destructor Destroy;override;
-   procedure Publish;procedure RecordState;procedure HandleControlEvent(Sender:TObject;const Event:TRuneHostEvent);procedure SelfTest;procedure GUi;
+   procedure Publish;procedure RecordState;procedure ModelChanged(Sender:TObject);procedure SelfTest;procedure GUi;
  end;
 
 procedure Need(X:Boolean;const Reason:string);begin if not X then raise Exception.Create(Reason) end;
-procedure TProof.HandleControlEvent(Sender:TObject;const Event:TRuneHostEvent);
+procedure TProof.ModelChanged(Sender:TObject);
 begin
- if Projection.DispatchRuneEvent(Event.ControlId,Event.Kind,Event.Payload) then begin
-   Inc(Emitted);
-   // Push authoritative VCL state without rebuilding the rendered tree or losing Rune focus.
-   Controller.SetText('Details',Form.Details.Caption);RecordState;
- end;
+ // A normal authored VCL model notification. No parsing or forwarding of native Rune events.
+ Inc(Emitted);Controller.SetText('Details',Form.Details.Caption);RecordState;
 end;
 
 constructor TProof.Create(const AOutput:string);
@@ -32,11 +29,11 @@ begin
  Need((Form.Draft<>nil) and (Form.Draft.Parent=Form.Body),'compiled DFM children did not load');
  Need(not Form.Visible and (Form.Shows=0),'source form was shown on construction');
  BaseEdit:=Form.Edits;BaseToggle:=Form.Toggles;
- Controller:=TRuneHostController.Create(nil);Controller.OnControlEvent:=HandleControlEvent;
+ Controller:=TRuneHostController.Create(nil);
 end;
 destructor TProof.Destroy;
 begin
- Controller.Free;
+ Form.OnModelChanged:=nil;Controller.Free;
  Projection.Free;Form.Free;inherited
 end;
 procedure TProof.RecordState;
@@ -44,6 +41,7 @@ var J:TJSONObject;
 begin
  if Output='' then Exit; // A normal interactive run never emits acceptance artifacts.
  J:=TJSONObject.Create;try
+   if LayoutMode=rpmResponsive then J.AddPair('layout','responsive') else J.AddPair('layout','fixed');
    J.AddPair('title',Form.Draft.Text);J.AddPair('status',Form.Details.Caption);
    J.AddPair('checked',TJSONBool.Create(Form.Included.Checked));
    J.AddPair('edits',TJSONNumber.Create(Form.Edits-BaseEdit));J.AddPair('toggles',TJSONNumber.Create(Form.Toggles-BaseToggle));
@@ -56,11 +54,12 @@ begin
 end;
 
 procedure TProof.Publish;
-var S:string;
 begin
- FreeAndNil(Projection);Projection:=TVclRuneProjection.CreateProjection(Form);
- S:=Projection.ToJson;Controller.LoadTree(S);
- if Output<>'' then TFile.WriteAllText(TPath.Combine(Output,'scene.json'),S,TEncoding.UTF8);
+ // One SDK call couples the current projection and the native event generation.
+ if LayoutMode=rpmResponsive then PrepareVclProjectionLayout(Form);
+ LoadVclForm(Controller,Form,'',LayoutMode);Form.OnModelChanged:=ModelChanged;
+ if SnapshotTests then begin FreeAndNil(Projection);Projection:=TVclRuneProjection.CreateProjection(Form) end;
+ if Output<>'' then TFile.WriteAllText(TPath.Combine(Output,'scene.json'),SerializeVclFormToRuneJson(Form,'',LayoutMode),TEncoding.UTF8);
  RecordState
 end;
 
@@ -202,18 +201,25 @@ begin
  Need((Form.Shows=0) and not Form.Visible,'native form became visible');RecordState
 end;
 
-var A:TProof;OutDir:string;SelfTest:Boolean;
+var A:TProof;OutDir,Option:string;SelfTest,HasLayout,HasRun:Boolean;Mode:TRuneProjectionMode;Index:Integer;
 begin
- ExitCode:=1;OutDir:='';SelfTest:=False;
+ ExitCode:=1;OutDir:='';SelfTest:=False;HasLayout:=False;HasRun:=False;Mode:=rpmResponsive;
  try
-   if ParamCount>0 then begin
-     if (ParamCount<>2) or not ((ParamStr(1)='--self-test') or (ParamStr(1)='--gui')) or (ParamStr(2)='') then
-       raise Exception.Create('Usage: RuneProjectionVcl [--self-test|--gui OUTPUT_DIRECTORY]');
-     SelfTest:=ParamStr(1)='--self-test';
-     OutDir:=ExpandFileName(ParamStr(2));ForceDirectories(OutDir);
+   Index:=1;while Index<=ParamCount do begin
+     Option:=ParamStr(Index);
+     if (Option='--fixed') or (Option='--responsive') then begin
+       Need(not HasLayout,'Choose only one layout mode');HasLayout:=True;
+       if Option='--fixed' then Mode:=rpmFixed else Mode:=rpmResponsive;
+     end else if (Option='--self-test') or (Option='--gui') then begin
+       Need(not HasRun and (Index<ParamCount),'Choose one run mode and its output directory');HasRun:=True;
+       SelfTest:=Option='--self-test';Inc(Index);Need((ParamStr(Index)<>'') and (Copy(ParamStr(Index),1,2)<>'--'),'Missing output directory');
+       OutDir:=ExpandFileName(ParamStr(Index));
+     end else raise Exception.Create('Usage: RuneProjectionVcl [--fixed|--responsive] [--self-test|--gui OUTPUT_DIRECTORY]');
+     Inc(Index);
    end;
+   if OutDir<>'' then ForceDirectories(OutDir);
    Application.Initialize;Application.ShowMainForm:=False;
-   A:=TProof.Create(OutDir);try
+   A:=TProof.Create(OutDir);try A.SnapshotTests:=SelfTest; A.LayoutMode:=Mode;
      try if SelfTest then A.SelfTest else A.Gui
      except on E:Exception do raise Exception.Create(A.Stage+': '+E.ClassName+': '+E.Message) end;
    finally A.Free end;ExitCode:=0;

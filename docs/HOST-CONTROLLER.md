@@ -50,10 +50,74 @@ Prefer a packaged toolkit binding where available. Authors of new native shell a
 - [FMX](../delphi/demo/RuneControllerFmxExample/RuneControllerFmxExample.dpr): call `ConfigureRuneFmxHostCanvas` before `Application.Initialize` for the documented GDI+ parent requirement, then use `BindRuneFmx`.
 - [LCL](../delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr): use `BindRuneLcl` with GTK2/X11. Compile with `-dLCL -dLCLgtk2` and the matching Lazarus units.
 
+For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus root containing matching GTK2 units and `lazutils`. The following command uses only the bundled example and sources (FPC 3.2.2, x86-64):
+
+```sh
+mkdir -p out/units
+arch=x86_64-linux
+fpc -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
+    -Fu"$LAZARUS_DIR/lcl/units/$arch/gtk2" \
+    -Fu"$LAZARUS_DIR/lcl/units/$arch" \
+    -Fu"$LAZARUS_DIR/components/lazutils/lib/$arch" \
+    -Fu"$LAZARUS_DIR/packager/units/$arch" \
+    delphi/demo/RuneControllerLclExample/RuneControllerLclExample.lpr
+RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
+```
+
+On Ubuntu, the optional GUI compiler dependencies include `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`. Start under a supported X11 desktop. The non-GUI controller itself does not require Lazarus.
+
 The examples demonstrate a real Rune Ribbon and native edit/button in a single form. Logic is Pascal; no example implements its own C event trampoline. `WatchErrors` lets a binding deliver an application exception to a local component, or fall back to the existing toolkit exception policy. The binding and controller do not install or override `Application.OnIdle`, `OnException`, global message hooks or accelerators.
 
 ## Optional document owner
 
-`TRuneApplication` is an ordinary component, not a replacement for the toolkit application. `NewDocument` creates a lazy child. `NewDocument(TreeJson)` removes the incomplete child if its load fails. `Run(Doc, Title, W, H)` accepts a document this instance owns and delegates to its checked, blocking standalone run. Multiple documents can coexist and keep independent state; that is not a promise of concurrent nonblocking standalone windows. Detach all views before destroying the application.
+`TRuneApplication` is an ordinary component, not a replacement for the toolkit application. `NewDocument` creates a lazy child. `NewDocument(TreeJson)` removes the incomplete child if its load fails. `Run(Doc, Title, W, H)` accepts a document this instance owns and delegates to its checked, blocking standalone run. Multiple documents can coexist and keep independent state; that is not a promise of concurrent nonblocking standalone windows. Detach all views before destroying the application. Closing several documents is not one atomic transaction: if a later custom projection refuses disposal, an earlier document may already be closed. Resolve the veto and retry on the owner thread.
 
 The [dual-link acceptance consumer](../tests/acceptance/controller/RuneHostControllerTests.dpr) runs without a GUI toolkit. The real DLL/SO tests and the small close-query scheduling fixture have separate receipts. Neither substitutes for actual toolkit input and paint acceptance.
+
+## Project a compiled VCL or LCL form without replacing your event handler
+
+Use a normally instantiated, trusted form. The caller owns the native form;
+the controller owns its generation-specific event adapter. No event trampoline,
+global application hook, DFM/LFM interpreter, or manual JSON serialization is needed.
+
+```pascal
+Doc := App.NewDocument;
+LoadVclForm(Doc, Blueprint);  // Lazarus/GTK2: LoadLclForm(Doc, Blueprint)
+Doc.RunStandalone('Projected form', 640, 360);
+```
+
+The controller first tries its installed Ribbon handler, then an explicitly
+registered exact ID/kind route, then the projected form's typed event adapter.
+Only an **unclaimed** event reaches your existing `OnControlEvent`.
+A **handled** event runs the native control's normal Pascal handler once.
+A **rejected** event (for example, an edit on a known protected, retired, or
+disabled projected target) is consumed; it never falls through as an alternative
+way to invoke that action. Explicit routes remain an intentional application
+override. Use the Pascal handler and ordinary document setters to update
+dependent labels; raw fallback is not an after-event observer.
+
+An unsuccessful native tree load preserves the original form mapping, handlers,
+and generation. A successful replacement, even by `LoadTree(Stream)`, or a
+successful checked close retires the previous form mapping. Later edits or
+component recreation are not silently mapped to an old name. Source controls
+and the form are weakly observed. For a fixed snapshot after a structural
+change, create a fresh projection. The short helpers are different from a
+real native child hosted alongside a Rune Ribbon.
+
+**Custom toolkit adapters:** `LoadProjectedTree(Json, Receiver, Handler)`
+accepts a live previously unowned `TComponent` and a method of that exact
+component returning `rpdUnclaimed`, `rpdHandled` or `rpdRejected`.
+Pass the component only once. A failed load leaves it with the caller; success
+transfers its entire lifetime to the document. Do not free or reparent it. If
+it is explicitly removed anyway, non-explicit events fail closed until reload.
+Do not invoke application behavior in component-container notifications or a
+destructor. As with ordinary Rune events, defer document lifecycle changes
+out of callbacks and keep application-owned source controls on their UI thread.
+
+A custom receiver that explicitly vetoes `BeforeDestruction` remains owned by
+one retired slot. Use `CheckCallbackError` for the original disposal diagnostic,
+allow the receiver to retire, and retry the next load/close. A replacement
+already accepted by Rune stays active. Another replacement cannot accumulate a
+second retired component. If the veto first happened during `Close`, the native
+host is already closed, but the Pascal owner is retained until teardown succeeds.
+A normal component destructor must call its inherited implementation.

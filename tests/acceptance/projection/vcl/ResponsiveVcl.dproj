@@ -1,0 +1,14 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{CC021601-CB06-4CC8-9BDC-246B8C45ECB8}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>VCL</FrameworkType><MainSource>ResponsiveVcl.dpr</MainSource><ProjectName>ResponsiveVcl</ProjectName><AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Vcl;Data;$(DCC_Namespace)</DCC_Namespace>
+    <RuneProjectionQaOutput Condition="'$(RuneProjectionQaOutput)'==''">..\..\..\..\target\projection-qa\$(MSBuildProjectName)\$(Platform)\$(Config)</RuneProjectionQaOutput>
+    <DCC_ExeOutput>$(RuneProjectionQaOutput)</DCC_ExeOutput><DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput><BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile><DCCReference Include="ResponsiveVclFixture.pas"><Form>ResponsiveBlueprint</Form></DCCReference></ItemGroup><Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

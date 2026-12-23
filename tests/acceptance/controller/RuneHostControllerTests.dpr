@@ -161,6 +161,7 @@ begin
 end;
 
 {$I RuneControllerChecks.inc}
+{$I RuneProjectionDispatchChecks.inc}
 
 procedure Actual;
 var C,B:TRuneHostController;P,Q:TProbe;R:TRuneRibbon;L,L2,Stale:TRuneHostLease;H,H2:PRuneHost;
@@ -255,7 +256,7 @@ begin
       Q:=TProbe.Create(Shared);C.RegisterHandler('Action','press',Q.Exact);Q.Free;
       Need(True,'explicit early receiver Free under owner')
     finally Shared.Free end;
-    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement
+    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement;ExerciseProjectionDispatch
   finally if C.Attached then C.EndAttach(L);if B.Attached then B.EndAttach(L2);P.Free;B.Free;C.Free end
 end;
 

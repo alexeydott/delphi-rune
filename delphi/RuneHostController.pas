@@ -23,6 +23,12 @@ type
     /// <summary>Copied UTF-8 payload decoded to Unicode; use a typed handler to validate widget events.</summary>
     Payload: string;
   end;
+  /// <summary>Outcome of the trusted projection adapter for an event not claimed by an explicit controller route.</summary>
+  /// <remarks>Unclaimed passes to OnControlEvent. Handled and rejected both consume the event; rejected means
+  /// a recognized projected event was invalid, stale or blocked and must not reach fallback application code.</remarks>
+  TRuneProjectionDecision = (rpdUnclaimed, rpdHandled, rpdRejected);
+  /// <summary>Typed projection dispatch for one copied Rune event. The receiving component belongs to the current document generation.</summary>
+  TRuneProjectionEventHandler = function(const Event: TRuneHostEvent): TRuneProjectionDecision of object;
   /// <summary>Receives one copied application event on the host's owning thread.</summary>
   TRuneHostEventHandler = procedure(Sender: TObject; const Event: TRuneHostEvent) of object;
   /// <summary>Receives a validated ordinary Rune widget event for its registered node and kind.</summary>
@@ -48,6 +54,18 @@ type
   /// A component cannot undo its owner's partially executed destructor. Standalone runs block; they are not concurrent child windows.</remarks>
   TRuneHostController = class(TComponent)
   private type
+    TProjectionSlot = class(TComponent)
+    private
+      FReceiver:TComponent;
+      FHandler:TRuneProjectionEventHandler;
+    protected
+      procedure Notification(AComponent:TComponent;Operation:TOperation);override;
+    public
+      Generation:UInt64;
+      procedure Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler);
+      procedure Rollback;
+      function TryProjectedEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
+    end;
     TRouteType = (rtRaw, rtOrdinary, rtRich);
     TRoute = record Id, Kind: string; RouteType: TRouteType; Target: TMethod end;
     TRibbonBinding = record Id: string; Instance: TRuneRibbon; Provider: TRuneRibbonProvider end;
@@ -57,6 +75,8 @@ type
     FHasTree, FRunning, FTransition: Boolean;
     FGeneration, FTicket: UInt64;
     FRoutes: array of TRoute;
+    FProjection,FRetiredProjection:TProjectionSlot;
+    FProjectionComponentBusy:Boolean;
     FRibbons: array of TRibbonBinding;
     FGuard: TCriticalSection;
     FPending: ERuneDispatchError;
@@ -87,7 +107,8 @@ type
     procedure ForwardProvider(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
     procedure UnlinkDeferred;
     procedure FlagFailure;
-    procedure LoadBytes(const Bytes:UTF8String);
+    procedure LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+    procedure ReleaseRetiredProjection(Strict:Boolean);
     function GetAttached:Boolean;
   protected
     /// <summary>Remove routes targeting destroyed components; non-component method targets must unregister before destruction.</summary>
@@ -110,6 +131,15 @@ type
     /// <summary>Read bounded, strict UTF-8 JSON (optional BOM) from the current position, including nonseekable streams.</summary>
     /// <remarks>No seek, close or rewind; at most 16 MiB excluding the optional three-byte BOM. Failed loads leave the old tree intact.</remarks>
     procedure LoadTree(Stream:TStream);overload;
+    /// <summary>Atomically load a projected Unicode tree and adopt its previously unowned component as this generation's typed event receiver.</summary>
+    /// <remarks>Prefer LoadVclForm or LoadLclForm. Handler must be a method of Receiver. On failure the caller keeps
+    /// Receiver and the previous tree and routes survive. On success the controller owns Receiver until replacement,
+    /// Close or destruction; do not transfer or free it. If unexpectedly removed, remaining non-explicit events fail
+    /// closed until reload. Ribbon and explicit exact routes retain precedence; OnControlEvent is never reassigned.
+    /// Do not run application logic in ownership notifications or a destructor. A custom receiver that vetoes
+    /// BeforeDestruction remains owned (at most one retired receiver) and blocks subsequent replacement or close
+    /// until its teardown is permitted. A post-commit disposal exception is available via CheckCallbackError.</remarks>
+    procedure LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
     /// <summary>Register or replace the single handler for one exact ID/kind pair. A nil method removes it.</summary>
     procedure RegisterHandler(const Id,Kind:string; Handler:TRuneHostEventHandler);
     /// <summary>Install a typed, validated ordinary handler for control_action or control_change, replacing any prior route.</summary>
@@ -178,7 +208,7 @@ type
     property Attached:Boolean read GetAttached;
     /// <summary>True only while this controller's native blocking window is running.</summary>
     property RunningStandalone:Boolean read FRunning;
-    /// <summary>Receiving fallback when no installed Ribbon handler or exact typed/raw route consumed an event.</summary>
+    /// <summary>Fallback if no Ribbon handler, explicit exact route or current projected event consumer claimed the event.</summary>
     property OnControlEvent:TRuneHostEventHandler read FOnControlEvent write SetOnEvent;
     /// <summary>Optional synchronous user close query. An exception is retained and the close request is vetoed.</summary>
     property OnCloseQuery:TRuneHostCloseQuery read FOnCloseQuery write SetOnQuery;
@@ -264,6 +294,7 @@ end;
 procedure TRuneHostController.OwnerOnly(const Op:string);
 begin
   if ThreadIdNow<>FOwnerThread then raise ERuneBridgeThreadError.CreateStatus(Op,RUNE_WRONG_THREAD,'controller owner thread required');
+  if FProjectionComponentBusy then Busy(Op,'do not use the controller from projection ownership notifications or disposal');
 end;
 
 procedure TRuneHostController.Lifecycle(const Op:string);
@@ -285,13 +316,75 @@ begin
   SetLength(FRibbons,0);
 end;
 
+procedure TRuneHostController.TProjectionSlot.Notification(AComponent:TComponent;Operation:TOperation);
+begin
+  if (AComponent<>nil) and ((AComponent=FReceiver) or (AComponent.Owner=Self)) then begin
+    // TComponent normally broadcasts its own insertion/removal to all children, including
+    // the child being transferred. None of the private slot's ownership notifications are
+    // application events. On rollback, a throwing receiver must never prevent RTL detachment.
+    if Operation=opRemove then begin
+      RemoveFreeNotification(AComponent);
+      if AComponent=FReceiver then begin FReceiver:=nil;FHandler:=nil end;
+    end;
+    Exit;
+  end;
+  inherited;
+end;
+
+procedure TRuneHostController.TProjectionSlot.Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler);
+begin
+  // A private component owner is a unique reservation, including across unrelated controllers.
+  // It also delivers opRemove before an externally freed or reparented receiver could be called again.
+  FReceiver:=AReceiver;FHandler:=Handler;
+  InsertComponent(AReceiver);
+  if (FReceiver=nil) or (FReceiver.Owner<>Self) then
+    raise ERuneProtocolError.Create('The projected event receiver did not remain in its owning slot');
+end;
+
+procedure TRuneHostController.TProjectionSlot.Rollback;
+var R:TComponent;
+begin
+  R:=FReceiver;FHandler:=nil;
+  if (R<>nil) and (R.Owner=Self) then RemoveComponent(R);
+  FReceiver:=nil;
+end;
+
+function TRuneHostController.TProjectionSlot.TryProjectedEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
+var H:TRuneProjectionEventHandler;
+begin
+  H:=FHandler;
+  if not Assigned(H) or (FReceiver=nil) or (csDestroying in FReceiver.ComponentState) then Exit(rpdRejected);
+  Result:=H(Event);
+end;
+
+procedure TRuneHostController.ReleaseRetiredProjection(Strict:Boolean);
+var Slot:TProjectionSlot;
+begin
+  Slot:=FRetiredProjection;if Slot=nil then Exit;
+  FProjectionComponentBusy:=True;
+  try
+    // Explicitly call Free WHILE the private slot owns the receiver. TComponent.DestroyComponents
+    // otherwise removes a child before calling Free, orphaning a receiver that legitimately vetoes
+    // BeforeDestruction. opRemove clears the weak receiver once actual destruction completes.
+    try Slot.FReceiver.Free except
+      if Strict and (Slot.FReceiver<>nil) then raise;
+      try Capture('','projection_dispose',ExceptObject) except FlagFailure end;
+    end;
+    if Slot.FReceiver=nil then begin FRetiredProjection:=nil;Slot.Free end
+    else if Strict then Busy('release retired projection','custom receiver refused disposal; allow teardown and retry');
+  finally FProjectionComponentBusy:=False end;
+end;
+
 procedure TRuneHostController.ClearHost;
 begin
+  ReleaseRetiredProjection(True); // at most one retired receiver; never dismantle another generation while it vetoes
   if FHost<>nil then begin
     CheckRune('destroy host',rune_host_destroy(FHost)); // BUSY preserves the handle, callbacks, Ribbon wrappers and error transport
     FHost:=nil;FHasTree:=False;Inc(FGeneration);
   end;
   UnlinkDeferred;ClearRibbons;
+  FRetiredProjection:=FProjection;FProjection:=nil;ReleaseRetiredProjection(False);
+  if FRetiredProjection<>nil then Busy('close projection','native host closed; custom receiver is still owned: allow disposal and retry Close');
 end;
 
 procedure TRuneHostController.BeforeDestruction;
@@ -361,16 +454,41 @@ begin
   CheckRune(Op,Code);
 end;
 
-procedure TRuneHostController.LoadBytes(const Bytes:UTF8String);
-var Code:Integer;
+procedure TRuneHostController.LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+var Code:Integer;Candidate:TProjectionSlot;Ancestor:TComponent;
 begin
   Lifecycle('load tree');
   if Attached then Busy('load tree','detach before replacing the tree');
   if (Length(Bytes)=0) or (Length(Bytes)>MaxBytes) then raise ERuneProtocolError.Create('Tree UTF-8 length is outside 1..16777216 bytes');
   if Pos(AnsiChar(#0),Bytes)<>0 then raise ERuneProtocolError.Create('Tree contains an embedded NUL');
   CheckCallbackError;
-  Code:=rune_bridge_load_tree(NeedHost, PAnsiChar(Bytes));CheckRune('load tree',Code);
-  ClearRibbons;FHasTree:=True;Inc(FGeneration);
+  ReleaseRetiredProjection(True);
+  Candidate:=nil;FTransition:=True;
+  try
+    if Receiver<>nil then begin
+      if not Assigned(Handler) or (TMethod(Handler).Data<>Pointer(Receiver)) then
+        raise ERuneProtocolError.Create('The projected event method must belong to its receiver');
+      if (Receiver.Owner<>nil) or (csDestroying in Receiver.ComponentState) then
+        raise ERuneProtocolError.Create('The projected event receiver must be live and unowned');
+      Ancestor:=Self;while Ancestor<>nil do begin
+        if Ancestor=Receiver then raise ERuneProtocolError.Create('A controller or component owner cannot be its own projection');
+        Ancestor:=Ancestor.Owner
+      end;
+      Candidate:=TProjectionSlot.Create(nil);
+      FProjectionComponentBusy:=True;
+      try Candidate.Reserve(Receiver,Handler) finally FProjectionComponentBusy:=False end;
+    end;
+    Code:=rune_bridge_load_tree(NeedHost, PAnsiChar(Bytes));CheckRune('load tree',Code);
+    ClearRibbons;FHasTree:=True;Inc(FGeneration);
+    FRetiredProjection:=FProjection;FProjection:=Candidate;Candidate:=nil;
+    if FProjection<>nil then FProjection.Generation:=FGeneration;
+    ReleaseRetiredProjection(False);
+  finally
+    try if Candidate<>nil then begin
+      FProjectionComponentBusy:=True;
+      try try Candidate.Rollback finally Candidate.Free end finally FProjectionComponentBusy:=False end
+    end finally FTransition:=False end;
+  end;
 end;
 
 procedure TRuneHostController.LoadTree(const Json:string);
@@ -378,7 +496,15 @@ var Bytes:UTF8String;
 begin
   Lifecycle('load tree');if Attached then Busy('load tree','detach before replacing the tree');
   if Length(Json)>MaxBytes then raise ERuneProtocolError.Create('Tree text exceeds the UTF-8 byte limit');
-  Bytes:=WireEncode(Json);LoadBytes(Bytes);
+  Bytes:=WireEncode(Json);LoadBytes(Bytes,nil,nil);
+end;
+
+procedure TRuneHostController.LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+begin
+  Lifecycle('load projected tree');if Attached then Busy('load projected tree','detach before replacing the tree');
+  if Receiver=nil then raise ERuneProtocolError.Create('A projected event receiver is required');
+  if Length(Json)>MaxBytes then raise ERuneProtocolError.Create('Tree text exceeds the UTF-8 byte limit');
+  LoadBytes(WireEncode(Json),Receiver,Handler);
 end;
 
 procedure TRuneHostController.LoadTree(Stream:TStream);
@@ -405,7 +531,7 @@ begin
   finally FTransition:=False end;
   SetLength(Bytes,Used);
   if (Used>=3) and (Ord(Bytes[1])=$EF) and (Ord(Bytes[2])=$BB) and (Ord(Bytes[3])=$BF) then Delete(Bytes,1,3);
-  LoadBytes(Bytes); // the native transactional decoder rejects non-UTF8, schema errors and invalid node names
+  LoadBytes(Bytes,nil,nil); // the native transactional decoder rejects non-UTF8, schema errors and invalid node names
 end;
 
 
@@ -527,6 +653,8 @@ begin
     end;
     Exit
   end;
+  if (FProjection<>nil) and (FProjection.Generation=FGeneration) then
+    if FProjection.TryProjectedEvent(Event)<>rpdUnclaimed then Exit;
   Raw:=FOnControlEvent;if Assigned(Raw) then Raw(Self,Event);
 end;
 

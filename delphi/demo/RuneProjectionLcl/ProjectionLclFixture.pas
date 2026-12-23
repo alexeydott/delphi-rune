@@ -15,17 +15,18 @@ type
     procedure SourceShow(Sender:TObject);
     procedure ForbiddenClick(Sender:TObject);
   public
+    OnDocumentChanged:TNotifyEvent;
     Edits,Applies,Toggles,Shows,Forbidden:Integer;
   end;
 
 implementation
 {$R *.lfm}
 procedure TProjectionLclForm.DraftChange(Sender:TObject);
-begin Inc(Edits);if Details<>nil then Details.Caption:='Edited: '+Draft.Text end;
+begin Inc(Edits);if Details<>nil then Details.Caption:='Edited: '+Draft.Text;if Assigned(OnDocumentChanged) then OnDocumentChanged(Self) end;
 procedure TProjectionLclForm.ApplyClick(Sender:TObject);
-begin Inc(Applies);Details.Caption:='Applied: '+Draft.Text end;
+begin Inc(Applies);Details.Caption:='Applied: '+Draft.Text;if Assigned(OnDocumentChanged) then OnDocumentChanged(Self) end;
 procedure TProjectionLclForm.IncludeChange(Sender:TObject);
-begin Inc(Toggles);if Included.Checked then Details.Caption:='Included' else Details.Caption:='Not included' end;
+begin Inc(Toggles);if Included.Checked then Details.Caption:='Included' else Details.Caption:='Not included';if Assigned(OnDocumentChanged) then OnDocumentChanged(Self) end;
 procedure TProjectionLclForm.SourceShow(Sender:TObject);
 begin Inc(Shows) end;
 procedure TProjectionLclForm.ForbiddenClick(Sender:TObject);
