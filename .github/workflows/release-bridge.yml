@@ -50,6 +50,7 @@ jobs:
           python -B tests/acceptance/test_local_xmldoc.py
           python -B tests/acceptance/test_prebuilt_linux_candidate.py
           python -B tests/acceptance/test_prebuilt_win_candidate.py
+          python -B tests/acceptance/test_private_candidate_resume.py
           python -B tests/acceptance/test_ribbon_demo_assets.py
       - name: Linux link libraries
         if: runner.os == 'Linux'
