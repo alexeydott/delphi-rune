@@ -16,6 +16,7 @@ try {
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonDemo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'delphi\demo\RuneControlGallery\RuneControlGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneControlGallery\Win64\Release\dcu')
     & (Join-Path $root 'build-mfc-converter-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage -Test -Bridge (Join-Path $stage 'rune_bridge.dll')
     $sampleOut=Join-Path $stage 'ribbon-samples'
     [void][IO.Directory]::CreateDirectory($sampleOut)
@@ -30,6 +31,8 @@ try {
         if($galleryTest.ExitCode -ne 0){throw "Ribbon gallery selftest failed: $($galleryTest.ExitCode)"}
         $themeTest=Start-Process -FilePath (Join-Path $stage 'RuneThemeDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($themeTest.ExitCode -ne 0){throw "Delphi theme selftest failed: $($themeTest.ExitCode)"}
+        $controlTest=Start-Process -FilePath (Join-Path $stage "RuneControlGallery.exe") -ArgumentList "--selftest" -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
+        if($controlTest.ExitCode -ne 0){throw "Control gallery selftest failed: $($controlTest.ExitCode)"}
     } finally { $env:RUNE_BRIDGE_LIB_PATH=$priorRibbonLib }
     & (Join-Path $root 'build-delphi-docs.ps1') -DelphiRoot $DelphiRoot
     [void][IO.Directory]::CreateDirectory((Join-Path $stage 'docs'))

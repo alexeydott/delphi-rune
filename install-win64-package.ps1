@@ -17,7 +17,7 @@ if(-not $stage.StartsWith($target,[StringComparison]::OrdinalIgnoreCase) -or
 if(@(Get-ChildItem -LiteralPath $stage -Recurse -Force -Attributes ReparsePoint).Count){throw 'Stage contains a filesystem link.'}
 $names=@('RuneGuiDemo.exe','RuneHeadlessDemo.exe','RuneRenderStress.exe','RuneRenderStressRust.exe',
     'RuneCompareFmx.exe','RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','MfcRibbonToRibbonX.exe')
+    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','RuneControlGallery.exe','MfcRibbonToRibbonX.exe')
 if(@(Get-Process -Name ($names|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_)}) -ErrorAction SilentlyContinue).Count){
     throw 'Close the Rune demo applications before installation.'
 }
@@ -29,7 +29,7 @@ foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-R
 # Fail before archiving or publishing anything if this stage mismatches the Atlas source.
 & python -B (Join-Path $root 'ci/atlas_assets.py') --verify-stage (Join-Path $stage 'atlas-samples')
 if($LASTEXITCODE -ne 0){throw 'Refusing a missing, stale or incomplete Field Atlas resource set.'}
-foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','MfcRibbonToRibbonX')){
+foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','RuneControlGallery','MfcRibbonToRibbonX')){
     Assert-RuneDelphiManifest (Join-Path $stage "$name.exe")
 }
 Assert-RuneBridgeVersion $root (Join-Path $stage 'rune_bridge.dll')

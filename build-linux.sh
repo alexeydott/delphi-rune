@@ -119,6 +119,10 @@ env -u LD_LIBRARY_PATH LC_ALL=C LANG=C "$stage/rune-rich-controls-tests" --nativ
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-theme-demo "$root/delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-theme-demo" --selftest
+fpc -B -O2 "-Fu$root/delphi" "-Fu$root/delphi/demo/RuneControlGallery" "-FU$stage/units" "-FE$stage" \
+    -orune-control-gallery "$root/delphi/demo/RuneControlGallery/RuneControlGallery.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-control-gallery" --selftest \
+    --media "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4"
 
 # Exercise the Ribbon string/stream controller against the same staged ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
@@ -162,6 +166,8 @@ install -m 755 -- "$stage/rune-ribbon-gallery" "$out/rune-ribbon-gallery.pending
 mv -f -- "$out/rune-ribbon-gallery.pending" "$out/rune-ribbon-gallery"
 install -m 755 -- "$stage/rune-theme-demo" "$out/rune-theme-demo.pending"
 mv -f -- "$out/rune-theme-demo.pending" "$out/rune-theme-demo"
+install -m 755 -- "$stage/rune-control-gallery" "$out/rune-control-gallery.pending"
+mv -f -- "$out/rune-control-gallery.pending" "$out/rune-control-gallery"
 install -m 755 -- "$stage/rune-ribbon-demo" "$out/rune-ribbon-demo.pending"
 mv -f -- "$out/rune-ribbon-demo.pending" "$out/rune-ribbon-demo"
 install -m 755 -- "$stage/librune_bridge.so" "$out/librune_bridge.so.pending"
@@ -180,7 +186,7 @@ install -d -- "$out/media-samples"
 install -m 644 -- "$root/delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
 for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licenses/"; done
 # Hash only the installed payload, never a wildcard walk of an existing package.
-payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-ribbon-demo
+payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-control-gallery rune-ribbon-demo
          rune-ribbon-gallery mfc-ribbon-to-ribbonx media-samples/observatory-transit.mp4
          ru-signs-font/RuSignsFont-Regular.ttf)
 for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done

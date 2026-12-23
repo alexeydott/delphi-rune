@@ -51,6 +51,68 @@ The same edited text, selected Third row, checked flag and disabled button in bo
 
 [Control API](CONTROLS-PASCAL.md) · [Complete capability matrix](../tests/RUNE-CAPABILITY-MATRIX.md)
 
+## Ordinary and rich control gallery
+
+The same [portable Pascal gallery application](../delphi/demo/RuneControlGallery) builds on Delphi 12 and FPC 3.2.2 without FMX. Its six pages use the normal bridge and real Rune widgets, not screenshots embedded as controls. Use the top row to change pages or switch System, Light and Dark; the footer reports the last received Pascal callback. Page switches preserve the mounted editor state.
+
+### Form inputs
+
+Text and multiline editors, searchable combo, checkbox, radio buttons, toggle, slider and range, numeric edit, color and date.
+
+| Windows / Delphi (Light) | Linux / FPC (Light) |
+| --- | --- |
+| ![Windows form input controls](images/windows-gallery-inputs-light.png) | ![Linux form input controls](images/linux-gallery-inputs-light.png) |
+
+### Data and navigation
+
+A resizable split view with a tree and editable table, sortable/resizable columns, a production list and native tabs with owned pages.
+
+| Windows / Delphi (Dark) | Linux / FPC (Dark) |
+| --- | --- |
+| ![Windows tree and editable table](images/windows-gallery-navigation-dark.png) | ![Linux tree and editable table](images/linux-gallery-navigation-dark.png) |
+
+### Extended widgets
+
+Civil date/time inputs, segmented choice, badges, progress circle, spinner, loader, skeleton, accordion, hover card, drawer, sheet and application-owned link.
+
+| Windows / Delphi (Light) | Linux / FPC (Light) |
+| --- | --- |
+| ![Windows extended widgets](images/windows-gallery-widgets-light.png) | ![Linux extended widgets](images/linux-gallery-widgets-light.png) |
+
+**Open drawer.** The Paper stock inspector opens a real contextual surface with the background dimmed and a close control; the Pascal footer records its open-state callback.
+
+| Windows / Delphi (Dark) | Linux / FPC (Dark) |
+| --- | --- |
+| ![Windows open stock drawer](images/windows-gallery-overlay-dark.png) | ![Linux open stock drawer](images/linux-gallery-overlay-dark.png) |
+
+### Editors and Markdown
+
+Actual syntax-highlighted, editable Rust code, a multiline notebook and rendered Markdown with heading, emphasis, table, list, fenced code and an application-owned link. Code is not executed. The local link navigates to the data page through a Pascal handler, not a website. The screenshots show a real code commit of 230 UTF-16 units after adding the proof comment.
+
+| Theme | Windows / Delphi | Linux / FPC |
+| --- | --- | --- |
+| Dark | ![Windows rich editors, dark](images/windows-gallery-editors-dark.png) | ![Linux rich editors, dark](images/linux-gallery-editors-dark.png) |
+| Light | ![Windows rich editors, light](images/windows-gallery-editors-light.png) | ![Linux rich editors, light](images/linux-gallery-editors-light.png) |
+
+### Charts and node graph
+
+A two-series line chart, bar chart with stable selection keys, and editable graph with typed ports and edges. Selecting Noon produces the stable key noon in the owner callback.
+
+| Theme | Windows / Delphi | Linux / FPC |
+| --- | --- | --- |
+| Light | ![Windows charts and graph, light](images/windows-gallery-data-light.png) | ![Linux charts and graph, light](images/linux-gallery-data-light.png) |
+| Dark | ![Windows charts and graph, dark](images/windows-gallery-data-dark.png) | ![Linux charts and graph, dark](images/linux-gallery-data-dark.png) |
+
+### Local video
+
+The same bundled silent H.264 MP4 is decoded in a GPU-capable Rune window, paused and moved to the amber phase near 2.5 seconds using the seek control. The playback clock, transport and Pascal status callback are visible. Windows uses Media Foundation, Linux uses GStreamer; the Linux software Vulkan adapter is not a hardware performance claim.
+
+| Windows / Delphi (Dark) | Linux / FPC (Dark) |
+| --- | --- |
+| ![Windows local video paused after seek](images/windows-gallery-media-dark.png) | ![Linux local video paused after seek](images/linux-gallery-media-dark.png) |
+
+Playback requires a negotiated GPU-capable renderer and system H.264 decoding. See the [rich widget contract](CONTROLS-WAVE5.md) for platform requirements and [ordinary and rich control APIs](CONTROLS-RICH-PASCAL.md).
+
 ## FireMonkey Field Atlas on Windows
 
 This separate Windows-only example shows the Ribbon above a projected FMX form with a sample image gallery.

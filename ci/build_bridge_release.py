@@ -284,6 +284,7 @@ def check_fpc(lib, work):
     for name, source in (("rune-fpc-demo", "delphi/demo/RuneFpcDemo/RuneFpcDemo.lpr"),
                          ("rune-fpc-extended-tests", "tests/acceptance/RuneFpcExtendedTests.lpr"),
                          ("rune-theme-demo", "delphi/demo/RuneThemeDemo/RuneThemeDemo.dpr"),
+                         ("rune-control-gallery", "delphi/demo/RuneControlGallery/RuneControlGallery.dpr"),
                          ("rune-fpc-full-fenv", "tests/acceptance/RuneFpcFloatEnvTests.lpr"),
                          ("rune-ribbon-demo", "delphi/demo/RuneRibbonDemo/RuneRibbonDemo.dpr"),
                          ("rune-ribbon-gallery", "delphi/demo/RuneRibbonGallery/RuneRibbonGallery.dpr"),
@@ -299,7 +300,7 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
-            f"-o{name}", *([f"-Fu{ROOT / 'delphi/demo/shared'}"] if source.startswith("delphi/demo/") else []),
+            f"-o{name}", *([f"-Fu{ROOT / 'delphi/demo/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("delphi/demo/") else []),
             ROOT / source, cwd=stage)
     # Bare Pascal consumer: no extra link flags or process-wide Unicode manager.
     # The binary directory and runner system directories contain no installed bridge.
@@ -323,6 +324,17 @@ def check_fpc(lib, work):
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "dynamic_bridge" / "run_native.py",
         "--root", ROOT, "--library", lib, "--output", work / "loader-acceptance", cwd=stage, env=env)
     run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
+    run(stage / "rune-control-gallery", "--selftest", "--media",
+        ROOT / "delphi/demo/RuneGuiDemo/assets/observatory-transit.mp4", cwd=stage, env=env)
+    # A valid ftyp prefix is not a valid MP4. Confirm rejected optional media
+    # cannot prevent opening/using the other five gallery pages.
+    invalid_clip = stage / "gallery-invalid.mp4"
+    invalid_clip.write_bytes(bytes.fromhex("000000106674797069736F6D00000000"))
+    gallery_trace = stage / "gallery-invalid.trace"
+    run(stage / "rune-control-gallery", "--selftest", "--media", invalid_clip,
+        "--trace", gallery_trace, cwd=stage, env=env)
+    if "media source rejected" not in gallery_trace.read_text(encoding="utf-8"):
+        raise RuntimeError("Control gallery did not isolate the invalid video source")
     # Use the distro Python for apt's dbus/gi modules. This starts its own Xvfb
     # and session bus, never the CI runner's or a developer's real desktop.
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxThemePortal.py",

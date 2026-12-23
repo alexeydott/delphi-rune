@@ -19,6 +19,10 @@ For Office Ribbon XML import, bidirectional Delphi control and the native-inspir
 
 For Chart, Code Editor, Markdown, local video and Node Graph, see the [native widget contract](CONTROLS-WAVE5.md), [Delphi/FPC SDK](CONTROLS-RICH-PASCAL.md), and the [interactive Field Atlas observatory](OBSERVATORY.md).
 
+For a portable interactive tour of non-Ribbon controls, use **RuneControlGallery** (Windows) or **rune-control-gallery** (Linux). Both build the same Pascal program in [RuneControlGallery](../delphi/demo/RuneControlGallery) and use the normal bridge. Its six pages cover form inputs, tree/table/list/tab navigation, extended widgets, code and Markdown, charts and node graph, and the local video transport. Select a page or theme without reloading the control tree; the footer shows actual owner callbacks. The optional local MP4 uses the packaged sample automatically, or specify a file with --media. Auto is the default renderer if no environment policy is set; use --cpu, --gpu or --auto explicitly. Video requires a GPU-capable surface and a working platform decoder; no network or audio output is used. When the video page is hidden the Pascal owner pauses its requested transport. The --selftest option checks page/theme changes and that an owner-edited code buffer survives navigation.
+
+See the [paired Windows/Linux screenshots](SCREENSHOTS.md#ordinary-and-rich-control-gallery).
+
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](THEMES.md).
 Normal GUI examples expose real **System / Light / Dark** controls: the Atlas
 Ribbon’s permanent **Theme** group at the top, the document Ribbon, the Ribbon

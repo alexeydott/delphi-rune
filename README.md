@@ -28,11 +28,17 @@ The same Pascal demos, with the same controls and application state on both plat
 | --- | --- |
 | ![Ribbon Gallery Studio on Windows, light theme](docs/images/windows-ribbon-studio-light.png) | ![Ribbon Gallery Studio on Linux, light theme](docs/images/linux-ribbon-studio-light.png) |
 
-**Ribbon Gallery — dark theme:** the imported MFC RibbonGadgets sample displays sliders, hyperlinks, and a group with progress indicators.
+**Control Gallery — dark theme:** actual syntax-highlighted code editor, multiline notes and rendered Markdown, using a shared Pascal program.
 
-| Windows • Delphi | Linux • Free Pascal |
+| Windows / Delphi | Linux / Free Pascal |
 | --- | --- |
-| ![Ribbon controls on Windows, dark theme](docs/images/windows-ribbon-other-dark.png) | ![Ribbon controls on Linux, dark theme](docs/images/linux-ribbon-other-dark.png) |
+| ![Windows code and Markdown editors](docs/images/windows-gallery-editors-dark.png) | ![Linux code and Markdown editors](docs/images/linux-gallery-editors-dark.png) |
+
+**Control Gallery — light theme:** interactive line and bar charts, and the node graph with real ports and connections.
+
+| Windows / Delphi | Linux / Free Pascal |
+| --- | --- |
+| ![Windows charts and node graph](docs/images/windows-gallery-data-light.png) | ![Linux charts and node graph](docs/images/linux-gallery-data-light.png) |
 
 **Theme Lab — dark theme:** editable draft, selected list row, checkbox and disabled button. The callback count and last event are updated by Pascal.
 
@@ -40,7 +46,9 @@ The same Pascal demos, with the same controls and application state on both plat
 | --- | --- |
 | ![Theme Lab on Windows, dark theme](docs/images/windows-controls-dark.png) | ![Theme Lab on Linux, dark theme](docs/images/linux-controls-dark.png) |
 
-[Full screenshot gallery: both applications in Light and Dark](docs/SCREENSHOTS.md). See the [FMX Field Atlas example](docs/SCREENSHOTS.md#firemonkey-field-atlas-on-windows) for form projection.
+[Full screenshot gallery: Ribbon, input controls, rich editors, data, and themes](docs/SCREENSHOTS.md). See the [FMX Field Atlas example](docs/SCREENSHOTS.md#firemonkey-field-atlas-on-windows) for form projection.
+
+**Ordinary and rich controls.** The portable RuneControlGallery runs the same Pascal UI owner on both platforms. See the [inputs, data navigation, code, Markdown, charts and graph screenshots](docs/SCREENSHOTS.md#ordinary-and-rich-control-gallery).
 
 ## Benchmarks and stress tests
 
