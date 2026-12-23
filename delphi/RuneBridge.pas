@@ -327,10 +327,10 @@ function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer;
 /// data and edit revisions are kept. No user event is emitted.
 /// </remarks>
 function rune_bridge_patch_visibility(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-/// <summary>Replace a label, button or edit's text without emitting a user event.</summary>
+/// <summary>Replace a label, button, checkbox caption or edit text without emitting a user event.</summary>
 /// <remarks>
 /// Control name and text are NUL-terminated UTF-8. An edit update creates a newer
-/// revision; use patch_edit for explicit revision and caret handling.
+/// revision; use patch_edit for explicit revision and caret handling. A checkbox caption update preserves the checked value.
 /// </remarks>
 function rune_bridge_push_text(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
 /// <summary>Replace the list's rows from an UTF-8 JSON array with stable, unique keys.</summary>

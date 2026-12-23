@@ -46,12 +46,12 @@ The helper creates and transfers a generation-bound projection to the controller
 The caller still owns `Blueprint`. An applicable accepted Rune event invokes the
 authored native handler once; an invalid, stale or blocked event cannot be routed
 a second time. Explicit controller event registrations and Ribbon handlers keep
-their precedence. The helper does not replace `OnControlEvent`. For owner-driven
-visible changes, patch the current Rune model using `SetText`, `SetEnabled`, or
+their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an unavailable projected source or an exception also vetoes it. Explicit controller teardown is not a user close request. For owner-driven
+visible changes, patch the current Rune model using `SetText`, `SetChecked`, `SetEnabled`, or
 other appropriate control APIs; native property animation is not automatically
 mirrored. For a one-shot JSON string without event ownership, use
 `SerializeVclFormToRuneJson` or `SerializeLclFormToRuneJson`; the typed projection
-classes remain available for diagnostics and direct dispatch.
+classes remain available for diagnostics and direct dispatch. An event rejected by the source does not roll back an edit already made in Rune; the application must publish the accepted value. A stale event target with a changed ancestor must not dispatch.
 
 For responsive projection use `rpmResponsive` explicitly. On VCL, call
 `PrepareVclProjectionLayout(Blueprint)` before `LoadVclForm(Doc, Blueprint, '',
@@ -70,5 +70,5 @@ two-state-checkbox subset. Password or nonnormal echo, unsupported native
 filters, hidden/disabled ancestor interactions, invalid IDs or event payloads
 and unsupported control classes are rejected explicitly. Neither mode
 reproduces arbitrary native styles, control subclasses, tab ordering or
-unsupported native layout policies; rebuild the snapshot if the trusted blueprint
+unsupported native layout policies. Native keyboard filters, custom focus handlers, menus and other observable unsupported interaction properties must not silently disappear. Rebuild the snapshot if the trusted blueprint
 structure or source properties change. There is no arbitrary DFM/LFM parser.
