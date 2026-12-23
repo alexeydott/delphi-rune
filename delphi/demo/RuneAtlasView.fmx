@@ -398,44 +398,44 @@ object AtlasForm: TAtlasForm
       Fill.Color = xFF162335
       Stroke.Kind = None
       Padding.Left = 18.0
-      Padding.Top = 14.0
+      Padding.Top = 6.0
       Padding.Right = 18.0
-      Padding.Bottom = 14.0
+      Padding.Bottom = 6.0
       Visible = False
       object LayoutIntro: TRectangle
         Align = Top
         Position.X = 18.0
-        Position.Y = 14.0
+        Position.Y = 6.0
         Size.Width = 904.0
-        Size.Height = 76.0
+        Size.Height = 50.0
         Size.PlatformDefault = False
         Fill.Color = xFF22374D
         Stroke.Kind = None
-        Margins.Bottom = 10.0
+        Margins.Bottom = 5.0
         HitTest = False
         object LayoutTitle: TLabel
           Position.X = 14.0
-          Position.Y = 6.0
+          Position.Y = 1.0
           Size.Width = 876.0
-          Size.Height = 32.0
+          Size.Height = 27.0
           Size.PlatformDefault = False
           Anchors = [akLeft, akTop, akRight]
           HitTest = False
           StyledSettings = [Family, Style, Other]
-          TextSettings.Font.Size = 24.0
+          TextSettings.Font.Size = 20.0
           TextSettings.FontColor = xFFF5F8FC
           Text = #1052#1072#1082#1077#1090' '#1074' '#1076#1074#1080#1078#1077#1085#1080#1080
         end
         object LayoutHint: TLabel
           Position.X = 14.0
-          Position.Y = 39.0
+          Position.Y = 28.0
           Size.Width = 876.0
-          Size.Height = 23.0
+          Size.Height = 19.0
           Size.PlatformDefault = False
           Anchors = [akLeft, akTop, akRight]
           HitTest = False
           StyledSettings = [Family, Style, Other]
-          TextSettings.Font.Size = 14.0
+          TextSettings.Font.Size = 13.0
           TextSettings.FontColor = xFFC2D3E0
           Text = #1055#1086#1090#1103#1085#1080#1090#1077' '#1079#1072' '#1091#1075#1086#1083' '#1086#1082#1085#1072': '#1096#1080#1088#1080#1085#1072' '#1080' '#1074#1099#1089#1086#1090#1072' '#1080#1079#1084#1077#1085#1103#1090' '#1084#1072#1082#1077#1090'.'
         end
@@ -443,19 +443,19 @@ object AtlasForm: TAtlasForm
       object DockFooter: TRectangle
         Align = Bottom
         Position.X = 18.0
-        Position.Y = 552.0
+        Position.Y = 443.0
         Size.Width = 904.0
-        Size.Height = 40.0
+        Size.Height = 23.0
         Size.PlatformDefault = False
         Fill.Color = xFF263548
         Stroke.Kind = None
-        Margins.Top = 10.0
+        Margins.Top = 5.0
         HitTest = False
         object DockFooterLabel: TLabel
           Position.X = 14.0
-          Position.Y = 8.0
+          Position.Y = 1.0
           Size.Width = 876.0
-          Size.Height = 24.0
+          Size.Height = 21.0
           Size.PlatformDefault = False
           Anchors = [akLeft, akTop, akRight]
           HitTest = False
@@ -468,9 +468,9 @@ object AtlasForm: TAtlasForm
       object DockWest: TRectangle
         Align = Left
         Position.X = 18.0
-        Position.Y = 100.0
+        Position.Y = 61.0
         Size.Width = 108.0
-        Size.Height = 442.0
+        Size.Height = 377.0
         Size.PlatformDefault = False
         Fill.Color = xFF2D5363
         Stroke.Kind = None
@@ -504,9 +504,9 @@ object AtlasForm: TAtlasForm
       object DockEast: TRectangle
         Align = Right
         Position.X = 814.0
-        Position.Y = 100.0
+        Position.Y = 61.0
         Size.Width = 108.0
-        Size.Height = 442.0
+        Size.Height = 377.0
         Size.PlatformDefault = False
         Fill.Color = xFF40506D
         Stroke.Kind = None
@@ -540,17 +540,17 @@ object AtlasForm: TAtlasForm
       object DockMain: TRectangle
         Align = Client
         Position.X = 134.0
-        Position.Y = 100.0
+        Position.Y = 61.0
         Size.Width = 672.0
-        Size.Height = 442.0
+        Size.Height = 377.0
         Size.PlatformDefault = False
         Fill.Color = xFF1D2D40
         Stroke.Kind = None
         object DockMainLabel: TLabel
           Position.X = 15.0
-          Position.Y = 8.0
+          Position.Y = 1.0
           Size.Width = 642.0
-          Size.Height = 27.0
+          Size.Height = 25.0
           Size.PlatformDefault = False
           Anchors = [akLeft, akTop, akRight]
           HitTest = False
@@ -561,9 +561,9 @@ object AtlasForm: TAtlasForm
         end
         object LayoutStretch: TLayout
           Position.X = 15.0
-          Position.Y = 52.0
+          Position.Y = 30.0
           Size.Width = 642.0
-          Size.Height = 28.0
+          Size.Height = 24.0
           Size.PlatformDefault = False
           Anchors = [akLeft, akTop, akRight]
           object LayoutStretchBase: TRectangle
@@ -571,7 +571,7 @@ object AtlasForm: TAtlasForm
             Position.X = 0.0
             Position.Y = 0.0
             Size.Width = 642.0
-            Size.Height = 28.0
+            Size.Height = 24.0
             Size.PlatformDefault = False
             Fill.Color = xFF377B71
             Stroke.Kind = None
@@ -582,7 +582,7 @@ object AtlasForm: TAtlasForm
             Position.X = 0.0
             Position.Y = 0.0
             Size.Width = 642.0
-            Size.Height = 28.0
+            Size.Height = 24.0
             Size.PlatformDefault = False
             Fill.Color = xFF7160A1
             Stroke.Kind = None
@@ -591,9 +591,9 @@ object AtlasForm: TAtlasForm
           end
           object LayoutStretchLabel: TLabel
             Position.X = 9.0
-            Position.Y = 3.0
+            Position.Y = 1.0
             Size.Width = 624.0
-            Size.Height = 22.0
+            Size.Height = 21.0
             Size.PlatformDefault = False
             Anchors = [akLeft, akTop, akRight]
             HitTest = False
@@ -605,9 +605,9 @@ object AtlasForm: TAtlasForm
         end
         object LayoutWell: TRectangle
           Position.X = 15.0
-          Position.Y = 96.0
+          Position.Y = 61.0
           Size.Width = 642.0
-          Size.Height = 290.0
+          Size.Height = 286.0
           Size.PlatformDefault = False
           Fill.Color = xFF293D54
           Stroke.Kind = None
@@ -615,9 +615,9 @@ object AtlasForm: TAtlasForm
           HitTest = False
           object LayoutWellLabel: TLabel
             Position.X = 11.0
-            Position.Y = 6.0
+            Position.Y = 2.0
             Size.Width = 620.0
-            Size.Height = 20.0
+            Size.Height = 18.0
             Size.PlatformDefault = False
             Anchors = [akLeft, akTop, akRight]
             HitTest = False
@@ -629,9 +629,9 @@ object AtlasForm: TAtlasForm
           object LayoutCenterMark: TRectangle
             Align = Center
             Position.X = 277.0
-            Position.Y = 133.0
+            Position.Y = 132.0
             Size.Width = 88.0
-            Size.Height = 24.0
+            Size.Height = 22.0
             Size.PlatformDefault = False
             Fill.Color = xFF9CCDCB
             Stroke.Kind = None
@@ -640,7 +640,7 @@ object AtlasForm: TAtlasForm
             HitTest = False
             object LayoutCenterLabel: TLabel
               Position.X = 11.0
-              Position.Y = 2.0
+              Position.Y = 1.0
               Size.Width = 66.0
               Size.Height = 20.0
               Size.PlatformDefault = False
@@ -653,12 +653,12 @@ object AtlasForm: TAtlasForm
           end
         end
         object LayoutActionHint: TLabel
-          Position.X = 15.0
-          Position.Y = 400.0
-          Size.Width = 462.0
-          Size.Height = 27.0
+          Position.X = 485.0
+          Position.Y = 354.0
+          Size.Width = 172.0
+          Size.Height = 20.0
           Size.PlatformDefault = False
-          Anchors = [akLeft, akRight, akBottom]
+          Anchors = [akRight, akBottom]
           HitTest = False
           StyledSettings = [Family, Style, Other]
           TextSettings.Font.Size = 13.0
