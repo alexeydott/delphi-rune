@@ -1,5 +1,7 @@
 """Physical input acceptance for the Lazarus/GTK2 embedded controller binding."""
 import argparse
+import ctypes as C
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -12,9 +14,42 @@ from PIL import ImageChops
 HERE=Path(__file__).resolve().parent
 REPO=next(p for p in (HERE,*HERE.parents) if (p/'build-linux.sh').is_file() and (p/'tests/acceptance/LinuxRibbonX11.py').is_file())
 sys.path.insert(0,str(REPO/'tests/acceptance'))
-from LinuxRibbonX11 import Window
+from LinuxRibbonX11 import Window,bind
 from verify_hybrid_lcl_x11 import capture,pulse,clipboard
 TITLE="Rune controller - Lazarus GTK2"
+def glyph_mask(pixels):
+    """Foreground silhouettes relative to the local fill, independent of the current theme."""
+    if not pixels:return ()
+    bg=Counter(pixels).most_common(1)[0][0]
+    def contrast(rgb):
+        return max(abs(((rgb>>shift)&255)-((bg>>shift)&255)) for shift in (0,8,16))
+    return tuple(contrast(rgb)>50 for rgb in pixels)
+
+def native_ready(w,edit_roi,button_roi):
+    # All three must be presented: the real Rune command icon AND native text in both GTK siblings.
+    # A mapped XID (or three colors in the Rune half) routinely appears before GTK's first expose.
+    return (sum(glyph_mask(w.pixels(18,43,39,40,2)))>=14
+            and sum(glyph_mask(w.pixels(*edit_roi,1)))>=20
+            and sum(glyph_mask(w.pixels(*button_roi,1)))>=20)
+
+def focus_window(w):
+    bind(w.x,'XSetInputFocus',C.c_int,C.c_void_p,C.c_ulong,C.c_int,C.c_ulong)(w.d,w.xid,2,0);w.sync(w.d,0)
+
+def read_entry(w,x,y,expected):
+    # One physical click per focus transition. Only idempotent select/copy is replayed if GTK has
+    # not yet processed the selection/focus change. Never retry a Ribbon/application action.
+    w.click(x,y)
+    start=time.monotonic();next_copy=start+.06;last=''
+    while time.monotonic()-start<5:
+        if w.proc.poll() is not None:raise AssertionError(f'{w.title}: example exited during native text readback')
+        if time.monotonic()>=next_copy:
+            pulse(w,'Control_L','a');pulse(w,'Control_L','c');next_copy=time.monotonic()+.35
+        if time.monotonic()-start>.09:
+            last=clipboard()
+            if last==expected:return
+        time.sleep(.025)
+    raise AssertionError(f'{w.title}: expected GTK field {expected!r}, observed system clipboard {last!r} after one native click; XID {w.xid:#x}')
+
 def run(exe,lib,out):
     out.mkdir(parents=True,exist_ok=True);exe,lib=exe.resolve(strict=True),lib.resolve(strict=True)
     if os.environ.get('PRIVATE_CONTROLLER_LCL')!='1':
@@ -37,13 +72,13 @@ def run(exe,lib,out):
         size=tuple(int(re.search(r'^\s*'+v+r':\s*(\d+)',geom,re.M)[1]) for v in ('Width','Height'))
         im=lambda:capture(w,w.xid,size)
         base=im();base.save(out/'initial.png')
+        w.wait(lambda:native_ready(w,(18,222,205,20),(357,224,114,20)),'mapped Rune command and both real GTK sibling widgets')
+        read_entry(w,102,233,'Native GTK document')
         # A real Ribbon button, not a direct host command.
         w.click(42,66);a=expect(lambda s:s['applied']==1,'Rune Ribbon to GTK text');assert a['title']=='Written by Rune' and a['queue_checks']==1
-        w.click(102,233);time.sleep(.1);pulse(w,'Control_L','a');pulse(w,'Control_L','c');time.sleep(.13)
-        w.wait(lambda:clipboard()=='Written by Rune','real GTK edit focused / native clipboard');
+        read_entry(w,102,233,'Written by Rune')
         for k in ('t','i','t','l','e'):w.key(k)
-        time.sleep(.08);pulse(w,'Control_L','a');pulse(w,'Control_L','c');time.sleep(.13)
-        w.wait(lambda:clipboard()=='title','actual edited GTK entry');
+        read_entry(w,102,233,'title')
         w.key('F6');expect(lambda s:s['shortcut']==1,'pre-existing native F6 shortcut')
         w.click(407,233);e=expect(lambda s:s['native']==1,'native GTK edit/button to Rune Ribbon');assert e['title']=='title',e
         roi=(4,35,130,122);old=base.crop(roi)
@@ -65,19 +100,27 @@ def run(exe,lib,out):
         demo=S.Popen([str(example)],cwd=out,env=w.env,stdout=S.DEVNULL,stderr=S.DEVNULL)
         try:
             w.proc=demo;w.xid=w.wait(w.window,'public native LCL + Rune example',12)
-            w.wait(lambda:len(set(w.pixels(0,0,220,135)))>=3,'public example Rune paint')
-            w.click(42,66);time.sleep(.12);w.click(100,183);time.sleep(.1);pulse(w,'Control_L','a');pulse(w,'Control_L','c')
-            w.wait(lambda:clipboard()=='Updated by Rune','actual GTK clipboard readback after the example Ribbon click')
+            # No original probe telemetry can establish readiness or focus in this new process.
+            w.trace=out/'short-example.trace'
+            assert str(lib) in {line.split(None,5)[5] for line in Path(f'/proc/{demo.pid}/maps').read_text().splitlines() if len(line.split(None,5))==6}
+            w.wait(lambda:native_ready(w,(17,173,205,17),(365,176,126,16)), 'actual public Rune command plus native GTK edit/button')
+            focus_window(w);read_entry(w,100,183,'Native document')
+            w.click(42,66);read_entry(w,100,183,'Updated by Rune')
             # Edit contents through real GTK, then cause the native button to update the Rune caption.
-            old_ex=w.pixels(12,37,113,82,1)
+            def caption():return glyph_mask(w.pixels(7,89,59,19,1))
+            old_ex=caption()
             for k in ('a','l','p','h','a'):w.key(k)
+            read_entry(w,100,183,'alpha')
             w.click(415,184)
-            ex_delta=w.wait(lambda:(lambda seq:sum(x!=y for x,y in zip(seq,old_ex)))(w.pixels(12,37,113,82,1))>15,'example native-to-Rune update')
+            def caption_changed():
+                delta=sum(x!=y for x,y in zip(old_ex,caption()))
+                return delta if delta>15 else None
+            ex_delta=w.wait(caption_changed,'changed glyphs in the real public Rune command caption (not hover fill)')
             w.close();assert demo.returncode==0
         finally:
             if demo.poll() is None:demo.terminate();demo.wait(6)
         report={'status':'PASS','mapped_so_sha256':hashlib.sha256(lib.read_bytes()).hexdigest(),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'returned':last,
-                'short_example_actual_clipboard':'Updated by Rune','short_example_visual_update':bool(ex_delta),'label_changed_pixels':delta,'width_px':size[0],'height_px':size[1]}
+                'short_example_actual_clipboard':'Updated by Rune','short_example_initial_clipboard':'Native document','short_example_native_title':'alpha','short_example_changed_caption_pixels':ex_delta,'label_changed_pixels':delta,'width_px':size[0],'height_px':size[1]}
         (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
     return 0
 if __name__=='__main__':
