@@ -1,0 +1,14 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{D05E1B62-54C7-4F07-8F06-2C1317A98638}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>VCL</FrameworkType><MainSource>ProjectionVclBehavior.dpr</MainSource><ProjectName>ProjectionVclBehavior</ProjectName><AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Vcl;Data;$(DCC_Namespace)</DCC_Namespace>
+    <RuneProjectionQaOutput Condition="'$(RuneProjectionQaOutput)'==''">..\..\..\..\target\projection-qa\$(MSBuildProjectName)\$(Platform)\$(Config)</RuneProjectionQaOutput>
+    <DCC_ExeOutput>$(RuneProjectionQaOutput)</DCC_ExeOutput><DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput><BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup><Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

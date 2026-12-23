@@ -11,7 +11,17 @@ Controller.RunStandalone('VCL DFM projected by Rune', 510, 300);
 
 Editing the field, toggling the checkbox or pressing **Apply** updates the hidden VCL document. An authored model notification calls `Controller.SetText('Details', Blueprint.Details.Caption)` to publish its result without rebuilding the tree. There is no event trampoline or global application hook. Explicit controller routes take precedence; an event for a retired, hidden, protected or disabled source control cannot escape to the app fallback. A failed replacement preserves the preceding document and receiver. A successful ordinary `LoadTree` detaches the previous projection. Keep the source form alive while its commands should work.
 
-For one-way serialization use `SerializeVclFormToRuneJson(Blueprint)`. `TVclRuneProjection` also exposes diagnostics, exact wire IDs, original names and source paths. Use a scope when distinct components reuse local names. Reproject after changing hierarchy; editing or checking does not require a rebuild.
+For one-way serialization use `SerializeVclFormToRuneJson(Blueprint)`. `TVclRuneProjection` also exposes diagnostics, exact wire IDs, original names and source paths. A scope namespaces the **entire document**. It does not fix duplicate names within one form, including controls from different frames: every wire ID in the snapshot must be unique. Reproject after changing hierarchy; editing or checking does not require a rebuild.
+
+### Native behavior and close ownership
+
+* A projected single-line edit reports committed text. It cannot replay VCL pre-input filters (`OnKeyPress`, `OnKeyDown`, `OnKeyUp`). Custom key handling, `KeyPreview`, focus handlers, and an explicit initial active control are rejected instead of silently ignored.
+* Stock tab navigation works for the supported interactive controls. Disabling a normally interactive tab stop, making a panel a tab stop, or changing the relative traversal order away from the projected tree is rejected. Numeric gaps and nonfocusable siblings are not failures. Reproject after changing source navigation.
+* An attached main menu, popup menu or context-menu handler is unsupported. An unassigned nonvisual menu is not part of the tree. Use Rune menu or ribbon commands for a Rune window. In mnemonic-aware captions `&&` becomes a literal ampersand and an unescaped mnemonic is rejected. Edit text is never interpreted as a caption.
+* A user close request consults the live blueprint's virtual `CloseQuery` and the controller's optional `OnCloseQuery`. Either can veto it. The projection never closes, hides or frees the source form; an assigned native `OnClose` cannot be replayed and is rejected. If the source destroys itself during its query that attempt is refused. When the weak source is already gone, a later close can proceed unless the controller vetoes it. Explicit controller shutdown is not a user close request.
+* `SerializeVclFormToRuneJson` only produces a snapshot. It installs no event receiver or close policy. Use `LoadVclForm` for the live connection.
+
+Unsupported semantics reject the entire snapshot. Diagnostics identify the source class, component name, structural path and property where available; they do not include caption or field contents.
 
 ### Responsive VCL layout
 

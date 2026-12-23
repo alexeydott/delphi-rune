@@ -21,3 +21,15 @@ The source, library and capture must all be the intended x64 builds. The output 
 A reference region must lie within two physical pixels of its native bounds at the tested 144-DPI monitor (one-pixel edit stroke and DIP rounding are expected); cross-size delta discrepancy must be ≤1 physical pixel. Exclusive controls must remain distinguishable. The native executable additionally rejects a stale unprepared layout, custom geometry callbacks, unsupported anchors/constraints and malformed, retired or disabled event targets; it checks successful and failed replacement plus explicit/fallback routing against the real bridge. Image results do not claim parity for over-constrained windows, toolkit-defined styles, or external subclass layout logic.
 
 To check the shipped consumer as well, run `retail-layout.py` from this directory with the same `--lib`, `--capture-dll` and a fresh `--out`, and pass the built `RuneProjectionVcl.exe` as `--exe`. It captures the design-size frames in reference and default-responsive mode, measures the real edit and Apply button through resize and restore, then performs a genuine edit and Apply action. The default mode does not require any flags when running the app normally.
+
+## Native behavior and document ownership
+
+Build `ProjectionVclBehavior.dproj` (RAD Studio 23, Release/Win64), then run:
+
+```powershell
+python -B tests/acceptance/projection/vcl/verify-behavior.py `
+  --exe TARGET/ProjectionVclBehavior.exe --lib BUILD/rune_bridge.dll `
+  --out FRESH_EVIDENCE_DIR
+```
+
+This separate test does not need the WGC helper or use the real desktop. It checks VCL pre-input filters, focus and tab semantics, menus, source identity after same-name ancestor replacement, and diagnostics for unsupported controls without revealing text. Using an inactive test desktop and the exact installed bridge, it posts user close requests to its own Rune window. Native and controller vetoes must hold independently; a source destroyed inside its close query must veto that attempt but must not keep the next attempt open. The stored JSON receipt distinguishes the hidden VCL source from the visible Rune window.

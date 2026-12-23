@@ -13,6 +13,8 @@ type
   /// Recreate after changing structure or state. Named and anonymous dispatch targets
   /// must still match their exact snapshot name, path and owner form.</remarks>
   TVclRuneProjection = class(TComponent)
+  private type
+    TSourceEdge = record Node,ParentNode: Integer end;
   private
     FForm: TForm;
     FDoc: TRuneProjectionDocument;
@@ -20,8 +22,15 @@ type
 
     FTargets: TDictionary<string,TControl>;
     FClaims: TDictionary<string,string>;
+    FEdges: TDictionary<TControl,TSourceEdge>;
+    FDiagnosticNames:TDictionary<string,string>;
     FScopes: string;
     FThread: Cardinal;
+    procedure Remember(C:TControl;Node,ParentNode:Integer);
+    function CheckFocusOrder(W:TWinControl;const Path:string;Depth:Integer):Boolean;
+    procedure QueryClose(Sender:TObject;var AllowClose:Boolean);
+    procedure RejectSource(C:TControl;const Code,Path,Prop,Reason:string);
+    function DiagnosticSummary:string;
     procedure ConfigureLayout(C:TControl;Index:Integer;const Path:string;IsRoot:Boolean);
     function GetDiagnosticCount: Integer;
     function GetDiagnostic(Index: Integer): TRuneProjectionDiagnostic;
@@ -65,7 +74,7 @@ function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string='';Mode:TRun
 procedure PrepareVclProjectionLayout(Blueprint:TForm);
 
 /// <summary>Atomically load this trusted form with its typed event projection for the same document generation.</summary>
-/// <remarks>Does not replace app event handlers. A failed load retains the preceding document and its event receiver.</remarks>
+/// <remarks>Source and controller CloseQuery may independently veto user close. Retirement during the source query vetoes that attempt; an already destroyed source has no remaining veto. OnClose and source destruction are never synthesized. A failed load retains the preceding document and receiver.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
@@ -126,7 +135,7 @@ var P:TVclRuneProjection;
 begin
   if Controller=nil then raise EArgumentNilException.Create('Controller');
   P:=TVclRuneProjection.CreateProjection(Blueprint,Scope,Mode);
-  try Controller.LoadProjectedTree(P.ToJson,P,P.DispatchHostEvent);P:=nil finally P.Free end;
+  try Controller.LoadProjectedTree(P.ToJson,P,P.DispatchHostEvent,P.QueryClose);P:=nil finally P.Free end;
 end;
 
 type
@@ -137,7 +146,7 @@ procedure TVclRuneProjection.ConfigureLayout(C:TControl;Index:Integer;const Path
 var A:TRuneProjectionAlign; Edges:TRuneProjectionAnchors; Dpi,DockClients,I:Integer;
     Padding:TPadding; M:TMargins; Form:TForm; Panel:TPanel; W:TWinControl;
  procedure Reject(const Prop,Reason:string);
- begin FDoc.Reject('unsupported-layout',Path,C.ClassName,Prop,Reason) end;
+ begin RejectSource(C,'unsupported-layout',Path,Prop,Reason) end;
  function Insets(L,T,R,B,D:Integer):TRuneProjectionInsets;
  begin Result:=RuneProjectionInsets(L*96.0/D,T*96.0/D,R*96.0/D,B*96.0/D) end;
 begin
@@ -198,6 +207,93 @@ begin
   end;
 end;
 
+// Metadata-only capability preflight. Never realizes a source window or invokes an authored handler.
+function UnsupportedBehavior(C:TControl;out Prop,Reason:string):Boolean;
+var W:TLayoutContainer;F:TForm;
+  function Reject(const P,R:string):Boolean;
+  begin Prop:=P;Reason:=R;Result:=True end;
+begin
+  Prop:='';Reason:='';
+  if TLayoutControl(C).PopupMenu<>nil then Exit(Reject('PopupMenu','A native context menu is attached; project its commands explicitly'));
+  if Assigned(TLayoutControl(C).OnContextPopup) then Exit(Reject('OnContextPopup','Native context-menu routing is not projected'));
+  if C is TWinControl then begin
+    W:=TLayoutContainer(C);
+    if Assigned(W.OnKeyPress) then Exit(Reject('OnKeyPress','A native character filter cannot run after Rune has committed text'));
+    if Assigned(W.OnKeyDown) then Exit(Reject('OnKeyDown','Native pre-input key processing is not projected'));
+    if Assigned(W.OnKeyUp) then Exit(Reject('OnKeyUp','Native key release processing is not projected'));
+    if Assigned(W.OnEnter) then Exit(Reject('OnEnter','Native focus entry callbacks are not replayed by a projection'));
+    if Assigned(W.OnExit) then Exit(Reject('OnExit','Native focus validation callbacks are not replayed by a projection'));
+    if ((C.ClassType=TButton) or (C.ClassType=TEdit) or (C.ClassType=TCheckBox)) and not W.TabStop then
+      Exit(Reject('TabStop','This interactive Rune control cannot be skipped in native tab traversal'));
+    if (C.ClassType=TPanel) and W.TabStop then Exit(Reject('TabStop','A Rune layout panel is not a native tab stop'));
+  end;
+  if C is TForm then begin
+    F:=TForm(C);
+    if F.Menu<>nil then Exit(Reject('Menu','A linked TMainMenu is not a projected menu or Ribbon'));
+    if Assigned(F.OnShortCut) then Exit(Reject('OnShortCut','Native form shortcut handling is not forwarded'));
+    if F.KeyPreview then Exit(Reject('KeyPreview','Native form keyboard preview is not forwarded'));
+    if F.ActiveControl<>nil then Exit(Reject('ActiveControl','A preselected native focus target cannot be transferred'));
+    if Assigned(F.OnClose) then Exit(Reject('OnClose','Only CloseQuery is bound; projection never closes, hides or frees the source form'));
+    if F.FormStyle in [fsMDIForm,fsMDIChild] then Exit(Reject('FormStyle','MDI child lifecycle is not a standalone projection'));
+  end;
+  Result:=False;
+end;
+
+procedure TVclRuneProjection.RejectSource(C:TControl;const Code,Path,Prop,Reason:string);
+begin
+  // Only metadata for the first four displayed entries is retained; never capture Caption, Text or a property value.
+  if FDoc.DiagnosticCount<4 then FDiagnosticNames.AddOrSetValue(Path,C.Name);
+  FDoc.Reject(Code,Path,C.ClassName,Prop,Reason);
+end;
+
+function TVclRuneProjection.DiagnosticSummary:string;
+var I,Limit:Integer;D:TRuneProjectionDiagnostic;N,S:string;
+begin
+  Limit:=FDoc.DiagnosticCount;if Limit>4 then Limit:=4;
+  Result:='VCL projection rejected ('+IntToStr(FDoc.DiagnosticCount)+' diagnostics): ';
+  for I:=0 to Limit-1 do begin
+    D:=FDoc.Diagnostics[I];if I<>0 then Result:=Result+'; ';
+    S:='['+D.Code+'] ';if D.SourceClass<>'' then S:=S+D.SourceClass else S:=S+'node';
+    if FDiagnosticNames.TryGetValue(D.Path,N) and (N<>'') then S:=S+' '+Copy(N,1,128);
+    S:=S+' at '+Copy(D.Path,1,256);if D.PropertyName<>'' then S:=S+' property '+D.PropertyName;
+    Result:=Result+S+': '+D.MessageText;
+  end;
+  if FDoc.DiagnosticCount>Limit then Result:=Result+'; +'+IntToStr(FDoc.DiagnosticCount-Limit)+' more';
+end;
+
+procedure TVclRuneProjection.Remember(C:TControl;Node,ParentNode:Integer);
+var Edge:TSourceEdge;
+begin
+  Edge.Node:=Node;Edge.ParentNode:=ParentNode;FEdges.Add(C,Edge);
+end;
+
+function TVclRuneProjection.CheckFocusOrder(W:TWinControl;const Path:string;Depth:Integer):Boolean;
+var I,Prev,T:Integer;C:TControl;P:string;Branch:Boolean;
+begin
+  Result:=False;Prev:=-1;if Depth>=RuneProjectionMaxDepth then Exit;
+  // VCL traverses each container's native TabOrder depth-first. Empty, hidden/disabled and nonfocusable branches do not constrain it.
+  for I:=0 to W.ControlCount-1 do begin
+    C:=W.Controls[I];if not C.Visible or not C.Enabled then Continue;
+    P:=Path+'/'+IntToStr(I);
+    if C.ClassType=TPanel then Branch:=CheckFocusOrder(TWinControl(C),P,Depth+1)
+    else Branch:=(C.ClassType=TButton) or (C.ClassType=TEdit) or (C.ClassType=TCheckBox);
+    if not Branch then Continue;
+    T:=TWinControl(C).TabOrder;
+    if T<=Prev then RejectSource(C,'unsupported-focus',P,'TabOrder','Native focus order differs from Rune tree order; preserve relative order of focusable branches');
+    Prev:=T;Result:=True;
+  end;
+end;
+
+procedure TVclRuneProjection.QueryClose(Sender:TObject;var AllowClose:Boolean);
+var Source:TForm;
+begin
+  CheckThread;if not AllowClose then Exit;
+  Source:=FForm;if Source=nil then Exit; // Already retired: no native document remains to protect.
+  AllowClose:=False;if csDestroying in Source.ComponentState then Exit;
+  AllowClose:=Source.CloseQuery;
+  if FForm<>Source then AllowClose:=False; // Retired part-way through this close attempt.
+end;
+
 function ProtectedEdit(E: TEdit): Boolean;
 begin
   Result := E.PasswordChar <> #0;
@@ -230,7 +326,7 @@ begin
 end;
 
 constructor TVclRuneProjection.CreateProjection(AForm: TForm; const AScope: string;Mode:TRuneProjectionMode);
-var Index: Integer;
+var Index: Integer;Prop,Reason:string;
 begin
   inherited Create(nil);
   if AForm=nil then raise EArgumentNilException.Create('AForm');
@@ -240,22 +336,27 @@ begin
   if FMode=rpmResponsive then FDoc.EnableResponsiveLayout;
   FTargets:=TDictionary<string,TControl>.Create;
   FClaims:=TDictionary<string,string>.Create;
+  FEdges:=TDictionary<TControl,TSourceEdge>.Create;
+  FDiagnosticNames:=TDictionary<string,string>.Create;
   FForm.FreeNotification(Self);
+  if UnsupportedBehavior(FForm,Prop,Reason) then begin
+    RejectSource(FForm,'unsupported-behavior','root',Prop,Reason);Exit end;
   if (Mode=rpmResponsive) and (not FForm.HandleAllocated or FForm.AlignDisabled or (FForm.ComponentState*[csLoading,csReading,csDestroying]<>[])) then begin
-    FDoc.Reject('unprepared-layout','root',FForm.ClassName,'HandleAllocated','Call PrepareVclProjectionLayout after completing source setup');Exit end;
+    RejectSource(FForm,'unprepared-layout','root','HandleAllocated','Call PrepareVclProjectionLayout after completing source setup');Exit end;
   if FForm.PixelsPerInch<=0 then begin
-    FDoc.Reject('invalid-dpi','root',FForm.ClassName,'PixelsPerInch','The form has no usable layout DPI');Exit;
+    RejectSource(FForm,'invalid-dpi','root','PixelsPerInch','The form has no usable layout DPI');Exit;
   end;
   // The window is deliberately allowed to stay unshown. Child Visible flags remain meaningful.
   try
   Index:=FDoc.AddNode(-1,rpkForm,RuneProjectionId(FScopes,FForm.Name,'root'),0,0,
     FForm.ClientWidth*96.0/FForm.PixelsPerInch,FForm.ClientHeight*96.0/FForm.PixelsPerInch,True,FForm.Enabled);
-  FDoc.SetSource(Index,FForm.Name,'root');
+  FDoc.SetSource(Index,FForm.Name,'root');Remember(FForm,Index,-1);
   if FMode=rpmResponsive then ConfigureLayout(FForm,Index,'root',True);
   Scan(FForm,Index,'root',0);
+  if FDoc.DiagnosticCount=0 then CheckFocusOrder(FForm,'root',0);
   except on ERuneSerializationError do begin
     // The validated IR has retained the first failing invariant. Never publish or dispatch a partial tree.
-    if FDoc.DiagnosticCount=0 then FDoc.Reject('invalid-form','root',FForm.ClassName,'Name','Invalid source identity or tree');
+    if FDoc.DiagnosticCount=0 then RejectSource(FForm,'invalid-form','root','Name','Invalid source identity or tree');
   end end;
 end;
 
@@ -266,14 +367,14 @@ begin
 end;
 
 procedure TVclRuneProjection.Scan(ParentControl:TWinControl; ParentNode:Integer; const Path:string; Depth:Integer);
-var I,N,Dpi:Integer; C:TControl; K:TRuneProjectionKind; P,Id,Caption:string;
+var I,N,Dpi:Integer; C:TControl; K:TRuneProjectionKind; P,Id,Caption,Prop,Reason:string;
     E:TEdit; B:TCheckBox; Panel:TPanel;
 begin
-  if Depth>=60 then begin FDoc.Reject('depth',Path,ParentControl.ClassName,'Controls','Control tree too deep');Exit end;
+  if Depth>=60 then begin RejectSource(ParentControl,'depth',Path,'Controls','Control tree too deep');Exit end;
   // VCL PixelsPerInch is the actual layout DPI. CurrentPPI may instead return the hidden HWND's monitor DPI
   // after ScaleForPPI targets another DPI. Child offsets are in the PARENT client's logical coordinate basis.
   Dpi:=ParentControl.PixelsPerInch;
-  if Dpi<=0 then begin FDoc.Reject('invalid-dpi',Path,ParentControl.ClassName,'PixelsPerInch','Invalid parent DPI');Exit end;
+  if Dpi<=0 then begin RejectSource(ParentControl,'invalid-dpi',Path,'PixelsPerInch','Invalid parent DPI');Exit end;
   for I:=0 to ParentControl.ControlCount-1 do begin
     C:=ParentControl.Controls[I]; P:=Path+'/'+IntToStr(I);
     if C.ClassType=TPanel then K:=rpkPanel
@@ -281,37 +382,38 @@ begin
     else if C.ClassType=TButton then K:=rpkButton
     else if C.ClassType=TEdit then K:=rpkEdit
     else if C.ClassType=TCheckBox then K:=rpkCheckBox
-    else begin FDoc.Reject('unsupported-class',P,C.ClassName,'','This VCL class is not part of the reference-layout projection'); Continue end;
+    else begin RejectSource(C,'unsupported-class',P,'','This VCL class is not part of the reference-layout projection'); Continue end;
+    if UnsupportedBehavior(C,Prop,Reason) then begin RejectSource(C,'unsupported-behavior',P,Prop,Reason);Continue end;
     if K in [rpkLabel,rpkButton,rpkCheckBox] then begin
       case K of
         rpkLabel: begin
-          if TLabel(C).FocusControl<>nil then begin FDoc.Reject('unsupported-property',P,C.ClassName,'FocusControl','Native label focus association is not projected');Continue end;
-          if not RuneCaption(TLabel(C).Caption,TLabel(C).ShowAccelChar,Caption) then begin FDoc.Reject('unsupported-property',P,C.ClassName,'Caption','An authored mnemonic requires keyboard binding');Continue end;
+          if TLabel(C).FocusControl<>nil then begin RejectSource(C,'unsupported-property',P,'FocusControl','Native label focus association is not projected');Continue end;
+          if not RuneCaption(TLabel(C).Caption,TLabel(C).ShowAccelChar,Caption) then begin RejectSource(C,'unsupported-property',P,'Caption','An authored mnemonic requires keyboard binding');Continue end;
         end;
         rpkButton: begin
-          if not PlainButton(TButton(C)) then begin FDoc.Reject('unsupported-property',P,C.ClassName,'Style','Only plain, non-modal push buttons are projected');Continue end;
-          if not RuneCaption(TButton(C).Caption,True,Caption) then begin FDoc.Reject('unsupported-property',P,C.ClassName,'Caption','An authored mnemonic requires keyboard binding');Continue end;
+          if not PlainButton(TButton(C)) then begin RejectSource(C,'unsupported-property',P,'Style','Only plain, non-modal push buttons are projected');Continue end;
+          if not RuneCaption(TButton(C).Caption,True,Caption) then begin RejectSource(C,'unsupported-property',P,'Caption','An authored mnemonic requires keyboard binding');Continue end;
         end;
-        rpkCheckBox: if not RuneCaption(TCheckBox(C).Caption,True,Caption) then begin FDoc.Reject('unsupported-property',P,C.ClassName,'Caption','An authored mnemonic requires keyboard binding');Continue end;
+        rpkCheckBox: if not RuneCaption(TCheckBox(C).Caption,True,Caption) then begin RejectSource(C,'unsupported-property',P,'Caption','An authored mnemonic requires keyboard binding');Continue end;
       end;
     end;
     if K=rpkEdit then begin
       E:=TEdit(C);
       // Check before reading any potentially protected contents, even in an invisible ancestor.
-      if ProtectedEdit(E) then begin FDoc.Reject('protected-edit',P,C.ClassName,'PasswordChar','A protected edit cannot be projected');Continue end;
-      if E.CharCase<>ecNormal then begin FDoc.Reject('unsupported-property',P,C.ClassName,'CharCase','Rune input does not mirror native case conversion');Continue end;
-      if E.NumbersOnly then begin FDoc.Reject('unsupported-property',P,C.ClassName,'NumbersOnly','Numeric filtering is not part of this projection');Continue end;
+      if ProtectedEdit(E) then begin RejectSource(C,'protected-edit',P,'PasswordChar','A protected edit cannot be projected');Continue end;
+      if E.CharCase<>ecNormal then begin RejectSource(C,'unsupported-property',P,'CharCase','Rune input does not mirror native case conversion');Continue end;
+      if E.NumbersOnly then begin RejectSource(C,'unsupported-property',P,'NumbersOnly','Numeric filtering is not part of this projection');Continue end;
     end;
     if K=rpkPanel then begin
       Panel:=TPanel(C);
-      if Panel.ShowCaption and (Panel.Caption<>'') then begin FDoc.Reject('unsupported-property',P,C.ClassName,'Caption','Use a separate label for text inside a projected panel');Continue end;
-      if (Panel.BorderStyle<>bsNone) or (Panel.BevelKind<>bkNone) then begin FDoc.Reject('unsupported-property',P,C.ClassName,'BorderStyle','Native non-client frame is not projected');Continue end;
+      if Panel.ShowCaption and (Panel.Caption<>'') then begin RejectSource(C,'unsupported-property',P,'Caption','Use a separate label for text inside a projected panel');Continue end;
+      if (Panel.BorderStyle<>bsNone) or (Panel.BevelKind<>bkNone) then begin RejectSource(C,'unsupported-property',P,'BorderStyle','Native non-client frame is not projected');Continue end;
     end;
     if (K=rpkCheckBox) and (TCheckBox(C).AllowGrayed or (TCheckBox(C).State=cbGrayed)) then begin
-      FDoc.Reject('unsupported-property',P,C.ClassName,'AllowGrayed','Tri-state selection is not a two-state checkbox');Continue
+      RejectSource(C,'unsupported-property',P,'AllowGrayed','Tri-state selection is not a two-state checkbox');Continue
     end;
     if (K<>rpkPanel) and (C is TWinControl) and (TWinControl(C).ControlCount<>0) then begin
-      FDoc.Reject('unsupported-children',P,C.ClassName,'Controls','Projected leaf cannot contain child controls');Continue
+      RejectSource(C,'unsupported-children',P,'Controls','Projected leaf cannot contain child controls');Continue
     end;
     Id:=RuneProjectionId(FScopes,C.Name,P);
     N:=FDoc.AddNode(ParentNode,K,Id,C.Left*96.0/Dpi,C.Top*96.0/Dpi,C.Width*96.0/Dpi,C.Height*96.0/Dpi,C.Visible,C.Enabled);
@@ -319,7 +421,7 @@ begin
     if FMode=rpmResponsive then ConfigureLayout(C,N,P,False);
     // Only the document may decide whether publication is valid. Store the first exact ID until validated.
     if not FTargets.ContainsKey(Id) then begin
-      FTargets.Add(Id,C);C.FreeNotification(Self);
+      FTargets.Add(Id,C);Remember(C,N,ParentNode);C.FreeNotification(Self);
       if K=rpkButton then FClaims.Add(Id,'press') else if K in [rpkEdit,rpkCheckBox] then FClaims.Add(Id,'change');
     end;
     case K of
@@ -344,13 +446,20 @@ function TVclRuneProjection.SourceInfo(ANode:Integer):TRuneProjectionSource;
 begin CheckThread; Result:=FDoc.SourceInfo(ANode) end;
 
 function TVclRuneProjection.ToJson:string;
-begin CheckThread; Result:=FDoc.ToJson end;
+begin
+  CheckThread;
+  if FDoc.DiagnosticCount<>0 then raise ERuneSerializationError.Create(DiagnosticSummary);
+  try Result:=FDoc.ToJson except on ERuneSerializationError do begin
+    if FDoc.DiagnosticCount<>0 then raise ERuneSerializationError.Create(DiagnosticSummary) else raise;
+  end end;
+end;
 
 function TVclRuneProjection.CanDispatch(C:TControl):Boolean;
+var Prop,Reason:string;
 begin
   if (FDoc.DiagnosticCount<>0) or (FForm=nil) or (C=nil) then Exit(False);
   while C<>nil do begin
-    if (csDestroying in C.ComponentState) or not C.Enabled then Exit(False);
+    if (csDestroying in C.ComponentState) or not C.Enabled or UnsupportedBehavior(C,Prop,Reason) then Exit(False);
     if C=FForm then Exit(True);
     if not C.Visible then Exit(False);
     C:=C.Parent
@@ -359,20 +468,23 @@ begin
 end;
 
 function TVclRuneProjection.MatchesIdentity(C:TControl;const AId:string):Boolean;
-var I,Depth,Node:Integer; Parent:TWinControl; Path,NameAtEvent:string; Source:TRuneProjectionSource;
+var I,Depth,Node,Expected:Integer; Parent:TWinControl; Path,NameAtEvent:string; Source:TRuneProjectionSource;Edge:TSourceEdge;
 begin
   // The ID of a named control survives a rebuilt snapshot; an obsolete snapshot
   // must not route events after any rename, reparent or change of sibling order.
   Node:=FDoc.FindWireId(AId);if Node<0 then Exit(False);
   Source:=FDoc.SourceInfo(Node);NameAtEvent:=C.Name;
   if Source.SourceName<>NameAtEvent then Exit(False);
-  Path:='';Depth:=0;
+  Path:='';Depth:=0;Expected:=Node;
   while C<>FForm do begin
+    if not FEdges.TryGetValue(C,Edge) or (Edge.Node<>Expected) or (FDoc.SourceInfo(Edge.Node).SourceName<>C.Name) then Exit(False);
+    Expected:=Edge.ParentNode;
     Parent:=C.Parent; if (Parent=nil) or (Depth>=RuneProjectionMaxDepth) then Exit(False);
     I:=0;while (I<Parent.ControlCount) and (Parent.Controls[I]<>C) do Inc(I);
     if I=Parent.ControlCount then Exit(False);
     Path:='/'+IntToStr(I)+Path;Inc(Depth);C:=Parent;
   end;
+  if not FEdges.TryGetValue(C,Edge) or (Edge.Node<>Expected) or (FDoc.SourceInfo(Edge.Node).SourceName<>C.Name) then Exit(False);
   Path:='root'+Path;
   Result:=(Source.SourcePath=Path) and (RuneProjectionId(FScopes,NameAtEvent,Path)=AId);
 end;
@@ -442,15 +554,16 @@ var Pair:TPair<string,TControl>;Key:string;
 begin
   inherited;
   if (Operation<>opRemove) or (FTargets=nil) then Exit;
-  if AComponent=FForm then begin FForm:=nil; FTargets.Clear;Exit end;
+  if AComponent=FForm then begin FForm:=nil; FTargets.Clear;if FEdges<>nil then FEdges.Clear;Exit end;
   if not (AComponent is TControl) then Exit;
+  if FEdges<>nil then FEdges.Remove(TControl(AComponent));
   Key:='';for Pair in FTargets do if Pair.Value=AComponent then begin Key:=Pair.Key;Break end;
   if Key<>'' then FTargets.Remove(Key);
 end;
 
 destructor TVclRuneProjection.Destroy;
 begin
-  FreeAndNil(FClaims);FreeAndNil(FTargets);FreeAndNil(FDoc);inherited;
+  FreeAndNil(FDiagnosticNames);FreeAndNil(FEdges);FreeAndNil(FClaims);FreeAndNil(FTargets);FreeAndNil(FDoc);inherited;
 end;
 
 end.
