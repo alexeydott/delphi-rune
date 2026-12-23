@@ -584,3 +584,159 @@ fn passive_hover_card_arms_visible_running_child_without_enabling_it_as_an_input
         },
     );
 }
+
+/// Reproduces the retail Field Atlas: publish the owner's status from inside the
+/// actual native callback, then leave the scene idle. An input-triggered full
+/// view refresh is required; forcing an unrelated second gesture hides the bug.
+#[test]
+fn focused_hover_escape_recomposes_the_card_and_reentrant_owner_status_on_idle() {
+    use std::cell::Cell;
+    use std::time::Duration;
+    struct Owner {
+        host: Cell<*mut RuneHost>,
+        log: RefCell<Vec<(String, u64, i32)>>,
+    }
+    extern "C" fn owner_reply(
+        p: *mut c_void,
+        id: *const c_char,
+        kind: *const c_char,
+        json: *const c_char,
+    ) {
+        // All three NUL-terminated inputs are owned by this synchronous test
+        // callback. The host and Owner outlive the GUI, including callbacks.
+        let (owner, id, kind, payload) = unsafe {
+            (
+                &*p.cast::<Owner>(),
+                CStr::from_ptr(id),
+                CStr::from_ptr(kind),
+                CStr::from_ptr(json),
+            )
+        };
+        if id.to_bytes() != b"Hint" || kind.to_bytes() != b"control_change" {
+            return;
+        }
+        let Ok(payload) = serde_json::from_slice::<Value>(payload.to_bytes()) else {
+            return;
+        };
+        let action = payload["action"].as_str().unwrap_or("");
+        let text = match action {
+            "open" => c"Owner: open",
+            "close" => c"Owner: closed",
+            _ => return,
+        };
+        let rc = unsafe {
+            crate::rune_bridge_push_text(owner.host.get(), c"Status".as_ptr(), text.as_ptr())
+        };
+        owner.log.borrow_mut().push((
+            action.to_owned(),
+            payload["revision"].as_u64().unwrap_or(0),
+            rc,
+        ));
+    }
+    fn shows(rt: &rune::Runtime<WindowState>, text: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref() == Some(text))
+    }
+    let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let owner = Owner {
+        host: Cell::new(std::ptr::null_mut()),
+        log: RefCell::new(Vec::new()),
+    };
+    let mut host =
+        RuneHost::start(Some(owner_reply), (&raw const owner).cast_mut().cast()).unwrap();
+    owner.host.set(&raw mut host);
+    let mut tree:UiNode=serde_json::from_value(json!({"name":"F","kind":"form","w":720,"h":540,"children":[
+        {"name":"First","kind":"button","w":120,"h":35,"x":10,"y":12,"text":"First"},
+        {"name":"Hint","kind":"widget","w":160,"h":40,"x":200,"y":80,"widget":{"type":"hover_card","label":"Hover details","title":"What to pack","body":"Card body"}},
+        {"name":"After","kind":"button","w":100,"h":36,"x":400,"y":160,"text":"Next"},
+        {"name":"Status","kind":"label","w":290,"h":34,"x":12,"y":335,"text":"Owner: idle"}
+    ]})).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();
+    host.change(move |s| {
+        s.replace_tree(tree);
+        Ok(())
+    })
+    .unwrap();
+    let scope = host.open_gui().unwrap();
+    let client = scope.client();
+    let state = WindowState::from_snapshot(
+        client.clone(),
+        client.snapshot(None).unwrap().unwrap(),
+        None,
+    );
+    let mut spec = rune::AppSpec::without_init("Keyboard hover receipt", (720., 540.), view::view);
+    spec.poll = Some(poll);
+    let mut rt = spec
+        .with_state(state)
+        .headless_runtime((720., 540.), rune::Env::new(false, 1.));
+    rt.core_mut().check_live_only(false); // test retail behavior also in a debug harness
+    frames(&mut rt);
+    let first = node_key(rt.state.snapshot.stamp, "First");
+    let trigger = format!("{}-trigger", node_key(rt.state.snapshot.stamp, "Hint"));
+    click(&mut rt, &first);
+    for _ in 0..5 {
+        key(&mut rt, Key::Tab);
+        if shows(&rt, "Card body") {
+            break;
+        }
+    }
+    assert!(
+        shows(&rt, "Card body") && shows(&rt, "Owner: open"),
+        "keyboard focus must actually show the card"
+    );
+    assert_eq!(&*owner.log.borrow(), &[("open".into(), 2, crate::OK)]);
+    assert!(rt
+        .presented_focus_key()
+        .is_some_and(|key| key == trigger || key.ends_with(&format!("/{trigger}"))));
+    key(&mut rt, Key::Escape);
+    let snapshot = rt.state.client.snapshot(None).unwrap().unwrap();
+    assert!(matches!(
+        active(&snapshot.tree, "Hint")
+            .unwrap()
+            .widget
+            .as_ref()
+            .unwrap()
+            .spec
+            .as_ref(),
+        Spec::HoverCard { open: false, .. }
+    ));
+    assert_eq!(
+        active(&snapshot.tree, "Status").unwrap().display_text(),
+        "Owner: closed"
+    );
+    assert_eq!(
+        &*owner.log.borrow(),
+        &[
+            ("open".into(), 2, crate::OK),
+            ("close".into(), 3, crate::OK)
+        ]
+    );
+    // No resize, focus move, forced redraw or extra owner mutation here.
+    for _ in 0..20 {
+        rt.frame(0.1);
+    }
+    let stale = (
+        shows(&rt, "Card body"),
+        shows(&rt, "Owner: open"),
+        shows(&rt, "Owner: closed"),
+    );
+    assert_eq!(
+        stale,
+        (false, false, true),
+        "FIFO closed but old portal/status remained in the presented scene"
+    );
+    assert_eq!(owner.log.borrow().len(), 2, "stable focus must not reopen");
+    // A real subsequent leave and pointer re-entry, unlike idling, must rearm.
+    key(&mut rt, Key::Tab);
+    let [x, y, w, h] = rect(&rt, &trigger).unwrap();
+    rt.pointer_move(x + w / 2., y + h / 2.);
+    frames(&mut rt);
+    std::thread::sleep(Duration::from_millis(410));
+    frames(&mut rt);
+    assert_eq!(
+        owner.log.borrow().last().unwrap(),
+        &("open".into(), 4, crate::OK)
+    );
+    assert!(shows(&rt, "Card body") && shows(&rt, "Owner: open"));
+}

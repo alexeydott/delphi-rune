@@ -35,6 +35,8 @@ pub(super) struct Entry {
 }
 impl Entry {
     pub(super) fn sync(&mut self, s: &Spec, rev: u64) {
+        // Mirroring an owner patch updates native state. Returned Kit effects
+        // are intentionally not forwarded as new user events (no owner echo).
         let open = match s {
             Spec::Drawer { open, edge, .. } => {
                 let side = if matches!(edge, DrawerEdge::Right) {
@@ -50,17 +52,17 @@ impl Entry {
                 };
                 self.drawer.set_config(cfg);
                 if *open && !self.drawer.is_open() {
-                    self.drawer.open();
+                    drop(self.drawer.open());
                 } else if !open && self.drawer.is_visible() {
-                    self.drawer.close();
+                    drop(self.drawer.close());
                 }
                 *open
             }
             Spec::Sheet { open, .. } => {
                 if *open && !self.sheet.is_open() {
-                    self.sheet.open();
+                    drop(self.sheet.open());
                 } else if !open && self.sheet.is_open() {
-                    self.sheet.close();
+                    drop(self.sheet.close());
                 }
                 *open
             }
@@ -211,7 +213,7 @@ pub(super) fn trigger(
             .chain_on_focus_change(move |s: &mut WindowState, on, tx| {
                 hover(s, &b, Source::Focus, on, tx)
             })
-            .on_key(move |s: &mut WindowState, ev, tx| {
+            .on_key(move |s: &mut WindowState, ev, _tx| {
                 if ev.key == rune::Key::Escape && open {
                     esc.send(
                         s,
@@ -220,7 +222,8 @@ pub(super) fn trigger(
                             reason: OpenReason::Escape,
                         },
                     );
-                    tx.live_only();
+                    // Closing changes the retained portal and can synchronously
+                    // change owner-authored status text. Let Rune re-run the view.
                     true
                 } else {
                     false
