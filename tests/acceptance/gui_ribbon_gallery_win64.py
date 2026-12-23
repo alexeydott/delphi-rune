@@ -57,12 +57,30 @@ def render_set(base, out):
                     if key == "inspection":
                         old_pid, old_hwnd = demo.process.pid, demo.hwnd
                         first = len(history(trace))
-                        demo.click(210, 56)  # second selector card (128 DIP)
+                        demo.click(210, 56)  # second selector card
                         ng.await_observed("second sample", lambda: any("Opened: Folio Desk" in x for x in history(trace)[first:]), 5)
                         demo.stable_frame((0, 90, demo.logical_size()[0] - 2, 136), "switched")
                         first = len(history(trace))
                         demo.click(100, 56)
                         ng.await_observed("first sample restored", lambda: any("Opened: Microlight" in x for x in history(trace)[first:]), 5)
+                        # Four built-ins, four original MFC documents, Studio,
+                        # then the terminal optional private-font example. This
+                        # additionally exercises the actual shipped selector, not
+                        # only opening Studio by an executable argument.
+                        first = len(history(trace))
+                        demo.click(995, 56)
+                        ng.await_observed("Studio visible selector card", lambda: any(
+                            "Opened: Studio surfaces" in x for x in history(trace)[first:]), 5)
+                        demo.stable_frame((0, 90, demo.logical_size()[0] - 2, 136), "studio-via-selector")
+                        first = len(history(trace))
+                        demo.key(0x23)  # End: native list navigation to the partly clipped last card
+                        ng.await_observed("last private-font sample through the selector", lambda: any(
+                            "Opened: Icon Studio" in x for x in history(trace)[first:]), 5)
+                        demo.stable_frame((0, 90, demo.logical_size()[0] - 2, 136), "icons-via-selector-end")
+                        first = len(history(trace))
+                        demo.key(0x24)  # Home: original sample and scroll origin
+                        ng.await_observed("original sample after Studio and Icons", lambda: any(
+                            "Opened: Microlight" in x for x in history(trace)[first:]), 5)
                         assert (demo.process.pid, demo.hwnd) == (old_pid, old_hwnd)
                     rows.append({"key": key, "title": label, "events": history(trace), "dpi": round(demo.scale() * 96), "ok": True})
                     demo.close()
