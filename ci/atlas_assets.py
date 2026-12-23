@@ -8,10 +8,12 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import stat
 import struct
+import tempfile
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -178,7 +180,19 @@ def copy_stage(folder, plan):
         dest.parent.mkdir(parents=True, exist_ok=True)
         if (not dest.exists() or dest.stat().st_size != src.stat().st_size
                 or dest.read_bytes() != src.read_bytes()):
-            shutil.copyfile(src, dest)
+            # Replace the directory entry, not its contents: never overwrite an
+            # unrelated hard-link target or silently leave a truncated image.
+            scratch = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".atlas-",
+                                                 suffix=".tmp", delete=False) as out:
+                    scratch = Path(out.name)
+                    with src.open("rb") as source:
+                        shutil.copyfileobj(source, out)
+                os.replace(scratch, dest)
+            finally:
+                if scratch is not None:
+                    scratch.unlink(missing_ok=True)
     verify_stage(folder, plan)
 
 

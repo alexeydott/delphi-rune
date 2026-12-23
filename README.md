@@ -33,7 +33,14 @@ To build just this utility with RAD Studio 23, run `.\build-mfc-converter-win64.
 
 ### Optional live appearance checks (Win64)
 
-In an interactive Win64 session, run `python -B tests/acceptance/demo_appearance_win64.py --bin build/win64 --out <new-directory>` to exercise the six ordinary GUI examples. For the Theme Lab, use `python -B tests/acceptance/theme_native_win64.py --exe build/win64/RuneThemeDemo.exe --exe-sha <frozen-exe-sha256> --dll-sha <frozen-dll-sha256> --out <new-directory>`. This opt-in test uses Python 3.11+, .NET Framework 4 x64 with WPF UI Automation, and its own private desktop. No test changes the system appearance. The two PNG paths can be checked without showing a window: `python -B tests/acceptance/demo_headless_appearance_win64.py --bin build/win64 --out <new-directory>` (Pillow required).
+For the installed Field Atlas, use the [production Ribbon acceptance](#test-the-installed-atlas).
+For the two standalone Ribbon examples and three sign catalogues:
+
+```powershell
+python -B tests/acceptance/demo_appearance_win64.py --bin build/win64 --out target/appearance-other-demos --apps RuneRibbonDemo RuneRibbonGallery RuneSignsBridge RuneSignsNative RuneSignsFmx
+```
+
+For the Theme Lab, use `python -B tests/acceptance/theme_native_win64.py --exe build/win64/RuneThemeDemo.exe --exe-sha <frozen-exe-sha256> --dll-sha <frozen-dll-sha256> --out <new-directory>`. This opt-in test uses Python 3.11+, .NET Framework 4 x64 with WPF UI Automation and its own private desktop. No test changes the system appearance. The two PNG paths can be checked without showing a window: `python -B tests/acceptance/demo_headless_appearance_win64.py --bin build/win64 --out <new-directory>` (Pillow required).
 
 ## Bridge version and Windows distribution
 
@@ -134,7 +141,9 @@ automatically; the second command opens the interactive demo. Building with
 `-Gui` also runs the Delphi atlas-model tests. Keep `rune_bridge.dll` next to
 the executable. Use at most one renderer switch: `--cpu` (default), `--gpu`
 (direct GPU) or `--auto` (start on CPU and use a GPU when available).
-Unknown or conflicting switches return code 2 without opening a window.
+For diagnostics, add `--trace <new absolute .jsonl path>`: the optional log
+records Ribbon command, source, item ID and model revision, not the document’s
+text or user-entered file paths. Unknown or conflicting switches return code 2.
 
 The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo.dproj`
 in RAD Studio, then open `RuneAtlasView.pas` for the Atlas form or
@@ -166,18 +175,26 @@ the existing `rune-fmx/scroll-width` opt-in for content that should fit the
 width of a vertical viewport. FMX flow/grid layout, style effects, and
 arbitrary Delphi resize handlers are not translated into Rune.
 
-For the redesigned window use the [Atlas acceptance matrix](tests/acceptance/ATLAS-RIBBON-REDESIGN.md).
-This historical resize probe used the previous top navigation; its old positional
-clicks are not acceptance evidence for the Ribbon layout:
+Test the redesigned window through the production entry point below. Older
+positional resize and navigation probes describe the pre-Ribbon layout; their
+coordinates are not evidence that the new tabs or commands work.
+
+### Test the installed Atlas
+
+In an interactive 64-bit Windows session with the acceptance prerequisites,
+pin the executable and its adjacent DLL and use a **new** output directory:
 
 ```powershell
-py -3-64 -B tests\acceptance\gallery_adaptive_native.py build\win64\RuneGuiDemo.exe
+$exe = (Resolve-Path build/win64/RuneGuiDemo.exe).Path
+$dll = (Resolve-Path build/win64/rune_bridge.dll).Path
+python -B tests/acceptance/gui_atlas_ribbon_win64.py --exe $exe --exe-sha (Get-FileHash $exe).Hash --dll-sha (Get-FileHash $dll).Hash --out target/atlas-exact-qa --only shell document gallery features
 ```
 
-It uses a private desktop and compares the rendered dock and anchor bounds,
-text visibility and the relocated button hit target at several client sizes. To also drive the Layout tab through the Delphi
-Autopilot MCP and capture its frames, run the gallery scenario with
-`--build` as shown in [Autopilot acceptance](tests/acceptance/autopilot/README.md).
+The test drives a real window of the pinned production EXE on a private
+desktop. For independent reproduction, compare the two digests with the
+package under test. The [acceptance matrix](tests/acceptance/ATLAS-RIBBON-REDESIGN.md)
+distinguishes production checks from the separate, instrumented Autopilot
+fixture; success on one is not evidence that the other passed.
 
 ### Field Atlas
 
@@ -203,6 +220,7 @@ Double-click `build/win64/RuneGuiDemo.exe` with `rune_bridge.dll` and
 When the path field is empty, the file command opens a Windows chooser. A typed
 local path uses the same operation directly. A successful command clears the field.
 An invalid/cancelled open or import doesn't replace the document or draft.
+File errors appear on the active File page, where you can retry.
 Apply or revert before navigating away from a pending card. New, open and close
 ask before discarding a changed document. Save uses a temporary sibling and
 atomic replacement. Source images and bundled samples are never overwritten by default.

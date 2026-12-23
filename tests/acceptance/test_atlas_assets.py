@@ -1,5 +1,6 @@
 """Regression tests for the shipped Atlas gallery. Run: python -B tests/acceptance/test_atlas_assets.py"""
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -81,6 +82,21 @@ class AtlasResources(unittest.TestCase):
             assets.copy_stage(folder, self.plan)
         self.assertEqual(extra.read_bytes(), b"untouched")
         self.assertFalse(stale.exists())
+
+    def test_replacing_known_stale_file_preserves_external_hardlink(self):
+        folder = self.temp / "atlas-samples"
+        (folder / "thumbs").mkdir(parents=True)
+        other = self.temp / "unrelated.png"
+        other.write_bytes(b"untouched")
+        dest = folder / "thumbs" / "polar.png"
+        try:
+            os.link(other, dest)
+        except (NotImplementedError, OSError) as exc:
+            self.skipTest(f"hard links unavailable in test filesystem: {exc}")
+        assets.copy_stage(folder, self.plan)
+        self.assertEqual(other.read_bytes(), b"untouched")
+        self.assertEqual(dest.read_bytes(), self.plan["thumbs/polar.png"].read_bytes())
+        self.assertFalse(dest.samefile(other))
 
     def test_starter_embeds_matching_original(self):
         for f in self.plan.values():
