@@ -1,0 +1,99 @@
+/* Delphi/Rune Bridge public C ABI. Distribute this header and its two
+ * generated neighbors from the SAME SDK. Supported targets: Windows x64,
+ * Linux x86-64. No Rust types, C++ runtime, COM, FMX or OS headers required.
+ * RUNE_BRIDGE_ENABLE_DIAGNOSTICS exposes separate benchmark-only prototypes.
+ * A release or filename is NOT an ABI check: see examples/c/rune_loader.c. */
+#ifndef RUNE_BRIDGE_H
+#define RUNE_BRIDGE_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "rune_bridge_contract.h"
+
+#if defined(_WIN32)
+#  define RUNE_BRIDGE_CALL __cdecl
+#else
+#  define RUNE_BRIDGE_CALL
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* An incomplete type: never allocate, copy or dereference a host. NULL from
+ * rune_host_create means creation failed. Keep its module loaded until every
+ * host, window, in-flight call and callback is finished, then destroy once. */
+typedef struct RuneHost RuneHost;
+
+/* These three strings are borrowed, NUL-terminated UTF-8 valid ONLY until
+ * return. Their contents are not necessarily all JSON (see the event schema).
+ * user_data is yours; the host never frees or serializes it. Direct input
+ * emits synchronously on the calling thread; window events/close queries run
+ * on the thread blocking in run_window[_checked]. Concurrent input calls may
+ * have concurrent callbacks. Synchronize shared state accordingly. The state
+ * worker does not call you; a callback may GET or PATCH the live host. Never
+ * destroy a host, unload its module, open a nested window, or unwind/longjmp
+ * through a callback. For a close veto, return exactly 1 to permit closing. */
+typedef void (RUNE_BRIDGE_CALL *RuneEventCallback)(void *user_data,
+    const char *control_name, const char *kind, const char *payload);
+typedef int32_t (RUNE_BRIDGE_CALL *RuneCloseQuery)(void *user_data);
+
+typedef struct RuneAnimationInfo {
+    uint32_t phase;       /* See RUNE_ANIM_... phase constants below. */
+    float position;
+    float target;
+    uint32_t remaining_ms;
+} RuneAnimationInfo;
+
+#if defined(__cplusplus)
+#  define RUNE_BRIDGE_ASSERT(e, m) static_assert(e, m)
+#else
+#  define RUNE_BRIDGE_ASSERT(e, m) _Static_assert(e, m)
+#endif
+RUNE_BRIDGE_ASSERT(sizeof(float) == 4 && sizeof(RuneAnimationInfo) == 16 &&
+    offsetof(RuneAnimationInfo, phase) == 0 &&
+    offsetof(RuneAnimationInfo, position) == 4 &&
+    offsetof(RuneAnimationInfo, target) == 8 &&
+    offsetof(RuneAnimationInfo, remaining_ms) == 12, "Invalid RuneAnimationInfo ABI");
+#undef RUNE_BRIDGE_ASSERT
+
+/* Exports return int32_t, not an enum. Nonzero is not uniformly an error:
+ * NO_CALLBACK may follow an accepted input; STALE means the write was
+ * rejected. Reread the object; never apply an old edit to a replacement. */
+enum {
+    RUNE_BRIDGE_OK = 0, RUNE_BRIDGE_NO_CALLBACK = 1, RUNE_BRIDGE_STALE = 2,
+    RUNE_BRIDGE_BAD_ARGUMENT = -1, RUNE_BRIDGE_BAD_UTF8 = -2,
+    RUNE_BRIDGE_INVALID_SCHEMA = -3, RUNE_BRIDGE_IO_ERROR = -4,
+    RUNE_BRIDGE_UNKNOWN_CONTROL = -5, RUNE_BRIDGE_OUT_OF_RANGE = -6,
+    RUNE_BRIDGE_HOST_ERROR = -7, RUNE_BRIDGE_BUFFER_SHORT = -8
+};
+enum { RUNE_THEME_SYSTEM = 0, RUNE_THEME_LIGHT = 1, RUNE_THEME_DARK = 2 };
+enum { RUNE_ANIM_QUERY, RUNE_ANIM_PLAY_TO, RUNE_ANIM_PAUSE, RUNE_ANIM_RESUME,
+       RUNE_ANIM_SEEK, RUNE_ANIM_STOP };
+enum { RUNE_ANIM_DORMANT, RUNE_ANIM_PLAYING, RUNE_ANIM_PAUSED,
+       RUNE_ANIM_AT_TARGET, RUNE_ANIM_STOPPED };
+
+/* Input strings are readable, NUL-terminated UTF-8; lengths for binary
+ * PNG/font input are size_t BYTES. All input spans are borrowed until the
+ * function returns. Supply live aligned nonoverlapping output spans.
+ * get_edit, ribbon_get_v1 and control_get_v1 use a uint32_t byte capacity
+ * and required count INCLUDING the terminator. Query with NULL,0; a short
+ * output is untouched and returns BUFFER_SHORT with the latest required
+ * count. Between calls the state can change: retry growth, allow shrink.
+ * The contract stamp is instead exactly 32 BINARY bytes, not a C string.
+ * run_window is blocking; serialize its lifetime against destruction.
+ * Animation queries require an aligned output, all other ops require NULL.
+ * Diagnostic/private benchmark contracts are NOT application entry points. */
+#define RUNE_SDK_APP(name, ret, args) ret RUNE_BRIDGE_CALL name args;
+#ifdef RUNE_BRIDGE_ENABLE_DIAGNOSTICS
+#  define RUNE_SDK_DIAGNOSTIC(name, ret, args) RUNE_SDK_APP(name, ret, args)
+#else
+#  define RUNE_SDK_DIAGNOSTIC(name, ret, args)
+#endif
+#include "rune_bridge_exports.inc"
+#undef RUNE_SDK_DIAGNOSTIC
+#undef RUNE_SDK_APP
+
+#ifdef __cplusplus
+}
+#endif
+#endif
