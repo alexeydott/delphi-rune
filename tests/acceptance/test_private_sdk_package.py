@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,30 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNone(native_inventory.project_crate_origin(package, self.tmp / "Cargo.toml", self.tmp))
         self.assertIsNone(native_inventory.project_crate_origin(dict(package, source="registry+elsewhere"), manifest, self.tmp))
         self.assertIsNone(native_inventory.project_crate_origin(dict(package, name="unreviewed"), manifest, self.tmp))
+
+    def test_tracked_helper_change_rejects_stale_native_freeze(self):
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(self.tmp), *args], stderr=subprocess.DEVNULL)
+        git("init")
+        git("config", "user.name", "SDK fixture")
+        git("config", "user.email", "sdk-fixture@example.invalid")
+        helper = self.tmp / "crates/rune-frame-meter/src/lib.rs"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("pub fn frame() {}\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "native source")
+        old = git("rev-parse", "HEAD").decode().strip()
+        (self.tmp / "README.md").write_text("consumer guide", encoding="utf-8")
+        git("add", "README.md")
+        git("commit", "-m", "docs only")
+        doc = git("rev-parse", "HEAD").decode().strip()
+        sdk.require_native_freeze(old, doc, git_call=git)
+        helper.write_text("pub fn frame() { /* changed */ }\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "new helper")
+        new = git("rev-parse", "HEAD").decode().strip()
+        with self.assertRaisesRegex(ValueError, "crates/rune-frame-meter/src/lib.rs"):
+            sdk.require_native_freeze(old, new, git_call=git)
 
     def test_exact_stored_reproducibility_and_no_clobber(self):
         member = {"README.md": b"private\n", sdk.ELF: b"binary"}

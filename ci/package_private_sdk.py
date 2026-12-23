@@ -95,6 +95,21 @@ def tree(rootrev):
     return set(git("ls-tree","-r","--name-only","-z",rootrev).decode().split("\0"))-{""}
 
 
+# Historical paths must also be compared when the accepted native revision
+# predates the example consolidation. All native source crates are covered.
+NATIVE_FREEZE_INPUTS = (
+    "src", "Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", "sdk",
+    "benchmarks/rune-compare/*.patch", "examples/rust/render-stress/main.rs",
+    "examples/rust/rune-compare-native/live.rs", "crates", "examples/pascal/RuneGuiDemo/assets",
+    "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs", "delphi/demo/RuneGuiDemo/assets",
+)
+
+
+def require_native_freeze(native, rev, *, git_call=git):
+    changes=git_call("diff","--name-only",native,rev,"--",*NATIVE_FREEZE_INPUTS).decode().splitlines()
+    need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
+
+
 def src_payload(rev):
     tracked_names=tree(rev)
     docs={"docs/"+x+".md" for x in GUIDES}
@@ -309,11 +324,7 @@ def assemble(a):
     native=binaries["win64"]["native_source"]
     need(subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",native,rev]).returncode==0,
          "SDK commit must contain the native build commit")
-    changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
-                "benchmarks/rune-compare/*.patch", "examples/rust/render-stress/main.rs",
-                "examples/rust/rune-compare-native/live.rs", "crates/rune-frame-meter", "examples/pascal/RuneGuiDemo/assets",
-                "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs", "delphi/demo/RuneGuiDemo/assets").decode().splitlines()
-    need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
+    require_native_freeze(native,rev)
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
     payload.update(collect_notices(deps,a.upstream,notices))
     toolchains={b["toolchain"].split("-x86_64-")[0] for b in binaries.values()}
