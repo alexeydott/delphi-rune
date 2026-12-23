@@ -3,7 +3,7 @@ unit LclToRuneJson;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
 interface
 
-uses Classes, Controls, Forms, RuneProjection, RuneHostController;
+uses Classes, Controls, Forms, Contnrs, RuneProjection, RuneHostController;
 
 type
   /// <summary>Project an already instantiated, trusted LCL form as a Rune reference-layout snapshot.</summary>
@@ -11,23 +11,38 @@ type
   /// Fixed snapshots read current positions. Responsive snapshots use the authored parent-anchor baseline and validated docks; they do not realize, show or rearrange a hidden form.
   /// No LFM streams, class factories, RTTI method invocation, arbitrary components or pixel capture.</remarks>
   TLclRuneProjection = class(TComponent)
+  private type
+    TSourceNode = record
+      Instance: TControl;  // weak; cleared by TComponent.Notification, never re-bound
+      ParentNode, ChildOrdinal: Integer;
+      Kind: TRuneProjectionKind;
+      TabBranch: Boolean;
+    end;
   private
     FForm: TForm;
     FDoc: TRuneProjectionDocument;
-    FTargets: TStringList;
+    FWeakNodes: TFPHashList;
+    FNodes: array of TSourceNode;
+    FFirstFocus: TWinControl;
+    FCachedDiagnosticText: UnicodeString;
     FScope: UnicodeString;
     FThread: TThreadID;
     FMode:TRuneProjectionMode;
     FSourceCount:Integer;
     FScanLimit:Boolean;
-    FKinds:array of TRuneProjectionKind;
+    procedure TrackNode(Control:TControl; Node, ParentNode, Ordinal:Integer; Kind:TRuneProjectionKind);
+    function LiveNode(Control:TControl):Integer;
+    function UnsupportedInteraction(Control:TControl):UnicodeString;
+    procedure CheckTabSequence(Parent:TWinControl; ParentNode:Integer; const Path:UnicodeString);
+    procedure QueryBlueprintClose(Sender:TObject; var AllowClose:Boolean);
     procedure CheckLayout(C:TControl;const Path:UnicodeString);
     procedure ApplyLayout(C:TControl;Node:Integer;const Path:UnicodeString);
+    function FormatDiagnostics:UnicodeString;
     function GetDiagnosticCount:Integer;
     function GetDiagnostic(Index:Integer):TRuneProjectionDiagnostic;
     procedure CheckThread;
     procedure Scan(AParent: TWinControl; AParentNode: Integer; const APath: UnicodeString; ADepth: Integer; ParentW,ParentH:Int64);
-    function CanDispatch(AControl: TControl; const AId: UnicodeString): Boolean;
+    function CanDispatch(Node:Integer):Boolean;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
@@ -59,7 +74,9 @@ type
 function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';AMode:TRuneProjectionMode=rpmFixed):UnicodeString;
 
 /// <summary>Load a trusted, compiled LCL form and its events into a Rune controller in one validated operation.</summary>
-/// <remarks>The controller owns the projection after success, never the caller's form. Existing content survives a rejected replacement.</remarks>
+/// <remarks>The controller owns the projection after success, never the caller's form. Existing content survives a rejected replacement.
+/// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
+/// Unsupported native input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
@@ -113,6 +130,22 @@ begin
     raise ELclProjectionEncoding.Create('LCL source text is not valid UTF-8');
 end;
 
+function RuneCaption(const Caption:string;ParseAccel:Boolean;out Text:UnicodeString):Boolean;
+var I,J:Integer;Decoded:UnicodeString;
+begin
+  Decoded:=U(Caption);
+  if not ParseAccel then begin Text:=Decoded;Exit(True) end;
+  SetLength(Text,Length(Decoded));I:=1;J:=0;
+  while I<=Length(Decoded) do begin
+    if Decoded[I]='&' then begin
+      if (I=Length(Decoded)) or (Decoded[I+1]<>'&') then begin Text:='';Exit(False) end;
+      Inc(I);
+    end;
+    Inc(J);Text[J]:=Decoded[I];Inc(I);
+  end;
+  SetLength(Text,J);Result:=True;
+end;
+
 function ProtectedEdit(E:TEdit):Boolean;
 var W:PGtkWidget;
 begin
@@ -132,18 +165,28 @@ begin
   if AForm=nil then raise ERuneSerializationError.Create('Missing trusted LCL source form');
   FForm:=AForm;FSourceCount:=1;FScope:=AScope;FMode:=AMode;FDoc:=TRuneProjectionDocument.Create;
   if FMode=rpmResponsive then FDoc.EnableResponsiveLayout;
-  FTargets:=TStringList.Create;FTargets.CaseSensitive:=True;FTargets.Sorted:=True;
+  FWeakNodes:=TFPHashList.Create;
   FForm.FreeNotification(Self);
   Dpi:=FForm.PixelsPerInch;
-  if Dpi<=0 then begin FDoc.Reject('invalid-dpi','root',U(FForm.ClassName),'PixelsPerInch','The LCL form has no usable reference DPI');Exit end;
+  if Dpi<=0 then begin FDoc.Reject('invalid-dpi','root',U(FForm.ClassName),'PixelsPerInch','The LCL form has no usable reference DPI');
+    FCachedDiagnosticText:=FormatDiagnostics;Exit end;
   try
     Root:=FDoc.AddNode(-1,rpkForm,RuneProjectionId(FScope,U(FForm.Name),'root'),0,0,
       FForm.ClientWidth*96.0/Dpi,FForm.ClientHeight*96.0/Dpi,True,FForm.Enabled);
-    FDoc.SetSource(Root,U(FForm.Name),'root');if FMode=rpmResponsive then CheckLayout(FForm,'root');Scan(FForm,Root,'root',0,FForm.ClientWidth,FForm.ClientHeight);
+    TrackNode(FForm,Root,-1,-1,rpkForm);FDoc.SetSource(Root,U(FForm.Name),'root');
+    if UnsupportedInteraction(FForm)<>'' then FDoc.Reject('unsupported-interaction','root',U(FForm.ClassName),
+      UnsupportedInteraction(FForm),'Native input, focus or menu behavior is not available in a standalone projection');
+    if FMode=rpmResponsive then CheckLayout(FForm,'root');
+    Scan(FForm,Root,'root',0,FForm.ClientWidth,FForm.ClientHeight);
+    // A visible source commonly has its natural first control focused by GTK. Do not
+    // mistake that toolkit default for an authored alternate initial target.
+    if (FForm.ActiveControl<>nil) and ((not FForm.Showing) or (FForm.ActiveControl<>FFirstFocus)) then
+      FDoc.Reject('unsupported-interaction','root',U(FForm.ClassName),'ActiveControl','Authored initial keyboard focus is not projected');
   except on ELclProjectionEncoding do FDoc.Reject('invalid-utf8','root',U(FForm.ClassName),'Name','LCL source name is not valid UTF-8');
     on ERuneSerializationError do begin
     if FDoc.DiagnosticCount=0 then FDoc.Reject('invalid-form','root',U(FForm.ClassName),'Name','Invalid source identity or tree');
   end end;
+  FCachedDiagnosticText:=FormatDiagnostics;
 end;
 
 procedure TLclRuneProjection.CheckThread;
@@ -152,8 +195,98 @@ begin
     raise ERuneSerializationError.Create('LCL projection requires the owning GUI thread');
 end;
 
+procedure TLclRuneProjection.TrackNode(Control:TControl;Node,ParentNode,Ordinal:Integer;Kind:TRuneProjectionKind);
+var C:TControl;
+begin
+  if Node>=Length(FNodes) then SetLength(FNodes,2*(Node+1));
+  FNodes[Node].Instance:=Control; FNodes[Node].ParentNode:=ParentNode;
+  FNodes[Node].ChildOrdinal:=Ordinal; FNodes[Node].Kind:=Kind;
+  FNodes[Node].TabBranch:=Kind in [rpkButton,rpkEdit,rpkCheckBox];
+  FWeakNodes.Add(ShortString(IntToHex(PtrUInt(Control),SizeOf(Pointer)*2)),Pointer(PtrUInt(Node+1)));
+  if Control<>FForm then Control.FreeNotification(Self);
+  if (FFirstFocus=nil) and FNodes[Node].TabBranch then begin
+    C:=Control;
+    while (C<>nil) and (C<>FForm) and C.Enabled and C.Visible do C:=C.Parent;
+    if C=FForm then FFirstFocus:=TWinControl(Control);
+  end;
+end;
+
+function TLclRuneProjection.LiveNode(Control:TControl):Integer;
+var Item:Pointer;
+begin
+  Result:=-1;if (Control=nil) or (FWeakNodes=nil) then Exit;
+  Item:=FWeakNodes.Find(ShortString(IntToHex(PtrUInt(Control),SizeOf(Pointer)*2)));
+  if Item<>nil then begin Result:=Integer(PtrUInt(Item)-1);
+    if FNodes[Result].Instance<>Control then Result:=-1;
+  end;
+end;
+
+function TLclRuneProjection.UnsupportedInteraction(Control:TControl):UnicodeString;
+var W:TLclProjectionWinAccess; F:TForm;
+begin
+  Result:='';
+  if TLclProjectionControlAccess(Control).PopupMenu<>nil then Exit('PopupMenu');
+  if Assigned(TLclProjectionControlAccess(Control).OnContextPopup) then Exit('OnContextPopup');
+  if (Control is TLabel) and (TLabel(Control).FocusControl<>nil) then Exit('FocusControl');
+  if not (Control is TWinControl) then Exit;
+  W:=TLclProjectionWinAccess(Control);
+  if Assigned(W.OnKeyDown) then Exit('OnKeyDown');
+  if Assigned(W.OnKeyUp) then Exit('OnKeyUp');
+  if Assigned(W.OnKeyPress) then Exit('OnKeyPress');
+  if Assigned(W.OnUTF8KeyPress) then Exit('OnUTF8KeyPress');
+  if Assigned(W.OnEnter) then Exit('OnEnter');
+  if Assigned(W.OnExit) then Exit('OnExit');
+  if (Control is TEdit) and Assigned(TEdit(Control).OnEditingDone) then Exit('OnEditingDone');
+  if (Control is TPanel) and W.TabStop then Exit('TabStop');
+  if (Control.ClassType=TButton) or (Control.ClassType=TEdit) or (Control.ClassType=TCheckBox) then
+    if not W.TabStop then Exit('TabStop');
+  if Control=FForm then begin
+    F:=TForm(Control);
+    if F.Menu<>nil then Exit('Menu');
+    if Assigned(F.OnShortcut) then Exit('OnShortcut');
+    if Assigned(F.OnClose) then Exit('OnClose');
+  end;
+end;
+
+procedure TLclRuneProjection.CheckTabSequence(Parent:TWinControl;ParentNode:Integer;const Path:UnicodeString);
+var I,N,Previous,Order:Integer; C:TControl;
+begin
+  // Rune traverses children in tree order. Non-focusable decoration and empty
+  // panels may have arbitrary sibling ordinals; they do not participate.
+  Previous:=-1;
+  for I:=0 to Parent.ControlCount-1 do begin
+    C:=Parent.Controls[I];N:=LiveNode(C);
+    if (N<0) or not FNodes[N].TabBranch then Continue;
+    FNodes[ParentNode].TabBranch:=True;Order:=TWinControl(C).TabOrder;
+    if Order<=Previous then begin
+      FDoc.Reject('unsupported-interaction',Path+'/'+U(IntToStr(I)),U(C.ClassName),'TabOrder',
+        'Native keyboard traversal differs from the projected control tree order');
+      Exit;
+    end;
+    Previous:=Order;
+  end;
+end;
+
+procedure TLclRuneProjection.QueryBlueprintClose(Sender:TObject;var AllowClose:Boolean);
+var Source:TForm;
+begin
+  CheckThread;
+  if not AllowClose then Exit;
+  Source:=FForm;
+  // A retired blueprint is not a permanent invisible lock on the Rune window.
+  // The controller will still ask the independent application close policy.
+  if Source=nil then Exit;
+  AllowClose:=not (csDestroying in Source.ComponentState);
+  if AllowClose then begin
+    // OnClose is never synthesized, even if an application assigns it after publication.
+    if Assigned(Source.OnClose) then begin AllowClose:=False; Exit end;
+    AllowClose:=Source.CloseQuery;
+    if FForm<>Source then AllowClose:=False;
+  end;
+end;
+
 procedure TLclRuneProjection.Scan(AParent:TWinControl;AParentNode:Integer;const APath:UnicodeString;ADepth:Integer;ParentW,ParentH:Int64);
-var I,N,Dpi:Integer;C:TControl;K:TRuneProjectionKind;P,Id:UnicodeString; E:TEdit; B:TCheckBox; Panel:TPanel; Bounds:TReferenceBox; Z:TDockReserve;Seen:set of TAlign;
+var I,N,Dpi:Integer;C:TControl;K:TRuneProjectionKind;P,Id:UnicodeString; E:TEdit; B:TCheckBox; Panel:TPanel; Issue,Text:UnicodeString; Bounds:TReferenceBox; Z:TDockReserve;Seen:set of TAlign;
   procedure Reject(const Code,Prop,Reason:UnicodeString);
   begin FDoc.Reject(Code,P,U(C.ClassName),Prop,Reason) end;
 begin
@@ -185,6 +318,16 @@ begin
     else if C.ClassType=TEdit then K:=rpkEdit
     else if C.ClassType=TCheckBox then K:=rpkCheckBox
     else begin Reject('unsupported-class','','This LCL class is not part of the reference-layout projection');Continue end;
+    Issue:=UnsupportedInteraction(C);
+    if Issue<>'' then begin
+      Reject('unsupported-interaction',Issue,'Native input, focus or menu behavior is not available in a standalone projection');Continue;
+    end;
+    Text:='';
+    if K in [rpkLabel,rpkButton,rpkCheckBox] then begin
+      if not RuneCaption(TLclProjectionControlAccess(C).Caption,(K<>rpkLabel) or TLabel(C).ShowAccelChar,Text) then begin
+        Reject('unsupported-interaction','Caption','A native caption mnemonic is not represented; use escaped ampersands for literal text');Continue;
+      end;
+    end;
     if K=rpkEdit then begin
       E:=TEdit(C);
       if ProtectedEdit(E) then begin Reject('protected-edit','EchoMode','A protected edit cannot be projected');Continue end;
@@ -207,18 +350,17 @@ begin
     if FMode=rpmResponsive then Bounds:=ReferenceBox(C,ParentW,ParentH,Z)
     else begin Bounds.X:=C.Left;Bounds.Y:=C.Top;Bounds.W:=C.Width;Bounds.H:=C.Height end;
     N:=FDoc.AddNode(AParentNode,K,Id,Bounds.X*96.0/Dpi,Bounds.Y*96.0/Dpi,Bounds.W*96.0/Dpi,Bounds.H*96.0/Dpi,C.Visible,C.Enabled);
-    if N>=Length(FKinds) then SetLength(FKinds,2*(N+1));FKinds[N]:=K;
+    TrackNode(C,N,AParentNode,I,K);
     FDoc.SetSource(N,U(C.Name),P);if FMode=rpmResponsive then ApplyLayout(C,N,P);
-    FTargets.AddObject(UTF8Encode(Id),C);C.FreeNotification(Self);
     case K of
       rpkPanel: Scan(TPanel(C),N,P,ADepth+1,Bounds.W,Bounds.H);
-      rpkLabel: FDoc.SetCaption(N,U(TLabel(C).Caption));
-      rpkButton: FDoc.SetCaption(N,U(TButton(C).Caption));
-      rpkCheckBox: begin B:=TCheckBox(C); FDoc.SetCaption(N,U(B.Caption)); FDoc.SetChecked(N,B.Checked) end;
+      rpkLabel,rpkButton: FDoc.SetCaption(N,Text);
+      rpkCheckBox: begin B:=TCheckBox(C); FDoc.SetCaption(N,Text); FDoc.SetChecked(N,B.Checked) end;
       rpkEdit: begin E:=TEdit(C); FDoc.SetEdit(N,U(E.Text),U(E.TextHint),E.ReadOnly,E.MaxLength) end;
     end;
     except on ELclProjectionEncoding do Reject('invalid-utf8','Name/Text','LCL component text is not valid UTF-8') end;
   end;
+  CheckTabSequence(AParent,AParentNode,APath);
 end;
 
 function SerializeLclFormToRuneJson(AForm:TForm;const AScope:UnicodeString;AMode:TRuneProjectionMode):UnicodeString;
@@ -230,15 +372,15 @@ var P:TLclRuneProjection;
 begin
   if Controller=nil then raise ERuneSerializationError.Create('Missing Rune host controller for LCL projection');
   P:=TLclRuneProjection.CreateProjection(Blueprint,Scope,Mode);
-  try Controller.LoadProjectedTree(P.ToJson,P,@P.DispatchHostEvent);P:=nil finally P.Free end;
+  try Controller.LoadProjectedTree(P.ToJson,P,@P.DispatchHostEvent,@P.QueryBlueprintClose);P:=nil finally P.Free end;
 end;
 
 function TLclRuneProjection.DispatchHostEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
 var N:Integer;
 begin
   CheckThread;N:=FDoc.FindWireId(Event.ControlId);Result:=rpdUnclaimed;
-  if (N<1) or (N>=Length(FKinds)) then Exit;
-  case FKinds[N] of
+  if (N<1) or (N>=Length(FNodes)) then Exit;
+  case FNodes[N].Kind of
     rpkButton:if Event.Kind<>'press' then Exit;
     rpkEdit,rpkCheckBox:if Event.Kind<>'change' then Exit;
     else Exit;
@@ -314,33 +456,77 @@ begin
   FDoc.SetNodeLayout(Node,Align,Anchors);
 end;
 
-function TLclRuneProjection.ToJson:UnicodeString;
-begin CheckThread;Result:=FDoc.ToJson end;
-
-function TLclRuneProjection.CanDispatch(AControl:TControl;const AId:UnicodeString):Boolean;
-var C:TControl; P:TWinControl; I,N,Depth:Integer; Path:UnicodeString; Info:TRuneProjectionSource;
-begin
-  if (FDoc.DiagnosticCount<>0) or (FForm=nil) or (AControl=nil) then Exit(False);
-  N:=FDoc.FindWireId(AId);if N<0 then Exit(False);
-  Info:=FDoc.SourceInfo(N);try if Info.SourceName<>U(AControl.Name) then Exit(False) except on ELclProjectionEncoding do Exit(False) end;
-  C:=AControl;Path:='';Depth:=1;
-  while (C<>nil) and (C<>FForm) do begin
-    Inc(Depth);if Depth>RuneProjectionMaxDepth then Exit(False);
-    if (csDestroying in C.ComponentState) or not C.Visible or not C.Enabled then Exit(False);
-    P:=C.Parent;if P=nil then Exit(False);
-    I:=0;while (I<P.ControlCount) and (P.Controls[I]<>C) do Inc(I);
-    if I=P.ControlCount then Exit(False);
-    Path:='/'+U(IntToStr(I))+Path; C:=P;
+function TLclRuneProjection.FormatDiagnostics:UnicodeString;
+const MaxDisplayed=4;
+var D:TRuneProjectionDiagnostic;J,Count,Displayed:Integer;Details,SourceName:UnicodeString;
+  function SnapshotName(const Path,SourceClass:UnicodeString):UnicodeString;
+  var Item:TControl;I,Depth,N,Start:Integer;
+  begin
+    Result:='';Item:=FForm;
+    if Copy(Path,1,4)<>'root' then Exit;
+    I:=5;Depth:=0;
+    while (Item<>nil) and (I<=Length(Path)) do begin
+      Inc(Depth);
+      if (Depth>RuneProjectionMaxDepth) or (Path[I]<>'/') or not (Item is TWinControl) then Exit;
+      Inc(I);Start:=I;while (I<=Length(Path)) and (Path[I] in ['0'..'9']) do Inc(I);
+      if not TryStrToInt(UTF8Encode(Copy(Path,Start,I-Start)),N) or (N<0) or (N>=TWinControl(Item).ControlCount) then Exit;
+      Item:=TWinControl(Item).Controls[N];
+    end;
+    if (Item<>nil) and (U(Item.ClassName)=SourceClass) then
+      try Result:=U(Item.Name) except on ELclProjectionEncoding do Result:='' end;
   end;
-  Result:=(C=FForm) and not (csDestroying in FForm.ComponentState) and FForm.Enabled and ('root'+Path=Info.SourcePath);
+begin
+  Result:='';Count:=FDoc.DiagnosticCount;if Count=0 then Exit;
+  Result:='LCL projection rejected ('+U(IntToStr(Count))+' diagnostic';
+  if Count<>1 then Result:=Result+'s';
+  Result:=Result+'): ';Displayed:=Count;if Displayed>MaxDisplayed then Displayed:=MaxDisplayed;
+  // Freeze diagnostic identity during the snapshot, never by inspecting later live
+  // controls at the same ordinal. No Caption, Hint or Text getter is called.
+  for J:=0 to Displayed-1 do begin
+    D:=FDoc.Diagnostics[J];SourceName:=SnapshotName(D.Path,D.SourceClass);
+    Details:=D.SourceClass;if SourceName<>'' then Details:=Details+' '+SourceName;
+    if D.Path<>'' then Details:=Details+' at '+D.Path;
+    if D.PropertyName<>'' then Details:=Details+' [property '+D.PropertyName+']';
+    if J<>0 then Result:=Result+'; ';
+    Result:=Result+'['+D.Code+'] '+Details+': '+D.MessageText;
+  end;
+  if Displayed<Count then Result:=Result+'; +'+U(IntToStr(Count-Displayed))+' more';
+end;
+
+function TLclRuneProjection.ToJson:UnicodeString;
+begin
+  CheckThread;
+  if FCachedDiagnosticText<>'' then raise ERuneSerializationError.Create(FCachedDiagnosticText);
+  Result:=FDoc.ToJson;
+end;
+
+function TLclRuneProjection.CanDispatch(Node:Integer):Boolean;
+var C:TControl;P:TWinControl;ParentNode,Ordinal,Depth:Integer;
+begin
+  Result:=False;
+  if (FDoc.DiagnosticCount<>0) or (FForm=nil) then Exit;
+  Depth:=0;
+  while (Node>=0) and (Node<Length(FNodes)) do begin
+    Inc(Depth);if Depth>RuneProjectionMaxDepth then Exit;
+    C:=FNodes[Node].Instance;
+    if (C=nil) or (csDestroying in C.ComponentState) or not C.Enabled then Exit;
+    try if U(C.Name)<>FDoc.SourceInfo(Node).SourceName then Exit except on ELclProjectionEncoding do Exit end;
+    if UnsupportedInteraction(C)<>'' then Exit;
+    ParentNode:=FNodes[Node].ParentNode;
+    if ParentNode<0 then Exit(C=FForm);
+    P:=C.Parent;Ordinal:=FNodes[Node].ChildOrdinal;
+    if not C.Visible or (P=nil) or (FNodes[ParentNode].Instance<>P) or
+       (Ordinal<0) or (Ordinal>=P.ControlCount) or (P.Controls[Ordinal]<>C) then Exit;
+    Node:=ParentNode;
+  end;
 end;
 
 function TLclRuneProjection.DispatchRuneEvent(const AId,AKind,APayload:UnicodeString):Boolean;
 var I:Integer; C:TControl; J,V:TJSONData; E:TEdit; B:TCheckBox; T:UnicodeString; Want,IsPress:Boolean; Raw:UTF8String; Parser:TJSONParser;
 begin
   CheckThread;Result:=False;
-  if not FTargets.Find(UTF8Encode(AId),I) then Exit;
-  C:=TControl(FTargets.Objects[I]);if not CanDispatch(C,AId) then Exit;
+  I:=FDoc.FindWireId(AId);if (I<1) or not CanDispatch(I) then Exit;
+  C:=FNodes[I].Instance;
   IsPress:=(C.ClassType=TButton) and (AKind='press');
   if not IsPress and ((AKind<>'change') or ((C.ClassType<>TEdit) and (C.ClassType<>TCheckBox))) then Exit;
   if (Length(APayload)>RuneProjectionMaxBytes) or (Pos(#0,APayload)>0) then Exit;
@@ -369,15 +555,16 @@ begin
 end;
 
 procedure TLclRuneProjection.Notification(AComponent:TComponent;Operation:TOperation);
-var I:Integer;
+var N:Integer;
 begin
   inherited;
-  if (Operation<>opRemove) or (FTargets=nil) then Exit;
-  if AComponent=FForm then begin FForm:=nil;FTargets.Clear;Exit end;
-  I:=FTargets.IndexOfObject(AComponent);if I>=0 then FTargets.Delete(I);
+  if (Operation<>opRemove) or (FWeakNodes=nil) or not (AComponent is TControl) then Exit;
+  N:=LiveNode(TControl(AComponent));if N>=0 then FNodes[N].Instance:=nil;
+  if AComponent=FForm then FForm:=nil;
+  if AComponent=FFirstFocus then FFirstFocus:=nil;
 end;
 
 destructor TLclRuneProjection.Destroy;
-begin FreeAndNil(FTargets);FreeAndNil(FDoc);inherited end;
+begin FreeAndNil(FWeakNodes);FreeAndNil(FDoc);inherited end;
 
 end.

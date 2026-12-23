@@ -1,0 +1,233 @@
+program ProjectionLclInteractions;
+{$mode objfpc}{$H+}{$codepage utf8}{$B-}
+uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,StdCtrls,ExtCtrls,FPJSON,
+  RuneBridge,RuneHostController,RuneProjection,LclToRuneJson,RuneErrors;
+
+type
+  TProbe=class(TComponent)
+  private
+    F:TForm; Body:TPanel; Edit:TEdit; Button:TButton; Header:TLabel;
+    H:TRuneHostController; Dir,Trace:string; Presses,FilterCalls,Queries,OwnerVotes:Integer;
+    Checks,Scenario:Integer;
+    procedure SaveProbeState;
+    procedure ButtonClick(Sender:TObject);
+    procedure KeyFilter(Sender:TObject;var Key:Char);
+    procedure WideFilter(Sender:TObject;var Key:TUTF8Char);
+    procedure PhysicalKey(Sender:TObject;var Key:Word;Shift:TShiftState);
+    procedure Entered(Sender:TObject);
+    procedure Shortcut(var Msg:TLMKey;var Handled:Boolean);
+    procedure Context(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
+    procedure NativeAmpersandOracle;
+    procedure CloseBody(Sender:TObject;var Action:TCloseAction);
+    procedure SourceVote(Sender:TObject;var CanClose:Boolean);
+    procedure OwnerVote(Sender:TObject;var CanClose:Boolean);
+    procedure Check(C:Boolean;const Description:string);
+    procedure ExpectReject(const Prop:string);
+    procedure CheckAtomic;
+    procedure CheckReplacement;
+    procedure CheckFrozenDiagnostic;
+  public
+    constructor Create(AOwner:TComponent);override;
+    destructor Destroy;override;
+    procedure Cases;
+    procedure CloseScenario(Id:Integer);
+  end;
+
+procedure TProbe.Check(C:Boolean;const Description:string);
+begin Inc(Checks);if not C then raise Exception.Create(Description) end;
+constructor TProbe.Create(AOwner:TComponent);
+begin inherited Create(AOwner);F:=TForm.CreateNew(nil);F.Name:='Blueprint';F.ClientWidth:=400;F.ClientHeight:=160;
+  Body:=TPanel.Create(F);Body.Name:='Body';Body.Parent:=F;Body.Caption:='';Body.BevelOuter:=bvNone;Body.SetBounds(0,0,390,150);
+  Edit:=TEdit.Create(F);Edit.Name:='Draft';Edit.Parent:=Body;Edit.SetBounds(12,9,180,28);Edit.Text:='Original';
+  Header:=TLabel.Create(F);Header.Name:='Header';Header.Parent:=Body;Header.Caption:='A projected form';Header.SetBounds(205,12,100,26);
+  Button:=TButton.Create(F);Button.Name:='Apply';Button.Parent:=Body;Button.SetBounds(12,54,130,38);Button.Caption:='Apply';Button.OnClick:=@ButtonClick;
+  H:=TRuneHostController.Create(nil);
+end;
+destructor TProbe.Destroy;begin H.Free;F.Free;inherited end;
+procedure TProbe.ButtonClick(Sender:TObject);begin Inc(Presses) end;
+procedure TProbe.KeyFilter(Sender:TObject;var Key:Char);begin Inc(FilterCalls);Key:=#0 end;
+procedure TProbe.WideFilter(Sender:TObject;var Key:TUTF8Char);begin Inc(FilterCalls);Key:='' end;
+procedure TProbe.PhysicalKey(Sender:TObject;var Key:Word;Shift:TShiftState);begin Inc(FilterCalls);Key:=0 end;
+procedure TProbe.Entered(Sender:TObject);begin Inc(FilterCalls) end;
+procedure TProbe.Shortcut(var Msg:TLMKey;var Handled:Boolean);begin Inc(FilterCalls);Handled:=True end;
+procedure TProbe.Context(Sender:TObject;MousePos:TPoint;var Handled:Boolean);begin Inc(FilterCalls);Handled:=True end;
+function GtkLabelText(W:PGtkWidget;out Value:string):Boolean;
+var L,It:PGList;
+begin
+ Result:=False;if W=nil then Exit;
+ if GTK_IS_LABEL(W) then begin Value:=gtk_label_get_text(PGtkLabel(W));Exit(True) end;
+ if not GTK_IS_CONTAINER(W) then Exit;
+ L:=gtk_container_get_children(PGtkContainer(W));try It:=L;
+ while It<>nil do begin if GtkLabelText(PGtkWidget(It^.data),Value) then Exit(True);It:=It^.next end;
+ finally g_list_free(L) end;
+end;
+procedure TProbe.NativeAmpersandOracle;
+var Sample:TForm;NativeButton:TButton;NativeCheck:TCheckBox;Text:string;J:Integer;
+begin
+ // An actual GTK2 label oracle distinguishes literal && rendering from string substitution alone.
+ Sample:=TForm.CreateNew(nil);try
+   NativeButton:=TButton.Create(Sample);NativeButton.Parent:=Sample;NativeButton.SetBounds(0,0,180,30);NativeButton.Caption:='Save && send';
+   NativeCheck:=TCheckBox.Create(Sample);NativeCheck.Parent:=Sample;NativeCheck.SetBounds(0,36,180,30);NativeCheck.Caption:='R&&D';
+   Sample.Show;for J:=0 to 4 do Application.ProcessMessages;
+   Check(GtkLabelText(PGtkWidget(NativeButton.Handle),Text) and (Text='Save & send'),'GTK button escaped ampersand oracle: '+Text);
+   Check(GtkLabelText(PGtkWidget(NativeCheck.Handle),Text) and (Text='R&D'),'GTK check escaped ampersand oracle: '+Text);
+ finally Sample.Free end;
+end;
+procedure TProbe.CloseBody(Sender:TObject;var Action:TCloseAction);begin Inc(FilterCalls);Action:=caNone end;
+
+procedure TProbe.ExpectReject(const Prop:string);
+var P:TLclRuneProjection;I:Integer;Found,Refused:Boolean;
+begin
+ P:=TLclRuneProjection.CreateProjection(F);try
+   Found:=False;for I:=0 to P.DiagnosticCount-1 do if P.Diagnostics[I].PropertyName=UnicodeString(Prop) then Found:=True;
+   Check(Found,'no blocking diagnostic for '+Prop);
+   Refused:=False;try P.ToJson except on ERuneSerializationError do Refused:=True end;
+   Check(Refused,'invalid '+Prop+' snapshot was published');
+ finally P.Free end;
+end;
+procedure TProbe.CheckAtomic;
+var P:TLclRuneProjection;Old:UInt64;Ev:TRuneHostEvent;Rejected:Boolean;
+begin
+ LoadLclForm(H,F);Old:=H.Generation;P:=TLclRuneProjection.CreateProjection(F);try
+   Edit.OnKeyPress:=@KeyFilter;Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"bypassed"}';
+   Check(P.DispatchHostEvent(Ev)=rpdRejected,'live keyboard filter was bypassed');
+   Rejected:=False;try LoadLclForm(H,F) except on E:ERuneSerializationError do begin Rejected:=True;
+     Check((Pos('Draft',E.Message)>0) and (Pos('TEdit',E.Message)>0) and (Pos('OnKeyPress',E.Message)>0)
+       and (Pos('Original',E.Message)=0),'actionable safe rejection missing: '+E.Message) end end;
+   Check(Rejected and (H.Generation=Old) and (Edit.Text='Original') and (FilterCalls=0),'invalid replacement or filter mutated the source');
+   Edit.OnKeyPress:=nil;
+   H.Press('Apply');H.CheckCallbackError;Check(Presses=1,'valid prior projection did not survive rejection');
+   Ev.ControlId:='Apply';Ev.Kind:='press';Ev.Payload:='{}';Body.OnEnter:=@Entered;
+   Check(P.DispatchHostEvent(Ev)=rpdRejected,'changed ancestor focus callback bypassed');Body.OnEnter:=nil;
+ finally P.Free end;
+end;
+procedure TProbe.CheckFrozenDiagnostic;
+var Sample:TForm;B:TButton;Snapshot:TLclRuneProjection;I:Integer;MessageText:string;
+begin
+ Sample:=TForm.CreateNew(nil);Snapshot:=nil;
+ try
+   Sample.Name:='InvalidBlueprint';Sample.SetBounds(0,0,320,220);
+   for I:=0 to 5 do begin
+     B:=TButton.Create(Sample);B.Name:='Authored'+IntToStr(I);B.Parent:=Sample;
+     B.Caption:='PRIVATE &Run';B.SetBounds(0,I*30,120,28);
+   end;
+   Snapshot:=TLclRuneProjection.CreateProjection(Sample);
+   Check(Snapshot.DiagnosticCount=6,'expected six independent caption diagnostics');
+   B.Name:='UnrelatedReplacement';FreeAndNil(Sample);
+   MessageText:='';try Snapshot.ToJson except on E:ERuneSerializationError do MessageText:=E.Message end;
+   Check((Pos('6 diagnostics',MessageText)>0) and (Pos('TButton Authored0',MessageText)>0) and
+         (Pos('TButton Authored3',MessageText)>0) and (Pos('Authored4',MessageText)=0) and
+         (Pos('property Caption',MessageText)>0) and (Pos('+2 more',MessageText)>0),
+         'bounded diagnostics lost snapshot identity after source destruction: '+MessageText);
+   Check((Pos('PRIVATE',MessageText)=0) and (Pos('UnrelatedReplacement',MessageText)=0),
+         'diagnostics exposed field values or read source after destruction');
+ finally Snapshot.Free;Sample.Free end;
+end;
+procedure TProbe.CheckReplacement;
+var Q:TLclRuneProjection;Temp:TPanel;Ev:TRuneHostEvent;Before,I:Integer;
+begin
+ Q:=TLclRuneProjection.CreateProjection(F);try
+   Ev.ControlId:='Apply';Ev.Kind:='press';Ev.Payload:='{}';Check(Q.DispatchHostEvent(Ev)=rpdHandled,'control missing before reparent');
+   Before:=-1;for I:=0 to Body.ControlCount-1 do if Body.Controls[I]=Button then Before:=I;Check(Before>=0,'missing initial index');
+   Temp:=TPanel.Create(F);Temp.Name:='Replacement';Temp.Parent:=F;Temp.Caption:='';Temp.BevelOuter:=bvNone;
+   // Same ordinal inside the same ordinal branch; same source/component names after the old parent is freed.
+   Edit.Parent:=Temp;Header.Parent:=Temp;Button.Parent:=Temp;
+   Body.Free;Body:=Temp;Body.Name:='Body';
+   Check((F.Controls[0]=Temp) and (Before<Temp.ControlCount) and (Temp.Controls[Before]=Button),'fixture did not recreate the original path');
+   Check(Q.DispatchHostEvent(Ev)=rpdRejected,'a live child was rebound through a different parent at its original path');
+   Check(Presses=2,'retired producer reached the author handler');
+ finally Q.Free end;
+ Q:=TLclRuneProjection.CreateProjection(F);try
+   Check(Q.DispatchHostEvent(Ev)=rpdHandled,'explicitly rebuilt projection did not reconnect the new parent');
+ finally Q.Free end;
+end;
+procedure TProbe.Cases;
+var P:TLclRuneProjection;Menu:TMainMenu;Popup:TPopupMenu;Tab:TTabOrder;W:TPanel;OldTab:TTabOrder;Json:UnicodeString;Data:TJSONData;
+begin
+ P:=TLclRuneProjection.CreateProjection(F);try Check(P.DiagnosticCount=0,'normal GTK defaults rejected') finally P.Free end;
+ F.KeyPreview:=True;P:=TLclRuneProjection.CreateProjection(F);try Check(P.DiagnosticCount=0,'inert KeyPreview rejected with no callback') finally P.Free end;
+ F.OnKeyDown:=@PhysicalKey;ExpectReject('OnKeyDown');F.OnKeyDown:=nil;F.KeyPreview:=False;
+ Edit.OnKeyUp:=@PhysicalKey;ExpectReject('OnKeyUp');Edit.OnKeyUp:=nil;
+ Edit.OnKeyPress:=@KeyFilter;ExpectReject('OnKeyPress');Edit.OnKeyPress:=nil;
+ Edit.OnUTF8KeyPress:=@WideFilter;ExpectReject('OnUTF8KeyPress');Edit.OnUTF8KeyPress:=nil;
+ Edit.OnEditingDone:=@Entered;ExpectReject('OnEditingDone');Edit.OnEditingDone:=nil;
+ Edit.OnExit:=@Entered;ExpectReject('OnExit');Edit.OnExit:=nil;Body.OnEnter:=@Entered;ExpectReject('OnEnter');Body.OnEnter:=nil;
+ F.OnClose:=@CloseBody;ExpectReject('OnClose');F.OnClose:=nil;
+ F.OnShortCut:=@Shortcut;ExpectReject('OnShortcut');F.OnShortCut:=nil;
+ Body.OnContextPopup:=@Context;ExpectReject('OnContextPopup');Body.OnContextPopup:=nil;
+ Header.FocusControl:=Edit;ExpectReject('FocusControl');Header.FocusControl:=nil;
+ Button.Caption:='SECRET &Save';P:=TLclRuneProjection.CreateProjection(F);try
+   try P.ToJson;Check(False,'mnemonic was silently dropped') except on E:ERuneSerializationError do
+     Check((Pos('Apply',E.Message)>0) and (Pos('Caption',E.Message)>0) and (Pos('SECRET',E.Message)=0),'unsafe or ambiguous caption diagnostic') end;
+ finally P.Free end;
+ Button.Caption:='Save && send';Header.ShowAccelChar:=True;Header.Caption:='&Field';ExpectReject('Caption');
+ Header.ShowAccelChar:=False;Header.Caption:='A && B';Edit.Text:='Original';
+ Json:=SerializeLclFormToRuneJson(F);
+ Data:=GetJSON(UTF8Encode(Json));try
+   Check(Pos('Save & send',Data.AsJSON)>0,'escaped command ampersand was not rendered literally');
+   Check(Pos('A && B',Data.AsJSON)>0,'ShowAccelChar=False lost literal markers');
+ finally Data.Free end;
+ Header.Caption:='Heading';Button.Caption:='Apply';
+ Menu:=TMainMenu.Create(F);F.Menu:=nil;P:=TLclRuneProjection.CreateProjection(F);try Check(P.DiagnosticCount=0,'unattached main menu was rejected') finally P.Free end;
+ F.Menu:=Menu;ExpectReject('Menu');F.Menu:=nil;Menu.Free;
+ Popup:=TPopupMenu.Create(F);P:=TLclRuneProjection.CreateProjection(F);try Check(P.DiagnosticCount=0,'unattached popup menu was rejected') finally P.Free end;
+ Body.PopupMenu:=Popup;ExpectReject('PopupMenu');Body.PopupMenu:=nil;Popup.Free;
+ Edit.TabStop:=False;ExpectReject('TabStop');Edit.TabStop:=True;
+ Body.TabStop:=True;ExpectReject('TabStop');Body.TabStop:=False;
+ Edit.TabOrder:=0;Button.TabOrder:=1;Tab:=Button.TabOrder;Button.TabOrder:=0;ExpectReject('TabOrder');Button.TabOrder:=Tab;
+ W:=TPanel.Create(F);W.Parent:=Body;W.Caption:='';W.BevelOuter:=bvNone;
+ Edit.TabOrder:=0;Button.TabOrder:=1;OldTab:=W.TabOrder;W.TabOrder:=0;
+ Check(Edit.TabOrder<Button.TabOrder,'test did not restore native interactive order');
+ P:=TLclRuneProjection.CreateProjection(F);try if P.DiagnosticCount<>0 then P.ToJson;Check(P.DiagnosticCount=0,'focus-neutral empty panel caused spurious TabOrder rejection') finally P.Free end;
+ W.TabOrder:=OldTab;W.Free;
+ F.ActiveControl:=Button;ExpectReject('ActiveControl');F.ActiveControl:=nil;
+ CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;Check(FilterCalls=0,'projection invoked an unsupported native callback');
+ Writeln('PASS ',Checks,' LCL projection interaction assertions');
+end;
+procedure TProbe.SaveProbeState;
+var J:TJSONObject;Stream:TFileStream;S:string;
+begin
+ J:=TJSONObject.Create(['source',Queries,'owner',OwnerVotes,'form_alive',F<>nil,'form_visible',(F<>nil) and F.Visible,'close_body_calls',FilterCalls]);
+ try S:=J.AsJSON finally J.Free end;
+ Stream:=TFileStream.Create(Dir+'state.tmp',fmCreate);try Stream.WriteBuffer(S[1],Length(S)) finally Stream.Free end;
+ if not RenameFile(Dir+'state.tmp',Dir+'state.json') then RaiseLastOSError;
+end;
+procedure TProbe.SourceVote(Sender:TObject;var CanClose:Boolean);
+begin Inc(Queries);
+ if Scenario=2 then begin CanClose:=True;FreeAndNil(F) end else CanClose:=Queries<>1;
+ SaveProbeState
+end;
+procedure TProbe.OwnerVote(Sender:TObject;var CanClose:Boolean);
+begin Inc(OwnerVotes);case Scenario of
+ 0:CanClose:=OwnerVotes<>2;
+ 1:CanClose:=OwnerVotes>1;
+ 2:CanClose:=True;
+ end;SaveProbeState
+end;
+procedure TProbe.CloseScenario(Id:Integer);
+var S:TFileStream;
+begin
+ Scenario:=Id;Dir:=IncludeTrailingPathDelimiter(ExpandFileName(ParamStr(2)));ForceDirectories(Dir);
+ F.OnCloseQuery:=@SourceVote;H.OnCloseQuery:=@OwnerVote;LoadLclForm(H,F);if Scenario=1 then FreeAndNil(F);
+ SaveProbeState;
+ if (ParamCount=4) and (ParamStr(3)='--trace') then begin Trace:=ExpandFileName(ParamStr(4));S:=TFileStream.Create(Trace,fmCreate);S.Free end;
+ H.RunStandalone('LCL projection close policy',400,160);H.CheckCallbackError;SaveProbeState;
+ case Scenario of
+ 0:Check((Queries=3) and (OwnerVotes=3) and (F<>nil) and not F.Visible,'unexpected standalone close or source destruction');
+ 1:Check((Queries=0) and (OwnerVotes=2) and (F=nil),'a retired blueprint stalled or overrode the remaining application policy');
+ 2:Check((Queries=1) and (OwnerVotes=2) and (F=nil),'mid-query disposal accepted the same transition or permanently locked window');
+ end;
+end;
+var P:TProbe;Scope:TFPUExceptionMask;
+begin
+ try Scope:=EnterRuneFpcFloatScope;try Application.Initialize;Application.ShowMainForm:=False;
+   P:=TProbe.Create(nil);try
+     if ParamStr(1)='--self-test' then P.Cases
+     else if ParamStr(1)='--close' then P.CloseScenario(0)
+     else if ParamStr(1)='--retired-close' then P.CloseScenario(1)
+     else if ParamStr(1)='--dispose-during-close' then P.CloseScenario(2)
+     else raise Exception.Create('Usage: ProjectionLclInteractions --self-test | --close DIR | --retired-close DIR | --dispose-during-close DIR');
+   finally P.Free end;
+ finally LeaveRuneFpcFloatScope(Scope) end;
+ except on E:Exception do begin Writeln(StdErr,E.ClassName,': ',E.Message);DumpExceptionBackTrace(StdErr);ExitCode:=1 end end;
+end.

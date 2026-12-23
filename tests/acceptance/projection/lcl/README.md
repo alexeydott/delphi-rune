@@ -12,3 +12,14 @@ Requires Xvfb, X11/XTest, dbus-run-session, xwininfo, xrdb, and Python Pillow. E
 The test records the native form's layout DPI and the Rune X11 client pixels separately; a 144 DPI native reference does not imply a 1.5x Rune drawable. The restored native layout must match exactly. The receipt includes SHA-256 of the local ELF/library. Strict negative cases cover scroll/constraints/spacing, invalid order, event identity, obsolete/removed source controls, protected edits, and transactional replacement.
 
 This LCL GTK2 adapter supports recordable positive reference extents, a single visible regular dock per side or client per parent, borderless panels, default child sizing, and undocked parent-relative anchors with at least one edge per axis. It uses Lazarus's authored base bounds/parent size to resolve hidden-form geometry without showing, realizing, or rearranging controls. Controls with intrinsic sizing, linked anchors, native resize/align callbacks, nonzero padding/spacing/constraints or mirrored layouts are rejected. Custom code-driven layout or out-of-range overlap when docking strips no longer fit is not promised. Fixed snapshots keep the previous opt-in behavior independently of responsive layout.
+
+
+## Interaction contract
+
+Build `ProjectionLclInteractions.lpr` with the **same FPC/GTK2 unit paths** used for the layout test. Then run:
+
+```sh
+python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe /absolute/ProjectionLclInteractions --lib /absolute/librune_bridge.so --out /fresh/interaction-run
+```
+
+The runner uses a private Xvfb display. It checks actual GTK mnemonic handling, rejected key filters, menus, focus and tab settings, same-position ancestor replacement, and transaction rollback. It directs close requests to three actual Rune windows, covering a native form veto, an independent document veto, a retired blueprint and disposal during the callback. A veto must keep the original XID alive. No implicit close of the source form is permitted. The receipt contains the exact library SHA-256.
