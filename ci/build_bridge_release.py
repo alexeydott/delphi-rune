@@ -241,6 +241,8 @@ def check_fpc(lib, work):
                          ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
                          ("rune-controls-consumer-tests", "tests/acceptance/RuneControlsConsumerTests.dpr"),
                          ("rune-controls-interaction-probe", "tests/acceptance/RuneControlsInteractionProbe.dpr"),
+                         ("rune-rich-controls-tests", "tests/acceptance/RuneRichControlsTests.dpr"),
+                         ("rune-rich-interaction-probe", "tests/acceptance/RuneRichInteractionProbe.dpr"),
                          ("rune-fpc-minimal-client", "tests/acceptance/RuneFpcMinimalClient.dpr"),
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
@@ -255,6 +257,9 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-surface-tests", ROOT / "tests" / "acceptance" / "RibbonSurfaceConsumer.xml", cwd=stage, env=env)
     run(stage / "rune-ribbon-utilities-tests", ROOT / "tests" / "acceptance" / "RibbonUtilitiesConsumer.xml", cwd=stage, env=dict(env, LC_ALL="C", LANG="C"))
     run(stage / "rune-controls-consumer-tests", "--native", lib, cwd=stage, env=dict(bare_env, LC_ALL="C", LANG="C"))
+    # Decode-free: five real rich types, media byte roundtrip and atomic owner CAS.
+    run(stage / "rune-rich-controls-tests", "--native", lib, ROOT / "delphi" / "demo" / "observatory-transit.mp4",
+        cwd=stage, env=dict(bare_env, LC_ALL="C", LANG="C"))
     preview = stage / "fpc-preview.png"
     run(stage / "rune-fpc-demo", "--png", preview, cwd=stage, env=env)
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
@@ -283,6 +288,8 @@ def check_fpc(lib, work):
         stage / "rune-ribbon-gallery", lib, ROOT / "delphi" / "demo", cwd=stage, env=env)
     run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxStandaloneControlsGui.py",
         stage / "rune-controls-interaction-probe", lib, cwd=stage, env=env)
+    run("/usr/bin/python3", "-B", ROOT / "tests" / "acceptance" / "LinuxRichControlsGui.py",
+        stage / "rune-rich-interaction-probe", lib, cwd=stage, env=env)
     # C exercises mismatched x87/SSE rounding and sticky flags that cannot be
     # distinguished by FPC's portable GetExceptionMask alone.
     probe = stage / "linux-svg-fenv"
