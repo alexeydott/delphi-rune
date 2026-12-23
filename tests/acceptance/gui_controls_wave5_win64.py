@@ -380,6 +380,35 @@ def graph_case(g,rec):
     atlas.paint(g.d,"observatory-graph")
 
 
+@contextmanager
+def observe_media_name(g, tag, *, enabled=True):
+    """Observe short-lived real UIA Name transitions without delaying frame capture."""
+    if not enabled:
+        yield []
+        return
+    node=g.one("live own Media status before opening",ident="obsMedia",kinds={"StatusBar"},
+               where=lambda r:(r["id"] or "").endswith("-status"))
+    g.d.check_target()
+    dest=g.d.evidence/(tag+".json")
+    proc=g.d.win.desktop.spawn(g.client,[str(g.d.hwnd),str(g.d.process.pid),str(dest),
+                                       "--watch-media-name",node["id"]],g.d.evidence)
+    names=[]
+    try:
+        ready=dest.with_name(dest.name+".ready")
+        ng.await_observed("scoped status watcher ready",
+                          lambda:ready.is_file(),3)
+        yield names
+        error=dest.with_name(dest.name+".error")
+        require(proc.wait(4)==0,error.read_text("utf-8") if error.exists() else
+                "the scoped Media status watcher failed")
+        names.extend(json.loads(dest.read_text(encoding="utf-8")))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(3)
+        proc.close()
+
+
 def media_case(g,rec):
     rec["navigation"]=g.enter()
     g.within("obsMedia",where=lambda r:atlas.body_id(r,"obsMedia") and
@@ -389,9 +418,9 @@ def media_case(g,rec):
     stop=lambda:g.media_control("Stop","Stop",enabled=True)
     slider=lambda:g.media_control("seek","Seek video",enabled=True,kinds={"Slider"})
     a=len(g.events())
-    initial=g.media_clock()
+    initial=g.media_clock("Stopped")
     time.sleep(.48)
-    require(initial["position_s"]==0 and g.media_clock()["position_s"]==0,
+    require(initial["position_s"]==0 and g.media_clock("Stopped")==initial,
             "stock video advances before the user's Play")
     require(not [e for e in g.events()[a:] if e.get("id")=="obsMedia" and
                  e.get("action") in ("play","seek")],"source attempted autoplay")
@@ -402,7 +431,7 @@ def media_case(g,rec):
     paint_roi=None
     sightings=rec["native_frame_sightings"]=[]
     play_start=time.monotonic()
-    def grab(phase,token):
+    def grab(phase,token,*,forbid=(),different_from=None):
         detail=set()
         def probe():
             nonlocal paint_roi
@@ -437,6 +466,13 @@ def media_case(g,rec):
                 return None
             obs=max(possible,key=lambda p:(p.fixed_reticle_hits,
                     -(abs(p.rect[0]-x)+abs(p.rect[1]-y))))
+            if obs.phase in forbid:
+                f.save(g.d.evidence/(token+"-forbidden-"+obs.phase+".png"))
+                raise AssertionError(f"reopened native video painted forbidden {obs.phase} instead of the saved position")
+            if different_from is not None:
+                lx,ly,rx,by=obs.rect
+                if f.region(lx,ly,rx-lx,by-ly)==different_from:
+                    return None  # The identical paused poster is not progress.
             if phase is not None and obs.phase!=phase:
                 key=f"{token}-seen-{obs.phase}"
                 if not any(z.get("image")==key for z in sightings):
@@ -455,13 +491,16 @@ def media_case(g,rec):
                           "picture":asdict(pair[1])})
         return pair
 
-    a=len(g.events())
-    g.click(play())
-    play_start=time.monotonic()
-    # Read the first real decoder pixels immediately, before the trace dwell.
-    first,blue=grab("blue","played-blue")
-    rec["play"]=g.widget_event(a,"obsMedia","play")
-    middle,amber=grab("amber","played-amber")
+    with observe_media_name(g,"actual-first-opening-name") as first_names:
+        a=len(g.events())
+        g.click(play())
+        play_start=time.monotonic()
+        # Read the first real decoder pixels immediately, before the trace dwell.
+        first,blue=grab("blue","played-blue")
+        rec["play"]=g.widget_event(a,"obsMedia","play")
+        middle,amber=grab("amber","played-amber")
+    rec["opening_ui_name_samples"]=first_names
+    seen_open=lambda names:any(r["name"].startswith("Opening video\u2026 · ") for r in names)
     ordering(blue,amber)
     clock=g.media_clock("Playing")
     require(clock["duration_s"]==5.0 and clock["position_s"]>=1.4,"real decoder did not advance toward known 5 s end")
@@ -500,21 +539,83 @@ def media_case(g,rec):
     g.click(stop())
     rec["stop"]=g.widget_event(a,"obsMedia","stop")
     ng.await_observed("real stop reset requested position",lambda:g.media_clock()["position_s"]==0,4)
+    # Withdraw the actual top-level RuneWindow while a genuine amber frame
+    # is playing. Re-showing is not a request to resume at zero or anywhere.
     a=len(g.events())
     g.click(play())
     g.widget_event(a,"obsMedia","play")
-    g.media_clock("Playing")
-    g.tab("atlas")
+    _,before_visibility=grab("amber","before-minimize-amber")
+    pre_clock=g.media_clock("Playing")
+    require(1.6<=pre_clock["position_s"]<=3.1,"not an amber saved-position witness")
+    client=g.d.client()
+    user=C.WinDLL("user32",use_last_error=True)
+    iconic=api(user,"IsIconic",W.BOOL,W.HWND)
+    show=api(user,"ShowWindowAsync",W.BOOL,W.HWND,C.c_int)
+    g.d.check_target()
+    require(not iconic(g.d.hwnd),"owned media HWND was already minimized")
     a=len(g.events())
-    g.enter()
-    g.within("obsMedia",where=lambda r:(r["id"] or "").endswith("-"+'obsMedia'.encode().hex()))
-    g.media_control("Play","Play",enabled=True)
-    g.media_control("Pause","Pause",enabled=False)
+    check_os(show(g.d.hwnd,6),"minimize only the test-owned Rune window")
+    ng.await_observed("real owned HWND becomes IsIconic",lambda:bool(iconic(g.d.hwnd)),3)
+    rec["visibility_pause"]=g.widget_event(a,"obsMedia","status",STATUS,status="paused")
+    paused_at=len(g.events())
+    time.sleep(.60)
+    require(bool(iconic(g.d.hwnd)),"window unexpectedly reappeared during hidden hold")
+    g.d.check_target()
+    check_os(show(g.d.hwnd,9),"restore only the test-owned Rune window")
+    ng.await_observed("same owned HWND restored at its original client size",
+        lambda:not iconic(g.d.hwnd) and g.d.client()==client,4)
+    restored=g.media_clock("Paused")
     time.sleep(.45)
-    require(g.media_clock()["state"]!="Playing","returning to this page resumed an old decoder")
-    require(not [e for e in g.events()[a:] if e.get("id")=="obsMedia" and
-                 (e.get("action")=="play" or e.get("status")=="playing")],
-            "returning to the worksheet emitted a real play event")
+    require(g.media_clock("Paused")==restored,"the restored playhead advanced before explicit Play")
+    require(pre_clock["position_s"]-.15<=restored["position_s"]<=3.25 and
+            restored["duration_s"]==5.0,"native suspend lost its real amber nonzero position")
+    require(not [e for e in g.events()[paused_at:] if e.get("id")=="obsMedia" and
+                 (e.get("action")=="play" or e.get("status") in ("playing","ended"))],
+            "hide or restore published implicit playback")
+    g.media_control("Pause","Pause",enabled=False)
+    restored_plane=box_in_client(g.d,g.one("restored actual Kit primary media surface",
+        where=lambda v:atlas.body_id(v,"obsMedia") and
+        (v["id"] or "").endswith("-viewer:primary-media")))
+    require(max(abs(l-r0) for l,r0 in zip(fit_video(restored_plane),fitted))<=1,
+            "restored video moved away from the locked frame ROI")
+    poster=ng.await_observed("restored window raster before the explicit Play",g.d.visible_frame,3)
+    px,py,pr,pb=paint_roi
+    poster_region=poster.region(px,py,pr-px,pb-py)
+    poster.save(g.d.evidence/"restored-paused-before-resume.png")
+    try:
+        shown=picture(poster.rgb,poster.width,poster.height,paint_roi,already_fitted=True)
+    except AssertionError:
+        shown=None # No live decoder or presenter has recreated this poster yet.
+    if shown is not None:
+        require(shown.phase=="amber","restoring a paused view visibly showed the wrong time")
+    with observe_media_name(g,"actual-resume-opening-name",enabled=not seen_open(first_names)) as more_names:
+        a=len(g.events())
+        g.click(play())
+        play_start=time.monotonic()
+        _,resumed=grab("amber","resume-first-fresh-amber",forbid={"blue"},different_from=poster_region)
+        rec["explicit_resume"]=g.widget_event(a,"obsMedia","play")
+        resume_clock=g.media_clock("Playing")
+        require(restored["position_s"]-.15<=resume_clock["position_s"]<=restored["position_s"]+1.5,
+                "fresh native playback clock did not start near its saved time")
+        # Same visible ROI and the real title/clock are retained across this gesture.
+        _,resume_green=grab("green","resume-advances-green",forbid={"blue"})
+    rec["opening_ui_name_samples"].extend(more_names)
+    # No status is synthesized for QA. A transient can be omitted by a live
+    # compositor/provider: record that limit explicitly instead of guessing it.
+    rec["opening_text_observed"]=seen_open(rec["opening_ui_name_samples"])
+    require(all(MEDIA_CLOCK.fullmatch(q["name"]) and
+                (not q["name"].startswith("Opening video") or
+                 q["name"].startswith("Opening video\u2026 · "))
+                for q in rec["opening_ui_name_samples"]),
+            "live Media accessibility exposed a damaged clock/Opening status")
+    require(resume_green.moving_disc_x>resumed.moving_disc_x+.10 and
+            resume_green.exposure_progress>resumed.exposure_progress+.10,
+            "an old amber poster did not advance to the next real video pixels")
+    rec["resume_end"]=g.media_clock("Ended")
+    rec["minimize_resume_proof"]={"pre_minimize":pre_clock,"restored":restored,
+        "resumed_clock":resume_clock,"window_restored_without_play":True,
+        "before_frame":asdict(before_visibility),"first_changed_frame":asdict(resumed),
+        "advanced_frame":asdict(resume_green),"blue_seen_during_bounded_sampling":False}
     rec["hide_and_return_no_play"]=True
     decoder=[e["status"] for e in g.events()
              if e.get("id")=="obsMedia" and e.get("event")==STATUS]

@@ -122,3 +122,13 @@ node. Only a single one-physical-pixel alignment on either axis may be
 derived from the first source reticle; that same rectangle is locked for
 all later frame, pause and seek assertions. A backend status or EoS caption
 alone does not pass the window video test.
+
+For the actual Windows resume gate, minimize the test-owned top-level
+RuneWindow while an amber frame is playing, observe the native pause, and
+restore that same window without Play. Its numeric position must stay
+nonzero and stationary. One explicit Play must produce a changed amber
+frame, then green and the real end. A retained paused poster, observed blue
+frame, restarted clock or a state-only callback cannot pass. Read-only UIA
+also polls the stable clock while opening; malformed status punctuation
+fails, and a loading label faster than the UIA provider is reported as an
+observation limit, not inferred from the backend Loading event.
