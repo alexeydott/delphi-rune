@@ -7,7 +7,7 @@ unit RuneEmbeddedLcl;
 
 interface
 
-uses Classes, SysUtils, Controls, LCLType, LazUTF8, RuneBridge, RuneEmbedded;
+uses Classes, SysUtils, Controls, LCLType, LMessages, LazUTF8, RuneBridge, RuneEmbedded;
 
 type
   /// <summary>A deferred error from an embedded surface on the LCL owner thread.</summary>
@@ -23,14 +23,22 @@ type
     FHost: PRuneHost;
     FAttachmentSerial:UInt64;
     FSession: TRuneEmbeddedSession;
-    FArea, FThemeSettings, FWake, FIMContext: Pointer;
+    FArea, FTopWidget, FThemeSettings, FWake, FIMContext: Pointer;
+    FAncestors: array of record
+      Widget: Pointer;
+      VisibilitySignal, ParentSignal: NativeUInt;
+    end;
+    FWatchingHierarchy: Boolean;
+    FTopSignals: array[0..2] of NativeUInt;
     FPreeditSignal, FPreeditEndSignal, FCommitSignal: NativeUInt;
     FPendingCommit: UnicodeString;
     FCommitTime, FCommitKeyval: Cardinal;
     FComposing: Boolean;
     FSignals: array[0..12] of NativeUInt;
     FThemeSignal: NativeUInt;
-    FIdle, FDelay, FCloseIdle: Cardinal;
+    FIdle, FDelay, FCloseIdle, FVisibilityRetry: Cardinal;
+    FVisibilityBackoff: Cardinal;
+    FTopUnmapped, FTopIconified, FVisibilityKnown, FVisibleOnRune: Boolean;
     FCloseLatched: Boolean;
     FLastW, FLastH: Cardinal;
     FKeysDown: array[0..255] of Boolean;
@@ -46,6 +54,12 @@ type
     procedure CheckThread;
     procedure Report(const Detail: string);
     procedure CancelFrames;
+    procedure CancelVisibilityRetry;
+    function EffectivelyVisible: Boolean;
+    function ReconcileVisibility: Boolean;
+    procedure ReleaseHierarchy;
+    procedure WatchHierarchy;
+    procedure ReadTopMapState;
     procedure Schedule;
     procedure RenderOnce;
     procedure BindOrResize;
@@ -69,6 +83,10 @@ type
     procedure DestroyWnd; override;
     /// <summary>Keep the inner native allocation synchronized with the LCL client size.</summary>
     procedure Resize; override;
+    /// <summary>Suspend the existing Rune session when this control becomes hidden.</summary>
+    procedure VisibleChanged; override;
+    /// <summary>Reconcile native showing state when the toolkit changes the control hierarchy.</summary>
+    procedure CMShowingChanged(var Message: TLMessage); message CM_SHOWINGCHANGED;
     /// <summary>Reconcile enabled state, capture and keyboard focus on the next owner-thread frame.</summary>
     procedure EnabledChanged; override;
     /// <summary>Notify Rune of keyboard focus; the native LCL control is the only tab stop.</summary>
@@ -124,7 +142,7 @@ type
 
 implementation
 
-uses ctypes, Forms, Graphics, Gtk2Proc, Gtk2Globals, gdk2, RuneErrors;
+uses ctypes, x, xlib, Forms, Graphics, Gtk2Proc, Gtk2Globals, gdk2, RuneErrors;
 
 const
   Gtk = 'libgtk-x11-2.0.so.0';
@@ -147,6 +165,12 @@ procedure gtk_widget_set_app_paintable(w: Pointer; b: LongBool); cdecl; external
 procedure gtk_widget_set_double_buffered(w: Pointer; b: LongBool); cdecl; external Gtk;
 procedure gtk_widget_add_events(w: Pointer; mask: cint); cdecl; external Gtk;
 function gtk_widget_get_realized(w: Pointer): LongBool; cdecl; external Gtk;
+function parent_widget(w:Pointer):Pointer; cdecl; external Gtk name 'gtk_widget_get_parent';
+function gtk_widget_is_toplevel(w:Pointer):LongBool; cdecl; external Gtk;
+procedure native_error_push; cdecl; external Gdk name 'gdk_error_trap_push';
+function native_error_pop:cint; cdecl; external Gdk name 'gdk_error_trap_pop';
+function native_window_state(w:Pointer):cint; cdecl; external Gdk name 'gdk_window_get_state';
+function native_viewable(w: Pointer): LongBool; cdecl; external Gdk name 'gdk_window_is_viewable';
 function gtk_widget_get_mapped(w: Pointer): LongBool; cdecl; external Gtk;
 function gtk_widget_get_has_window(w: Pointer): LongBool; cdecl; external Gtk;
 function gtk_widget_get_window(w: Pointer): Pointer; cdecl; external Gtk;
@@ -281,16 +305,78 @@ begin
   if FDelay <> 0 then begin g_source_remove(FDelay); FDelay := 0 end;
 end;
 
+function VisibilityRetry(Data: Pointer): LongBool; cdecl;
+var O: TRuneEmbeddedLclControl;
+begin
+  Result:=False; O:=TRuneEmbeddedLclControl(Data); O.FVisibilityRetry:=0;
+  // The desired state may still be hidden: Schedule always reconciles before painting.
+  O.Schedule;
+end;
+
+procedure TRuneEmbeddedLclControl.CancelVisibilityRetry;
+begin
+  if FVisibilityRetry<>0 then begin g_source_remove(FVisibilityRetry); FVisibilityRetry:=0 end;
+  FVisibilityBackoff:=0;
+end;
+
+function TRuneEmbeddedLclControl.EffectivelyVisible: Boolean;
+var W: Pointer;
+begin
+  Result:=False;
+  // A nested GtkDrawingArea can remain internally mapped while its LCL parent
+  // or native top-level is hidden. GDK's viewable check is cached, not an X round trip.
+  if (FArea=nil) or not FMapped or FTopUnmapped or FTopIconified or FDestroyingWidget
+     or (csDestroying in ComponentState) or not IsVisible or not gtk_widget_get_mapped(FArea) then Exit;
+  W:=gtk_widget_get_window(FArea);
+  Result:=(W<>nil) and native_viewable(W);
+end;
+
+function TRuneEmbeddedLclControl.ReconcileVisibility: Boolean;
+begin
+  Result:=EffectivelyVisible;
+  if not Result then begin
+    CancelFrames;
+    FPrimaryDown:=False; FComposing:=False; FPendingCommit:='';
+    FillChar(FKeysDown,SizeOf(FKeysDown),0);
+  end;
+  if not FBound or (FVisibilityKnown and (FVisibleOnRune=Result)) then begin
+    CancelVisibilityRetry; Exit
+  end;
+  if FVisibilityRetry<>0 then Exit(False);
+  try
+    FSession.SetVisible(Result);
+    if Result then FSession.SetFocused(Focused and IsEnabled);
+    FVisibleOnRune:=Result; FVisibilityKnown:=True; FVisibilityBackoff:=0;
+  except
+    on E:ERuneBridgeBusyError do begin
+      // Hiding from a Rune event is legal. Stop local input/frames immediately;
+      // reconcile on a separate owner-thread source even though redraw is suspended.
+      // A nested toolkit loop can run more than once before the native event returns.
+      // Keep at most one retry, with a bounded delay; this is not a frame timer.
+      FVisibilityKnown:=False;
+      if FVisibilityBackoff=0 then FVisibilityBackoff:=1
+      else if FVisibilityBackoff<128 then FVisibilityBackoff:=FVisibilityBackoff*2;
+      FVisibilityRetry:=g_timeout_add_full(0,FVisibilityBackoff,@VisibilityRetry,Self,nil);
+      Result:=False
+    end;
+    on E:Exception do begin Report(E.Message); Result:=False end
+  end;
+end;
+
 procedure TRuneEmbeddedLclControl.Schedule;
 begin
-  if (FHost=nil) or (not FMapped) or FDestroyingWidget or (FLastError<>'') or (csDestroying in ComponentState) then Exit;
-  if FIdle=0 then FIdle:=g_idle_add_full(100,@UiIdle,Self,nil);
+  if (FHost=nil) or FDestroyingWidget or (FLastError<>'') then Exit;
+  // All GTK/GLib wake, expose and timer entry points pass through here.
+  // In particular, a custom LCL ancestor can override its visibility calculation.
+  try
+    if ReconcileVisibility and (FIdle=0) then FIdle:=g_idle_add_full(100,@UiIdle,Self,nil);
+  except on E:Exception do Report(E.Message) end;
 end;
 
 procedure TRuneEmbeddedLclControl.QueueAfter(Milliseconds: Cardinal);
 begin
   if FDelay<>0 then begin g_source_remove(FDelay); FDelay:=0 end;
-  if (Milliseconds=High(Cardinal)) or (not FMapped) then Exit;
+  if (Milliseconds=High(Cardinal)) or not EffectivelyVisible then Exit;
   if Milliseconds=0 then Milliseconds:=1;
   FDelay:=g_timeout_add_full(0,Milliseconds,@UiTimer,Self,nil);
 end;
@@ -306,19 +392,19 @@ end;
 
 procedure TRuneEmbeddedLclControl.DetachHost;
 begin
-  CheckThread; CancelFrames;
+  CheckThread; CancelFrames; CancelVisibilityRetry;
   if Assigned(FSession) then begin
     FSession.Close; FreeAndNil(FSession)
   end;
   if FCloseIdle<>0 then begin g_source_remove(FCloseIdle);FCloseIdle:=0 end;
-  FCloseLatched:=False; FBound:=False; FHost:=nil; ReleaseWake(FWake);
+  FCloseLatched:=False; FBound:=False; FVisibilityKnown:=False; FHost:=nil; ReleaseWake(FWake);
 end;
 
 procedure TRuneEmbeddedLclControl.DropBinding;
 begin
-  CancelFrames;
+  CancelFrames; CancelVisibilityRetry;
   if FBound and Assigned(FSession) then FSession.Unbind;
-  FBound:=False; FPrimaryDown:=False; FComposing:=False; FPendingCommit:=''; FNativeThemeSet:=False;
+  FBound:=False; FVisibilityKnown:=False; FPrimaryDown:=False; FComposing:=False; FPendingCommit:=''; FNativeThemeSet:=False;
   ReleaseWake(FWake);
 end;
 
@@ -330,7 +416,7 @@ begin RefreshRune end;
 
 function TRuneEmbeddedLclControl.CanSend: Boolean;
 begin
-  Result:=FBound and FMapped and not FDestroyingWidget and (FLastError='') and IsEnabled;
+  Result:=FBound and FVisibilityKnown and FVisibleOnRune and (FLastError='') and EffectivelyVisible and IsEnabled;
 end;
 
 procedure TRuneEmbeddedLclControl.BindOrResize;
@@ -354,7 +440,7 @@ begin
       else FSession.Bind(Native,@BridgeWake,FWake);
     except ReleaseWake(FWake); raise end;
     FBound:=True; FNativeThemeSet:=False; FEnabledOnRune:=IsEnabled;
-    FSession.SetVisible(True); FSession.SetFocused(Focused and IsEnabled);
+    FVisibilityKnown:=False; // Reconcile the actual state after the native Bind returns.
   end else if (FLastW<>Cardinal(SX)) or (FLastH<>Cardinal(SY)) or (FScale<>NewScale) then
     FSession.Resize(SX,SY,NewScale);
   FLastW:=SX; FLastH:=SY; FScale:=NewScale;
@@ -443,23 +529,28 @@ end;
 
 procedure TRuneEmbeddedLclControl.ConfigureVisibility(Value: Boolean);
 begin
-  FMapped:=Value;
-  if Value then begin
-    if FBound then FSession.SetVisible(True);
-    Schedule
-  end else begin
-    CancelFrames;
-    if FBound then begin FSession.SetVisible(False); FPrimaryDown:=False end
-  end;
+  FMapped:=Value; Schedule
+end;
+
+procedure TRuneEmbeddedLclControl.VisibleChanged;
+begin
+  inherited VisibleChanged;
+  if FArea<>nil then Schedule
+end;
+
+procedure TRuneEmbeddedLclControl.CMShowingChanged(var Message: TLMessage);
+begin
+  inherited;
+  if FArea<>nil then Schedule
 end;
 
 procedure TRuneEmbeddedLclControl.RenderOnce;
 var R:TRuneEmbedFrameResult;
 begin
-  if FDrawing or not FMapped or FDestroyingWidget or (FLastError<>'') then Exit;
+  if FDrawing or FDestroyingWidget or (FLastError<>'') or not ReconcileVisibility then Exit;
   FDrawing:=True;
   try
-    BindOrResize; if not FBound then Exit;
+    BindOrResize; if not FBound or not ReconcileVisibility then Exit;
     if IsEnabled<>FEnabledOnRune then begin
       FEnabledOnRune:=IsEnabled;
       if not FEnabledOnRune then begin FSession.CaptureLost; FPrimaryDown:=False end;
@@ -491,7 +582,7 @@ begin inherited DoEnter; if CanSend then begin FSession.SetFocused(True); Schedu
 
 procedure TRuneEmbeddedLclControl.DoExit;
 begin
-  if FBound and (not FDestroyingWidget) then begin
+  if FBound and FVisibilityKnown and FVisibleOnRune and EffectivelyVisible then begin
     FComposing:=False; FPendingCommit:=''; FSession.IMECancel; FSession.SetFocused(False); FPrimaryDown:=False; FillChar(FKeysDown,SizeOf(FKeysDown),0); Schedule
   end;
   inherited DoExit

@@ -83,9 +83,12 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y --no-install-recommends lcl-units lcl-gtk2 fp-units-gtk2 fp-units-misc python3-pil
           scratch=$(mktemp -d "$RUNNER_TEMP/rune-lcl.XXXXXXXX")
+          evidence=$(mktemp -d "$RUNNER_TEMP/rune-lcl-evidence.XXXXXXXX")
+          echo "RUNE_LCL_EVIDENCE=$evidence" >> "$GITHUB_ENV"
           OUT_DIR="$scratch" UNIT_DIR="$scratch/units" bash build-hybrid-lcl.sh --with-input-test --projection
           library="$PWD/target/ci-release/out/librune_bridge.so"
-          /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_x11.py "$scratch/RuneHybridLcl" "$library" --dpi 96
+          /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_x11.py "$scratch/RuneHybridLcl" "$library" --dpi 96 --evidence "$evidence/hybrid-96"
+          /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_visibility.py "$scratch/units/input-test/RuneHybridLclVisibility" "$library" --evidence "$evidence/ancestor-visibility"
           /usr/bin/python3 -B tests/acceptance/verify_hybrid_lcl_input.py "$scratch/units/input-test/RuneHybridLclInput" "$library"
           /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 96 --out "$scratch/projection-96" --exe "$scratch/RuneProjectionLcl" --lib "$library"
           /usr/bin/python3 -B tests/acceptance/verify_projection_lcl_x11.py --dpi 144 --out "$scratch/projection-144" --exe "$scratch/RuneProjectionLcl" --lib "$library"
@@ -126,6 +129,14 @@ jobs:
           RUNE_MEDIA_ACCEPTANCE=auto RUNE_MEDIA_BAD_CURSOR=1 python3 -B "$harness" "$library" "$clip" "$evidence/bad-cursor"
           RUNE_MEDIA_ACCEPTANCE=only python3 -B "$harness" "$library" "$clip" "$evidence/cpu"
           python3 -B "$validator" "$evidence" "$library"
+      - name: Preserve GTK2/X11 hybrid evidence on failure
+        if: failure() && runner.os == 'Linux' && env.RUNE_LCL_EVIDENCE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gtk2-hybrid-failure
+          path: ${{ env.RUNE_LCL_EVIDENCE }}
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Preserve Linux media evidence on failure
         if: failure() && runner.os == 'Linux' && env.RUNE_MP4_EVIDENCE != ''
         uses: actions/upload-artifact@v4

@@ -5,7 +5,7 @@ usage() {
   cat <<'HELP'
 Usage: bash build-hybrid-lcl.sh [--with-input-test] [--projection]
   --projection also builds the compatible LFM projection demo.
-  --with-input-test builds an extra acceptance-only X11 input fixture under UNIT_DIR/input-test.
+  --with-input-test builds acceptance-only X11 input, visibility and controller fixtures under UNIT_DIR/input-test.
 Optional environment:
   FPC             Free Pascal compiler executable (default: fpc).
   LAZARUS_DIR     Lazarus tree with lcl/units/x86_64-linux/gtk2/interfaces.ppu.
@@ -83,6 +83,8 @@ if "$with_input"; then
   mkdir -p -- "$obj/input-test"
   "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/RuneHybridLclInput.lpr"
+  "$fpc" -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+    "-Fu$r/delphi" "-Fu$r/examples/pascal/shared" "$r/tests/acceptance/RuneHybridLclVisibility.lpr"
   echo "Built acceptance-only fixture: $obj/input-test/RuneHybridLclInput"
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/controller/lcl/RuneControllerLclProbe.lpr"

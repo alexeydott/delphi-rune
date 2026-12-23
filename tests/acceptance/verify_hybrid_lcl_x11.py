@@ -67,6 +67,58 @@ def clipboard():
         bind(C.CDLL("libglib-2.0.so.0"), "g_free", None, v)(txt)
 
 
+def fresh_native_copy(w, expected, focus_title, trace_tail, on_failure, timeout=6):
+    """Inspect the actual GtkEntry via XTest/CLIPBOARD, never via the Pascal model."""
+    xid = C.c_ulong
+    atom = bind(w.x, "XInternAtom", xid, C.c_void_p, C.c_char_p, C.c_int)(w.d, b"CLIPBOARD", 0)
+    owner = bind(w.x, "XGetSelectionOwner", xid, C.c_void_p, xid)
+    set_owner = bind(w.x, "XSetSelectionOwner", C.c_int, C.c_void_p, xid, xid, xid)
+    # This test owns its new private Xvfb. Clearing the previous owner prevents a
+    # stale match when the same title is checked again after a theme/handle change.
+    if os.environ.get("RUNE_HYBRID_PRIVATE") != "1":
+        raise AssertionError("refusing to touch a non-test clipboard")
+    set_owner(w.d, atom, 0, 0)
+    w.sync(w.d, 0)
+    if owner(w.d, atom):
+        raise AssertionError("private clipboard did not relinquish its previous owner")
+    last, current_owner, copies, read_timeouts = None, 0, 0, 0
+    try:
+        focus_title()  # exactly ONE physical click; do not repeat a button or application action
+        deadline = time.monotonic()+timeout
+        # A GTK selection request may block a reader. Keep even a broken responder
+        # within this deadline; start the helper only when an actual owner appears.
+        reader = ("import json,sys;sys.path.insert(0,sys.argv[1]);"
+                  "from verify_hybrid_lcl_x11 import clipboard;print(json.dumps(clipboard()))")
+        next_copy = 0.
+        while time.monotonic() < deadline:
+            if w.proc.poll() is not None:
+                raise AssertionError(f"application exited with {w.proc.returncode}")
+            now=time.monotonic()
+            if now >= next_copy:
+                pulse(w,"Control_L","a"); pulse(w,"Control_L","c")
+                copies += 1; next_copy=now+.32
+            current_owner=owner(w.d,atom)
+            if current_owner:
+                try:
+                    result=S.run([sys.executable,"-B","-c",reader,str(Path(__file__).resolve().parent)],
+                                 capture_output=True,text=True,timeout=min(1.,max(.01,deadline-time.monotonic())))
+                except S.TimeoutExpired:
+                    read_timeouts += 1
+                else:
+                    if result.returncode:
+                        raise AssertionError(f"GTK clipboard reader failed: {result.stderr[-300:]}")
+                    last=json.loads(result.stdout)
+                    if last==expected and owner(w.d,atom)==current_owner:
+                        return
+            time.sleep(.025)
+        raise AssertionError("fresh clipboard content did not match")
+    except Exception as err:
+        on_failure()
+        raise AssertionError(f"native title: expected {expected!r}, observed {last!r}; "
+                             f"clipboard_owner={current_owner:#x}, copies={copies}, read_timeouts={read_timeouts}, XID={w.xid:#x}; "
+                             f"{err}; trace={trace_tail()}") from err
+
+
 def reject_invalid_xid(w, library):
     # A real X connection plus an invalid drawable must return BAD_ARGUMENT, not invoke
     # the process-wide fatal Xlib error handler or allocate a session/generation.
@@ -158,9 +210,31 @@ def inner(exe, lib, evidence, dpi, scratch):
             def save(name, img):
                 if evidence:img.save(evidence/f"{name}-{dpi}.png")
             def loghas(text):return text in trace()
-            def title_read():
-                ui_click("title");time.sleep(.10);pulse(w,"Control_L","a");pulse(w,"Control_L","c");time.sleep(.13)
-                return clipboard()
+            def title_read(expected):
+                def title_presented():
+                    # Exclude the bevel and caret: require text ink spanning multiple columns.
+                    x,y,width,height=geo()["title"]
+                    inset=max(4,round(5*dpi/96))
+                    roi=capture(w,w.xid,geo()["form"]).crop((x+inset,y+inset,
+                              x+min(width-inset,round(210*dpi/96)),y+height-inset))
+                    colors=roi.getcolors(roi.width*roi.height)
+                    if not colors:return False
+                    bg=max(colors)[1]
+                    cols={i%roi.width for i,p in enumerate(roi.get_flattened_data() if hasattr(roi,"get_flattened_data") else roi.getdata())
+                          if max(abs(p[c]-bg[c]) for c in (0,1,2))>55}
+                    return len(cols)>=12 and max(cols)-min(cols)>24
+                def focus_title():
+                    w.wait(title_presented,"native title glyphs beside the presented Rune surface",10)
+                    ui_click("title")
+                    def focused():
+                        visits=re.findall(r"^focus (\w+)$",trace(),re.M)
+                        return visits and visits[-1]=="title"
+                    w.wait(focused,"GTK focus on the actual native title editor",5)
+                def snapshot():
+                    if evidence and w.proc.poll() is None:
+                        try:save("native-title-failure",capture(w,w.xid,geo()["form"]))
+                        except Exception:pass  # retain the primary diagnostic if the window was destroyed
+                fresh_native_copy(w,expected,focus_title,lambda:trace().splitlines()[-8:],snapshot)
 
             w.wait(lambda: geo() and sampled()[2]>0,"completed embedded frame",35)
             reject_invalid_xid(w,lib);results['invalid_and_root_xid_rejected']=True
@@ -168,7 +242,7 @@ def inner(exe, lib, evidence, dpi, scratch):
             assert geo()["ppi"]==(dpi,)
             a=child_shot();save("initial-ribbon",a);save("initial-window",capture(w,w.xid,geo()["form"]))
             assert len(a.getcolors(a.width*a.height))>12,"dedicated surface is blank"
-            assert title_read()=="Native Pascal document"
+            title_read("Native Pascal document")
             # Keep pointer/focus outside the Ribbon before both captures. No hover/selection is a label witness.
             time.sleep(.15)
             b=child_shot()
@@ -183,11 +257,11 @@ def inner(exe, lib, evidence, dpi, scratch):
             # Large Apply command on Home, not the label in the native form.
             ribbon(36,71)
             w.wait(lambda:loghas("Ribbon Apply -> native edit"),"real Rune command to LCL edit")
-            assert title_read()=="From Rune: ApplyNative"
+            title_read("From Rune: ApplyNative")
             # Apply using the separate genuine native button and verify without reading only model state.
             ui_click("apply")
             w.wait(lambda:loghas("Native button -> Rune label"),"native button event")
-            assert title_read()=="From native button"
+            title_read("From native button")
             ui_click("checkbox")
             w.wait(lambda:loghas("included=0"),"native checkbox")
             # Theme via native combobox; the GPU surface itself must change.
@@ -203,7 +277,7 @@ def inner(exe, lib, evidence, dpi, scratch):
             # Stable documentation reference: known Light theme, an actual Rune-to-native edit, pointer away.
             before_apply=trace().count("status=Ribbon Apply -> native edit")
             ribbon(36,71);w.wait(lambda:trace().count("status=Ribbon Apply -> native edit")==before_apply+1,"Light reference state")
-            assert title_read()=="From Rune: ApplyNative"
+            title_read("From Rune: ApplyNative")
             w.key("End")  # retain the independently read native text, without a selected-text overlay in the reference
             w.move(5,geo()["form"][1]-6);time.sleep(.3)
             light_window=capture(w,w.xid,geo()["form"]);save("hybrid-lcl-light",light_window);native_text_contrast(light_window)
@@ -238,10 +312,66 @@ def inner(exe, lib, evidence, dpi, scratch):
             visits=trace().count("focus rune");pulse(w,"Shift_L","Tab")
             w.wait(lambda:trace().count("focus rune")>visits,"Shift+Tab returns from native memo")
             results.update(native_unicode="kα",keytip_menu=True,escape=True,bare_alt=True,accelerator_callbacks=1,reverse_tab=True)
-            # Hidden child: no frame callbacks, not just no drawn frames, while native controls remain active.
-            ui_click("toggle");w.wait(lambda:loghas("visible 0"),"hidden native surface")
-            time.sleep(.18);at=trace().count("\nframe ");time.sleep(.48);assert trace().count("\nframe ")==at
-            ui_click("toggle");w.wait(lambda:loghas("visible 1") and sampled()[2]>f0,"mapped again")
+            # Sample the actual X server, not the GtkDrawingArea's own mapped flag.
+            # A native ancestor may be unmapped while logical Surface.Visible is still true.
+            hidden_child=child_window(w,*geo()["slot"][2:])
+            def map_state(xid):
+                info=S.check_output(["xwininfo","-id",str(xid)],text=True,timeout=3)
+                state=re.search(r"Map State: (IsViewable|IsUnMapped|IsUnviewable)",info)
+                if not state:raise AssertionError(f"no map state for {xid:#x}: {info}")
+                return state[1]
+            def frame_counts():
+                rows=re.findall(r"^frame id=([0-9]+) gen=([0-9]+) drawn=([0-9]+)$",trace(),re.M)
+                return len(rows), int(rows[-1][2])
+            def assert_hidden(xid,label):
+                w.wait(lambda:map_state(xid)!="IsViewable",label+" actual X unmap")
+                start=frame_counts();end=time.monotonic()+.50
+                while True:
+                    state=map_state(xid);now=frame_counts()
+                    assert state!="IsViewable" and now==start, (
+                        f"{label}: {xid:#x} {state}, callbacks/drawn {start} -> {now}; "
+                        f"{trace().splitlines()[-10:]}")
+                    if time.monotonic()>=end:break
+                    time.sleep(.025)
+                return now[0]
+            ui_click("toggle");w.wait(lambda:loghas("visible 0"),"native hide action")
+            at=assert_hidden(hidden_child,"hidden LCL control")
+            # Also reject frames between LCL's synchronous acknowledgement and our first X11 sample.
+            assert not re.search(r"^frame ",trace().rsplit("visible 0\n",1)[-1],re.M), (
+                "frame after LCL hide returned: "+str(trace().splitlines()[-10:]))
+            ui_click("toggle")
+            w.wait(lambda:loghas("visible 1") and map_state(hidden_child)=="IsViewable"
+                   and frame_counts()[0]>at,"same child remapped with fresh callbacks")
+
+            # A bare hover is not necessarily animated on every theme. Hold a real
+            # command press while unmapping: prove advancing painted frames, then
+            # release on an unmapped surface and require no application action.
+            w.move(round(5*dpi/96),round(275*dpi/96));time.sleep(.30)
+            initial_apply=trace().count("status=Ribbon Apply -> native edit")
+            counts=frame_counts();w.move(round(36*dpi/96),round(71*dpi/96))
+            w.wait(lambda:frame_counts()[1]>counts[1],"painted pointer over Rune command")
+            w.button(True)
+            w.wait(lambda:all(a>=b+2 for a,b in zip(frame_counts(),counts)),
+                   "active painted Rune command press before ancestor unmap")
+            xunmap=bind(w.x,"XUnmapWindow",C.c_int,C.c_void_p,C.c_ulong)
+            xmap=bind(w.x,"XMapWindow",C.c_int,C.c_void_p,C.c_ulong)
+            xunmap(w.d,w.xid);w.sync(w.d,0)
+            assert map_state(w.xid)=="IsUnMapped"
+            w.button(False)
+            at=assert_hidden(hidden_child,"unmapped native ancestor")
+            assert trace().count("status=Ribbon Apply -> native edit")==initial_apply,"hidden release invoked Rune"
+            xmap(w.d,w.xid);w.sync(w.d,0)
+            w.wait(lambda:map_state(hidden_child)=="IsViewable" and frame_counts()[0]>at,
+                   "original child resumes after ancestor remap")
+            bind(w.x,"XSetInputFocus",C.c_int,C.c_void_p,C.c_ulong,C.c_int,C.c_ulong)(w.d,w.xid,2,0)
+            w.sync(w.d,0)
+            before_apply=trace().count("status=Ribbon Apply -> native edit")
+            ribbon(36,71)
+            w.wait(lambda:trace().count("status=Ribbon Apply -> native edit")==before_apply+1,
+                   "one actual command from the restored original surface")
+            assert sampled()[:2]==(s0,g0) and child_window(w,*geo()["slot"][2:])==hidden_child
+            results.update(ancestor_hidden_callbacks=0,ancestor_hidden_drawn=0,
+                           hidden_drawn=0,ancestor_restored_same_session=True)
             # Elicit real resize and compare drawable extent with actual native geometry.
             resize=bind(w.x,"XResizeWindow",C.c_int,C.c_void_p,C.c_ulong,C.c_uint,C.c_uint)
             width,height=geo()["form"];assert resize(w.d,w.xid,width-50,height+24);w.sync(w.d,0)
@@ -252,7 +382,7 @@ def inner(exe, lib, evidence, dpi, scratch):
             new=child_window(w,*geo()["slot"][2:]);assert old!=new
             before_apply=trace().count("status=Ribbon Apply -> native edit")
             ribbon(36,71);w.wait(lambda:trace().count("status=Ribbon Apply -> native edit")==before_apply+1,"command after XID recreation")
-            assert title_read()=="From Rune: ApplyNative"
+            title_read("From Rune: ApplyNative")
             final=capture(w,w.xid,geo()["form"]);save("recreated-window",final)
             results.update(session_stable=True,generation_from=g0,generation_to=sampled()[1],
                            child_before=hex(old),child_after=hex(new),initial_drawn=f0,
