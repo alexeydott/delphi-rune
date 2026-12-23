@@ -132,6 +132,8 @@ type
     /// <summary>Declared toolbars and navigation state. Older libraries report both as absent, not a fabricated empty toolbar.</summary>
     Qat: TRuneRibbonQat;
     Backstage: TRuneRibbonBackstage;
+    /// <summary>Fixed utility placements; Present=False for an older library or markup without a utilities group.</summary>
+    Utilities: TRuneRibbonUtilities;
     /// <summary>Ordered context group IDs. Read each via Control; its actual tabs are its Children.</summary>
     ContextGroups: TRuneRibbonIds;
     /// <summary>Commands declared outside tabs, including targets referenced by the Quick Access Toolbar.</summary>
@@ -140,6 +142,8 @@ type
     function Version: TRuneRibbonVersion;
     /// <summary>Find an exact case-sensitive control ID without raising. On a miss Value is cleared. Structural events may identify a surface rather than a command.</summary>
     function TryControl(const Id: string; out Value: TRuneRibbonControl): Boolean;
+    /// <summary>Resolve a fixed utility placement to its canonical control in this snapshot. On a miss Value is cleared; no host call is made.</summary>
+    function TryUtilityTarget(const PlacementId: string; out Value: TRuneRibbonControl): Boolean;
     /// <summary>Find one exact, case-sensitive control ID, or raise ERuneRibbonError.</summary>
     function Control(const Id: string): TRuneRibbonControl;
   end;
@@ -148,7 +152,7 @@ type
   /// <summary>Copied user event. A preview contains a candidate value; the committed snapshot is unchanged.</summary>
   TRuneRibbonEvent = record
     EventKind, Id, Kind, Callback, Tag, ItemId: string;
-    /// <summary>SourceName preserves the raw protocol string; SourceId identifies a placement, not a second invocation.</summary>
+    /// <summary>SourceName preserves the raw protocol string. A fixed utility or QAT command carries the canonical Id and a distinct placement SourceId; it is one invocation.</summary>
     Source: TRuneRibbonEventSource;
     SourceName, SourceId, Action: string;
     /// <summary>The known structural action; raw Action is always retained for future values.</summary>
@@ -235,10 +239,11 @@ type
   /// <summary>Ordered control changes in one native patch, not a loop of intermediate revisions.</summary>
   TRuneRibbonControlUpdates = array of TRuneRibbonControlUpdate;
   /// <summary>Root-level changes explicitly supplied in a transaction; zero, false and empty lists do not mean omission.</summary>
-  TRuneRibbonModelField = (rmfControls, rmfActiveTab, rmfQatItems, rmfQatPosition, rmfBackstageOpen, rmfBackstagePage, rmfQatVisible);
+  TRuneRibbonModelField = (rmfControls, rmfActiveTab, rmfQatItems, rmfQatPosition, rmfBackstageOpen, rmfBackstagePage, rmfQatVisible,
+    rmfUtilitiesLabel, rmfUtilitiesKeytip, rmfUtilitiesVisible);
   /// <summary>The explicit set of transaction fields.</summary>
   TRuneRibbonModelFields = set of TRuneRibbonModelField;
-  /// <summary>Document-wide transaction, optionally mixing controls with a context/tab, QAT customization and Backstage navigation.</summary>
+  /// <summary>Document-wide transaction, optionally mixing canonical controls, utilities metadata, context/tab selection, QAT customization and Backstage navigation.</summary>
   TRuneRibbonModelDelta = record
     Fields: TRuneRibbonModelFields;
     Controls: TRuneRibbonControlUpdates;
@@ -248,6 +253,10 @@ type
     /// <summary>Set rmfQatVisible to hide/show the toolbar without replacing its placements.</summary>
     QatVisible: Boolean;
     BackstageOpen: Boolean;
+    /// <summary>Optional group metadata. Label must be nonempty; an explicitly empty keytip disables its shortcut. Item IDs and order are immutable until reimport.</summary>
+    UtilitiesLabel, UtilitiesKeytip: string;
+    /// <summary>Used only with rmfUtilitiesVisible. Changing the group does not change any target's own visibility or enabled state.</summary>
+    UtilitiesVisible: Boolean;
   end;
   /// <summary>The application handles the action after Rune commits it; reentrant reads and patches are permitted.</summary>
   TRuneRibbonAction = procedure(const Event: TRuneRibbonEvent) of object;
@@ -356,6 +365,8 @@ type
     procedure SetPaletteAutomatic(const Id: string; Automatic: Boolean);
     /// <summary>Select the authored No Color option (not white); False clears only an existing No Color selection.</summary>
     procedure SetNoColor(const Id: string; NoColor: Boolean);
+    /// <summary>Show or hide the declared fixed utilities group without changing the referenced commands or emitting a callback.</summary>
+    procedure SetUtilitiesVisible(Visible: Boolean);
     /// <summary>Replace a complete QAT placement order and its position atomically; IDs reference the real commands.</summary>
     procedure SetQuickAccess(const Items: TRuneRibbonQatItems; Position: TRuneRibbonQatPosition);
     /// <summary>Change one known placement's pinned state, preserving all other placements with a version fence.</summary>
@@ -541,6 +552,14 @@ begin
   for I:=0 to High(Controls) do
     if Controls[I].Id=Id then begin Value:=Controls[I]; Exit(True) end;
   Value:=Default(TRuneRibbonControl); Value.SelectedIndex:=-1; Result:=False;
+end;
+
+function TRuneRibbonSnapshot.TryUtilityTarget(const PlacementId: string; out Value: TRuneRibbonControl): Boolean;
+var I: Integer;
+begin
+  I := Utilities.PlacementIndex(PlacementId);
+  if I >= 0 then Exit(TryControl(Utilities.Items[I].CommandId, Value));
+  Value := Default(TRuneRibbonControl); Value.SelectedIndex := -1; Result := False;
 end;
 
 function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
@@ -1266,7 +1285,8 @@ begin
     E.SelectedIndex:=OptIndex(N,'selected_index');
     E.SourceName:=Str(N,'source',True);
     if E.SourceName='control' then E.Source:=rsoControl else if E.SourceName='qat' then E.Source:=rsoQuickAccess
-    else if E.SourceName='backstage' then E.Source:=rsoBackstage else if E.SourceName<>'' then E.Source:=rsoOther;
+    else if E.SourceName='backstage' then E.Source:=rsoBackstage
+    else if E.SourceName='utilities' then E.Source:=rsoUtilities else if E.SourceName<>'' then E.Source:=rsoOther;
     E.SourceId:=Str(N,'source_id',True); E.Action:=Str(N,'action',True);
     if E.Action='other_color' then E.SurfaceAction:=rsaOtherColor else if E.Action='pin' then E.SurfaceAction:=rsaPin
     else if E.Action='move' then E.SurfaceAction:=rsaMove else if E.Action='position' then E.SurfaceAction:=rsaPosition
@@ -1287,6 +1307,12 @@ begin
     if not IsNull(Field(N,'undo_ids')) then E.UndoIds:=Ids(N,'undo_ids');
     if E.HasCount and ((E.Count<0) or (E.Count<>Length(E.UndoIds))) then InvalidJson('undo prefix count');
     RawPhase:=Str(N,'phase',True);
+    if E.Source=rsoUtilities then begin
+      if (EventKind<>'ribbon_action') or (RawPhase<>'commit') or (E.Id='') or
+         (E.SourceId='') or (E.SourceId=E.Id) or (E.Action<>'') or
+         ((E.Kind<>'button') and (E.Kind<>'toggleButton') and (E.Kind<>'hyperlink')) then
+        InvalidJson('utilities command');
+    end;
     if EventKind='ribbon_preview' then begin
       if E.Kind='slider' then begin
         if not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview'); E.Phase:=repPreview;
@@ -1326,7 +1352,7 @@ begin
     end else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Source=rsoBackstage) and (E.Kind='page') then begin
       if E.ItemId='' then InvalidJson('recent item');E.Phase:=repCommit;
     end else if (EventKind='ribbon_action') and (RawPhase='commit') and
-      (E.Source in [rsoQuickAccess,rsoBackstage]) and (E.Action='') and
+      (E.Source in [rsoQuickAccess,rsoBackstage,rsoUtilities]) and (E.Action='') and
       ((E.Kind='button') or (E.Kind='toggleButton') or (E.Kind='hyperlink') or
        ((E.Source=rsoBackstage) and (E.Kind='dropDown'))) then begin
       { An alias dispatches the target's ordinary action, not a second selection. }

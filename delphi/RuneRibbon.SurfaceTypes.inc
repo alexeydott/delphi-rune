@@ -24,7 +24,7 @@
   /// <summary>Recognized collection and structural controls. A structural surface need not itself be a command.</summary>
   TRuneRibbonSurfaceKind = (rskNone, rskColorPalette, rskGallery, rskUndoList, rskContextGroup, rskBackstage, rskPage);
   /// <summary>Where an occurrence originated. The unmodified SourceName is retained for forward compatibility.</summary>
-  TRuneRibbonEventSource = (rsoUnspecified, rsoControl, rsoQuickAccess, rsoBackstage, rsoOther);
+  TRuneRibbonEventSource = (rsoUnspecified, rsoControl, rsoQuickAccess, rsoBackstage, rsoOther, rsoUtilities);
   /// <summary>Discriminates supported command-surface actions without comparing wire strings.</summary>
   TRuneRibbonSurfaceAction = (rsaNone,rsaOtherColor,rsaPin,rsaMove,rsaPosition,rsaOpen,rsaPage,rsaUnknown,rsaNoColor,rsaApplyCurrent);
   /// <summary>Which axes its owner allows a collection popup to resize on.</summary>
@@ -77,6 +77,20 @@
   TRuneRibbonCollectionDelta = record
     Fields: TRuneRibbonCollectionFields;
     Data: TRuneRibbonCollection;
+  end;
+  /// <summary>A fixed utility occurrence. Id identifies its placement; CommandId refers to the canonical button, toggle or hyperlink.</summary>
+  TRuneRibbonUtilityItem = record
+    Id, CommandId: string;
+  end;
+  /// <summary>Authored order of utility command references, including currently invisible targets.</summary>
+  TRuneRibbonUtilityItems = array of TRuneRibbonUtilityItem;
+  /// <summary>Optional, owner-authored top-level command group. It has no QAT pinning or local copy of command state.</summary>
+  TRuneRibbonUtilities = record
+    Present, Visible: Boolean;
+    Id, LabelText, Keytip: string;
+    Items: TRuneRibbonUtilityItems;
+    /// <summary>Find the exact placement ID in authored order. Returns -1 for an absent placement or undeclared group.</summary>
+    function PlacementIndex(const PlacementId: string): Integer;
   end;
   /// <summary>Location of the Quick Access Toolbar with respect to the ribbon.</summary>
   TRuneRibbonQatPosition = (rqpAbove, rqpBelow);

@@ -148,3 +148,81 @@ native actions; the diagnostic trace is opt-in. With the supplied fixture add
 version-checked, in-memory owner update and log the actual active-tab fallback.
 This demonstration hook requires an explicitly provided XML file and trace. The test fixture never opens
 an external application.
+
+## Fixed utilities: one command, multiple placements
+
+Use `<utilities>` when the author owns the order and membership of a top-level
+command menu. Use the QAT when the **user** should be able to pin, unpin or move
+commands. A utility is not a second button. A toggle referenced from both
+surfaces has one canonical caption, icon, enabled/visible flag and pressed value.
+
+```xml
+<commands>
+  <toggleButton id="systemPolicy" label="Follow system" pressed="true" onAction="ChoosePolicy"/>
+  <toggleButton id="lightPolicy" label="Light" onAction="ChoosePolicy"/>
+  <toggleButton id="darkPolicy" label="Dark" onAction="ChoosePolicy"/>
+</commands>
+<utilities id="policyMenu" label="Appearance" keytip="U">
+  <item id="useSystem" ref="systemPolicy"/>
+  <item id="useLight" ref="lightPolicy"/>
+  <item id="useDark" ref="darkPolicy"/>
+</utilities>
+```
+
+These are children of `<ribbon>`. Each of the 1–256 items needs a unique
+placement ID and a distinct, existing button, toggle or hyperlink target.
+A hyperlink carries data to the owner; the bridge does not open it. Unknown
+references, unsupported targets, duplicate IDs and attempts to patch item order
+are rejected without changing the last good model. Reload markup to change
+membership. Existing documents and older snapshots without this section return
+`State.Utilities.Present=False`; an older native library cannot render new markup.
+
+`State.Utilities.Items[i].Id` identifies where the command appeared;
+`CommandId` identifies what the application does. Resolve a placement without a
+second bridge call: `State.TryUtilityTarget('useLight', Command)`. Hidden and
+disabled targets remain in the authored array; inspect `Command.Visible` and
+`Command.Enabled`. Use `Ribbon.SetUtilitiesVisible(False)` for the whole menu,
+or combine `rmfUtilitiesLabel`, `rmfUtilitiesKeytip`, `rmfUtilitiesVisible`
+and `rmfControls` in one `ApplyModelAt` transaction. An empty explicit keytip
+suppresses it; changing a label only recomputes an *inferred* keytip.
+
+For a real click, handle `OnAction` once. `E.Source=rsoUtilities`,
+`E.SourceId='useDark'`, `E.Id='darkPolicy'`, `E.Callback='ChoosePolicy'` and
+`E.Phase=repCommit` describe one occurrence. A toggle also sets `HasPressed`;
+a QAT occurrence keeps its distinct `rsoQuickAccess` source. The owner selects
+an application action using a known ID/callback, not executable text from the XML.
+
+### Theme example: requested policy is not the effective palette
+
+The Ribbon does not interpret theme IDs or impose a radio group. Call
+`SetRuneTheme(Host, rtmSystem|rtmLight|rtmDark)` in your handler, then read
+`GetRuneTheme(Host)`. Use **Requested** to check exactly one command. With
+System requested, **Effective** can be Light or Dark and **Source** tells you
+whether that value was observed from the platform or is the documented dark
+fallback. Choosing Light/Dark explicitly yields `rtsExplicit`.
+
+```pascal
+Theme := GetRuneTheme(Host);
+Delta := Default(TRuneRibbonModelDelta);
+Delta.Fields := [rmfControls];
+SetLength(Delta.Controls, 3);
+for Mode := Low(TRuneThemeMode) to High(TRuneThemeMode) do begin
+  // PolicyIds is an application-owned array[TRuneThemeMode] of string.
+  Delta.Controls[Ord(Mode)].Id := PolicyIds[Mode];
+  Delta.Controls[Ord(Mode)].Delta.Fields := [rrPressed];
+  Delta.Controls[Ord(Mode)].Delta.Pressed := Mode = Theme.Requested;
+end;
+Ribbon.ApplyModelAt(Delta, E.Version);
+```
+
+Use the requested command's ID even when a click on the already selected toggle
+reports `Pressed=False`: refresh the three check marks from Requested instead of
+accidentally turning off the active policy. Neither the host theme setter nor
+this owner patch emits a user action. A theme transition and a Ribbon transaction
+are separate APIs, not a distributed transaction. If a reentrant update changed
+the Ribbon version, catch `ERuneRibbonStaleError`, reread the current model and
+theme, and reconcile only bindings still present; do not replay a stale click.
+Changing the OS, rebuilding the view, or installing a font is unnecessary.
+
+[Portable Delphi/FPC client](../tests/acceptance/RuneRibbonUtilitiesTests.dpr) ·
+[working markup](../tests/acceptance/RibbonUtilitiesConsumer.xml).

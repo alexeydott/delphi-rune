@@ -1,0 +1,24 @@
+<customUI>
+  <ribbon>
+    <commands>
+      <toggleButton id="systemPolicy" label="Follow system" pressed="true" tag="system" onAction="ChoosePolicy"/>
+      <toggleButton id="lightPolicy" label="Light" tag="light" onAction="ChoosePolicy"/>
+      <toggleButton id="darkPolicy" label="Dark" tag="dark" onAction="ChoosePolicy"/>
+      <hyperlink id="guide" label="Guide" href="app:guide" onAction="ShowGuide"/>
+      <button id="inactive" label="Unavailable" enabled="false" onAction="Never"/>
+      <button id="concealed" label="Concealed" visible="false" onAction="Never"/>
+    </commands>
+    <utilities id="policyMenu" label="Appearance" keytip="u">
+      <item id="useSystem" ref="systemPolicy"/>
+      <item id="useLight" ref="lightPolicy"/>
+      <item id="useDark" ref="darkPolicy"/>
+      <item id="seeGuide" ref="guide"/>
+      <item id="off" ref="inactive"/>
+      <item id="away" ref="concealed"/>
+    </utilities>
+    <qat id="quick"><item id="pinSystem" ref="systemPolicy"/></qat>
+    <tabs><tab id="homeTab" label="Home"><group id="content" label="Document">
+      <button id="documentCommand" label="Update document" onAction="UpdateDocument"/>
+    </group></tab></tabs>
+  </ribbon>
+</customUI>

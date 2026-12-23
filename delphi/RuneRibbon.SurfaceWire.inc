@@ -35,6 +35,13 @@ var I:Integer;
 begin for I:=0 to High(Entries) do if Entries[I].Id=EntryId then Exit(I);Result:=-1 end;
 class function TRuneRibbonQatItem.Make(const PlacementId,TargetId:string; IsPinned:Boolean):TRuneRibbonQatItem;
 begin Result.Id:=PlacementId;Result.CommandId:=TargetId;Result.Pinned:=IsPinned end;
+function TRuneRibbonUtilities.PlacementIndex(const PlacementId: string): Integer;
+var I: Integer;
+begin
+  if Present then
+    for I := 0 to High(Items) do if Items[I].Id = PlacementId then Exit(I);
+  Result := -1;
+end;
 function TRuneRibbonQat.PlacementIndex(const PlacementId:string):Integer;
 var I:Integer;
 begin for I:=0 to High(Items) do if Items[I].Id=PlacementId then Exit(I);Result:=-1 end;
@@ -150,10 +157,34 @@ begin
   S:=Str(N,'menu_resize',True);if (S='') or (S='none') then Result.MenuResize:=rmrNone
     else if S='vertical' then Result.MenuResize:=rmrVertical else if S='both' then Result.MenuResize:=rmrBoth else InvalidJson('collection.menu_resize');
 end;
+function DecodeUtilities(N: TNode): TRuneRibbonUtilities;
+var A, Row: TNode; I, J, Count: Integer;
+begin
+  Result := Default(TRuneRibbonUtilities);
+  if IsNull(N) then Exit;  { Absent on older v1 libraries. }
+  Result.Id := Str(N, 'id'); Result.LabelText := Str(N, 'label');
+  Result.Keytip := Str(N, 'keytip'); Result.Visible := Bool(N, 'visible');
+  A := Field(N, 'items'); Count := ArraySize(A, 'utilities.items');
+  if (Result.Id = '') or (Trim(Result.LabelText) = '') or (Count < 1) or (Count > 256) then
+    InvalidJson('utilities');
+  SetLength(Result.Items, Count);
+  for I := 0 to Count-1 do begin
+    Row := TJSONArray(A).Items[I];
+    Result.Items[I].Id := Str(Row, 'id'); Result.Items[I].CommandId := Str(Row, 'command_id');
+    if (Result.Items[I].Id = '') or (Result.Items[I].Id = Result.Id) or
+       (Result.Items[I].CommandId = '') or (Result.Items[I].CommandId = Result.Items[I].Id) then
+      InvalidJson('utilities.items identity');
+    for J := 0 to I-1 do
+      if (Result.Items[J].Id = Result.Items[I].Id) or
+         (Result.Items[J].CommandId = Result.Items[I].CommandId) then InvalidJson('utilities.items duplicate');
+  end;
+  Result.Present := True;
+end;
 procedure SurfaceRoots(N:TNode; var S:TRuneRibbonSnapshot);
 var Q,A,V:TNode;I:Integer;P:string;
 begin
   S.Qat:=Default(TRuneRibbonQat);S.Backstage:=Default(TRuneRibbonBackstage);S.ContextGroups:=nil;
+  S.Utilities:=DecodeUtilities(Field(N,'utilities'));
   Q:=Field(N,'qat');
   if not IsNull(Q) then begin
     S.Qat.Present:=True;S.Qat.Id:=Str(Q,'id');S.Qat.LabelText:=Str(Q,'label',True);
@@ -254,6 +285,13 @@ begin
       if rmfQatVisible in D.Fields then SurfacePair(N,Inner,'visible',BoolText(D.QatVisible));
       N.Append('}');SurfacePair(B,First,'qat',N.Finish);N.Used:=0;
     end;
+    if D.Fields*[rmfUtilitiesLabel,rmfUtilitiesKeytip,rmfUtilitiesVisible]<>[] then begin
+      Inner:=True;N.Append('{');
+      if rmfUtilitiesLabel in D.Fields then SurfacePair(N,Inner,'label',Quoted(D.UtilitiesLabel));
+      if rmfUtilitiesKeytip in D.Fields then SurfacePair(N,Inner,'keytip',Quoted(D.UtilitiesKeytip));
+      if rmfUtilitiesVisible in D.Fields then SurfacePair(N,Inner,'visible',BoolText(D.UtilitiesVisible));
+      N.Append('}');SurfacePair(B,First,'utilities',N.Finish);N.Used:=0;
+    end;
     if D.Fields*[rmfBackstageOpen,rmfBackstagePage]<>[] then begin
       Inner:=True;N.Append('{');
       if rmfBackstageOpen in D.Fields then SurfacePair(N,Inner,'open',BoolText(D.BackstageOpen));
@@ -283,6 +321,12 @@ begin D:=Default(TRuneRibbonCollectionDelta);D.Fields:=[rcfAutomatic];D.Data.Aut
 procedure TRuneRibbon.SetNoColor(const Id:string;NoColor:Boolean);
 var U:TRuneRibbonCollectionDelta;
 begin U:=Default(TRuneRibbonCollectionDelta);U.Fields:=[rcfNoColor];U.Data.NoColor:=NoColor;UpdateCollection(Id,U) end;
+procedure TRuneRibbon.SetUtilitiesVisible(Visible: Boolean);
+var D: TRuneRibbonModelDelta;
+begin
+  D := Default(TRuneRibbonModelDelta); D.Fields := [rmfUtilitiesVisible];
+  D.UtilitiesVisible := Visible; ApplyModel(D);
+end;
 procedure TRuneRibbon.SetQuickAccess(const Items:TRuneRibbonQatItems;Position:TRuneRibbonQatPosition);
 var D:TRuneRibbonModelDelta;
 begin D:=Default(TRuneRibbonModelDelta);D.Fields:=[rmfQatItems,rmfQatPosition];D.QatItems:=Items;D.QatPosition:=Position;ApplyModel(D) end;
