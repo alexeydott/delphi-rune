@@ -261,7 +261,6 @@ begin
   Offset:=Int64(I)*PickerStep;
   if Offset>1048576 then Offset:=1048576; // bridge geometry ceiling
   U:=UTF8Encode(WithDemoThemes(TreeStart,850,5,True)+Number(PickerStep)+',"scroll_x":'+string(IntToStr(Offset))+TreeEnd);
-  if not RuneBridgeSupportsRibbon then CheckRune('gallery needs ribbon support',RUNE_RIBBON_UNAVAILABLE);
   if (FontFile<>'') or (IndexOf('icons')>=0) then RegisterSignFont(Dir,FontFile);
   FHost:=rune_host_create(@Callback,Self); Require(FHost<>nil,'Unable to create Rune host');
   CheckRune('gallery tree',rune_bridge_load_tree(FHost,PAnsiChar(U)));

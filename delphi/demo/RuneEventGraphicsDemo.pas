@@ -74,7 +74,6 @@ var Dest:Single;
 begin
   if Id='eventMove' then begin MoveMarker('команда'); Exit end;
   if Id='eventDraw' then begin Draw; Exit end;
-  if not TRuneAnimation.Supported then raise ERuneProtocolError.Create('Animation commands are unavailable');
   if Id='egPlay' then begin if FMarker.ReadState.Target>=1 then Dest:=0 else Dest:=1;
     FMarker.PlayTo(Dest,2500); FMoved:=Dest=1 end
   else if Id='egPause' then FMarker.Pause
@@ -95,11 +94,9 @@ constructor TEventGraphicsDemo.Create(Host:PRuneHost;Dispatch:TRuneDispatcher);
 begin
   inherited Create;
   FHost:=Host;
-  if TRuneAnimation.Supported then begin
-    FMarker:=TRuneAnimation.Bind(Host,'egMotion');
-    BindMotion('egPlay'); BindMotion('egPause'); BindMotion('egResume');
-    BindMotion('egSeek'); BindMotion('egStop'); BindMotion('egPose');
-  end;
+  FMarker:=TRuneAnimation.Bind(Host,'egMotion');
+  BindMotion('egPlay'); BindMotion('egPause'); BindMotion('egResume');
+  BindMotion('egSeek'); BindMotion('egStop'); BindMotion('egPose');
   Dispatch.RegisterHandler('egDrop','file_drop',procedure(const P:string) begin FilesDropped(P) end);
   Dispatch.RegisterHandler('egMove','press',procedure(const P:string) begin MoveMarker('кнопка') end);
   Dispatch.RegisterHandler('egMove','shortcut',procedure(const P:string)

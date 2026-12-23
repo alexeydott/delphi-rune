@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Build a reproducible private desktop SDK from two already accepted native builds and actual DCC XML.
+
+No compilation, downloading, installation, binary rewriting, signing or publication.
+Use a *new* .zip filename for each packing. Python 3.11+ and Git are sufficient.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import posixpath
+import re
+import stat
+import struct
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+from sdk_notices import collect_notices, digest, json_bytes
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "rune_bridge"
+C = ("include/rune_bridge.h","include/rune_bridge_contract.h","include/rune_bridge_exports.inc")
+C_EXAMPLE = ("README.md","rune_example.c","rune_loader.c","rune_loader.h")
+P_EXAMPLE = "examples/pascal/RuneSdkExample.dpr"
+CONTRACT = "sdk/rune_bridge_contract.json"
+PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
+RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8""".split())
+FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
+RuneInputs RuneOverlayControls RuneRibbonFmx""".split())
+XML_UNITS = (PORTABLE | FMX) - {"RuneFpcFloatEnv","RuneMfcDigest","RuneMfcRibbonOutput","RuneMfcXml"}
+GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
+RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
+RIBBON-UI THEMES""".split()
+PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
+RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
+WIN = "bin/win64/rune_bridge.dll"
+ELF = "bin/linux-x64/librune_bridge.so"
+FORMATS = {"win64":WIN,"linux-x64":ELF}
+INCLUDE = re.compile(r"\{\$\s*(?:i|include)\s+([^}]+)\}",re.I)
+SHA = re.compile("[0-9a-f]{64}")
+REV = re.compile("[0-9a-f]{40}")
+
+
+def need(ok,msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def pairs(rows):
+    out={}
+    for k,v in rows:
+        need(k not in out, f"duplicate JSON key {k!r}")
+        out[k]=v
+    return out
+
+
+def json_read(raw):
+    return json.loads(raw,object_pairs_hook=pairs,parse_constant=lambda k: (_ for _ in ()).throw(ValueError('nonfinite JSON value '+k)))
+
+
+def git(*args):
+    return subprocess.check_output(["git","-C",str(ROOT),*args])
+
+
+def tracked(rootrev,filename):
+    return git("show",f"{rootrev}:{filename}")
+
+
+def tree(rootrev):
+    return set(git("ls-tree","-r","--name-only","-z",rootrev).decode().split("\0"))-{""}
+
+
+def src_payload(rev):
+    tracked_names=tree(rev)
+    docs={"docs/"+x+".md" for x in GUIDES}
+    initial={"delphi/"+u+".pas" for u in PORTABLE|FMX}
+    # Each newly added public unit needs a deliberate portable/FMX classification.
+    present={p for p in tracked_names if re.fullmatch(r"delphi/[^/]+\.pas",p,re.I)}
+    need(initial==present, "classify all and only current root Pascal units: "+repr(sorted(initial^present)))
+    todo=initial.copy()
+    items={}
+    while todo:
+        key=todo.pop()
+        if key in items: continue
+        data=tracked(rev,key)
+        items[key]=data
+        for match in INCLUDE.finditer(data.decode("utf-8-sig")):
+            name=match[1].strip().strip('"\'')
+            need(re.fullmatch(r"[a-zA-Z0-9._-]+\.inc",name,re.I),"unsupported or external include in "+key+": "+name)
+            dest="delphi/"+name
+            need(dest in tracked_names, f"missing committed include {dest} from {key}")
+            if dest not in items: todo.add(dest)
+    includes={p for p in tracked_names if re.fullmatch(r"delphi/[^/]+\.inc",p,re.I)}
+    need(includes=={p for p in items if p.endswith(".inc")},"unreferenced root include; review its shipping scope")
+    same=docs|set(C)|{P_EXAMPLE,CONTRACT}|{"examples/c/"+p for p in C_EXAMPLE}
+    for key in sorted(same): items[key]=tracked(rev,key)
+    bundled=set(items)
+    def link(key,m):
+        title, link=m[1],m[2]
+        if ":" in link or link.startswith("#"):return m[0]
+        dest,sep,frag=link.partition("#")
+        rel=posixpath.normpath(posixpath.join(posixpath.dirname(key),dest))
+        if rel in bundled or not dest:return m[0]
+        # Do not publish broken local links or pretend that repo-only demos and
+        # test runners ship with this SDK. The native source commit is in the manifest.
+        return f"{title} (source repository: `{rel}`)"
+    for key in sorted(docs):
+        s=items[key].decode("utf-8-sig")
+        items[key]=re.sub(r"\[([^\[\]\n]+)\]\(([^ )\n]+)\)",lambda m:link(key,m),s).encode()
+    return items
+
+
+def xml_docs(directory,stamp):
+    out={}
+    for unit in sorted(XML_UNITS):
+        file=directory/(unit+".xml")
+        need(file.is_file() and not file.is_symlink() and file.stat().st_size<=4_000_000,"expected bounded compiled XML for "+unit)
+        data=file.read_bytes()
+        need(b"<!DOCTYPE" not in data.upper(),"unexpected DTD in "+unit)
+        root=ET.fromstring(data)
+        need(root.tag=="namespace" and root.get("name")==unit and root.get("platform")=="Win64","unexpected DCC namespace: "+unit)
+        need(root.find(".//devnotes/summary") is not None, "no compiler summaries: "+unit)
+        if unit=="RuneBridge":
+            need(root.find(".//*[@name='rune_bridge_sdk_contract_v1']/devnotes/summary") is not None and
+                 root.find(".//*[@name='RUNE_LOAD_CONTRACT_MISMATCH']") is not None and
+                 stamp in data.decode("utf-8-sig").lower(),"DCC XML was not built from this full SDK fingerprint")
+        out["docs/xml/"+unit+".xml"]=data
+    return out
+
+
+def glibc_requirement(elf):
+    """Minimum GLIBC symbol version from ELF64 DT_VERNEED sections, not arbitrary strings."""
+    need(elf[:6] == b"\x7fELF\x02\x01" and len(elf)>=64,"expected little-endian ELF64")
+    off=struct.unpack_from("<Q",elf,40)[0]
+    size,n=struct.unpack_from("<HH",elf,58)
+    need(size==64 and 0<n and off+n*size<=len(elf),"invalid ELF section table")
+    sections=[struct.unpack_from("<IIQQQQIIQQ",elf,off+i*size) for i in range(n)]
+    versions=[]
+    def section(s):
+        begin,length=s[4:6]
+        need(begin+length<=len(elf),"truncated ELF section")
+        return elf[begin:begin+length]
+    for s in sections:
+        if s[1] != 0x6ffffffe: continue  # SHT_GNU_verneed
+        need(s[6]<n and sections[s[6]][1]==3,"invalid version string-table link")
+        strings=section(sections[s[6]]); records=section(s); pos=0
+        while True:
+            need(pos+16<=len(records),"truncated ELF verneed")
+            version,count,lib,first,next_rec=struct.unpack_from("<HHIII",records,pos)
+            need(version==1 and count>0 and first>=16,"invalid version-needed record")
+            cur=pos+first
+            for i in range(count):
+                need(cur+16<=len(records),"truncated ELF vernaux")
+                hash_,flags,other,name,nxt=struct.unpack_from("<IHHII",records,cur)
+                need(name<len(strings) and b"\0" in strings[name:],"invalid ELF version name")
+                label=strings[name:strings.index(0,name)]
+                if m:=re.fullmatch(rb"GLIBC_([0-9]+(?:\.[0-9]+)+)",label):
+                    versions.append(tuple(map(int,m[1].split(b"."))))
+                if i+1<count:
+                    need(nxt>=16,"broken ELF version-needed chain");cur+=nxt
+            if not next_rec: break
+            need(next_rec>=16,"invalid next version record");pos+=next_rec
+    need(versions,"Linux library has no glibc version requirements")
+    return ".".join(map(str,max(versions)))
+
+
+def read_native(platform,library,candidate,contract):
+    need(library.is_file() and not library.is_symlink(),"expected exact regular native leaf")
+    data=library.read_bytes()
+    need(1024<len(data)<150*1024*1024,"native size")
+    marker=b"MZ" if platform=="win64" else b"\x7fELF\x02\x01"
+    need(data.startswith(marker),"wrong native format for "+platform)
+    rec=json_read(candidate.read_bytes())
+    sha=digest(data)
+    need(rec["leaves"][APP]["sha256"].lower()==sha,f"{platform}: native bytes do not match build receipt")
+    need(rec["sdk_contract_sha256"].lower()==contract,f"{platform}: native bootstrap not the packaged SDK contract")
+    portable_file=candidate.parent/"normal-dependencies-portable.json"
+    private_file=candidate.parent/"normal-dependencies.json"
+    po=portable_file.read_bytes()
+    need(rec["normal_dependencies_sha256"].lower()==digest(po),f"{platform}: dependency inventory not bound to native receipt")
+    native_src=rec["source"].lower()
+    need(REV.fullmatch(native_src) and SHA.fullmatch(rec["source_manifest_sha256"]),f"{platform}: missing native source identity")
+    e=rec["engine"]
+    need(REV.fullmatch(e["engine_revision"]) and e["patches"] and all(
+        re.fullmatch(r"[a-zA-Z0-9._-]+\.patch",p) and SHA.fullmatch(h) for p,h in e["patches"].items()),"invalid engine inputs")
+    features=rec["features"]
+    need(features and all(re.fullmatch(r"[a-z0-9_-]+",f) for f in features),"invalid native feature receipt")
+    out={"file":FORMATS[platform],"sha256":sha,"native_source":native_src,
+         "native_source_manifest_sha256":rec["source_manifest_sha256"],"features":sorted(features),
+         "normal_dependency_inventory_sha256":digest(po),"rune_revision":e["engine_revision"],
+         "rune_patches":e["patches"],"observed_sdk_contract_sha256":contract}
+    if platform=="linux-x64":
+        out["glibc_required"]=glibc_requirement(data)
+    out["normal_dependency_inventory_file"]="notices/dependencies-"+platform+".json"
+    return data,out,(json_read(private_file.read_bytes()),json_read(po)),po
+
+
+def validate_links(items):
+    for key,blob in items.items():
+        if not key.endswith(".md"): continue
+        for match in re.finditer(r"\[[^\[\]\n]+\]\(([^ )\n]+)\)", blob.decode("utf-8-sig")):
+            link=match[1]
+            if ":" in link or link.startswith("#"): continue
+            relative=posixpath.normpath(posixpath.join(posixpath.dirname(key),link.split("#",1)[0]))
+            need(relative in items,f"broken local SDK link {key}: {link}")
+
+
+def validate_private_paths(items, roots):
+    # Build/shell directories are never useful to a consumer, even as strings
+    # inside a release binary. The native build remaps them before compilation.
+    needles=set()
+    for path in roots:
+        text=str(path.resolve()).rstrip("/\\")
+        if len(text)<6: continue
+        spellings={text,text.replace("\\","/")}
+        if re.match(r"^[A-Za-z]:[\\/]",text):
+            spellings.add("/mnt/"+text[0].lower()+"/"+text[3:].replace("\\","/"))
+        for s in spellings:
+            for enc in ("utf-8","utf-16-le"): needles.add(s.lower().encode(enc))
+    secrets=re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:github_pat_[A-Za-z0-9_]{50,}|ghp_[A-Za-z0-9]{36}|AKIA[A-Z0-9]{16})\b")
+    for name,b in items.items():
+        lower=b.lower()
+        need(not any(n in lower for n in needles),"local build path in "+name)
+        if name not in FORMATS.values():
+            need(not secrets.search(b),"credential-like string in "+name)
+
+
+def manifest(data):
+    return "".join(f"{digest(blob)}  {name}\n" for name,blob in sorted(data.items())).encode()
+
+
+def write_zip(path,items):
+    """Exclusive creation. ZIP_STORED avoids compressor/version-specific byte differences."""
+    created=False
+    try:
+        with path.open("xb") as f:
+            created=True
+            with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED,allowZip64=False) as z:
+                for name,blob in sorted(items.items()):
+                    p=PurePosixPath(name)
+                    need(not p.is_absolute() and p.as_posix()==name and all(
+                        re.fullmatch(r"[A-Za-z0-9._-]+",part) and not part.startswith(".") for part in p.parts),
+                        "invalid archive name: "+name)
+                    info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+                    info.create_system=3
+                    info.external_attr=(stat.S_IFREG | (0o755 if name==ELF else 0o644))<<16
+                    z.writestr(info,blob,compress_type=zipfile.ZIP_STORED)
+    except BaseException:
+        if created: path.unlink(missing_ok=True)
+        raise
+
+
+def assemble(a):
+    rev=git("rev-parse","--verify",a.source+"^{commit}").decode().strip()
+    need(REV.fullmatch(rev),"expected exact Git source")
+    payload=src_payload(rev)
+    contract=json_read(payload[CONTRACT])
+    canonical=json.dumps(contract,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
+    stamp=digest(canonical)
+    need(all(stamp.encode() in payload[n].lower() for n in (C[1],"delphi/RuneSdkContract.inc")),"source header or Delphi stamp mismatch")
+    version=re.search(r'(?m)^version\s*=\s*"([^"]+)"',tracked(rev,"Cargo.toml").decode())[1]
+    binaries, deps={},{}
+    for plat,lib,candidate in [("win64",a.win_lib,a.win_candidate),("linux-x64",a.linux_lib,a.linux_candidate)]:
+        data,info,inventory,po=read_native(plat,lib,candidate,stamp)
+        payload[info["normal_dependency_inventory_file"]]=po
+        payload[FORMATS[plat]]=data
+        binaries[plat]=info; deps[plat]=inventory
+    for key in ("native_source","native_source_manifest_sha256","rune_revision","rune_patches"):
+        need(binaries["win64"][key]==binaries["linux-x64"][key],"different binary pair: "+key)
+    # Native and SDK commits may differ only by packaging/docs/tests etc.;
+    # guard against accidentally shipping an ABI-compatible but stale library.
+    native=binaries["win64"]["native_source"]
+    need(subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",native,rev]).returncode==0,
+         "SDK commit must contain the native build commit")
+    changes=git("diff","--name-only",native,rev,"--","src","Cargo.toml","Cargo.lock","build.rs","sdk",
+                "benchmarks/rune-compare/*.patch","benchmarks/render-stress").decode().splitlines()
+    need(not changes,"release inputs changed after native freeze: "+", ".join(changes))
+    payload.update(xml_docs(a.xml,stamp))
+    notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
+    payload.update(collect_notices(deps,a.upstream,notices))
+    standard=a.rust_std_notice.read_bytes()
+    need(a.rust_std_notice.name=='COPYRIGHT-library.html' and 0<len(standard)<4_000_000 and
+         b'<title>Copyright notices for The Rust Standard Library</title>' in standard and
+         b'<script' not in standard.lower(),'expected canonical Rust standard library notice from the build toolchain')
+    payload['notices/Rust-Standard-Library.html']=standard
+    payload["README.md"]=b"# Private Delphi Rune SDK\n\nStart with [the setup and run instructions](docs/PRIVATE-SDK.md).\n"
+    payload["PROVENANCE.json"]=json_bytes({"format":1,"product":"Private Delphi Rune SDK","product_version":version,
+        "sdk_source_revision":rev,"abi_contract_sha256":stamp,"abi_contract_file":CONTRACT,
+        "native_binaries":binaries,"xml":"RAD Studio Win64 XML for 19 documented public units; not an FPC output",
+        "packaging":"Stored ZIP, sorted regular entries, 1980-01-01 UTC, deterministic permissions; no release signature."})
+    validate_links(payload)
+    validate_private_paths(payload,[ROOT,Path.home(),a.upstream.resolve().parent,Path(a.xml).resolve()])
+    payload["SHA256SUMS.txt"]=manifest(payload)
+    write_zip(a.out,payload)
+    with a.out.open("rb") as f: final=hashlib.file_digest(f,"sha256").hexdigest()
+    print(f"{final}  {a.out.name}\n{len(payload)} members, {a.out.stat().st_size} bytes, contract {stamp}")
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source",default="HEAD",help="Git revision of SDK source and docs (must contain native source)")
+    for name in ("win-lib","linux-lib","win-candidate","linux-candidate","xml","upstream","rust-std-notice","out"):
+        p.add_argument("--"+name,required=True,type=Path,help={"xml":"actual Win64 DCC XML directory",
+            "upstream":"verified patched Rune checkout for third-party notice text","out":"new ZIP file"} .get(name))
+    a=p.parse_args()
+    assemble(a)
+
+
+if __name__=="__main__":
+    try: main()
+    except (OSError,ValueError,KeyError,subprocess.CalledProcessError) as error:
+        sys.exit(f"SDK not packaged: {error}")

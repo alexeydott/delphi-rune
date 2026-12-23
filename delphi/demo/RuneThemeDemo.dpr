@@ -91,8 +91,6 @@ constructor TThemeLab.Create;
 var BeforeTree:TRuneThemeState;
 begin
   inherited Create;
-  if not RuneBridgeSupportsTheme then
-    raise ERuneThemeUnavailableError.CreateStatus('theme lab',RUNE_THEME_UNAVAILABLE,'Deploy a library with both theme v1 operations');
   FHost:=rune_host_create(@Callback,Self);
   if FHost=nil then raise ERuneError.Create('Could not create theme host');
   BeforeTree:=GetRuneTheme(FHost);

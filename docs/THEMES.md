@@ -17,19 +17,16 @@ A theme is a **per-host rendering policy**, not a change to the Windows or Linux
 
 ## Runtime API
 
-Use `RuneBridge`, `RuneTheme` and (if catching typed exceptions) `RuneErrors`. The two theme functions form a single optional extension. The ordinary bridge still works with a legacy dynamic library; missing theme support is not reported as a successful Dark theme.
+Use `RuneBridge`, `RuneTheme` and (if catching typed exceptions) `RuneErrors`. Both theme operations are part of the required current SDK contract.
 
 ```pascal
 Host := rune_host_create(nil, nil);
 if Host = nil then raise ERuneError.Create('Cannot create Rune host');
 try
-  if RuneBridgeSupportsTheme then
-  begin
-    SetRuneTheme(Host, rtmLight);  // also valid before loading a tree
-    State := GetRuneTheme(Host);  // State: TRuneThemeState
-    // State.Requested=rtmLight, State.Effective=retLight, State.Source=rtsExplicit
-    SetRuneTheme(Host, rtmSystem);
-  end;
+  SetRuneTheme(Host, rtmLight);  // also valid before loading a tree
+  State := GetRuneTheme(Host);  // State: TRuneThemeState
+  // State.Requested=rtmLight, State.Effective=retLight, State.Source=rtsExplicit
+  SetRuneTheme(Host, rtmSystem);
   // Load your tree and run the window here. The same calls work from event handlers.
 finally
   rune_host_destroy(Host);
@@ -42,7 +39,7 @@ end;
 | `rtmSystem`, when a usable system preference is observed | Light or Dark | `rtsSystem` |
 | `rtmSystem`, when no usable preference is available | Dark | `rtsFallback` |
 
-Read the current state from the host, not from a guessed desktop setting. Under System the effective palette may change while the policy stays System. The setter does not reload the scene, change other hosts or echo an application event; equivalent sets are idempotent. Explicitly authored colors are content, not theme tokens. Do not expect image pixels, color swatches, or an explicitly colored application canvas to be inverted. The wrapper does not synthesize UI appearance on old libraries. A program which calls the typed API without checking availability gets `ERuneThemeUnavailableError` on an incomplete or absent extension. A program compiled with `RUNE_BRIDGE_STATIC` that uses this feature requires the matching shared library at process startup; optional discovery is for dynamic builds.
+Read the current state from the host, not from a guessed desktop setting. Under System the effective palette may change while the policy stays System. The setter does not reload the scene, change other hosts or echo an application event; equivalent sets are idempotent. Explicitly authored colors are content, not theme tokens. Do not expect image pixels, color swatches, or an explicitly colored application canvas to be inverted. Both static imports and the default lazy loader require the matching native library.
 
 ### What System means
 
@@ -62,12 +59,12 @@ The pair is `rune_bridge_set_theme_v1(host, requested)` and `rune_bridge_get_the
 
 ## Deterministic stress tests
 
-The Delphi Bridge comparison, animation and render-stress programs request Dark on their own host before loading the test scene, when this extension is present. Older, dark-only dynamic libraries remain usable. The standalone native Rune comparison and animation windows and the native render-stress executable also explicitly request Dark. The FMX-only programs do not load Rune and keep the authored benchmark scene colors. This separates interactive application defaults (System) from reference captures and steady-state timing; startup timing can include the one-time policy setup. The policy does not alter pixel data, fonts or the requested CPU/GPU backend.
+The Delphi Bridge comparison, animation and render-stress programs request Dark on their own host before loading the test scene. The standalone native Rune comparison and animation windows and the native render-stress executable also explicitly request Dark. The FMX-only programs do not load Rune and keep the authored benchmark scene colors. This separates interactive application defaults (System) from reference captures and steady-state timing; startup timing can include the one-time policy setup. The policy does not alter pixel data, fonts or the requested CPU/GPU backend.
 
 ## Theme Lab
 
 `delphi/demo/RuneThemeDemo.dpr` is a small standalone Delphi/FPC application using the real bridge. Start `RuneThemeDemo.exe` from the complete Win64 build, or `rune-theme-demo` from the Linux build. The top row selects the policy and shows the effective palette and its source when selected. The rest of the window contains an editable draft, list, checkbox, disabled button, modal trigger, and a Ribbon with two tabs. Change their state, choose a theme and check that the document was not reconstructed. To exercise keyboard focus without clicking a theme button, choose **Switch on next edit**, place the caret inside the draft and type two characters. The first edit toggles the palette once; the second continues in the same editor without refocusing or losing the caret.
 
-`RuneThemeDemo --selftest` runs without opening a window. It checks default/explicit policy, reentrant switching, per-host isolation, edit text/caret and Ribbon state, no synthetic event on explicit theme changes and absence of partial getter writes on invalid arguments. This is a contract test, not a visual test of every control. The dynamic loader suite additionally checks partial/absent export groups and direct imports.
+`RuneThemeDemo --selftest` runs without opening a window. It checks default/explicit policy, reentrant switching, per-host isolation, edit text/caret and Ribbon state, no synthetic event on explicit theme changes and absence of partial getter writes on invalid arguments. This is a contract test, not a visual test of every control. The loader suite separately checks rejection of mismatched contracts and missing required exports.
 
 On Linux the release gate also exercises a **real X11 window** on Xvfb using only a private D-Bus session: `/usr/bin/python3 -B tests/acceptance/LinuxThemePortal.py /absolute/path/librune_bridge.so`. It asserts the same XID and actual light/dark pixels across portal updates, explicit override, return to System and the no-preference fallback, without touching desktop settings.

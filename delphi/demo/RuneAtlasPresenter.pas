@@ -168,7 +168,6 @@ begin
   inherited Create;
   FTrace:=Trace;
   FAssets := TPath.GetFullPath(Assets);
-  if not RuneBridgeSupportsControls then CheckRune('Field Atlas requires ordinary control v1', RUNE_CONTROL_UNAVAILABLE);
   FView := TAtlasForm.Create(nil);
   // TVertScrollBox.TagString is public, not a streamed RAD 23 published property.
   FView.Inspector.TagString:='rune-fmx/scroll-width';
@@ -208,7 +207,6 @@ begin
   FRibbon.LoadAssets(FAssets);
   FIndexRatio:=0.18; FProofRatio:=0.70; FWorkingView:='balanced';
   FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
-  if not TRuneAnimation.Supported then FRibbon.SetEnabled('motion',False);
   FMessage := FView.lblStatus.Text;
   Bind;
   FGallery := TControlsGallery.Create(FHost, FDispatch, FAssets);

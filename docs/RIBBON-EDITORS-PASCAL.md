@@ -1,6 +1,6 @@
 # Using Ribbon editors from Delphi and Free Pascal
 
-Use `RuneBridge`, `RuneRibbon` and `RuneErrors`. The same controller works with the Win64 DLL and Linux shared library. These controls extend the existing Ribbon XML/patch/snapshot ABI: there are no new imports. Older libraries still work for earlier controls, but cannot load documents containing the new editor kinds. Check an import's result rather than guessing support from a DLL filename.
+Use `RuneBridge`, `RuneRibbon` and `RuneErrors`. The same controller works with the Win64 DLL and Linux shared library. These controls extend the existing Ribbon XML/patch/snapshot ABI: there are no new imports. All these editor kinds are present in the paired private SDK library. Check the result of each import for invalid documents or data.
 
 ## Read and write committed values
 
@@ -53,4 +53,4 @@ Read a versioned snapshot with `S := Ribbon.ReadState`. Its `S.Version` and the 
 
 To inspect the sample without normal runtime logging, start Gallery with `--xml <file> --trace <new absolute path> --mirror-edit title summary`. `RibbonEvent` records the original commit and the matching owner snapshot. The single `RibbonOwner` line records the guarded application update, not a second user action. The mirror is disabled unless requested and is allowed only for an explicitly loaded custom document with a separate trace.
 
-For the wire contract see [Ribbon editors](RIBBON-EDITORS.md). The executable [RuneRibbonWaveTests](../tests/acceptance/RuneRibbonWaveTests.dpr) exercises the API on both compilers. Its default run needs the checked-in private RuSigns font; outside a checkout, set `RUNE_RIBBON_TEST_FONT` to that fixture. `--legacy-only` checks earlier Ribbon functionality against a pre-editor library.
+For the wire contract see [Ribbon editors](RIBBON-EDITORS.md). The executable [RuneRibbonWaveTests](../tests/acceptance/RuneRibbonWaveTests.dpr) exercises the API on both compilers. Its default run needs the checked-in private RuSigns font; outside a checkout, set `RUNE_RIBBON_TEST_FONT` to that fixture.

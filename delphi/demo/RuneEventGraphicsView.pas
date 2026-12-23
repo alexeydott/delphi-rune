@@ -22,7 +22,7 @@ function EventCanvasScene(Alternate:Boolean):string;
 
 implementation
 
-uses System.JSON, RuneEventGraphics, RuneBridge;
+uses System.JSON, RuneEventGraphics;
 
 {$R *.fmx}
 
@@ -47,12 +47,6 @@ begin
   ConfigureRuneEventGraphics(egDrop,'{"file_drop":true}');
   ConfigureRuneEventGraphics(egMove,'{"shortcuts":["ctrl+shift+j","F7"]}');
   ConfigureRuneEventGraphics(egMotion,'{"motion":[352,0]}');
-  if not TRuneAnimation.Supported then
-  begin
-    egPlay.Enabled:=False;
-    egPause.Enabled:=False; egResume.Enabled:=False; egSeek.Enabled:=False;
-    egStop.Enabled:=False; egPose.Enabled:=False;
-  end;
   ConfigureRuneEventGraphics(egCanvas,'{"canvas":'+EventCanvasScene(False)+'}');
   O:=TJSONObject.Create;
   try O.AddPair('svg',Compass);ConfigureRuneEventGraphics(egSvg,O.ToJSON) finally O.Free end;

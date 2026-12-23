@@ -1,0 +1,90 @@
+"""Fast package invariants, no native build or private artifacts required."""
+from pathlib import Path
+import hashlib
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "ci"))
+import package_private_sdk as sdk
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        target = ROOT / "target"
+        target.mkdir(exist_ok=True)
+        self.scratch = tempfile.TemporaryDirectory(dir=target)
+        self.addCleanup(self.scratch.cleanup)
+        self.tmp = Path(self.scratch.name)
+
+    def test_exact_stored_reproducibility_and_no_clobber(self):
+        member = {"README.md": b"private\n", sdk.ELF: b"binary"}
+        member["SHA256SUMS.txt"] = sdk.manifest(member)
+        a,b = self.tmp/"a.zip", self.tmp/"b.zip"
+        sdk.write_zip(a, member)
+        sdk.write_zip(b, dict(reversed(member.items())))
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+        with zipfile.ZipFile(a) as z:
+            self.assertEqual(z.namelist(), sorted(member))
+            self.assertEqual(z.testzip(), None)
+            for i in z.infolist():
+                self.assertEqual(i.compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(i.date_time, (1980,1,1,0,0,0))
+                self.assertEqual(i.external_attr >> 16,0o100755 if i.filename==sdk.ELF else 0o100644)
+        with self.assertRaises(FileExistsError):
+            sdk.write_zip(a, {})
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+
+    def test_invalid_archive_name_removes_partial_output(self):
+        for i,name in enumerate(("../bad","/abs",".git/config","dir//bad","C:/temp/file","dir\\bad")):
+            dest=self.tmp/(str(i)+".zip")
+            with self.assertRaises(ValueError): sdk.write_zip(dest, {"A":b"prior", name:b"x"})
+            self.assertFalse(dest.exists())
+
+    def test_dangling_link_cannot_ship(self):
+        sdk.validate_links({"docs/a.md":b"[ok](../README.md#b)","README.md":b"[local](#x)"})
+        with self.assertRaisesRegex(ValueError,"broken"):
+            sdk.validate_links({"README.md":b"[nope](absent.md)"})
+
+    def test_private_paths_ascii_utf16_and_credentials(self):
+        for encoding in ("utf-8","utf-16-le"):
+            with self.assertRaisesRegex(ValueError,"local build path"):
+                sdk.validate_private_paths({sdk.ELF: str(self.tmp).upper().encode(encoding)},[self.tmp])
+        with self.assertRaisesRegex(ValueError,"credential-like"):
+            sdk.validate_private_paths({"README.md":b"ghp_"+b"X"*36},[self.tmp])
+        sdk.validate_private_paths({"README.md":b"/rune-build/home/ordinary"},[self.tmp])
+
+    def test_duplicate_keys_and_invalid_native_receipt(self):
+        for b in (b'{"v":4,"v":6}',b'{"v":NaN}'):
+            with self.assertRaises(ValueError): sdk.json_read(b)
+        dll=self.tmp/"test.dll"; dll.write_bytes(b"MZ"+b"A"*2000)
+        cand=self.tmp/"candidate.json"
+        cand.write_text('{"leaves":{"rune_bridge":{"sha256":"bad"}}}',encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"native bytes"):
+            sdk.read_native("win64",dll,cand,"a"*64)
+        cand.write_text('{"leaves":{"rune_bridge":{"sha256":"'+hashlib.sha256(dll.read_bytes()).hexdigest()+'"}},"sdk_contract_sha256":"b"}',encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"bootstrap"):
+            sdk.read_native("win64",dll,cand,"a"*64)
+
+    def test_elf_glibc_verneed_not_embedded_text(self):
+        # Minimal ELF64 with a real string table + GNU version-needed record.
+        obj=bytearray(64+3*64)
+        obj[:6]=b"\x7fELF\x02\x01"
+        struct.pack_into("<Q",obj,40,64)
+        struct.pack_into("<HH",obj,58,64,3)
+        table=b"\0GLIBC_2.9\0GLIBC_2.36\0GLIBC_99.99\0"
+        ofs=len(obj); obj.extend(table)
+        record=struct.pack("<HHIII",1,2,0,16,0)+struct.pack("<IHHII",0,0,1,1,16)+struct.pack("<IHHII",0,0,2,11,0)
+        rec=len(obj); obj.extend(record)
+        struct.pack_into("<IIQQQQIIQQ",obj,128,0,3,0,0,ofs,len(table),0,0,0,0)
+        struct.pack_into("<IIQQQQIIQQ",obj,192,0,0x6ffffffe,0,0,rec,len(record),1,0,0,0)
+        self.assertEqual(sdk.glibc_requirement(obj),"2.36")
+        with self.assertRaises(ValueError): sdk.glibc_requirement(obj[:-24])
+
+
+if __name__=="__main__":
+    unittest.main()

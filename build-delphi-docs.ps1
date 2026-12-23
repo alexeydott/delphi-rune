@@ -44,11 +44,11 @@ try {
 $required = [ordered] @{
     RuneBridge = @(
         'TRuneEventCallback', 'TRuneCloseQuery', 'TRuneAnimationPhase', 'TRuneAnimationState', 'TRuneAnimation',
-        'Supported', 'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
-        'RUNE_ANIMATION_UNAVAILABLE', 'RUNE_FILL_UNAVAILABLE', 'RuneBridgeSupportsFill', 'RUNE_LAYOUT_UNAVAILABLE', 'RuneBridgeSupportsLayout',
-        'RuneBridgeSupportsTheme', 'RUNE_THEME_UNAVAILABLE', 'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
-        'RuneBridgeSupportsControls', 'RUNE_CONTROL_UNAVAILABLE', 'rune_bridge_control_get_v1', 'rune_bridge_control_patch_v1', 'ReadRuneControlJson',
-        'RuneBridgeSupportsRibbon', 'RUNE_RIBBON_UNAVAILABLE', 'rune_bridge_ribbon_load_v1',
+        'Bind', 'PlayTo', 'Pause', 'Resume', 'Seek', 'Stop', 'ReadState',
+        'RUNE_SDK_CONTRACT_SIZE', 'RUNE_SDK_CONTRACT_V1', 'RUNE_SDK_CONTRACT_HEX', 'RUNE_LOAD_CONTRACT_MISMATCH',
+        'rune_bridge_sdk_contract_v1', 'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
+        'rune_bridge_control_get_v1', 'rune_bridge_control_patch_v1', 'ReadRuneControlJson',
+        'rune_bridge_ribbon_load_v1',
         'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1', 'ReadRuneRibbonJson',
         'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
         'RUNE_BRIDGE_DLL', 'RUNE_BRIDGE_FILE_NAME', 'RUNE_LOAD_UNSUPPORTED', 'RUNE_LOAD_NOT_FOUND',
@@ -84,8 +84,8 @@ $required = [ordered] @{
     RuneMfcRibbonFiles = @('ConvertMfcRibbonFile')
     RuneIdentity = @('RuneIdKey','RuneControlKey')
     RuneErrors = @(
-        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneRibbonUnavailableError', 'ERuneThemeUnavailableError', 'ERuneControlUnavailableError', 'ERuneControlStaleError', 'ERuneAnimationError', 'ERuneFillUnavailableError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
-        'ERuneBridgeBufferError', 'ERuneLayoutUnavailableError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
+        'ERuneError', 'ERuneBridgeError', 'ERuneRibbonError', 'ERuneControlStaleError', 'ERuneAnimationError', 'ERuneBridgeInputError', 'ERuneBridgeIOError',
+        'ERuneBridgeBufferError', 'ERuneWindowError', 'ERuneProtocolError', 'EBridgeLoadError', 'ErrorCode',
         'ERuneSerializationError', 'ERuneDispatchError', 'CreateStatus', 'Operation',
         'Status', 'CreateEvent', 'CreateCause', 'ControlName', 'EventKind', 'CauseClass',
         'CauseMessage', 'HasBridgeStatus', 'BridgeStatus', 'BridgeOperation'
@@ -106,7 +106,7 @@ $required = [ordered] @{
         'TRuneRichKind','TRuneChartKind','TRuneChartCategory','TRuneChartSeries','TRuneCodeSelection','TRuneGraphNode','TRuneGraphPort',
         'TRuneGraphEdge','TRuneGraphMove','TRuneMediaTransport','TRuneMediaStatus','TRuneMediaSource','TRuneRichField','TRuneRichFields',
         'TRuneRichSpec','TRuneRichState','TRuneRichAction','TRuneRichEvent','TRuneRichControl','Chart','CodeEditor','Markdown',
-        'Media','NodeGraph','Mp4Bytes','Mp4Stream','Supports','ReadState','ApplyAt','TryDecodeEvent','ToWidgetJson','ToNodeJson',
+        'Media','NodeGraph','Mp4Bytes','Mp4Stream','ReadState','ApplyAt','TryDecodeEvent','ToWidgetJson','ToNodeJson',
         'RuneRichKindName','RuneRichActionName','RuneMediaStatusName','RuneMediaTransportName'
     )
     RuneControlsFmx = @(

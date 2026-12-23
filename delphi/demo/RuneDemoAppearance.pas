@@ -20,8 +20,7 @@ function WithDemoThemes(const Blueprint:string;X,Y:Integer;AnchoredRight:Boolean
 /// <summary>Parse the closed CLI set system, light and dark. Unknown/empty values are errors.</summary>
 function ParseDemoTheme(const Text:string):TRuneThemeMode;
 /// <summary>Reflect the host policy in the existing controls; no tree reload or synthetic click.</summary>
-/// <remarks>The selected policy is not a redundant Tab stop. If both theme exports are unavailable,
-/// none is presented as selectable. This is safe only after these named nodes have been loaded.</remarks>
+/// <remarks>The selected policy is not a redundant Tab stop. Call only after these named nodes have been loaded.</remarks>
 procedure SyncDemoThemeButtons(Host: PRuneHost);
 /// <summary>Apply a real button press to its owning host only. Returns False for unrelated events.</summary>
 function HandleDemoTheme(Host: PRuneHost; const Id,Kind: string): Boolean;
@@ -65,14 +64,12 @@ begin
 end;
 
 procedure SyncDemoThemeButtons(Host:PRuneHost);
-var Selected,Mode:TRuneThemeMode; Ready,Enabled:Boolean; Id:UTF8String;
+var Selected,Mode:TRuneThemeMode; Enabled:Boolean; Id:UTF8String;
 begin
-  Ready:=RuneBridgeSupportsTheme;
-  Selected:=rtmSystem;
-  if Ready then Selected:=GetRuneTheme(Host).Requested;
+  Selected:=GetRuneTheme(Host).Requested;
   for Mode:=Low(Mode) to High(Mode) do
   begin
-    Enabled:=Ready and (Selected<>Mode);
+    Enabled:=Selected<>Mode;
     Id:=UTF8Encode(DemoThemeIds[Mode]);
     CheckRune('reflect demo theme control',rune_bridge_set_enabled(Host,PAnsiChar(Id),Ord(Enabled)));
   end;
@@ -84,7 +81,7 @@ begin
   if Kind='press' then for Mode:=Low(Mode) to High(Mode) do
     if Id=DemoThemeIds[Mode] then
     begin
-      if RuneBridgeSupportsTheme and (GetRuneTheme(Host).Requested<>Mode) then
+      if GetRuneTheme(Host).Requested<>Mode then
       begin SetRuneTheme(Host,Mode); SyncDemoThemeButtons(Host) end;
       Exit(True);
     end;

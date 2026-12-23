@@ -130,7 +130,7 @@ begin
             Z:=CompareClock;T.Stage('host_create',C,Z);
             // Theme must not vary with the desktop during reproducible pixel/FPS runs.
             C:=CompareClock;
-            if RuneBridgeSupportsTheme then SetRuneTheme(H,rtmDark);
+            SetRuneTheme(H,rtmDark);
             Z:=CompareClock;T.Stage('theme_policy',C,Z);
             P:=TProjector.Create(H,Form);
             try

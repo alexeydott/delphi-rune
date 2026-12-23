@@ -76,10 +76,9 @@ not publish.
   generic visibility, theme, layout and enabled state. Re-read after STALE;
   don't blindly replay a change against a replacement form. No-op patches
   retain the revision. The first revision in a new tree is 1.
-- Both exports must be present for a dynamic SDK consumer to report support.
-  Existing old trees and their old handles are unaffected; an old DLL must
-  report Wave4 unsupported rather than rendering a blank button or accepting
-  a fake gesture. Public ABI remains 0.4.8.
+- These exports and all 16 widget types are mandatory in the paired DLL/SO.
+  A different SDK contract fails to initialize; no unsupported placeholder is drawn.
+  The product version is 0.4.8; use the contract fingerprint, not that version, to pair bindings.
 - Genuine native events carry `{version:1,id,type,generation,revision,phase:"commit",action,...}`.
   A link sends `control_action` / `activate` / `href`; a real click is a
   request even if the href did not change. Stateful gestures send

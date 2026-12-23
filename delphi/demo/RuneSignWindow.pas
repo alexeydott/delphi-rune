@@ -113,16 +113,10 @@ constructor TRuneSignWindow.Create(const AssetDir:string);
 var Bytes:TBytes; Family:UTF8String; Rc:Integer;
 begin
   inherited Create;
-  // This gallery cannot implement its zoom contract on a font-only legacy DLL.
-  // Reject the mismatch before creating a host or enabling controls; other users
-  // of the lazy bridge can still use the 23 baseline functions on this DLL.
-  if not RuneBridgeSupportsLayout then
-    CheckRune('Start RuneSignsBridge with the paired rune_bridge.dll',RUNE_LAYOUT_UNAVAILABLE);
   FCatalog:=TRuneSignCatalog.Create(AssetDir);FSize:=64;FInput:='1.1';
   Bytes:=FCatalog.FontBytes; // exact immutable snapshot validated against the pinned digest
   Family:=UTF8String(FCatalog.Family);
   Rc:=rune_bridge_register_font_v1(@Bytes[0],Length(Bytes),PAnsiChar(Family));
-  if Rc=-32 then raise EInvalidOpException.Create('This Rune DLL does not support private application fonts. Use the paired rune_bridge.dll.');
   CheckRune('register '+FCatalog.Family,Rc);
   FHost:=rune_host_create(@TRuneSignWindow.Event,Self);if FHost=nil then raise EInvalidOpException.Create('Cannot create a Rune host');
 end;

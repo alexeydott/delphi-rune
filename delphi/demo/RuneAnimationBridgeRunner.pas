@@ -436,15 +436,14 @@ begin
   if M=0 then RaiseLastOSError;
   GetStats:=TStatsFn(GetProcAddress(M,'rune_bridge_animation_bench_stats_v1'));
   if not Assigned(GetStats) then raise EInvalidOpException.Create('Matching bench-telemetry bridge with animation frame meter required');
-  if not TRuneAnimation.Supported then raise EInvalidOpException.Create('Managed animation API missing');
   SetEnv('RUNE_ANIMATION_BENCH_V1','1');SetEnv('RUNE_COMPARE_INTERACTIVE','');SetEnv('RUNE_COMPARE_CAPTURE_DAMAGE','0');
   if T.Path<>'' then SetEnv('RUNE_COMPARE_TRACE',T.Path+'.render.csv') else SetEnv('RUNE_COMPARE_TRACE','');
   SetEnv('RUNE_COMPARE_RENDERER',RendererName(O.Renderer));ConfigureRuneRenderer(O.Renderer);
   BeginT:=AnimationClock;
   H:=rune_host_create(@FromRune,Self);if H=nil then raise EInvalidOpException.Create('Rune host creation failed');
   try
-    // Match the native and FMX workload. Older bridge libraries were dark-only.
-    if RuneBridgeSupportsTheme then SetRuneTheme(H,rtmDark);
+    // Match the native and FMX benchmark palette regardless of OS appearance.
+    SetRuneTheme(H,rtmDark);
     P:=Scene(O.Grid,O.Path<>''); CheckRune('load animation scene',rune_bridge_load_tree(H,PAnsiChar(P))); P:='';
     BindTargets(O.Count);T.Build(BeginT,AnimationClock);
     ArmMeter;

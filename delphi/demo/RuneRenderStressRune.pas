@@ -96,7 +96,7 @@ begin
       raise ERuneBridgeError.CreateStatus('Create stress host', RUNE_RUNTIME_ERROR);
     try
       // Fixed reference palette; this standalone benchmark is not a desktop theme demo.
-      if RuneBridgeSupportsTheme then SetRuneTheme(Host, rtmDark);
+      SetRuneTheme(Host, rtmDark);
       Scene := BuildStressScene(Options.Grid);
       CheckRune('Create stress scene', rune_bridge_load_tree(Host, PAnsiChar(Scene)));
       Flags := 0;

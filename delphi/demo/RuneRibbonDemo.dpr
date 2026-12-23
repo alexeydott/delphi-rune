@@ -125,7 +125,6 @@ end;
 procedure TDemo.Initialize;
 var U:UTF8String;
 begin
-  if not RuneBridgeSupportsRibbon then CheckRune('document ribbon',RUNE_RIBBON_UNAVAILABLE);
   U:=UTF8Encode(WithDemoThemes(Tree,22,282,False));
   CheckRune('document tree',rune_bridge_load_tree(Host,PAnsiChar(U)));
   SyncDemoThemeButtons(Host);

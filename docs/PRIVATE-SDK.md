@@ -1,0 +1,53 @@
+# Private Delphi Rune SDK (desktop alpha)
+
+Use the C header, Pascal sources and native library **from the same SDK archive**. Both platforms currently report product version **0.4.8**; that number alone does not identify a compatible alpha API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 35 application entries include the bootstrap itself and 34 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
+
+## Start without an IDE project
+
+Extract the complete archive to a trusted directory. These procedures compile a real headless application; neither opens a native window, starts audio/video nor requires a display.
+
+**Linux x86-64, Free Pascal 3.2.2** with its RTL and FCL:
+
+```sh
+cd /path/to/unpacked-sdk
+mkdir -p out/units
+fpc -B -O2 -Fudelphi -Fidelphi -FUout/units -FEout examples/pascal/RuneSdkExample.dpr
+./out/RuneSdkExample "$PWD/bin/linux-x64/librune_bridge.so"
+```
+
+**Windows x64, Delphi**: open an installed RAD Studio **Win64** command prompt. Run the following in PowerShell in the extracted SDK directory. Set `BDS` through the RAD installation, not to the location of the SDK.
+
+```powershell
+New-Item -ItemType Directory -Force out, out/units | Out-Null
+& "$env:BDS/bin/dcc64.exe" -B "-Udelphi;$env:BDS/lib/win64/release" -Idelphi -N0out/units -Eout examples/pascal/RuneSdkExample.dpr
+if ($LASTEXITCODE -ne 0) { throw 'Delphi compilation failed' }
+& ./out/RuneSdkExample.exe (Resolve-Path ./bin/win64/rune_bridge.dll).Path
+```
+
+On either system the expected output is `OK: one Accept/press callback, light theme`. A mismatch is an error, not a feature probe. The public C headers live under `include/` and must remain together. For MSVC and GCC compile/run commands see [the standalone C example](../examples/c/README.md).
+
+## Which files to keep
+
+| Directory | Purpose |
+|---|---|
+| `bin/win64/` or `bin/linux-x64/` | Exactly one platform library for your process. Windows uses a statically linked VC runtime; no separate VC Redistributable is needed. The supplied Linux ELF requires x86-64 glibc; check the minimum version in the archive’s provenance before deploying. Not a musl build. |
+| `include/`, `sdk/rune_bridge_contract.json` | C declarations, exact identity and machine-readable contract. Diagnostic exports for the shipped benchmarks are distinguished from the application API. |
+| `delphi/` | Reusable source units and all required includes in one directory. Set both the unit and include search paths to this directory. Do not take similarly named DCUs/PPUs from another SDK. |
+| `docs/xml/` | Win64 RAD compiler XML for the documented framework surface. The Linux-only floating-point helper is documented in its Pascal source; a Win64 XML file for that Linux implementation is not implied. |
+| `notices/` | Third-party component inventory and accompanying notices for the included binaries. OS libraries, local codecs, Delphi/FPC compilers and RTL source are not bundled. The standard library linked by Rust is covered by the toolchain's own notice. |
+| `PROVENANCE.json`, `SHA256SUMS.txt` | Exact source revisions, contract ID and platform binaries; integrity checks for every other archive member. Hashes identify bytes; they are not publisher signatures. |
+
+`RuneBridge`, `RuneErrors`, `RuneTheme`, `RuneIdentity`, `RuneWireUtf8`, `RuneControls`, `RuneRichControls`, `RuneRibbon` and the MFC import units can be consumed without FireMonkey. `RuneFpcFloatEnv` provides a full restorable calling-thread FP environment on Linux x86-64; establish it for a native session and restore it in a finally block after native work has finished. The sample does so without changing global OS settings. `FmxToRuneJson`, `RuneControlsFmx`, `RuneEventDispatch`, `RuneInputs`, `RuneEventGraphics`, `RuneDataNavigation`, `RuneOverlayControls` and `RuneRibbonFmx` require Delphi FireMonkey. Do not try to compile those adapters with plain FPC.
+
+## Initialize, use and close
+
+* The default Pascal loader is **lazy**. To select a known installation, call `LoadBridgeLib(absoluteFileName)` before any native call. Other choices are an absolute directory/filename in `RUNE_BRIDGE_LIB_PATH`, then absolute entries of PATH and the platform’s supported fallback locations. An existing incompatible candidate is a hard failure, not a reason to run a different library. If an explicit file is missing, the general loader can continue searching. For a strict pin, require the named file to exist and compare its normalized full name with RuneBridgeLoadedPath, as the example does. Use a trusted directory and never call lazy loading from DllMain or under the OS loader lock. Static OS imports (`RUNE_BRIDGE_STATIC`) require the correct library at process startup; contract verification runs during Pascal unit initialization. Direct linking assumes one intended native module and no symbol interposition. In multithreaded FPC programs put cthreads first in the main program uses list; single-threaded headless FPC clients need not start a thread manager just to load the library.
+* Native strings are NUL-terminated UTF-8. Raw callback pointers belong to the native call; copy data you need to keep. Never unwind a Pascal or C++ exception through C. Keep both the host and the callback context alive until the synchronous window call and callbacks have finished. Destroy the host before freeing its owner.
+* [Ordinary controls](CONTROLS-PASCAL.md), [rich controls](CONTROLS-RICH-PASCAL.md), [Ribbon import and events](RIBBON-UI.md), [per-host themes](THEMES.md). These guides refer to additional demos/tests in the private source repository; those executables are not dependencies of the SDK.
+* A registered **Media** control is not proof of working video. Playback requires an Auto/GPU compositor and an OS video decoder (Windows Media Foundation, or GStreamer on Linux). For the local H.264 example on Ubuntu the tested provider used the GStreamer base/good plugins and libav. CPU-only rendering still works for the rest of the interface. Supply your own local MP4 bytes, handle platform error status, and start/resume explicitly. No autoplay, URL fetching, audio output, bundled FFmpeg or codecs.
+
+## Reproduce the private ZIP
+
+A maintainer can run `python ci/package_private_sdk.py --help` in the source checkout. Use the two native leaf files, their verified build receipts/normal-dependency inventories, the matching toolchain's COPYRIGHT-library.html and XML freshly generated by `build-delphi-docs.ps1`. Build twice from the same exact files, checking the two external ZIP SHA-256 values before distribution. Entry order, timestamps, Unix modes and text-source provenance are fixed; the archive uses stored ZIP entries so results do not depend on the machine’s compression library. This is archive reproducibility, not a claim that recompiling two Rust toolchains yields identical machine code.
+
+This is a private alpha SDK, not a public release or a grant of a new license for the project's own code.

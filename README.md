@@ -5,6 +5,9 @@ The project includes two demos: offscreen PNG snapshots and a native,
 interactive [Rune](https://github.com/anomalyco/rune) window. Both use the same
 Rust DLL. The GUI is designed in Delphi; application logic also stays in Delphi.
 
+For a private SDK with both native libraries, the C header, Delphi/FPC sources,
+compiler XML documentation and a minimal working client, see `docs/PRIVATE-SDK.md` in the SDK archive or source checkout.
+
 For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
@@ -345,9 +348,8 @@ use the [same ordinary control API](docs/CONTROLS-PASCAL.md) without FMX.
 - [Ordinary control contract](docs/CONTROLS-WAVE4.md) and
   [typed Delphi/FPC guide](docs/CONTROLS-PASCAL.md): `RuneControls` provides
   sixteen widget descriptors, typed state/events and checked owner patches;
-  `RuneControlsFmx` attaches a descriptor to a real FMX blueprint. A target
-  library missing the optional **pair** of v1 exports does not provide this
-  feature. Shipping Field Atlas requires the current library.
+  `RuneControlsFmx` attaches a descriptor to a real FMX blueprint. The matching
+  native library implements the entire current SDK, including these calls.
 
 - `RuneInputs.pas`: `TMemo` shares the edit revision and Unicode scalar
   caret protocol with `TEdit`. Use the typed input setters for number, range,
@@ -398,28 +400,25 @@ use the [same ordinary control API](docs/CONTROLS-PASCAL.md) without FMX.
 Use `TRuneAnimation` (unit `RuneBridge`) with any named control whose `event_graphics` declares a translation in logical units (`motion:[dx,dy]`), opacity multiplier endpoints (`opacity_motion:[from,to]`, each in 0..1), or both. The layout, focus, control identity, and other model properties stay intact. A managed translation updates Rune's visual and hit coordinates together.
 
 ```pascal
-if TRuneAnimation.Supported then
-begin
-  // Configure the FMX control before serializing/loading its tree.
-  ConfigureRuneEventGraphics(Marker, '{"motion":[160,0],"opacity_motion":[1,0.5]}');
-  // After that tree has loaded, in the Delphi presenter:
-  Motion := TRuneAnimation.Bind(Host, Marker.Name);
-  Motion.PlayTo(1, 1500);     // linear; zero duration lands immediately
-  // Later UI actions: Motion.Pause; Motion.Seek(0.5); Motion.Resume;
-  // Motion.ReadState reports logical position, target, phase and remaining ms.
-  // Motion.Stop cancels and returns to zero.
-end;
+// Configure the FMX control before serializing/loading its tree.
+ConfigureRuneEventGraphics(Marker, '{"motion":[160,0],"opacity_motion":[1,0.5]}');
+// After that tree has loaded, in the Delphi presenter:
+Motion := TRuneAnimation.Bind(Host, Marker.Name);
+Motion.PlayTo(1, 1500);     // linear; zero duration lands immediately
+// Later UI actions: Motion.Pause; Motion.Seek(0.5); Motion.Resume;
+// Motion.ReadState reports logical position, target, phase and remaining ms.
+// Motion.Stop cancels and returns to zero.
 ```
 
 A new `PlayTo` retargets from the current logical pose. Seeking within an unfinished run preserves its rate, target and playing/paused state; when there is no unfinished run it simply holds the requested pose until the next `PlayTo`. Only explicitly playing tracks in presented control subtrees drive frame wakes. Time still advances logically while a tab or ancestor is hidden, so remounting picks up the current pose. `AtTarget` is not a promise that a frame appeared on a hidden display, and no completion callback is emitted. A new tree resets playback; a deleted ID returns `ERuneAnimationError`, not a stale completion. A static PNG freezes all managed tracks at one instant. The renderer samples Rune live properties, without per-frame Delphi timers, FFI writes, or layout invalidation. This is not a general importer for FMX animation objects, keyframes, SVG/SMIL or media playback.
 
-Dynamic mode checks the optional `rune_bridge_animation_v1` export without making it mandatory for the original ABI. With an older DLL, retain `rune_bridge_set_value` for the legacy spring and omit `opacity_motion` from authored JSON; an attempted managed call raises `ERuneAnimationError` with `RUNE_ANIMATION_UNAVAILABLE`. With `RUNE_BRIDGE_STATIC`, applications using this extension must deploy a native library that exports it. Explicit `set_value` cancels managed control and restores the legacy property behavior.
+Managed animation is part of the current private SDK contract. `rune_bridge_set_value` remains a separate operation: it cancels managed control and restores the authored spring behavior.
 
 Verification: unit/runtime tests plus the portable [`AnimationProbe`](tests/acceptance/animation/README.md) and the dedicated Autopilot `animation` profile.
 
 Unknown or inapplicable actions must be handled through the bridge status or
 typed Delphi exception. Do not retain borrowed C callback pointers. Load the
-new Rune DLL beside the new EXE; the old ABI entry points remain available.
+matching Rune library beside the new EXE, or explicitly choose its full path.
 
 The showcase tests real examples of the listed mappings, not every upstream
 Rune Kit or FMX widget. For example, the table can sort, resize and edit text cells,
@@ -613,8 +612,7 @@ The XML is not required to run the demo.
 `RuneBridge.pas` is the single Delphi entry point for the DLL bindings,
 including native window startup, close callbacks and `CheckRuneWindow`. If
 existing code uses `RuneWindowBridge`, replace it with `RuneBridge` in the
-`uses` list (or remove the old name if `RuneBridge` is already there). The DLL
-exports, signatures and status codes did not change.
+`uses` list (or remove the old name if `RuneBridge` is already there). Use the native library paired with the current bindings.
 
 ## Loading the native bridge
 
@@ -658,9 +656,9 @@ explicit load of the same file is idempotent; selecting a different file
 fails without replacing it. The bridge remains loaded for the life of the
 process. Finish all application calls and workers before finalizing their
 Pascal owner. Initialization is synchronized; application calls and
-callbacks do not hold the loader lock. All 23 required exports must belong to the selected
-module. Matching export names does not authenticate a third-party binary or
-prove that it obeys the documented ABI.
+callbacks do not hold the loader lock. The loader checks the exact SDK contract fingerprint and the complete required
+application export table before publishing it. Matching the contract prevents
+accidental API mismatches; it does not authenticate a third-party binary.
 
 `EBridgeLoadError` exposes `Message` and `ErrorCode`. The
 `TryLoadRuneBridge(Path, ErrorText, ErrorCode)` overload reports the same
@@ -674,9 +672,10 @@ To preserve the former **static OS import** behavior, set the project-wide
 conditional define `RUNE_BRIDGE_STATIC` in Delphi (requires the DLL at process
 startup), or pass `-dRUNE_BRIDGE_STATIC` to FPC (and link with
 `-Fl<library-directory>` and a runtime lookup path if required).
-Rebuild the units when changing that define. In static mode `LoadBridgeLib()`
-is a no-op, a nonempty path is unsupported, and `RuneBridgeLoadedPath`
-is empty.
+Rebuild the units when changing that define. Static mode checks the SDK fingerprint during Pascal unit initialization, before application code.
+A missing native import can prevent the OS from starting the process. A subsequent
+`LoadBridgeLib()` confirms the already validated binding; a nonempty path is unsupported
+and `RuneBridgeLoadedPath` is empty. Error 1306 means the native SDK contract does not match.
 
 See [native loader acceptance](tests/acceptance/dynamic_bridge/README.md) for
 compiled Windows and Linux regression tests for both binding modes.
@@ -967,7 +966,7 @@ headless renderer; identical repeat bytes are idempotent. Static linkage
 requires the matching current full bridge DLL. `rune_bridge_patch_fill` applies
 validated batches of up to 256 named rectangle colors atomically, distinct
 from geometry/layout work.
-`rune_bridge_patch_layout_v1` is an optional C ABI extension for atomic in-place layout updates. It accepts a UTF-8 JSON array of named existing nodes with optional `x`, `y`, `w`, `h`, `font_size` and display-label `text`. The whole batch is validated before publication (up to 32,768 entries, 16 MiB), unchanged values are a no-op, duplicate names are rejected and no edit/history epoch is reset. It does not create, remove, reorder or rename nodes. Use `RuneBridgeSupportsLayout` to test dynamic availability. The Signs Bridge demo uses one such batch for glyph/preview geometry and its size label, so zoom no longer remounts the entire form or triggers Rune's default presence fade. Scroll offsets, input buffers and identities of still-present nodes are retained; offsets may be clamped if the new content is shorter. If a node or an ancestor is projected to zero width/height, Rune can unmount that visual subtree; scroll offsets are restored on its next actual mount rather than resetting the entire tree. Older DLLs retain the existing ABI, but the updated Signs demo requires the matching extension.
+`rune_bridge_patch_layout_v1` is the required current C ABI operation for atomic in-place layout updates. It accepts a UTF-8 JSON array of named existing nodes with optional `x`, `y`, `w`, `h`, `font_size` and display-label `text`. The whole batch is validated before publication (up to 32,768 entries, 16 MiB), unchanged values are a no-op, duplicate names are rejected and no edit/history epoch is reset. It does not create, remove, reorder or rename nodes. The Signs Bridge demo uses one such batch for glyph/preview geometry and its size label, so zoom no longer remounts the entire form or triggers Rune's default presence fade. Scroll offsets, input buffers and identities of still-present nodes are retained; offsets may be clamped if the new content is shorter. If a node or an ancestor is projected to zero width/height, Rune can unmount that visual subtree; scroll offsets are restored on its next actual mount rather than resetting the entire tree. The Signs demo requires the same exact contract as every other SDK consumer.
 
 The optional scroll `layout_children: flow` places direct content children in rows responsive to the viewport width; this is a one-level opt-in, not nested/general FMX FlowLayout support. Fixed layouts keep their original behavior.
 Authored `kind: "button"` nodes accept optional `button_feedback: false` to omit the hover and pressed brightness effects. The default is `true` (the established visual feedback); the flag does not change hit testing, cursor, focus ring, accessibility role, Enter/Space activation or pointer event subscriptions. It is not a disabled-state flag. The RuSigns Bridge catalog uses it on sign cards only, matching the native gallery; the +/− toolbar buttons retain normal hover feedback. The physical-pointer regression can be run with `python tests/acceptance/gui_ru_signs_hover_visible.py --bin build/win64 --out <new-directory> --operator-approved --cross-repeats 5` when the operator allows temporary cursor movement. It checks actual Drawn counters with ordinary-button hover as a positive control, rather than assuming a private posted mouse event reaches native hover.
