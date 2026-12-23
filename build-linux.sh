@@ -5,12 +5,15 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 out="$root/build/linux-x64"
 if [[ ${1-} == --help ]]; then
-    printf 'Usage: bash build-linux.sh [--output-dir DIR]\n'
+    printf 'Usage: bash build-linux.sh [--output-dir DIR | --verify-native-sources]\n'
     exit 0
 fi
-if [[ $# -ne 0 ]]; then
+verify_sources=false
+if [[ $# -eq 1 && $1 == --verify-native-sources ]]; then
+    verify_sources=true
+elif [[ $# -ne 0 ]]; then
     if [[ $# -ne 2 || $1 != --output-dir || -z $2 ]]; then
-        printf 'Usage: bash build-linux.sh [--output-dir DIR]\n' >&2
+        printf 'Usage: bash build-linux.sh [--output-dir DIR | --verify-native-sources]\n' >&2
         exit 2
     fi
     out=$2
@@ -23,37 +26,45 @@ fi
 if ! command -v rustup >/dev/null 2>&1 && [[ -x ${HOME:-}/.cargo/bin/rustup ]]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
-for tool in rustup fpc cc pkg-config python3; do
+tools=(rustup git python3)
+if [[ $verify_sources == false ]]; then tools+=(fpc cc pkg-config); fi
+for tool in "${tools[@]}"; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         printf 'Missing %s; see Linux / Free Pascal prerequisites in README.md.\n' "$tool" >&2
         exit 1
     fi
 done
 
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || {
+    printf 'Python 3.11 or newer is required for locked native source verification.\n' >&2
+    exit 1
+}
 cache="${RUNE_LINUX_CACHE:-$root/target/linux}"
-mkdir -p -- "$cache" "$out"
+mkdir -p -- "$cache"
 cache=$(cd -- "$cache" && pwd)
-out=$(cd -- "$out" && pwd)
+if [[ $verify_sources == false ]]; then mkdir -p -- "$out"; out=$(cd -- "$out" && pwd); fi
 export RUSTUP_HOME="$cache/rustup-home"
 export CARGO_HOME="$cache/cargo-home"
-export CARGO_TARGET_DIR="$cache/cargo-target"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$cache/cargo-target}"
 export TMPDIR="$cache/tmp"
-mkdir -p -- "$TMPDIR" "$CARGO_HOME" "$cache/fpc-stage/units"
+mkdir -p -- "$TMPDIR" "$CARGO_HOME"
+if [[ $verify_sources == false ]]; then mkdir -p -- "$cache/fpc-stage/units"; fi
 
 toolchain=1.99.1
-target=x86_64-unknown-linux-gnu
 if ! rustup run "$toolchain" cargo --version >/dev/null 2>&1; then
     rustup toolchain install "$toolchain" --profile minimal --no-self-update
 fi
 cd -- "$root"
-# Unlike the GitHub/Win64 staging paths, this build tests the checkout itself.
-# Its include_bytes! tests need the original PNG and silent MP4; check them before Cargo.
+# A raw Cargo invocation would select the original upstream MediaStream reader.
+# Share CI's exact Git revision, reviewed patches, source-resolution and registry lock;
+# use one dependency cache and accept only the library chosen by Cargo's JSON.
 python3 -B "$root/ci/atlas_assets.py"
-rustup run "$toolchain" cargo test --locked --target "$target"
-rustup run "$toolchain" cargo build --locked --release --target "$target"
+args=(--cache "$cache")
+if [[ $verify_sources == true ]]; then args+=(--resolve-only); fi
+python3 -B "$root/ci/build_fpc_native.py" "${args[@]}"
+if [[ $verify_sources == true ]]; then exit 0; fi
 
 stage="$cache/fpc-stage"
-install -m 755 -- "$CARGO_TARGET_DIR/$target/release/librune_bridge.so" "$stage/librune_bridge.so"
 # The default FPC build has no static link or rpath dependency on the bridge.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-fpc-demo "$root/delphi/demo/RuneFpcDemo.lpr"

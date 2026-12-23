@@ -516,7 +516,7 @@ not compile FireMonkey forms or the Windows Atlas application. The FPC demo
 has its own interactive Rune window and a headless PNG test.
 
 Prerequisites: `rustup`, a C compiler and linker, Git, `pkg-config`,
-Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
+Python 3.11 or newer, Free Pascal 3.2.2 or newer and FCL units. On Ubuntu, the compiler packages
 are `build-essential binutils git ca-certificates pkg-config fp-compiler
 fp-units-fcl python3`. The MFC converter also uses the system Expat and OpenSSL runtime libraries (Ubuntu 24.04: `libexpat1 libssl3t64`). The script installs pinned Rust 1.99.1 into the project's
 Linux cache when missing; it does not change the default toolchain or
@@ -529,6 +529,8 @@ From Linux (on this WSL workstation the project is under
 bash build-linux.sh
 ./build/linux-x64/rune-fpc-demo --gui
 ```
+
+Use the script rather than a raw `cargo build` for a distributable Linux library. It verifies the upstream Git revision and patch files, rejects a changed registry lock, and checks that Cargo actually resolved the patched Linux video reader. To check that selection without compiling anything, run `bash build-linux.sh --verify-native-sources`. An existing exact Git checkout under the Cargo home is reused as a mirror; `RUNE_LINUX_RUNE_REPO` can name another local mirror. The mirror is never patched in place. The script reuses a content-addressed, verified Rune working tree without changing source timestamps. To use an already patched checkout instead, set `RUNE_LINUX_PATCHED_SOURCE` to its path; a mismatched or dirty tree is rejected. Compiled dependencies reuse `CARGO_TARGET_DIR` under `RUNE_LINUX_CACHE` unless one is already set.
 
 The build runs the locked Rust tests, builds the shared library and the FPC
 demo, and runs the notebook PNG plus a separate typed-input ABI smoke.
