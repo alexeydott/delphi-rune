@@ -90,4 +90,6 @@ if "$with_input"; then
     "-Fu$r/delphi" "$r/examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr"
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
     "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclLayout.lpr"
+  "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" \
+    "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclInteractions.lpr"
 fi

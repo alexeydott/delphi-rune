@@ -56,6 +56,9 @@ try {
         if($LASTEXITCODE -ne 0){throw 'Fixed projection wire acceptance failed.'}
         & python -B (Join-Path $root 'tests/acceptance/verify_projection_layout.py') $responsive $fixed $lib
         if($LASTEXITCODE -ne 0){throw 'Responsive projection wire acceptance failed.'}
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/projection/vcl/ProjectionVclBehavior.dproj') $qa (Join-Path $qa 'behavior-dcu')
+        $behavior=Start-Process -FilePath (Join-Path $qa 'ProjectionVclBehavior.exe') -ArgumentList @('--audit', ('"'+(Join-Path $qa 'behavior')+'"')) -WorkingDirectory $qa -WindowStyle Hidden -Wait -PassThru
+        if($behavior.ExitCode -ne 0){throw 'VCL projection interaction checks failed.'}
         $qaComplete=$true
     }finally{
         if($qaComplete){Remove-RuneBuildStage $root $qa}

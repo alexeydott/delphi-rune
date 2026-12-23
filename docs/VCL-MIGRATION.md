@@ -38,7 +38,12 @@ begin
     try
       PrepareVclProjectionLayout(Blueprint);
       LoadVclForm(Doc, Blueprint, '', rpmResponsive);
-      Doc.RunStandalone(Blueprint.Caption, 640, 480);
+      Blueprint.Controller := Doc; // a nullable form property
+      try
+        Doc.RunStandalone(Blueprint.Caption, 640, 480);
+      finally
+        Blueprint.Controller := nil;
+      end;
     finally
       Doc.Free;
     end;
@@ -66,14 +71,15 @@ begin
   FUpdatingDraft := True;
   try
     Draft.Text := UpperCase(Draft.Text);
-    Doc.SetText('Draft', Draft.Text);
+    if Assigned(Controller) then
+      Controller.SetText('Draft', Draft.Text);
   finally
     FUpdatingDraft := False;
   end;
 end;
 ```
 
-Here FUpdatingDraft is a Boolean field, Doc is the form's reference to its controller, and the guard prevents re-entering the native OnChange handler. Do not call SetFocus on the hidden blueprint: Rune owns the focus of the visible window. Use native embedding if existing handlers depend on native dialogs or native focus behavior.
+Here FUpdatingDraft is a Boolean field, Controller is a nullable property backed by a form field, and the guard prevents re-entering the native OnChange handler. Connect Controller only after LoadVclForm succeeds and disconnect it before destroying the controller, as in the preceding example, so creation and destruction callbacks cannot patch an absent tree. Do not call SetFocus on the hidden blueprint: Rune owns the focus of the visible window. Use native embedding if existing handlers depend on native dialogs or native focus behavior.
 
 Use [the controller guide](HOST-CONTROLLER.md) for typed routes and owner-thread rules. Don't free or replace the controller inside a native callback. For structural changes after a callback, arrange an owner-thread action after the window/callback has returned. Rune and VCL may have different focus/tab, validation, resize, editing and window lifecycle semantics; unsupported behavior must remain native or be explicitly implemented using the Rune APIs. Testing only accepted JSON is insufficient; test the authored handlers, user-visible state, and closure behavior.
 
