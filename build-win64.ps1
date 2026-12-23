@@ -6,7 +6,8 @@ param(
     [string] $GuiExe = '',
     [switch] $Robustness,
     [string] $RobustnessSeed = '',
-    [string] $OutputDir = ''
+    [string] $OutputDir = '',
+    [string] $NativeCandidate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +40,12 @@ $oldBridgePath = $env:RUNE_BRIDGE_LIB_PATH
 $oldRc = $env:RUNE_RC
 $stage = $null
 $completed = $false
+$reuseNative = $PSBoundParameters.ContainsKey('NativeCandidate')
+if ($reuseNative -and ([string]::IsNullOrWhiteSpace($NativeCandidate) -or $NativeCandidate -notmatch '^[A-Za-z]:[\\/]' -or
+    [IO.Path]::GetFileName($NativeCandidate) -cne 'candidate-complete.json' -or
+    -not (Test-Path -LiteralPath $NativeCandidate -PathType Leaf))) {
+    throw '-NativeCandidate requires the absolute local path to a sealed candidate-complete.json.'
+}
 
 function Assert-ExitCode([string] $Stage, [int] $Code) {
     if ($Code -ne 0) { throw "$Stage failed with exit code $Code." }
@@ -52,7 +59,7 @@ $prebuiltGui = if ($GuiExe) {
     (Get-Item -LiteralPath $GuiExe).FullName
 } else { '' }
 
-$needsCompiler = $Robustness.IsPresent -or (-not $prebuilt) -or ($buildGui -and (-not $prebuiltGui))
+$needsCompiler = $reuseNative -or $Robustness.IsPresent -or (-not $prebuilt) -or ($buildGui -and (-not $prebuiltGui))
 if ($needsCompiler -and (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
     -not (Test-Path -LiteralPath (Join-Path $rtl 'FMX.Forms.dcu') -PathType Leaf))) {
     throw "Delphi Win64 compiler or FMX RTL not found under $DelphiRoot."
@@ -109,38 +116,52 @@ if ($prebuiltGui) { Assert-Win64Gui $prebuiltGui; Assert-RuneDelphiManifest $pre
 $oldEncodedRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location -LiteralPath $root
 try {
-    if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
-        throw 'rustup is required. Install it from https://rustup.rs/ and reopen PowerShell.'
-    }
     & python -B (Join-Path $root 'tools\generate_sdk_contract.py') --check
     Assert-ExitCode 'Validate generated SDK contract' $LASTEXITCODE
-    $env:CARGO_TARGET_DIR = $targetDir
-    $env:RUSTUP_HOME = $rustupHome
-    $env:CARGO_HOME = $cargoHome
-    if (-not (Test-Path -LiteralPath (Join-Path $rustupHome "toolchains\$toolchain\bin\cargo.exe") -PathType Leaf)) {
-        & rustup toolchain install $toolchain --profile minimal --no-self-update
-        Assert-ExitCode 'Install the project-local Rust toolchain' $LASTEXITCODE
+    if ($reuseNative) {
+        # Fresh directory and freshly compiled Delphi code: never trust a previous oracle file.
+        # This pure FMX branch does not load a bridge or write to the requested output directory.
+        $stage = Join-Path $targetDir ('win64-build-stage-prebuilt-'+[Guid]::NewGuid().ToString('N'))
+        $testOut = Join-Path $stage 'delphi-robustness'
+        Invoke-RuneDelphiWin64Build $DelphiRoot $robustProject $testOut (Join-Path $testOut 'dcu')
+        $testExe = Join-Path $testOut 'RuneRobustnessTests.exe'
+        $layoutOracle = Join-Path $testOut 'fmx-layout-oracle-win64.json'
+        & $testExe '--layout-oracle' $layoutOracle
+        Assert-ExitCode 'Fresh Delphi FMX layout oracle for native candidate' $LASTEXITCODE
+        $receiptJson = & python -B (Join-Path $root 'ci/stage_win_candidate.py') $NativeCandidate $layoutOracle
+        Assert-ExitCode 'Validate sealed native candidate, current sources and FMX oracle' $LASTEXITCODE
+    } else {
+        if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            throw 'rustup is required. Install it from https://rustup.rs/ and reopen PowerShell.'
+        }
+        $env:CARGO_TARGET_DIR = $targetDir
+        $env:RUSTUP_HOME = $rustupHome
+        $env:CARGO_HOME = $cargoHome
+        if (-not (Test-Path -LiteralPath (Join-Path $rustupHome "toolchains\$toolchain\bin\cargo.exe") -PathType Leaf)) {
+            & rustup toolchain install $toolchain --profile minimal --no-self-update
+            Assert-ExitCode 'Install the project-local Rust toolchain' $LASTEXITCODE
+        }
+        $env:RUNE_RC=Find-RuneResourceCompiler
+        $runeSource=Initialize-RuneWin64Source $root
+        $releaseFlags = & python -B (Join-Path $root 'ci\native_release_paths.py') --target $target --shared $targetDir --upstream $runeSource
+        Assert-ExitCode 'Prepare private-path remapping' $LASTEXITCODE
+        $env:CARGO_ENCODED_RUSTFLAGS = $releaseFlags
+        $stage=New-RuneWin64BuildStage $root $runeSource
+        Copy-RuneBuildInputs $root $stage
+        $manifest=Join-Path $stage 'Cargo.toml'
+        $cargoConfig=@('--config',(Join-Path $stage 'rune-patch.toml'))
+        $features='live-render-switch,bench-telemetry'
+        # Convert only the staged lock to the exact local Rune source.
+        & rustup run $toolchain cargo @cargoConfig metadata --format-version 1 --filter-platform $target --manifest-path $manifest | Out-Null
+        Assert-ExitCode 'Resolve patched Rune lock' $LASTEXITCODE
+        Assert-RuneRegistryLock (Join-Path $root 'Cargo.lock') (Join-Path $stage 'Cargo.lock')
+        & rustup run $toolchain cargo @cargoConfig test -p rune_bridge -p rune-frame-meter --release --locked --target $target --manifest-path $manifest --features $features
+        Assert-ExitCode 'Rust tests' $LASTEXITCODE
+        # Only dependencies use the shared cache. The builder verifies the staged
+        # manifest, primary build-script receipt, exact rustc leaves and feature set.
+        $receiptJson=& python -B (Join-Path $root 'ci\cargo_win64_artifacts.py') --manifest $manifest --config (Join-Path $stage 'rune-patch.toml') --shared-build-dir $targetDir --toolchain $toolchain
+        Assert-ExitCode 'Build and freeze canonical Rust leaves' $LASTEXITCODE
     }
-    $env:RUNE_RC=Find-RuneResourceCompiler
-    $runeSource=Initialize-RuneWin64Source $root
-    $releaseFlags = & python -B (Join-Path $root 'ci\native_release_paths.py') --target $target --shared $targetDir --upstream $runeSource
-    Assert-ExitCode 'Prepare private-path remapping' $LASTEXITCODE
-    $env:CARGO_ENCODED_RUSTFLAGS = $releaseFlags
-    $stage=New-RuneWin64BuildStage $root $runeSource
-    Copy-RuneBuildInputs $root $stage
-    $manifest=Join-Path $stage 'Cargo.toml'
-    $cargoConfig=@('--config',(Join-Path $stage 'rune-patch.toml'))
-    $features='live-render-switch,bench-telemetry'
-    # Convert only the staged lock to the exact local Rune source.
-    & rustup run $toolchain cargo @cargoConfig metadata --format-version 1 --filter-platform $target --manifest-path $manifest | Out-Null
-    Assert-ExitCode 'Resolve patched Rune lock' $LASTEXITCODE
-    Assert-RuneRegistryLock (Join-Path $root 'Cargo.lock') (Join-Path $stage 'Cargo.lock')
-    & rustup run $toolchain cargo @cargoConfig test --release --locked --target $target --manifest-path $manifest --features $features
-    Assert-ExitCode 'Rust tests' $LASTEXITCODE
-    # Only dependencies use the shared cache. The builder verifies the staged
-    # manifest, primary build-script receipt, exact rustc leaves and feature set.
-    $receiptJson=& python -B (Join-Path $root 'ci\cargo_win64_artifacts.py') --manifest $manifest --config (Join-Path $stage 'rune-patch.toml') --shared-build-dir $targetDir --toolchain $toolchain
-    Assert-ExitCode 'Build and freeze canonical Rust leaves' $LASTEXITCODE
     $receipt=$receiptJson | ConvertFrom-Json
     $dll=$receipt.leaves.rune_bridge.path
     $stress=$receipt.leaves.RuneRenderStress.path
@@ -230,9 +251,11 @@ try {
         Write-Output "Win64 GUI demo: $guiPath"
     }
     if ($Robustness) {
-        $testOut = Join-Path $targetDir 'delphi-robustness'
-        [void] [IO.Directory]::CreateDirectory($testOut)
-        Invoke-RuneDelphiWin64Build $DelphiRoot $robustProject $testOut $testOut
+        if (-not $reuseNative) {
+            $testOut = Join-Path $targetDir 'delphi-robustness'
+            [void] [IO.Directory]::CreateDirectory($testOut)
+            Invoke-RuneDelphiWin64Build $DelphiRoot $robustProject $testOut $testOut
+        }
         Copy-Item -LiteralPath $dll -Destination (Join-Path $testOut 'rune_bridge.dll') -Force
         $testExe = Join-Path $testOut 'RuneRobustnessTests.exe'
         if ($RobustnessSeed) { & $testExe $RobustnessSeed } else { & $testExe }
@@ -250,19 +273,22 @@ try {
         & (Join-Path $testOut 'RuneRibbonWaveTests.exe')
         Assert-ExitCode 'Delphi typed Ribbon values and events' $LASTEXITCODE
 
-        # Use the actual installed FMX RTL as the geometry oracle. The Rust test
-        # consumes fresh reference, resized, and hide-dock cases from Delphi.
-        $layoutOracle = Join-Path $testOut 'fmx-layout-oracle-win64.json'
-        & $testExe '--layout-oracle' $layoutOracle
-        Assert-ExitCode 'Delphi FMX layout oracle' $LASTEXITCODE
-        $oldLayoutOracle = $env:RUNE_FMX_LAYOUT_ORACLE
-        try {
-            $env:RUNE_FMX_LAYOUT_ORACLE = $layoutOracle
-            & rustup run $toolchain cargo @cargoConfig test --release --locked --target $target --manifest-path $manifest --features $features real_delphi_fmx_layout_oracle -- --ignored --nocapture
-            Assert-ExitCode 'Rune vs native FMX resize geometry' $LASTEXITCODE
-        } finally {
-            $env:RUNE_FMX_LAYOUT_ORACLE = $oldLayoutOracle
+        if (-not $reuseNative) {
+            # Use the actual installed FMX RTL as the geometry oracle. The Rust test
+            # consumes fresh reference, resized, and hide-dock cases from Delphi.
+            $layoutOracle = Join-Path $testOut 'fmx-layout-oracle-win64.json'
+            & $testExe '--layout-oracle' $layoutOracle
+            Assert-ExitCode 'Delphi FMX layout oracle' $LASTEXITCODE
+            $oldLayoutOracle = $env:RUNE_FMX_LAYOUT_ORACLE
+            try {
+                $env:RUNE_FMX_LAYOUT_ORACLE = $layoutOracle
+                & rustup run $toolchain cargo @cargoConfig test --release --locked --target $target --manifest-path $manifest --features $features real_delphi_fmx_layout_oracle -- --ignored --nocapture
+                Assert-ExitCode 'Rune vs native FMX resize geometry' $LASTEXITCODE
+            } finally {
+                $env:RUNE_FMX_LAYOUT_ORACLE = $oldLayoutOracle
+            }
         }
+        # With -NativeCandidate the same Delphi oracle was freshly generated and verified before any retail copy.
     }
     Copy-Item -LiteralPath (Join-Path $root 'docs/WIN64-CORE.md') -Destination (Join-Path $out 'README.md') -Force
     Write-RuneWin64Manifest $out

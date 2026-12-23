@@ -1,14 +1,19 @@
 [CmdletBinding()]
-param([string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0', [switch]$StageOnly)
+param([string]$DelphiRoot='D:\Embarcadero RAD Studio\23.0', [switch]$StageOnly, [string]$NativeCandidate)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 . (Join-Path $root 'build-win64-common.ps1')
+$nativeArgs = @{}
+if ($PSBoundParameters.ContainsKey('NativeCandidate')) {
+    if ([string]::IsNullOrWhiteSpace($NativeCandidate)) { throw '-NativeCandidate requires a sealed candidate-complete.json path.' }
+    $nativeArgs['NativeCandidate'] = $NativeCandidate
+}
 $stage=Join-Path $root ('target\win64-build-stage-package-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
 $completed=$false
 try {
-    & (Join-Path $root 'build-win64.ps1') -DelphiRoot $DelphiRoot -Gui -Robustness -OutputDir $stage
+    & (Join-Path $root 'build-win64.ps1') -DelphiRoot $DelphiRoot -Gui -Robustness -OutputDir $stage @nativeArgs
     & (Join-Path $root 'build-render-stress-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-rune-compare-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
