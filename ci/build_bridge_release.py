@@ -303,6 +303,10 @@ def check_fpc(lib, work):
     if not preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Free Pascal smoke produced no PNG")
     run(stage / "rune-fpc-extended-tests", cwd=stage, env=env)
+    # Exercise both FPC import modes against this exact prebuilt ELF. The loader
+    # matrix builds its small probes/fixtures only; no second Cargo or GPU run.
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "dynamic_bridge" / "run_native.py",
+        "--root", ROOT, "--library", lib, "--output", work / "loader-acceptance", cwd=stage, env=env)
     run(stage / "rune-theme-demo", "--selftest", cwd=stage, env=env)
     # Use the distro Python for apt's dbus/gi modules. This starts its own Xvfb
     # and session bus, never the CI runner's or a developer's real desktop.
