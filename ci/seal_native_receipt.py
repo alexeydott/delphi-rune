@@ -6,6 +6,7 @@ import argparse
 import ast
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -60,6 +61,19 @@ def seal(candidate, upstream):
     for leaf in rec["leaves"].values():
         require(sha(leaf["path"]) == leaf["sha256"], "Native leaf differs from verified release")
     require("0 failed" in rec["suite"] and "1 passed; 0 failed" in rec["oracle"], "Missing final tests")
+    # The current workspace has a separate private frame-meter test leaf.
+    # Historical receipts from before that crate existed retain their old contract.
+    meter_present = subprocess.run([*repo, "cat-file", "-e",
+        native_pin + ":crates/rune-frame-meter/Cargo.toml"], stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL).returncode == 0
+    if meter_present:
+        suffix = ".exe" if rec["target"].endswith("-msvc") else ""
+        meter = stage / ("verified-meter-tests" + suffix)
+        summary = rec.get("meter_suite", "")
+        require(re.fullmatch(r"test result: ok\. [1-9]\d* passed; 0 failed;.*", summary) is not None
+                and meter.is_file() and sha(meter) == rec.get("meter_test_sha256")
+                and summary in (stage/"meter-suite.log").read_text(encoding="utf-8"),
+                "Missing or stale private frame-meter tests")
     rec["engine"] = {**engine, "engine_revision": observed, "patches": values["PATCHES"],
                      "patch_order": list(values["PATCHES"])}
     rec["compiled_media_sha256"] = sha(stage / "media-compiler.json")

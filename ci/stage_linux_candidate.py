@@ -31,6 +31,11 @@ def stage(library: Path, cache: Path) -> None:
         raise ValueError("the receipt was issued for a different library")
     _, expected = abi.contract()
     data, proof, _, _ = read_native("linux-x64", library, receipt, expected.hex())
+    if (release.ROOT / "crates/rune-frame-meter/Cargo.toml").is_file():
+        meter = receipt.parent / "verified-meter-tests"
+        if (not re.fullmatch(r"test result: ok\. [1-9]\d* passed; 0 failed;.*", report.get("meter_suite", ""))
+                or not meter.is_file() or release.digest(meter) != report.get("meter_test_sha256")):
+            raise ValueError("no verified private frame-meter test leaf")
     if (set(proof["features"]) != FEATURES or proof["rune_revision"] != release.PIN or
             proof["rune_patches"] != release.PATCHES or proof["rune_patch_order"] != list(release.PATCHES)):
         raise ValueError("the candidate was not built with the required Rune features and patches")
