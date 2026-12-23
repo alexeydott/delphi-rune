@@ -65,7 +65,7 @@ For the Theme Lab, use `python -B tests/acceptance/theme_native_win64.py --exe b
 The package version in Cargo.toml is the single source of truth.
 Cargo.lock records the same version. Cargo's build.rs generates
 Win32 VERSIONINFO with FileVersion, ProductVersion, FileDescription,
-ProductName, InternalName and OriginalFilename. For example, Explorer shows 0.4.8 and the numeric resource 0.4.8.0. Normal builds **never** bump it.
+ProductName, InternalName and OriginalFilename. For example, Explorer shows 0.5.0 and the numeric resource 0.5.0.0. Normal builds **never** bump it.
 
 Run `./set-bridge-version.ps1 -Increment` only when a patch version increase
 is requested, or `./set-bridge-version.ps1 -Version 0.5.0` for an explicit

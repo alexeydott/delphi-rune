@@ -1,6 +1,6 @@
 # Private Delphi Rune SDK (desktop alpha)
 
-Use the C header, Pascal sources and native library **from the same SDK archive**. Both platforms currently report product version **0.4.8**; that number alone does not identify a compatible alpha API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 42 application entries include the bootstrap itself and 41 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
+Use the C header, Pascal sources and native library **from the same SDK archive**. Both platforms currently report product version **0.5.0**; that number alone does not identify a compatible alpha API. The 32-byte SDK contract fingerprint covers native signatures, the model and event protocols. The loader rejects an incorrect stamp or missing required application export before it creates a host. The 42 application entries include the bootstrap itself and 41 other functions; the four additional diagnostics are not needed by ordinary clients. Do not mix earlier DLLs, copies of the Pascal units or generated include files.
 
 ## License and redistribution
 

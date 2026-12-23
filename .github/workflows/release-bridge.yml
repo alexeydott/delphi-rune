@@ -189,6 +189,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: rune-bridge-*
@@ -203,8 +206,20 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          test -s "rune-bridge-${TAG}-win64.zip"
-          test -s "rune-bridge-${TAG}-linux-x64.tar.gz"
+          win="rune-bridge-${TAG}-win64.zip"
+          linux="rune-bridge-${TAG}-linux-x64.tar.gz"
+          test -s "$win"
+          test -s "$linux"
           sha256sum --check SHA256SUMS-win64.txt
           sha256sum --check SHA256SUMS-linux-x64.txt
-          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --generate-notes --title "Delphi Rune $TAG" -- *.zip *.tar.gz SHA256SUMS-*.txt
+          expected_sha=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+          for archive in "$win" "$linux"; do
+            if [[ "$archive" == "$win" ]]; then target=x86_64-pc-windows-msvc; else target=x86_64-unknown-linux-gnu; fi
+            python3 -B "$GITHUB_WORKSPACE/ci/distribution_notices.py" verify-platform "$archive" | python3 -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if (m["source"], m["version"], m["target"]) == tuple(sys.argv[1:]) else "release archive does not match the tagged source/version/target")' "$expected_sha" "${TAG#v}" "$target"
+          done
+          notes="$GITHUB_WORKSPACE/docs/releases/$TAG.md"
+          if [[ -f "$notes" ]]; then
+            gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --notes-file "$notes" --title "Delphi Rune $TAG" -- "$win" "$linux" SHA256SUMS-win64.txt SHA256SUMS-linux-x64.txt
+          else
+            gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --generate-notes --title "Delphi Rune $TAG" -- "$win" "$linux" SHA256SUMS-win64.txt SHA256SUMS-linux-x64.txt
+          fi

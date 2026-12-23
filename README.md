@@ -1,6 +1,6 @@
 # delphi-rune
 
-Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. This is an alpha SDK: use the Pascal units and native library from the **same build**.
+Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. The current version is **0.5.0** ([release notes](docs/releases/v0.5.0.md)). This is an alpha SDK: use the Pascal units and native library from the **same build**.
 
 ## Licensing
 

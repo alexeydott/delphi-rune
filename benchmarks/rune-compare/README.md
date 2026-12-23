@@ -121,7 +121,7 @@ To reproduce this source variant, prepare a checkout of the exact upstream
 commit, apply the retained patch, then use the canonical Windows build. The standard build-win64.ps1
 prepares and validates the patched source, builds the shared DLL, and
 build-rune-compare-win64.ps1 builds the native comparison against that same
-source. It does not create a separate bridge DLL. The current version 0.4.8
+source. It does not create a separate bridge DLL. The current version 0.5.0
 is not byte-identical to the historical measured bridge; remeasure before
 interpreting the new binary's latency.
 The measured binary hashes in each trial identify the actual artifacts;
