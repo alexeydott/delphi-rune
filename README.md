@@ -533,7 +533,7 @@ bash build-linux.sh
 The build runs the locked Rust tests, builds the shared library and the FPC
 demo, and runs the notebook PNG plus a separate typed-input ABI smoke.
 `build/linux-x64/` contains the ELF, `.so`,
-`fpc-preview.png` and licenses. Keep the executable and library together.
+`fpc-preview.png`, the sample recording under `media-samples/`, and component notices. Only live video needs a working GStreamer MP4/H.264 decoder and a GPU compositor; the SDK and the headless PNG test do not depend on FFmpeg. The external rich Pascal client checks all five descriptors against this exact ELF without playing the recording. Keep each executable and the library together.
 The executable can load the library beside itself without `LD_LIBRARY_PATH`;
 see [Loading the native bridge](#loading-the-native-bridge) for precedence. Run
 `./build/linux-x64/rune-fpc-demo --png /path/to/preview.png`

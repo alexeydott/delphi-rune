@@ -82,6 +82,11 @@ fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-controls-consumer-tests "$root/tests/acceptance/RuneControlsConsumerTests.dpr"
 env -u LD_LIBRARY_PATH "$stage/rune-controls-consumer-tests" --native "$stage/librune_bridge.so"
+# Compile the external rich-control client, do not install it as a sixth demo.
+fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-rich-controls-tests "$root/tests/acceptance/RuneRichControlsTests.dpr"
+env -u LD_LIBRARY_PATH LC_ALL=C LANG=C "$stage/rune-rich-controls-tests" --native \
+    "$stage/librune_bridge.so" "$root/delphi/demo/observatory-transit.mp4"
 
 # Exercise the cross-platform appearance API against this exact ELF.
 fpc -B -O2 "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
