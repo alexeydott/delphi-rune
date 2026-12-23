@@ -73,6 +73,7 @@ try {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/RuneProjectionTests.dproj') $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
 } finally {
     Pop-Location
 }
@@ -106,6 +107,7 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
+    RuneProjection = @('TRuneProjectionKind','TRuneProjectionDiagnostic','TRuneProjectionSource','TRuneProjectionDocument','RuneProjectionId','AddNode','SetSource','FindWireId','SourceInfo','SetCaption','SetEdit','SetChecked','Reject','ToJson','DiagnosticCount','Diagnostics[Index]')
     RuneEmbedded = @('TRuneEmbedFrameResult','TRuneEmbeddedSession','Close','Unbind','Frame','CommitText','IMEPreedit','RuneEmbedWin32','RuneEmbedXlib')
     RuneEmbeddedWin = @('TRuneEmbeddedWinError','TRuneEmbeddedWin','Bind','Unbind','Close','RequestFrame','ForwardDialogKey')
     RuneEmbeddedVcl = @('TRuneVclHost','AttachHost','DetachHost','Close','RecreateSurface','RequestFrame','OnSurfaceError')

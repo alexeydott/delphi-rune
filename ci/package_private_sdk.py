@@ -28,14 +28,14 @@ P_EXAMPLE = "examples/pascal/RuneSdkExample.dpr"
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx""".split())
 WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl"}
 LCL = {"RuneEmbeddedLcl"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION""".split()
 PINNED_NOTICES = """Rune-MIT.txt Rune-SVG-BSD-3-Clause.txt RuneHighlights-Apache-2.0.txt
 RuneHighlights-Attribution.txt Inter-OFL.txt roxmltree-MIT.txt roxmltree-APACHE-2.0.txt""".split()
 WIN = "bin/win64/rune_bridge.dll"
