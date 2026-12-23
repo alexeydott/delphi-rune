@@ -9,7 +9,7 @@ use rune_kit_core::{
     Accordion, AccordionItem, Badge, BadgeVariant, Card, Divider, Link, Loader, ProgressCircle,
     SegmentedControl, Skeleton, Spinner, State,
 };
-use std::rc::Rc;
+use std::sync::Arc;
 
 type ChildView = fn(&WindowState, Placed<'_>, bool, &mut Vec<El>) -> Option<El>;
 
@@ -94,10 +94,12 @@ fn badge_variant(v: &Tone) -> BadgeVariant {
 
 fn motion(s: &WindowState, id: &str, enabled: bool, running: bool) -> bool {
     running
-        && enabled
         && s.ribbon_ui.file_mount.is_none()
         && !ribbon::blocked_by_app_overlay(&s.snapshot)
-        && advanced::permits(s, id)
+        // Informational hover content is noninteractive, not necessarily
+        // disabled. A genuinely visible, enabled passive indicator may animate.
+        && ((enabled && advanced::permits(s, id))
+            || (!enabled && advanced::passive_feedback_enabled(s, id)))
 }
 
 fn segment(
@@ -106,13 +108,21 @@ fn segment(
     dims: (f32, f32),
     enabled: bool,
     name: &str,
-    choices: &[Choice],
+    choices: &Arc<Vec<Choice>>,
     selected: Option<&str>,
 ) -> El {
     let (w, h) = dims;
-    let items = choices.iter().filter(|o| o.visible).collect::<Vec<_>>();
-    let labels = items.iter().map(|x| x.label.as_str()).collect::<Vec<_>>();
-    let selected = items.iter().position(|o| Some(o.key.as_str()) == selected);
+    // Keep only visible source indices. The gesture can share the validated
+    // immutable catalog across rebuilds instead of copying every choice ID.
+    let items: Vec<usize> = choices
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| o.visible.then_some(i))
+        .collect();
+    let labels: Vec<&str> = items.iter().map(|&i| choices[i].label.as_str()).collect();
+    let selected = items
+        .iter()
+        .position(|&i| Some(choices[i].key.as_str()) == selected);
     let kit = s.theme.kit();
     let mut group = SegmentedControl::new(&labels, selected).label(name);
     // Share space when possible; use the Kit's own native scrolling track
@@ -122,8 +132,8 @@ fn segment(
     if !group.labels_fit(kit) {
         group = group.fit().scrolls(true);
     }
-    let ids: Rc<[String]> = items.iter().map(|item| item.key.clone()).collect();
-    for (i, option) in items.iter().enumerate() {
+    for (i, &source) in items.iter().enumerate() {
+        let option = &choices[source];
         group = group.segment_key(i, a.item_key(&option.key));
         // A disabled ancestor already dims and inerts the entire frame; only a
         // locally disabled option in an otherwise active group needs an extra tint.
@@ -133,9 +143,15 @@ fn segment(
     }
     if enabled {
         let a = a.clone();
+        let catalog = Arc::clone(choices);
         group = group.on_pick(move |s: &mut WindowState, i, _| {
-            if let Some(key) = ids.get(i) {
-                a.send(s, Gesture::Select { key: key.clone() });
+            if let Some(&source) = items.get(i) {
+                a.send(
+                    s,
+                    Gesture::Select {
+                        key: catalog[source].key.clone(),
+                    },
+                );
             }
         });
     }
