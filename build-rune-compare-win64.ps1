@@ -46,6 +46,10 @@ try {
         $nativeDir=Split-Path -Parent $native
         Copy-Item -LiteralPath (Join-Path $nativeDir 'Cargo.toml'),(Join-Path $nativeDir 'Cargo.lock'),(Join-Path $nativeDir 'main.rs') -Destination $nc
         Copy-RuneFrameMeterSources $root $stage
+        # The stand has its own nested workspace. Give the sibling meter its own
+        # staged workspace root so Cargo does not ascend into the retail checkout.
+        [IO.File]::WriteAllLines((Join-Path $stage 'Cargo.toml'),
+            @('[workspace]', 'members = ["crates/rune-frame-meter"]', 'resolver = "2"'), [Text.UTF8Encoding]::new($false))
         $native=Join-Path $nc 'Cargo.toml'
         $cfg=Join-Path $stage 'rune-patch.toml'
         $safePath=$runePath.Replace('\','/')
@@ -55,8 +59,14 @@ try {
             ('rune-kit-core = {{ path = "{0}/crates/rune-kit-core" }}' -f $safePath))
         [IO.File]::WriteAllLines($cfg,$cfgText,[Text.UTF8Encoding]::new($false))
         $cargoConfig=@('--config',$cfg)
-        & rustup run $toolchain cargo @cargoConfig metadata --format-version 1 --filter-platform $target --manifest-path $native | Out-Null
+        $metadataJson = & rustup run $toolchain cargo @cargoConfig metadata --format-version 1 --filter-platform $target --manifest-path $native
         Check 'Resolve staged patched-source lockfile'
+        $metadata = $metadataJson | ConvertFrom-Json
+        $meter = @($metadata.packages | Where-Object name -eq 'rune-frame-meter')
+        if ($metadata.workspace_root -ne $nc -or $meter.Count -ne 1 -or
+            $meter[0].manifest_path -ne (Join-Path $stage 'crates\rune-frame-meter\Cargo.toml')) {
+            throw 'Cargo did not resolve the isolated native comparison and staged frame meter.'
+        }
         Assert-RuneRegistryLock (Join-Path $nativeDir 'Cargo.lock') (Join-Path $nc 'Cargo.lock')
         if(-not $FontPath){$FontPath=Join-Path $runePath 'crates\rune\assets\Inter-Regular.ttf'}
         & rustup run $toolchain cargo @cargoConfig test --locked --target $target --manifest-path $native
