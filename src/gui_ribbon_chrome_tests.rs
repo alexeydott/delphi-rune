@@ -44,7 +44,7 @@ fn patch(rt: &mut rune::Runtime<WindowState>, host: &RuneHost, json: &'static st
     rt.update_if(|s, _| s.refresh());
     frames(rt);
 }
-fn held(
+pub(super) fn held(
     rt: &mut rune::Runtime<WindowState>,
     key: &str,
 ) -> impl Fn(&mut rune::Runtime<WindowState>) + use<> {

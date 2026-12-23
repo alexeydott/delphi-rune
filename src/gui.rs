@@ -101,7 +101,9 @@ fn collect_edits<'a>(
     node: &'a UiNode,
     fields: &mut BTreeMap<String, EditWidget>,
     seen: &mut HashSet<&'a str>,
+    has_file: &mut bool,
 ) {
+    *has_file |= node.ribbon.as_deref().is_some_and(|m| m.backstage.as_ref().is_some_and(|b| b.open));
     if let Some(model) = node.edit_state() {
         let name = node.name.as_str();
         seen.insert(name);
@@ -117,7 +119,7 @@ fn collect_edits<'a>(
         }
     }
     for child in &node.children {
-        collect_edits(child, fields, seen);
+        collect_edits(child, fields, seen, has_file);
     }
 }
 
@@ -177,7 +179,13 @@ impl WindowState {
         }
         self.inputs.sync(&self.snapshot.tree, true);
         let mut seen = HashSet::new();
-        collect_edits(&self.snapshot.tree, &mut self.fields, &mut seen);
+        // Reuse the edit synchronization pass. Ordinary scenes never scan a
+        // second time or rebuild a global modal index on pointer/frame events.
+        let mut has_file = false;
+        collect_edits(&self.snapshot.tree, &mut self.fields, &mut seen, &mut has_file);
+        self.ribbon_ui.file_mount = if has_file {
+            self.snapshot.tree.foremost_ribbon_file().map(str::to_owned)
+        } else { None };
         self.fields.retain(|name, _| seen.contains(name.as_str()));
     }
 
@@ -303,7 +311,9 @@ impl WindowState {
             return;
         }
         self.flush_edits();
-        if self.shutdown.get().is_none() {
+        // An edit callback may have just opened File on this or another mount.
+        // This is a captured *document* button, not a child of the new dialog.
+        if self.shutdown.get().is_none() && self.ribbon_ui.file_mount.is_none() {
             let _ = self.client.press(stamp, name);
             self.refresh();
         }
@@ -321,7 +331,7 @@ impl WindowState {
 
     fn select(&mut self, stamp: ViewStamp, name: &str, i: usize, key: &str) -> bool {
         self.flush_edits();
-        if self.shutdown.get().is_some() {
+        if self.shutdown.get().is_some() || self.ribbon_ui.file_mount.is_some() {
             return false;
         }
         let result = self.client.select(stamp, name, i, key);

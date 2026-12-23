@@ -9,6 +9,11 @@ use std::sync::Arc;
 
 #[path = "gui_ribbon_collections.rs"]
 mod collections;
+#[path = "gui_ribbon_utilities.rs"]
+mod utilities;
+#[cfg(test)]
+#[path = "gui_ribbon_utility_tests.rs"]
+mod utility_tests;
 #[path = "gui_ribbon_chrome.rs"]
 mod chrome;
 #[cfg(test)]
@@ -125,7 +130,9 @@ struct Tips {
 }
 #[derive(Default)]
 pub(super) struct Local {
+    pub(super) file_mount: Option<String>,
     chrome: chrome::ChromeLocal,
+    utilities: utilities::Local,
     editors: edit_widgets::Editors,
     collections: collections::Local,
     draft: Option<widgets::Draft>,
@@ -158,6 +165,7 @@ impl Local {
         }
         self.editors.prune(root);
         self.chrome.prune(root);
+        self.utilities.prune(root);
         self.collections.prune(root);
         let doc = |o: &Owner| {
             find_active(root, &o.mount)
@@ -195,6 +203,7 @@ impl Local {
     }
 }
 fn activate(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bool {
+    if s.ribbon_ui.utilities.modal(){return false;}
     s.flush_edits();
     if s.shutdown.get().is_some() {
         return false;
@@ -203,6 +212,7 @@ fn activate(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bo
     activate_at(s, o, id, item, revision)
 }
 fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, revision: u64) -> bool {
+    if s.ribbon_ui.utilities.modal(){return false;}
     if !o.doc(s).is_some_and(|m|m.revision==revision && m.can_activate(id)) { return false; }
     // A keyboard-selected tab or sibling command may leave an inline preview
     // without any mouse-leave. The original host revision still fences this
@@ -215,6 +225,7 @@ fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, re
     matches!(code, Ok(()) | Err(crate::NO_CALLBACK))
 }
 fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
+    if s.ribbon_ui.utilities.modal(){return;}
     if !o.doc(s).is_some_and(|m| {
         o.revision == m.revision
             && m.can_activate(id)
@@ -703,6 +714,26 @@ impl Paint<'_> {
     }
 }
 
+/// Backstage covers the client window, not the rectangle of its source Ribbon.
+/// Append it after all document controls but before application modal overlays.
+/// The foremost active occurrence is resolved only on a changed host snapshot.
+pub(super) fn append_file_layer(s: &WindowState, window: (f32,f32), layers: &mut Vec<El>) {
+    let Some(mount) = s.ribbon_ui.file_mount.as_deref() else { return };
+    let Some(n) = find_active(&s.snapshot.tree, mount) else { return };
+    let Some(m) = n.ribbon.as_deref() else { return };
+    let o = Owner::new(mount, s.snapshot.stamp, m);
+    let t = s.theme.palette();
+    let tips = s.ribbon_ui.tips.as_ref().filter(|v| v.owner.same(&o) && v.scope==Scope::Tabs);
+    let strip = chrome::file_strip(m,window.0);
+    let mut hints = utilities::hints(m,strip);
+    disambiguate(&mut hints);
+    let badges = tips.map_or_else(Default::default, |v| hints.iter()
+        .filter(|h|h.tip.starts_with(&v.prefix)).map(|h|(h.id.as_str(),h.tip.as_str())).collect());
+    let p=Paint {palette:t, normal_ink:t.authored(n.text_color.as_deref(),Color::srgb(t.ink)),
+        surface_width:window.0,window_width:window.0,window_height:window.1,s,m,o,enabled:true,tips,badges};
+    chrome::backstage(&p,strip,&hints,layers);
+}
+
 pub(super) fn control(
     s: &WindowState,
     n: Placed<'_>,
@@ -723,8 +754,10 @@ pub(super) fn control(
     let tabs_y = if qat_above {qat_h} else {0.};
     let band_h = chrome::band(m,h-qat_h);
     let file_w = chrome::file_width(m);
-    let has_header = file_w > 0. || tab_iter().next().is_some();
     let header_span = 4. + file_w + tab_iter().map(tab_width).sum::<f32>();
+    let util=utilities::plan(m,w,header_span);
+    let header_w=(w-util.width).max(0.);
+    let has_header = file_w > 0. || tab_iter().next().is_some() || util.width>0.;
     // Use the identical Kit strip as scroll_chrome. At microscopic heights
     // prefer an operable tab row with wheel/arrow navigation to overlapping
     // a scrollbar on top of a button. No global Alt/F10 binding without tabs.
@@ -732,7 +765,7 @@ pub(super) fn control(
         .horizontal()
         .strip();
     let available_h=(h-qat_h-band_h).max(0.);
-    let header_scroll = has_header && header_span > w && available_h >= 22. + strip;
+    let header_scroll = has_header && header_w >= 1. && header_span > header_w && available_h >= 22. + strip;
     let header_hit = if has_header {(available_h - if header_scroll { strip } else { 0. }).clamp(0., TABS)} else {0.};
     if w < 24. || (header_hit < 22. && qat_h == 0.) {
         return frame.role("toolbar").label("Ribbon").inert();
@@ -760,8 +793,10 @@ pub(super) fn control(
         }
     }
     chrome::add_hints(m,qat_h>0.,&mut tab_hints);
+    tab_hints.extend(utilities::hints(m,util));
     disambiguate(&mut tab_hints);
     disambiguate(&mut command_hints);
+    let ww=s.geometry.viewport_width().unwrap_or_else(||s.snapshot.tree.w.max(w)).max(0.);
     let tips = s.ribbon_ui.tips.as_ref().filter(|t| t.owner.same(&o));
     let shown = if tips.is_some_and(|t| t.scope == Scope::Tabs) {
         &tab_hints
@@ -770,7 +805,7 @@ pub(super) fn control(
     };
     let p = Paint {
         surface_width: w,
-        window_width: s.geometry.viewport_width().unwrap_or_else(||s.snapshot.tree.w.max(w)).max(0.),
+        window_width: ww,
         window_height: s.geometry.viewport_height().unwrap_or(s.snapshot.tree.h).max(0.),
         palette: t,
         normal_ink: t.authored(n.model.text_color.as_deref(), Color::srgb(t.ink)),
@@ -789,7 +824,7 @@ pub(super) fn control(
             Default::default()
         },
     };
-    let backstage_open = chrome::backstage(&p, layers);
+    let backstage_open = s.ribbon_ui.file_mount.is_some();
     let mut x = 2.;
     let mut headers = el()
         .role("tablist")
@@ -797,7 +832,7 @@ pub(super) fn control(
         .fill(Color::srgb(t.tab))
         .child(
             el().absolute(0., (header_hit + band_h - 1.).max(0.))
-                .size(w.max(header_span), 1.)
+                .size(header_w.max(header_span), 1.)
                 .fill(Color::srgb(t.edge)),
         );
     if let Some(file)=chrome::file(m) {
@@ -829,15 +864,15 @@ pub(super) fn control(
         x += tw;
     }
     if let Some((g,start))=context_run {headers=headers.child(chrome::group_band(&p,g,start,x-start,band_h));}
-    let viewport = |key: String, body: El, span: f32, hh: f32, yy: f32, show_chrome: bool| {
+    let viewport = |key: String, body: El, span: f32, width: f32, hh: f32, yy: f32, show_chrome: bool| {
         let sc = el()
             .key(key)
             .absolute(0., yy)
-            .size(w, hh)
+            .size(width, hh)
             .scroll_x()
             .scroll_x_wheel(true)
             .clip_rounded(0.)
-            .child(body.size(span.max(w), hh).min_w(span.max(w)));
+            .child(body.size(span.max(width), hh).min_w(span.max(width)));
         if show_chrome {
             super::view::scroll_chrome(sc, Some("x"), s.theme.kit(), enabled)
         } else {
@@ -854,6 +889,7 @@ pub(super) fn control(
                 o.key("header", ""),
                 headers,
                 header_span,
+                header_w,
                 tabs_h,
                 tabs_y,
                 header_scroll,
@@ -863,6 +899,9 @@ pub(super) fn control(
                 s.ribbon_ui.retire_surface(&head_owner, false);
             }),
         );
+    if !backstage_open && util.width>=24. && header_hit>=22. {
+        frame=frame.child(utilities::render(&p,util,header_hit,false,layers).absolute(header_w,tabs_y+band_h));
+    }
     if qat_h>0. {
         frame=frame.child(chrome::qat(&p,w,if qat_above{0.}else{h-qat_h},qat_h));
         if !backstage_open {chrome::customization(&p,layers);}
@@ -948,6 +987,7 @@ pub(super) fn control(
                 o.key("body", ""),
                 body,
                 body_span,
+                w,
                 body_h,
                 tabs_y + tabs_h,
                 body_span > w,

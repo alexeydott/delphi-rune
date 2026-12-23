@@ -10,6 +10,7 @@ pub(super) struct ChromeLocal {
     customize: Option<(Owner, Rc<()>)>,
 }
 impl ChromeLocal {
+    pub(super) fn is_customizing(&self)->bool {self.customize.is_some()}
     pub(super) fn prune(&mut self, root: &UiNode) {
         let keep = self.customize.as_ref().is_some_and(|(o, _)| {
             find_active(root, &o.mount)
@@ -42,9 +43,12 @@ impl ChromeLocal {
 const QAT_H: f32 = 28.;
 pub(super) const BAND_H: f32 = 17.;
 
-fn chrome_action(s: &mut WindowState, o: &Owner, focus_id: &str, action: ChromeAction) -> bool {
+pub(super) fn chrome_action(s: &mut WindowState, o: &Owner, focus_id: &str, action: ChromeAction) -> bool {
     let available = |s: &WindowState| {
-        if s.shutdown.get().is_some() || blocked_by_app_overlay(&s.snapshot) {
+        if s.shutdown.get().is_some() || blocked_by_app_overlay(&s.snapshot) || (s.ribbon_ui.utilities.modal() && !matches!(&action,ChromeAction::UtilityInvoke{..})) {
+            return false;
+        }
+        if s.ribbon_ui.file_mount.as_deref().is_some_and(|name| name != o.mount.as_ref()) {
             return false;
         }
         let Some(m) = o.doc(s) else {
@@ -52,6 +56,7 @@ fn chrome_action(s: &mut WindowState, o: &Owner, focus_id: &str, action: ChromeA
         };
         let file = m.backstage.as_ref();
         match &action {
+            ChromeAction::UtilityInvoke{item_id,in_file} => m.utility_target(item_id,*in_file).is_some(),
             ChromeAction::QatInvoke { item_id } => m.can_qat_invoke(item_id),
             ChromeAction::QatPin { .. }
             | ChromeAction::QatMove { .. }
@@ -102,20 +107,20 @@ fn chrome_action(s: &mut WindowState, o: &Owner, focus_id: &str, action: ChromeA
     // document. Do not steal focus or seed a transient into the replacement.
     receipt.is_ok_and(|after| o.doc(s).is_some_and(|m| m.revision == after))
 }
-fn txt(s: &str, size: f32, weight: f32, ink: u32) -> El {
+pub(super) fn txt(s: &str, size: f32, weight: f32, ink: u32) -> El {
     text(s)
         .font(rune::TextStyle::new(size, weight))
         .color(Color::srgb(ink))
         .align_y(rune::Align::Center)
         .truncate()
 }
-fn measured(s: &str) -> f32 {
+pub(super) fn measured(s: &str) -> f32 {
     s.chars()
         .take(35)
         .map(|c| if u32::from(c) >= 0x2e80 { 13. } else { 7. })
         .sum::<f32>()
 }
-fn button(
+pub(super) fn button(
     p: &Paint<'_>,
     key: String,
     label: &str,
@@ -215,7 +220,7 @@ pub(super) fn qat_height(m: &Model, w: f32, h: f32) -> f32 {
     }
     // A standalone QAT may occupy an ordinary 24-28 DIP toolbar. With tabs
     // or File, never cover their only usable hit row.
-    let header = file(m).is_some() || m.tabs.iter().any(|id| m.effectively_visible(id));
+    let header = file(m).is_some() || m.tabs.iter().any(|id| m.effectively_visible(id)) || utilities::plan(m,w,0.).width>0.;
     if header && h < QAT_H + TABS || h < 22. {
         0.
     } else {
@@ -293,6 +298,7 @@ pub(super) fn add_hints(m: &Model, qat_shown: bool, tips: &mut Vec<Hint>) {
     }
 }
 pub(super) fn tip_action(s: &mut WindowState, o: &Owner, id: &str, tx: &mut Tx) {
+    if utilities::tip(s,o,id,tx){return;}
     let Some(m) = o.doc(s) else { return };
     let (a, part) = if m.backstage.as_ref().is_some_and(|b| b.id == id && !b.open) {
         (ChromeAction::BackstageOpen(true), "open")
@@ -310,7 +316,7 @@ pub(super) fn tip_action(s: &mut WindowState, o: &Owner, id: &str, tx: &mut Tx) 
     tx.scroll_into_view(k);
     chrome_action(s, o, id, a);
 }
-fn with_tip(mut b: El, p: &Paint<'_>, id: &str, w: f32) -> El {
+pub(super) fn with_tip(mut b: El, p: &Paint<'_>, id: &str, w: f32) -> El {
     if p.tips.is_some_and(|q| q.scope == Scope::Tabs) {
         if let Some(tip) = p.badges.get(id) {
             b = b.child(tip_badge(tip, w, p.palette).inert().a11y_hidden());
@@ -771,11 +777,17 @@ fn content_lines<'a>(m: &'a Model, ids: &'a [String], out: &mut Vec<(&'a Control
         }
     }
 }
-pub(super) fn backstage(p: &Paint<'_>, layers: &mut Vec<El>) -> bool {
+pub(super) fn file_strip(m:&Model,w:f32)->utilities::Strip{
+    let Some(b)=m.backstage.as_ref().filter(|b|b.open)else{return utilities::Strip::none()};
+    let left=m.controls.get(&b.id).map_or(w,|c|(w/3.).clamp(44.,94.)+16.+measured(title(c)).clamp(34.,130.));
+    utilities::plan(m,w,left)
+}
+pub(super) fn backstage(p: &Paint<'_>,strip:utilities::Strip,file_hints:&[Hint], layers: &mut Vec<El>) -> bool {
     let Some(b) = p.m.backstage.as_ref().filter(|b| b.open) else {
         return false;
     };
     if !p.enabled
+        || p.s.ribbon_ui.file_mount.as_deref() != Some(p.o.mount.as_ref())
         || blocked_by_app_overlay(&p.s.snapshot)
         || !p.m.effectively_visible(&b.id)
         || !p.m.effectively_enabled(&b.id)
@@ -807,14 +819,19 @@ pub(super) fn backstage(p: &Paint<'_>, layers: &mut Vec<El>) -> bool {
         });
     let hdr = 34.;
     let back_w = (w / 3.).clamp(44., 94.);
+    let mut utility_layers=Vec::new();
     pane = pane
         .child(el().absolute(0., 0.).size(w, hdr).fill(Color::srgb(t.tab)))
         .child(backstage_close(p, &b.id, back_w).absolute(3., 2.))
         .child(
             txt(title(root), 16., 650., t.ink)
                 .absolute(back_w + 12., 0.)
-                .size((w - back_w - 16.).max(0.), hdr),
+                .size((w - strip.width - back_w - 16.).max(0.), hdr),
         );
+    if strip.width>=24. {
+        pane=pane.child(utilities::render(p,strip,hdr,true,&mut utility_layers).absolute(w-strip.width,0.));
+        if !file_hints.is_empty(){pane=bind_keys(pane,p.o.clone(),file_hints.to_vec(),vec![],None,false);}
+    }
     let vertical = w >= 430.;
     let nav_w = if vertical {
         (w * 0.23).clamp(136., 228.)
@@ -992,5 +1009,6 @@ pub(super) fn backstage(p: &Paint<'_>, layers: &mut Vec<El>) -> bool {
     }
     layers.push(pane);
     layers.extend(inner_layers);
+    layers.extend(utility_layers);
     true
 }

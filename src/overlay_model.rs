@@ -146,10 +146,12 @@ impl Sessions {
     }
     pub(crate) fn prune(&mut self, tree: Option<&UiNode>) {
         for slot in [&mut self.popup, &mut self.toast] {
-            if slot
-                .as_ref()
-                .is_some_and(|x| tree.and_then(|n| target(n, &x.name)).is_none())
-            {
+            if slot.as_ref().is_some_and(|open| {
+                tree.and_then(|root| target(root, &open.name)).is_none_or(|spec|
+                    // Retire the existing passive session silently. Hiding it only
+                    // at paint time would resurrect it when Backstage closes.
+                    spec.kind == Kind::Tooltip && tree.and_then(UiNode::foremost_ribbon_file).is_some())
+            }) {
                 *slot = None;
             }
         }
@@ -168,6 +170,9 @@ impl crate::host::State {
             .as_ref()
             .ok_or(UNKNOWN_CONTROL)?
             .kind;
+        if open && kind == Kind::Tooltip && self.tree.as_ref().and_then(UiNode::foremost_ribbon_file).is_some() {
+            return Ok(false);
+        }
         if open {
             self.overlays.open(name, kind, point)
         } else {

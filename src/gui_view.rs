@@ -718,6 +718,7 @@ pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     } else {
         body
     };
+    super::ribbon::append_file_layer(state, cx.window_size(), &mut layers);
     super::overlays::append_layers(state, cx, &mut layers);
     rune_kit_core::root(body, layers)
 }

@@ -24,6 +24,9 @@ pub(crate) use editors::FontCatalog;
 #[path = "ribbon_compound.rs"]
 mod compound;
 pub(crate) use compound::{Collection, CollectionEntry, CompoundChoice, CompoundPhase};
+#[path = "ribbon_utilities.rs"]
+mod utilities;
+pub(crate) use utilities::RibbonUtilities;
 #[path = "ribbon_chrome.rs"]
 mod chrome;
 pub(crate) use chrome::{ChromeAction, QatPosition, RibbonQat, RibbonBackstage};
@@ -176,6 +179,7 @@ fn serialize_controls<S: Serializer>(v: &ControlMap, s: S) -> Result<S::Ok, S::E
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct RibbonModel {
+    pub(crate) utilities: Option<RibbonUtilities>,
     pub(crate) qat: Option<RibbonQat>,
     pub(crate) backstage: Option<RibbonBackstage>,
     pub(crate) context_groups: Vec<String>,
@@ -510,6 +514,8 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Optio
 #[serde(deny_unknown_fields)]
 struct Patch {
     #[serde(default, deserialize_with = "present")]
+    utilities: Option<utilities::UtilitiesPatch>,
+    #[serde(default, deserialize_with = "present")]
     qat: Option<chrome::QatPatch>,
     #[serde(default, deserialize_with = "present")]
     backstage: Option<chrome::BackstagePatch>,
@@ -754,7 +760,7 @@ impl RibbonModel {
         checked(text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         let mut result = Self {
             fonts, text_bytes, generation: 0, revision: 1, active_tab: None,
-            qat:sh.qat, backstage:sh.backstage, commands:sh.commands,
+            utilities:sh.utilities, qat:sh.qat, backstage:sh.backstage, commands:sh.commands,
             context_groups:sh.context_groups, tabs:sh.tabs, controls:Arc::new(b.controls),
         };
         result.validate_graph()?;
@@ -853,9 +859,10 @@ impl RibbonModel {
         checked(next.text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         let check_qat = p.qat.as_ref().is_some_and(|q|q.changes_membership());
         if let Some(q)=p.qat {next.apply_qat(q)?;}
+        if let Some(u)=p.utilities {next.utilities.as_mut().ok_or(INVALID_SCHEMA)?.patch(u)?;}
         if changed_items || check_qat {next.validate_graph()?;}
         next.normalize_shell(p.active_tab.as_deref(),p.backstage)?;
-        changed |= next.active_tab!=self.active_tab || next.qat!=self.qat || next.backstage!=self.backstage;
+        changed |= next.utilities!=self.utilities || next.active_tab!=self.active_tab || next.qat!=self.qat || next.backstage!=self.backstage;
         if changed {
             next.revision = next.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
         }

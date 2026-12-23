@@ -52,6 +52,7 @@ pub(super) struct BackstagePatch {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ChromeAction {
+    UtilityInvoke {item_id:String,in_file:bool},
     QatInvoke {
         item_id: String,
     },
@@ -76,6 +77,7 @@ pub(crate) enum ChromeAction {
     },
 }
 pub(super) struct Shell {
+    pub(super) utilities: Option<RibbonUtilities>,
     pub(super) tabs: Vec<String>,
     pub(super) context_groups: Vec<String>,
     pub(super) commands: Vec<String>,
@@ -125,6 +127,7 @@ pub(super) fn page_meta(
 impl Builder<'_> {
     pub(super) fn shell(&mut self, root: Node<'_, '_>) -> Result<Shell, Code> {
         let mut sh = Shell {
+            utilities: None,
             tabs: vec![],
             context_groups: vec![],
             commands: vec![],
@@ -161,6 +164,7 @@ impl Builder<'_> {
                             .push(self.control(x, None, Some(RibbonKind::Page), 1)?);
                     }
                 }
+                "utilities" => sh.utilities=Some(RibbonUtilities::parse(self,n)?),
                 "qat" => {
                     check_element(n, self.namespace, |a| {
                         matches!(a, "id" | "label" | "position" | "visible" | "onAction")
@@ -220,7 +224,7 @@ impl Builder<'_> {
         }
         checked(
             inputs.contains("tabs")
-                && (!sh.tabs.is_empty() || sh.qat.is_some() || sh.backstage.is_some()),
+                && (!sh.tabs.is_empty() || sh.qat.is_some() || sh.backstage.is_some() || sh.utilities.is_some()),
             INVALID_SCHEMA,
         )?;
         Ok(sh)
@@ -327,6 +331,7 @@ impl RibbonModel {
                 INVALID_SCHEMA,
             )?;
         }
+        if let Some(u)=&self.utilities {checked(!self.controls.contains_key(&u.id) && used.insert(u.id.clone()),INVALID_SCHEMA)?;}
         let mut count = 0usize;
         let mut bytes = 0usize;
         let mut reserve = |id: &str, sz: usize, allow_legacy_anon: bool| -> Result<(), Code> {
@@ -344,6 +349,14 @@ impl RibbonModel {
                 OUT_OF_RANGE,
             )
         };
+        if let Some(u)=&self.utilities {
+            let mut targets=HashSet::new();
+            for item in u.items.iter(){
+                reserve(&item.id,item.id.len()+item.command_id.len(),false)?;
+                let c=self.controls.get(&item.command_id).ok_or(UNKNOWN_CONTROL)?;
+                checked(qat_kind(c.kind) && targets.insert(&item.command_id),INVALID_SCHEMA)?;
+            }
+        }
         for c in self.controls.values() {
             for e in &c.items {
                 reserve(&e.id, 0, true)?;
@@ -394,6 +407,7 @@ impl RibbonModel {
     pub(crate) fn chrome_input(&self, a: ChromeAction) -> Result<Gesture, Code> {
         let mut next = self.clone();
         let (source, id, action, cb, mut ext) = match a {
+            ChromeAction::UtilityInvoke{item_id,in_file} => return self.invoke_utility(&item_id,in_file),
             ChromeAction::QatInvoke { item_id } => {
                 checked(self.can_qat_invoke(&item_id), STALE)?;
                 let q = self.qat.as_ref().ok_or(STALE)?;

@@ -265,7 +265,7 @@ pub(super) fn bind_keys(
             }
         })
         .on_menu_bar_key(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
-            if tabs.is_empty() || edit_widgets::has_composition(s) || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
+            if tabs.is_empty() || s.ribbon_ui.utilities.modal() || edit_widgets::has_composition(s) || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
                 return false;
             }
             let already = s
@@ -298,7 +298,7 @@ pub(super) fn bind_keys(
             if tgt.route==Route::Tab {focus_tab(tx,&owner,&tgt.id);}
             else {
                 let part=if owner.doc(s).and_then(|m|m.backstage.as_ref()).is_some_and(|b|b.id==tgt.id){"open"}else{"command"};
-                let key=owner.key(part,&tgt.id);tx.focus(key.clone(),true);tx.scroll_into_view(key);
+                let key=utilities::initial_key(s,&owner,&tgt.id).unwrap_or_else(||owner.key(part,&tgt.id));tx.focus(key.clone(),true);tx.scroll_into_view(key);
             }
             if matches!(ev.key, Key::Text(_)) {
                 let _ = try_tip(s, &owner, &tabs, ev, tx, body_present);

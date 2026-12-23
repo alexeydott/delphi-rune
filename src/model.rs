@@ -495,6 +495,18 @@ impl UiNode {
         self.presented_range()
     }
 
+    /// Returns the last presented, interactive File surface (native layers are
+    /// painted in declaration order). A host can mount several independent
+    /// Ribbon documents, including two with identical local control IDs.
+    pub(crate) fn foremost_ribbon_file(&self) -> Option<&str> {
+        if !self.visible || !self.enabled { return None; }
+        if self.ribbon.as_deref().is_some_and(|m| m.backstage.as_ref().is_some_and(|b|
+            b.open && m.effectively_visible(&b.id) && m.effectively_enabled(&b.id))) {
+            return Some(&self.name);
+        }
+        self.interactive_range().rev().find_map(|i| self.children[i].foremost_ribbon_file())
+    }
+
     pub(crate) fn find(&mut self, name: &str, interactive: bool) -> Option<&mut Self> {
         if interactive && (!self.visible || !self.enabled) {
             return None;

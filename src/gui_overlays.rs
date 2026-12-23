@@ -43,7 +43,7 @@ fn finish(
     s.refresh();
 }
 fn hint(s: &mut WindowState, stamp: ViewStamp, name: &str, on: bool, hover: bool) {
-    if stamp.epoch != s.snapshot.stamp.epoch {
+    if stamp.epoch != s.snapshot.stamp.epoch || s.ribbon_ui.file_mount.is_some() {
         return;
     }
     let before = s.overlay_input.hover.as_deref() == Some(name)

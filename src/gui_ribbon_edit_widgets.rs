@@ -338,7 +338,7 @@ impl Receipt {
     fn for_control(&self, o: &Owner, id: &str) -> bool {
         self.o.mount == o.mount
             && self.focus_key.as_ref().is_none_or(|key| {
-                ["command", "collection-apply", "entry", "tab", "up", "down", "open", "combo"]
+                ["command", "collection-apply", "entry", "tab", "up", "down", "open", "combo", "utility", "utility-entry", "utility-open"]
                     .iter()
                     .any(|part| {
                         let k = self.o.key(part, id);

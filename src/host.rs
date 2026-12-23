@@ -639,6 +639,13 @@ impl GuiClient {
                     crate::overlay_model::Kind::Modal | crate::overlay_model::Kind::ContextMenu | crate::overlay_model::Kind::Popover)) {
                     return Err(STALE);
                 }
+                // A reentrant edit/preview can open a different Ribbon's fullscreen
+                // File without changing this document's revision. Resolve the same
+                // topmost live mount as the renderer, still inside this FIFO turn.
+                if s.tree.as_ref().and_then(UiNode::foremost_ribbon_file)
+                    .is_some_and(|name| name != worker_target) {
+                    return Err(STALE);
+                }
                 let old = s.ribbon_model(&worker_target, true)?;
                 if old.generation != generation || old.revision != revision { return Err(STALE); }
                 let Some((new, kind, event)) = action(&old)? else { return Ok(((old.revision, None), false)); };
