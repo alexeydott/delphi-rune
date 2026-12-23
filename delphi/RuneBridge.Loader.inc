@@ -427,9 +427,26 @@ begin
   end;
 end;
 
+{$IF DEFINED(FPC) AND DEFINED(LINUX)}
+// POSIX supplies bytes. SysUtils.GetEnvironmentVariable may reinterpret each byte
+// as an ANSI character or substitute '?' under the C locale. Copy getenv immediately.
+function RuneGetenv(Name: PAnsiChar): PAnsiChar; cdecl; external 'c' name 'getenv';
+function RuneEnvironmentBytes(Name: PAnsiChar): RawByteString;
+var P: PAnsiChar;
+begin
+  P := RuneGetenv(Name);
+  if P = nil then Result := '' else Result := RawByteString(P);
+end;
+{$ENDIF}
+
 function FindAndLoadBridge(const APath: string; out AError: string): Integer;
 var
-  ExplicitFailure, EnvFailure, EnvPath, PathList, Entry, ProgramDir: string;
+  ExplicitFailure, EnvFailure, EnvPath, Entry, ProgramDir: string;
+{$IF DEFINED(FPC) AND DEFINED(LINUX)}
+  PathList: RawByteString;
+{$ELSE}
+  PathList: string;
+{$ENDIF}
   Index, Start, CandidateCode: Integer;
 {$IF DEFINED(MSWINDOWS)}
   Quoted: Boolean;
@@ -478,7 +495,15 @@ begin
     if Attempt('explicit path', APath, True) then Exit(CandidateCode);
     ExplicitFailure := AError;
   end;
+{$IF DEFINED(FPC) AND DEFINED(LINUX)}
+  if not TryRuneUtf8Path(RuneEnvironmentBytes(BridgeEnvName), EnvPath) then
+  begin
+    AError := BridgeEnvName + ' is not valid UTF-8; refusing to select another library';
+    Exit(RUNE_LOAD_OPEN_FAILED);
+  end;
+{$ELSE}
   EnvPath := GetEnvironmentVariable(BridgeEnvName);
+{$ENDIF}
   if EnvPath <> '' then
   begin
     if Attempt(BridgeEnvName, EnvPath, True) then Exit(CandidateCode);
@@ -486,7 +511,11 @@ begin
   end;
   // Never ask dlopen/LoadLibrary to resolve a bare filename; never reinterpret an empty
   // or relative PATH element as the caller's current working directory.
+{$IF DEFINED(FPC) AND DEFINED(LINUX)}
+  PathList := RuneEnvironmentBytes('PATH');
+{$ELSE}
   PathList := GetEnvironmentVariable('PATH');
+{$ENDIF}
   Start := 1;
   Index := 1;
 {$IF DEFINED(MSWINDOWS)}
@@ -501,7 +530,12 @@ begin
     if (Index > Length(PathList)) or (PathList[Index] = BridgePathListSeparator) then
 {$ENDIF}
     begin
+{$IF DEFINED(FPC) AND DEFINED(LINUX)}
+      // An unusable PATH entry is skipped, never decoded lossily or substituted for CWD.
+      if not TryRuneUtf8Path(Copy(PathList, Start, Index - Start), Entry) then Entry := '';
+{$ELSE}
       Entry := Copy(PathList, Start, Index - Start);
+{$ENDIF}
 {$IF DEFINED(MSWINDOWS)}
       Entry := Trim(Entry);
       if (Length(Entry) >= 2) and (Entry[1] = '"') and (Entry[Length(Entry)] = '"') then

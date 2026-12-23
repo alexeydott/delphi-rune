@@ -1,14 +1,33 @@
 program ProjectionLclInteractions;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
-uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,StdCtrls,ExtCtrls,FPJSON,
+uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,StdCtrls,ExtCtrls,FPJSON,TypInfo,
   RuneBridge,RuneHostController,RuneProjection,LclToRuneJson,RuneErrors;
 
 type
+  TClickProbeAccess=class(TControl);
+  TWinClickProbeAccess=class(TWinControl);
   TProbe=class(TComponent)
   private
     F:TForm; Body:TPanel; Edit:TEdit; Button:TButton; Header:TLabel;
     H:TRuneHostController; Dir,Trace:string; Presses,FilterCalls,Queries,OwnerVotes:Integer;
-    Checks,Scenario:Integer;
+    Checks,Scenario,BoxClicks,BoxChanges:Integer;
+    procedure CountBoxClick(Sender:TObject);
+    procedure CountBoxChange(Sender:TObject);
+    procedure ObserveMouseButton(Sender:TObject;ABtn:TMouseButton;Shift:TShiftState;X,Y:Integer);
+    procedure ObserveMouseMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+    procedure ObserveWheel(Sender:TObject;Shift:TShiftState;WheelDelta:Integer;MousePos:TPoint;var Handled:Boolean);
+    procedure ObserveWheelDirection(Sender:TObject;Shift:TShiftState;MousePos:TPoint;var Handled:Boolean);
+    procedure ObserveDragOver(Sender,Source:TObject;X,Y:Integer;State:TDragState;var Accept:Boolean);
+    procedure ObserveDragLocation(Sender,Source:TObject;X,Y:Integer);
+    procedure ObserveDragStart(Sender:TObject;var DragObject:TDragObject);
+    procedure ObserveDockStart(Sender:TObject;var DragObject:TDragDockObject);
+    procedure ObserveDockDrop(Sender:TObject;Source:TDragDockObject;X,Y:Integer);
+    procedure ObserveDockOver(Sender:TObject;Source:TDragDockObject;X,Y:Integer;State:TDragState;var Accept:Boolean);
+    procedure ObserveSite(Sender:TObject;DockClient:TControl;var InfluenceRect:TRect;MousePos:TPoint;var CanDock:Boolean);
+    procedure ObserveUndock(Sender:TObject;Client:TControl;NewTarget:TWinControl;var Allow:Boolean);
+    procedure ObserveDockTitle(Sender:TObject;Control:TControl;var Caption:string);
+    procedure ObserveFiles(Sender:TObject;const FileNames:array of string);
+    procedure CheckClickContracts;
     procedure SaveProbeState;
     procedure ButtonClick(Sender:TObject);
     procedure KeyFilter(Sender:TObject;var Key:Char);
@@ -45,6 +64,22 @@ begin inherited Create(AOwner);F:=TForm.CreateNew(nil);F.Name:='Blueprint';F.Cli
 end;
 destructor TProbe.Destroy;begin H.Free;F.Free;inherited end;
 procedure TProbe.ButtonClick(Sender:TObject);begin Inc(Presses) end;
+procedure TProbe.CountBoxClick(Sender:TObject);begin Inc(BoxClicks) end;
+procedure TProbe.CountBoxChange(Sender:TObject);begin Inc(BoxChanges) end;
+procedure TProbe.ObserveMouseButton(Sender:TObject;ABtn:TMouseButton;Shift:TShiftState;X,Y:Integer);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveMouseMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveWheel(Sender:TObject;Shift:TShiftState;WheelDelta:Integer;MousePos:TPoint;var Handled:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveWheelDirection(Sender:TObject;Shift:TShiftState;MousePos:TPoint;var Handled:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDragOver(Sender,Source:TObject;X,Y:Integer;State:TDragState;var Accept:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDragLocation(Sender,Source:TObject;X,Y:Integer);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDragStart(Sender:TObject;var DragObject:TDragObject);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDockStart(Sender:TObject;var DragObject:TDragDockObject);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDockDrop(Sender:TObject;Source:TDragDockObject;X,Y:Integer);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDockOver(Sender:TObject;Source:TDragDockObject;X,Y:Integer;State:TDragState;var Accept:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveSite(Sender:TObject;DockClient:TControl;var InfluenceRect:TRect;MousePos:TPoint;var CanDock:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveUndock(Sender:TObject;Client:TControl;NewTarget:TWinControl;var Allow:Boolean);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveDockTitle(Sender:TObject;Control:TControl;var Caption:string);begin Inc(FilterCalls) end;
+procedure TProbe.ObserveFiles(Sender:TObject;const FileNames:array of string);begin Inc(FilterCalls) end;
 procedure TProbe.KeyFilter(Sender:TObject;var Key:Char);begin Inc(FilterCalls);Key:=#0 end;
 procedure TProbe.WideFilter(Sender:TObject;var Key:TUTF8Char);begin Inc(FilterCalls);Key:='' end;
 procedure TProbe.PhysicalKey(Sender:TObject;var Key:Word;Shift:TShiftState);begin Inc(FilterCalls);Key:=0 end;
@@ -101,6 +136,139 @@ begin
    Check(P.DispatchHostEvent(Ev)=rpdRejected,'changed ancestor focus callback bypassed');Body.OnEnter:=nil;
  finally P.Free end;
 end;
+procedure TProbe.CheckClickContracts;
+const RawNames:array[0..22] of string=(
+  'OnMouseDown','OnMouseUp','OnMouseMove','OnMouseEnter','OnMouseLeave','OnMouseWheel',
+  'OnMouseWheelUp','OnMouseWheelDown','OnDragOver','OnDragDrop','OnStartDrag','OnEndDrag',
+  'OnMouseWheelHorz','OnMouseWheelLeft','OnMouseWheelRight','OnStartDock','OnEndDock',
+  'OnDockDrop','OnDockOver','OnGetSiteInfo','OnUnDock','OnGetDockCaption','OnDropFiles');
+var P:TLclRuneProjection;Box:TCheckBox;Ev:TRuneHostEvent;Mode:TRuneProjectionMode;
+    BeforePress,BeforeClick,BeforeChange,J,K,Pairs:Integer;Old:UInt64;Rejected,OldEditAuto,OldLabelAuto:Boolean;
+    Sources:array[0..5] of TControl;
+  procedure RawHook(C:TControl;Index:Integer;Install:Boolean);
+  var A:TClickProbeAccess;
+  begin
+    A:=TClickProbeAccess(C);
+    // Typed assignments ensure this fixture never installs an incompatible method via RTTI.
+    case Index of
+      0: if Install then A.OnMouseDown:=@ObserveMouseButton else A.OnMouseDown:=nil;
+      1: if Install then A.OnMouseUp:=@ObserveMouseButton else A.OnMouseUp:=nil;
+      2: if Install then A.OnMouseMove:=@ObserveMouseMove else A.OnMouseMove:=nil;
+      3: if Install then A.OnMouseEnter:=@Entered else A.OnMouseEnter:=nil;
+      4: if Install then A.OnMouseLeave:=@Entered else A.OnMouseLeave:=nil;
+      5: if Install then A.OnMouseWheel:=@ObserveWheel else A.OnMouseWheel:=nil;
+      6: if Install then A.OnMouseWheelUp:=@ObserveWheelDirection else A.OnMouseWheelUp:=nil;
+      7: if Install then A.OnMouseWheelDown:=@ObserveWheelDirection else A.OnMouseWheelDown:=nil;
+      8: if Install then A.OnDragOver:=@ObserveDragOver else A.OnDragOver:=nil;
+      9: if Install then A.OnDragDrop:=@ObserveDragLocation else A.OnDragDrop:=nil;
+      10: if Install then A.OnStartDrag:=@ObserveDragStart else A.OnStartDrag:=nil;
+      11: if Install then A.OnEndDrag:=@ObserveDragLocation else A.OnEndDrag:=nil;
+      12: if Install then A.OnMouseWheelHorz:=@ObserveWheel else A.OnMouseWheelHorz:=nil;
+      13: if Install then A.OnMouseWheelLeft:=@ObserveWheelDirection else A.OnMouseWheelLeft:=nil;
+      14: if Install then A.OnMouseWheelRight:=@ObserveWheelDirection else A.OnMouseWheelRight:=nil;
+      15: if Install then A.OnStartDock:=@ObserveDockStart else A.OnStartDock:=nil;
+      16: if Install then A.OnEndDock:=@ObserveDragLocation else A.OnEndDock:=nil;
+      17: if Install then TWinClickProbeAccess(C).OnDockDrop:=@ObserveDockDrop else TWinClickProbeAccess(C).OnDockDrop:=nil;
+      18: if Install then TWinClickProbeAccess(C).OnDockOver:=@ObserveDockOver else TWinClickProbeAccess(C).OnDockOver:=nil;
+      19: if Install then TWinClickProbeAccess(C).OnGetSiteInfo:=@ObserveSite else TWinClickProbeAccess(C).OnGetSiteInfo:=nil;
+      20: if Install then TWinClickProbeAccess(C).OnUnDock:=@ObserveUndock else TWinClickProbeAccess(C).OnUnDock:=nil;
+      21: if Install then TWinClickProbeAccess(C).OnGetDockCaption:=@ObserveDockTitle else TWinClickProbeAccess(C).OnGetDockCaption:=nil;
+      22: if Install then TForm(C).OnDropFiles:=@ObserveFiles else TForm(C).OnDropFiles:=nil;
+    end
+  end;
+  procedure CheckInteraction(C:TControl;const Prop:string;RawIndex:Integer=-1);
+  var Bad:TLclRuneProjection;I:Integer;Found,Refused:Boolean;D:TRuneProjectionDiagnostic;
+  begin
+    if RawIndex>=0 then RawHook(C,RawIndex,True)
+    else if Prop='OnClick' then TClickProbeAccess(C).OnClick:=@Entered
+    else TClickProbeAccess(C).OnDblClick:=@Entered;
+    try
+      Bad:=TLclRuneProjection.CreateProjection(F,'',Mode);
+      try
+        Found:=False;
+        for I:=0 to Bad.DiagnosticCount-1 do begin
+          D:=Bad.Diagnostics[I];
+          if (D.Code='unsupported-interaction') and (D.PropertyName=UnicodeString(Prop)) and
+             (D.SourceClass=UnicodeString(C.ClassName)) and (D.Path<>'') then Found:=True
+        end;
+        Check(Found,'missing class/path/property for '+C.Name+'.'+Prop);
+        Refused:=False;
+        try Bad.ToJson except on E:ERuneSerializationError do
+          Refused:=(Pos(C.Name,E.Message)>0) and (Pos(Prop,E.Message)>0) end;
+        Check(Refused,'unsafe projection did not identify '+C.Name+'.'+Prop);
+      finally Bad.Free end;
+    finally
+      if RawIndex>=0 then RawHook(C,RawIndex,False)
+      else if Prop='OnClick' then TClickProbeAccess(C).OnClick:=nil
+      else TClickProbeAccess(C).OnDblClick:=nil
+    end
+  end;
+begin
+  OldEditAuto:=Edit.AutoSize;OldLabelAuto:=Header.AutoSize;
+  Box:=TCheckBox.Create(F);
+  try
+    // Responsive projection intentionally excludes toolkit intrinsic-size negotiation.
+    Edit.AutoSize:=False;Header.AutoSize:=False;
+    Box.Name:='ClickCheck';Box.Parent:=Body;Box.AutoSize:=False;Box.SetBounds(158,55,120,28);
+    Box.OnClick:=@CountBoxClick;Box.OnChange:=@CountBoxChange;
+    Sources[0]:=F;Sources[1]:=Body;Sources[2]:=Header;Sources[3]:=Button;Sources[4]:=Edit;Sources[5]:=Box;
+    // Hidden blueprint lifetime callbacks are not raw pointer/docking callbacks.
+    F.OnShow:=@Entered;F.OnHide:=@Entered;
+    for Mode:=rpmFixed to rpmResponsive do begin
+      Box.Checked:=False;
+      LoadLclForm(H,F,'',Mode);Old:=H.Generation;
+      P:=TLclRuneProjection.CreateProjection(F,'',Mode);
+      try
+        Check(P.DiagnosticCount=0,'supported native button/checkbox click rejected');
+        CheckInteraction(F,'OnClick');CheckInteraction(Body,'OnClick');
+        CheckInteraction(Header,'OnClick');CheckInteraction(Edit,'OnClick');
+        CheckInteraction(F,'OnDblClick');CheckInteraction(Body,'OnDblClick');
+        CheckInteraction(Header,'OnDblClick');CheckInteraction(Edit,'OnDblClick');
+        CheckInteraction(Button,'OnDblClick');CheckInteraction(Box,'OnDblClick');
+        Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"must not run"}';
+        // Enumerate only *published* stock LFM class/property pairs for this Lazarus.
+        // A label has no recognized command event; for it, only the publication rejection applies.
+        Pairs:=0;
+        for K:=Low(Sources) to High(Sources) do
+          for J:=Low(RawNames) to High(RawNames) do begin
+            if GetPropInfo(Sources[K],RawNames[J])=nil then Continue;
+            Inc(Pairs);
+            CheckInteraction(Sources[K],RawNames[J],J);
+            if Sources[K]=Header then Continue;
+            if Sources[K]=Button then begin Ev.ControlId:='Apply';Ev.Kind:='press';Ev.Payload:='{}' end
+            else if Sources[K]=Box then begin Ev.ControlId:='ClickCheck';Ev.Kind:='change';Ev.Payload:='{"checked":true}' end
+            else begin Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"must not run"}' end;
+            RawHook(Sources[K],J,True);
+            try Check(P.DispatchHostEvent(Ev)=rpdRejected,'late '+Sources[K].ClassName+'.'+RawNames[J]+' bypassed')
+            finally RawHook(Sources[K],J,False) end;
+          end;
+        Check(Pairs>0,'empty published input property matrix');
+        Writeln('Stock LCL raw mouse/drag/dock/file-drop published pairs, mode ',Ord(Mode),': ',Pairs);
+        Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"must not run"}';
+        Edit.OnClick:=@Entered;
+        try
+          Check(P.DispatchHostEvent(Ev)=rpdRejected,'late edit click filter bypassed');
+          Rejected:=False;
+          try LoadLclForm(H,F,'',Mode) except on ERuneSerializationError do Rejected:=True end;
+          Check(Rejected and (H.Generation=Old) and (Edit.Text<>'must not run'),'invalid click reload changed document');
+        finally Edit.OnClick:=nil end;
+        Ev.ControlId:='Apply';Ev.Kind:='press';Ev.Payload:='{}';BeforePress:=Presses;
+        Body.OnDblClick:=@Entered;
+        try Check(P.DispatchHostEvent(Ev)=rpdRejected,'late ancestor double-click filter bypassed')
+        finally Body.OnDblClick:=nil end;
+        H.Press('Apply');H.CheckCallbackError;
+        Check(Presses=BeforePress+1,'old projection no longer delivers one native button click');
+        Ev.ControlId:='ClickCheck';Ev.Kind:='change';Ev.Payload:='{"checked":true}';
+        BeforeClick:=BoxClicks;BeforeChange:=BoxChanges;
+        Check(P.DispatchHostEvent(Ev)=rpdHandled,'legitimate check change rejected');
+        Check(P.DispatchHostEvent(Ev)=rpdHandled,'idempotent check change rejected');
+        Check(Box.Checked and (BoxClicks=BeforeClick+1) and (BoxChanges=BeforeChange+1),
+          'checkbox must keep exactly one native click and change');
+      finally P.Free end;
+    end;
+  finally F.OnShow:=nil;F.OnHide:=nil;Box.Free;Edit.AutoSize:=OldEditAuto;Header.AutoSize:=OldLabelAuto end;
+end;
+
 procedure TProbe.CheckFrozenDiagnostic;
 var Sample:TForm;B:TButton;Snapshot:TLclRuneProjection;I:Integer;MessageText:string;
 begin
@@ -181,7 +349,7 @@ begin
  P:=TLclRuneProjection.CreateProjection(F);try if P.DiagnosticCount<>0 then P.ToJson;Check(P.DiagnosticCount=0,'focus-neutral empty panel caused spurious TabOrder rejection') finally P.Free end;
  W.TabOrder:=OldTab;W.Free;
  F.ActiveControl:=Button;ExpectReject('ActiveControl');F.ActiveControl:=nil;
- CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;Check(FilterCalls=0,'projection invoked an unsupported native callback');
+ CheckAtomic;CheckReplacement;CheckFrozenDiagnostic;NativeAmpersandOracle;CheckClickContracts;Check(FilterCalls=0,'projection invoked an unsupported native callback');
  Writeln('PASS ',Checks,' LCL projection interaction assertions');
 end;
 procedure TProbe.SaveProbeState;

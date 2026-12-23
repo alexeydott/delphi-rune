@@ -203,23 +203,9 @@ install -m 644 -- "$preview" "$out/fpc-preview.png"
 install -m 755 -- "$stage/rune-controller-demo" "$out/rune-controller-demo.pending"
 mv -f -- "$out/rune-controller-demo.pending" "$out/rune-controller-demo"
 mkdir -p -- "$out/licenses" "$out/docs"
-guides=(THEMES RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES
-       RIBBON-COMMANDS-PASCAL RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL
-       CONTROLS-WAVE5 CONTROLS-RICH-PASCAL OBSERVATORY EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER VCL-MIGRATION)
-for guide in "${guides[@]}"; do install -m 644 -- "$root/docs/$guide.md" "$out/docs/"; done
-# Retail binaries do not include source examples; preserve their repository paths.
-python3 -B - "$out/docs" <<'PYTHON'
-import re, sys
-from pathlib import Path
-for name in ('HOST-CONTROLLER.md', 'PROJECTION.md', 'VCL-MIGRATION.md'):
-    p = Path(sys.argv[1]) / name
-    s = p.read_text(encoding='utf-8')
-    s = re.sub(r"\[([^\]\r\n]+)\]\(\.\./((?:delphi|tests|examples)/[^ )\r\n]+)\)",
-               lambda m: f"{m[1]} (source repository: `{m[2]}`)", s)
-    s = re.sub(r"\[([^\]\r\n]+)\]\((PRIVATE-SDK\.md|DEVELOPMENT\.md)\)",
-               lambda m: f"{m[1]} (source repository: `docs/{m[2]}`)", s)
-    p.write_text(s, encoding='utf-8')
-PYTHON
+# Keep runtime cross-links local and source-only references pinned to the source revision.
+guide_names=$(python3 -B "$root/ci/stage_retail_guides.py" "$out/docs")
+mapfile -t guides <<< "$guide_names"
 # The Linux distribution ships the same silent reference for Pascal consumers,
 # not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
 install -d -- "$out/media-samples"
@@ -236,7 +222,7 @@ if [[ $with_lcl == true ]]; then
     mv -f -- "$out/RuneProjectionLcl.pending" "$out/RuneProjectionLcl"
     payload+=(RuneHybridLcl RuneProjectionLcl)
 fi
-for guide in "${guides[@]}"; do payload+=("docs/$guide.md"); done
+for guide in "${guides[@]}"; do payload+=("docs/$guide"); done
 for notice in "$root"/licenses/*.txt; do payload+=("licenses/${notice##*/}"); done
 while IFS= read -r sample; do payload+=("ribbon-samples/$sample"); done < "$root/ci/ribbon-demo-files.txt"
 (

@@ -136,7 +136,7 @@ type
     /// <summary>Serialize a single named ordinary leaf node. Use an FMX control or the existing layout API for anchors/alignment.</summary>
     function ToNodeJson(const Name:string;X,Y,Width,Height:Double):string;
   end;
-  /// <summary>One coherent native snapshot and both compare-and-set tokens.</summary>
+  /// <summary>One named widget's coherent snapshot. Version is a live TRuneControlVersion, not a document ID or a token for saved files.</summary>
   TRuneRichState=record Id:string;Version:TRuneControlVersion;Widget:TRuneRichSpec end;
   /// <summary>Genuine committed user action or asynchronous backend status; do not treat status as a user gesture.</summary>
   TRuneRichAction=(rraSelect,rraCommit,rraLink,rraMove,rraConnect,rraDelete,rraPlay,rraPause,rraStop,rraSeek,rraStatus,rraViewport);
@@ -154,7 +154,7 @@ type
     /// <summary>Copy an exact native snapshot; no indexes/identities inferred from captions.</summary>
     class function ReadState(Host:PRuneHost;const TargetId:string):TRuneRichState;static;
     /// <summary>Atomically update the selected fields of Desired.Widget, using the ID, generation and revision returned by ReadState.</summary>
-    /// <remarks>On ERuneControlStaleError, read the current snapshot again and reapply only the intended change. Do not retry the old version.
+    /// <remarks>ERuneControlStaleError rejects an obsolete widget revision or tree, including after closing and reopening a controller. Read the current snapshot and decide whether the original edit still belongs to this document.
     /// Media transport is the request; read MediaStatus or observe control_status for the decoder's actual response.</remarks>
     class procedure ApplyAt(Host:PRuneHost;const Desired:TRuneRichState;Fields:TRuneRichFields);static;
     /// <summary>Decode known rich events. Returns False for unrelated event families/known ordinary widget types, but raises a protocol error for malformed claimed rich payloads.</summary>

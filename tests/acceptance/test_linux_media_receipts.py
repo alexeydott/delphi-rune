@@ -6,7 +6,51 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from LinuxRichMedia import completed_action, status_after, trace_cursor
 from verify_linux_media_receipts import sha, verify
+
+
+class TraceCursorTests(unittest.TestCase):
+    @staticmethod
+    def status(seq, ms, status):
+        return {"seq": seq, "t_ms": ms, "kind": "control_status", "detail": {"status": status}}
+
+    def test_native_playing_before_owner_receipt_is_not_lost(self):
+        # CI 51372040267: the genuine native callback and press share a tick,
+        # but the owner thread logs its successful readback one millisecond later.
+        trace = [
+            self.status(1, 4136, "playing"),
+            {"seq": 2, "t_ms": 4136, "kind": "press", "id": "Run"},
+            self.status(3, 4136, "playing"),
+            {"seq": 4, "t_ms": 4137, "kind": "owner", "id": "Run", "press_seq": 2, "state": {}},
+            self.status(5, 6824, "ended"),
+        ]
+        run = completed_action(trace, "Run", trace_cursor(trace[:1]))
+        self.assertIs(run.press, trace[1])
+        self.assertIs(run.owner, trace[3])
+        self.assertIs(status_after(trace, "playing", run.press["seq"]), trace[2])
+        self.assertIsNone(status_after(trace, "playing", run.owner["seq"]))
+        self.assertIsNone(status_after(trace[:2], "playing", run.press["seq"]))
+        self.assertIs(status_after(trace, "ended", trace[2]["seq"]), trace[-1])
+
+    def test_prior_receipt_or_later_press_cannot_complete_this_action(self):
+        trace = [
+            {"seq": 1, "kind": "press", "id": "Run"},
+            {"seq": 2, "kind": "press", "id": "Run"},
+            {"seq": 3, "kind": "owner", "id": "Run", "press_seq": 1},
+            {"seq": 4, "kind": "press", "id": "Run"},
+            {"seq": 5, "kind": "owner", "id": "Run", "press_seq": 4},
+        ]
+        self.assertIsNone(completed_action(trace, "Run", after=1))
+        trace.append({"seq": 6, "kind": "owner", "id": "Run", "press_seq": 2})
+        self.assertIs(completed_action(trace, "Run", after=1).owner, trace[-1])
+
+    def test_hide_requires_a_new_pause_even_with_identical_clock_values(self):
+        trace = [self.status(1, 4400, "paused"), self.status(2, 4400, "playing")]
+        before_hide = trace_cursor(trace)
+        self.assertIsNone(status_after(trace, "paused", before_hide))
+        trace.append(self.status(3, 4400, "paused"))
+        self.assertIs(status_after(trace, "paused", before_hide), trace[-1])
 
 
 class MediaReceiptTests(unittest.TestCase):

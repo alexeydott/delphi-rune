@@ -223,7 +223,8 @@ type
     function CallbackActive:Boolean;
     /// <summary>Whether this controller has accepted a tree that is still live.</summary>
     property HasTree:Boolean read FHasTree;
-    /// <summary>Tree identity serial. A successful replacement or a live Close invalidates old Ribbon references.</summary>
+    /// <summary>This Pascal controller's local lifecycle serial. A successful replacement or closing a live host invalidates old Ribbon references.</summary>
+    /// <remarks>This is not a native widget or Ribbon version. Do not pass it to ApplyAt or UpdateAt; obtain the expected version from the corresponding native snapshot.</remarks>
     property Generation:UInt64 read FGeneration;
     /// <summary>True while the toolkit has an outstanding native host lease.</summary>
     property Attached:Boolean read GetAttached;

@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Delphi compilation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'SDK smoke test failed' }
 ```
 
-On Linux, pass an absolute UTF-8 filename. The quick start reads the original POSIX argument bytes and accepts non-ASCII paths even under `LC_ALL=C`; it rejects invalid UTF-8 rather than trying another library.
+On Linux, pass an absolute UTF-8 filename. The quick start reads the original POSIX argument bytes and accepts non-ASCII paths even under `LC_ALL=C`; it rejects invalid UTF-8 rather than trying another library. The Linux lazy loader reads `RUNE_BRIDGE_LIB_PATH` and individual absolute `PATH` entries from the original POSIX UTF-8 bytes; it does not depend on `cwstring` or the locale. A malformed `RUNE_BRIDGE_LIB_PATH` is rejected rather than loading an unintended fallback. An unusable `PATH` entry is skipped without suppressing subsequent valid entries.
 
 On either system the expected output is `OK: one Accept/press callback, light theme`. A mismatch is an error, not a feature probe. The public C headers live under `include/` and must remain together. For MSVC and GCC compile/run commands see [the standalone C example](../examples/c/README.md).
 

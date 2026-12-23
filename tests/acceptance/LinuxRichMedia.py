@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple
 import zlib
 
 from LinuxRibbonX11 import Window, private_x11
@@ -50,10 +51,15 @@ def app(library, clip, trace):
     t0 = time.monotonic()
     mutex = threading.Lock()
     cmds = queue.Queue()
+    sequence = 0
 
     def log(kind, **row):
+        nonlocal sequence
         with mutex, trace.open("a", encoding="utf-8") as f:
-            print(compact({"t_ms": round((time.monotonic()-t0)*1000), "kind": kind, **row}), file=f)
+            sequence += 1
+            print(compact({"seq": sequence, "t_ms": round((time.monotonic()-t0)*1000),
+                           "kind": kind, **row}), file=f)
+            return sequence
 
     class Client(Host):
         def snapshot(self):
@@ -85,8 +91,8 @@ def app(library, clip, trace):
                 # The ordinary buttons go through real native input; this simulated
                 # third-party owner responds using its documented get/patch API.
                 if k == "press" and ident in ACTIONS:
-                    log("press", id=ident)
-                    cmds.put(ident)
+                    press_seq = log("press", id=ident)
+                    cmds.put((ident, press_seq))
                 elif ident == "Clip" and k.startswith("control_"):
                     d = json.loads(raw)
                     log(k, raw_bytes=len(raw), keys=sorted(d), detail=d)
@@ -106,9 +112,10 @@ def app(library, clip, trace):
         need(owner.load(owner.h, compact(tree).encode()) == 0, "load local movie widget")
         def commands():
             while True:
-                ident = cmds.get()
-                if ident is None:
+                command = cmds.get()
+                if command is None:
                     return
+                ident, press_seq = command
                 try:
                     for _ in range(6):
                         v = owner.snapshot()
@@ -130,7 +137,7 @@ def app(library, clip, trace):
                     else:
                         raise AssertionError(f"owner intent {ident} did not settle")
                     w=owner.snapshot()["widget"]
-                    log("owner", id=ident, state={k:w.get(k) for k in ("status","transport","position_ms","duration_ms","error")})
+                    log("owner", id=ident, press_seq=press_seq, state={k:w.get(k) for k in ("status","transport","position_ms","duration_ms","error")})
                 except Exception as ex:
                     log("error", message=repr(ex))
         worker = threading.Thread(target=commands,name="public-media-owner",daemon=False)
@@ -179,6 +186,46 @@ def rows(win):
     return [json.loads(l) for l in win.trace.read_text(encoding="utf-8").splitlines() if l]
 
 
+class ActionReceipt(NamedTuple):
+    press: dict
+    owner: dict
+
+    @property
+    def state(self):
+        return self.owner["state"]
+
+
+def trace_cursor(trace):
+    return trace[-1]["seq"] if trace else 0
+
+
+def completed_action(trace, ident, after):
+    """Match the first new physical press to its own eventual owner receipt."""
+    press = next((r for r in trace if r["seq"] > after and r["kind"] == "press"
+                  and r["id"] == ident), None)
+    if press is not None:
+        for r in trace:
+            if (r["seq"] > press["seq"] and r["kind"] == "owner"
+                    and r["id"] == ident and r["press_seq"] == press["seq"]):
+                return ActionReceipt(press, r)
+    return None
+
+
+def status_after(trace, expected, after):
+    """A native callback can precede its owner readback; use trace order, not elapsed ms."""
+    for r in reversed(trace):
+        if r["seq"] <= after:
+            break
+        if r["kind"] != "control_status":
+            continue
+        actual = r["detail"]["status"]
+        if actual == "error" and expected != "error":
+            raise AssertionError(f"real native player error: {r['detail']['error']}")
+        if actual == expected:
+            return r
+    return None
+
+
 def test(library,clip,out,temp):
     mode=os.environ.get("RUNE_MEDIA_ACCEPTANCE","auto")
     need(mode in ("auto","off","only"),"RUNE_MEDIA_ACCEPTANCE: auto/off/only")
@@ -192,40 +239,28 @@ def test(library,clip,out,temp):
         need(not any(x["kind"]=="error" for x in r),f"owner diagnostic: {r[-3:]}")
         return r
     def act(n):
-        old=sum(x["kind"]=="owner" and x["id"]==n for x in oklog())
+        before = trace_cursor(oklog())
         win.click(70+ACTIONS.index(n)*136,402)
-        def new():
-            matches=[x for x in oklog() if x["kind"]=="owner" and x["id"]==n]
-            return matches[-1] if len(matches)>old else None
-        return win.wait(new,f"real click and owner receipt {n}",5)
-    def state(expected, after=0):
-        def new():
-            for x in reversed(oklog()):
-                if x["kind"]!="control_status" or x["t_ms"]<after:
-                    continue
-                actual=x["detail"]["status"]
-                if actual=="error" and expected!="error":
-                    raise AssertionError(f"real native player error: {x['detail']['error']}")
-                if actual==expected:
-                    return x
-        return win.wait(new,f"native {expected}",14)
+        return win.wait(lambda: completed_action(oklog(), n, before), f"real click and owner receipt {n}", 5)
+    def state(expected, after):
+        return win.wait(lambda: status_after(oklog(), expected, after), f"native {expected}", 14)
     def image(expected):
         return win.wait(lambda:(p if phase(p:=capture(win))==expected else None),f"physical {expected} movie",7)
 
     receipt={"library_sha256":sha(library),"clip_sha256":sha(clip),"policy":mode,"observations":{}}
     try:
         with win:
-            need(act("Check")["state"]["status"]=="unloaded","opened by mount")
+            need(act("Check").state["status"]=="unloaded","opened by mount")
             need(not any(x["kind"]=="control_status" for x in oklog()),"unsolicited media backend")
-            act("Run")
+            initial = act("Run")
             bad_cursor=os.environ.get("RUNE_MEDIA_BAD_CURSOR")=="1"
             if mode=="only" or bad_cursor or os.environ.get("RUNE_MEDIA_EXPECT_ERROR")=="1":
-                err=state("error")["detail"]
+                err=state("error", initial.press["seq"])["detail"]
                 if mode=="only":
                     need("GPU" in err["error"],"CPU failure must name surface policy")
                 else:
                     need(err["error"] and "renderer" not in err["error"].lower(),"expected decoder diagnostic, not renderer rejection")
-                check=act("Check")["state"]
+                check=act("Check").state
                 need(check["transport"]=="stopped" and check["status"]=="error","sibling failed after playback rejection")
                 if bad_cursor:
                     need("past the end" in err["error"] and check["duration_ms"]==5000 and check["position_ms"]==5000,
@@ -233,50 +268,47 @@ def test(library,clip,out,temp):
                     need(not any(x["kind"]=="control_status" and x["detail"]["status"]=="playing" for x in oklog()),"invalid resume briefly started playing")
                 receipt["observations"].update(error=err["error"],position_ms=check["position_ms"],duration_ms=check["duration_ms"])
             else:
-                start=state("playing")
+                start=state("playing", initial.press["seq"])
                 need(start["detail"]["duration_ms"] in range(4850,5201),"expected actual five-second stream")
                 first=image("blue"); png(report/"blue.png", first)
                 time.sleep(.31)
                 moved=image("blue")
                 n=sum(a!=b for a,b in zip(first,moved))
                 need(n>=7,f"same spatial blue picture, count changed={n}")
-                act("Hold")
-                paused=state("paused")
+                hold=act("Hold")
+                paused=state("paused", hold.press["seq"])
                 need(0<paused["detail"]["position_ms"]<2100,"pause did not freeze actual native progress")
-                paused_view=act("Check")["state"]
+                paused_view=act("Check").state
                 need(paused_view["status"]=="paused" and paused_view["transport"]=="paused"
                      and paused_view["position_ms"]==paused["detail"]["position_ms"],f"stable paused readback diverged {paused_view}")
                 time.sleep(.25); held=capture(win)
                 time.sleep(.32); need(capture(win)==held,"video changed after confirmed pause")
                 act("Seek"); amber=image("amber"); png(report/"amber-paused-seek.png",amber)
                 time.sleep(.24); need(amber==capture(win),"paused seek still playing")
-                at_seek=act("Check")["state"]
+                at_seek=act("Check").state
                 need(at_seek["status"]=="paused" and at_seek["transport"]=="paused" and abs(at_seek["position_ms"]-2400)<=85,
                      f"stable paused seek readback diverged {at_seek}")
-                after=paused["t_ms"]+1
-                resumed=act("Run"); state("playing",resumed["t_ms"])
+                resumed=act("Run"); state("playing", resumed.press["seq"])
                 # Unmap this test-owned XID on its private display, not a Delphi stub.
                 import ctypes as c
                 unmap=win.x.XUnmapWindow; unmap.argtypes=[c.c_void_p,c.c_ulong];unmap.restype=c.c_int
                 remap=win.x.XMapRaised; remap.argtypes=[c.c_void_p,c.c_ulong];remap.restype=c.c_int
                 image("amber");time.sleep(.12)
+                before_hide = trace_cursor(oklog())
                 need(unmap(win.d,win.xid),"XUnmapWindow");win.sync(win.d,0)
-                hidden=state("paused",resumed["t_ms"]+1)
+                hidden=state("paused", before_hide)
                 hp=hidden["detail"]["position_ms"]
                 need(2100<=hp<4400,f"hide lost actual playback position {hp}")
                 time.sleep(.36)
                 need(remap(win.d,win.xid),"XMapRaised"); win.sync(win.d,0)
                 win.wait(lambda:win.window()==win.xid,"same visible native XID")
                 time.sleep(.38)
-                view=act("Check")["state"]
+                view=act("Check").state
                 need(view["status"]=="paused" and view["transport"]=="paused" and abs(view["position_ms"]-hp)<=120,
                      f"unmap/remap implicitly restarted or lost checkpoint: {view} after {hp}")
-                need(not any(x["kind"]=="control_status" and x["t_ms"]>hidden["t_ms"] and x["detail"]["status"]=="playing" for x in oklog()),"reopened automatically after mapping")
-                act("Run")
-                # The press is logged before the owner dispatches its patch.
-                # A native playing callback can race the later owner receipt.
-                restart=next(x for x in reversed(oklog()) if x["kind"]=="press" and x["id"]=="Run")
-                resumed_state=state("playing",restart["t_ms"])
+                need(not any(x["kind"]=="control_status" and x["seq"]>hidden["seq"] and x["detail"]["status"]=="playing" for x in oklog()),"reopened automatically after mapping")
+                restart=act("Run").press
+                resumed_state=state("playing", restart["seq"])
                 sampled=[]
                 end_of_probe=time.monotonic()+.80
                 while time.monotonic()<end_of_probe:
@@ -290,10 +322,9 @@ def test(library,clip,out,temp):
                     paused_seek_ms=at_seek["position_ms"],explicit_resume_phases=sampled)
                 need(sampled and "blue" not in sampled and set(sampled)<={"amber","teal"} and any(i in sampled for i in ("amber","teal")),
                      f"explicit resume after map returned to a different source time {sampled} from {hp}ms")
-                after=restart["t_ms"]
                 green=image("teal"); terminal_image=report/"teal.png"; png(terminal_image,green)
-                ended=state("ended",after)
-                final=act("Check")["state"]
+                ended=state("ended", resumed_state["seq"])
+                final=act("Check").state
                 need(final["status"]=="ended" and final["transport"]=="stopped" and final["position_ms"]>=4800,
                      f"no actual EOS readback: {final}")
                 receipt["observations"].update(blue_roi_pixels_changed=n, paused_ms=paused["detail"]["position_ms"],

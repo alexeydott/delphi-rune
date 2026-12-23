@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from fpc_path_consumers import check_controller_paths
+
 
 def link_or_copy(source, destination):
     try:
@@ -71,13 +73,14 @@ def run(sdk, lib, out):
                 if not valid:
                     raise RuntimeError(f"{locale}/{name}: rc={execution.returncode}: {message}")
                 observations[f"{locale}/{name}"] = execution.returncode
+        observations.update(check_controller_paths(sdk, ascii_file, work))
         with lib.open("rb") as stream:
             digest = hashlib.sha256()
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
     result = {"status": "PASS", "cases": observations, "library_sha256": digest.hexdigest()}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(f"PASS: {len(observations)} Linux SDK argument-path cases, no quick-start compiler warning")
+    print(f"PASS: {len(observations)} Linux SDK argument, environment and controller path cases, no quick-start compiler warning")
 
 
 if __name__ == "__main__":

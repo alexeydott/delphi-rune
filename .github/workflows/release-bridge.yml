@@ -48,6 +48,7 @@ jobs:
         run: |
           python -B tests/acceptance/test_private_sdk_package.py
           python -B tests/acceptance/test_local_xmldoc.py
+          python -B tests/acceptance/test_retail_guides.py
           python -B tests/acceptance/test_prebuilt_linux_candidate.py
           python -B tests/acceptance/test_prebuilt_win_candidate.py
           python -B tests/acceptance/test_ribbon_demo_assets.py

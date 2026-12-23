@@ -61,6 +61,36 @@ class LocalHelpTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "VisibleChanged"):
             audit.source_note(detached, "VisibleChanged")
 
+    def test_shared_wire_unit_requires_win64_and_fpc_only_declarations(self):
+        from unittest.mock import patch
+        shared = self.work / "mixed"
+        shared.mkdir()
+        unit = "RuneWireUtf8"
+        src = shared / (unit + ".pas")
+        source = (ROOT / "delphi" / src.name).read_text(encoding="utf-8-sig")
+        src.write_text(source, encoding="utf-8")
+        xml = self.work / (unit + ".xml")
+        summary = "<devnotes><summary>Encode wire text.</summary></devnotes>"
+        shape = ('<namespace name="RuneWireUtf8" platform="Win64">'
+                 '<function name="WireEncode" file="RuneWireUtf8.pas">{}</function></namespace>')
+        xml.write_text(shape.format(summary), encoding="utf-8")
+        # Isolate this shared unit without hiding future additions to its FPC surface.
+        names = audit.FPC_MEMBERS_IN_SHARED_UNITS[unit]
+        self.assertTrue({"TryRuneUtf8Path", "WireJsonUtf8", "WireJsonString"} <= set(names))
+        with (patch.dict(audit.FPC_SOURCE_ONLY, clear=True), patch.dict(audit.SOURCE_SYNONYMS, clear=True),
+              patch.dict(audit.FPC_MEMBERS_IN_SHARED_UNITS, {unit: names}, clear=True)):
+            result = audit.check_coverage(self.work, shared, [unit])
+            self.assertEqual(1, result["compiled_declaration_summaries"])
+            self.assertEqual(len(names), result["fpc_only_source_summaries"])
+            xml.write_text(shape.format(""), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "RuneWireUtf8.WireEncode"):
+                audit.check_coverage(self.work, shared, [unit])
+            xml.write_text(shape.format(summary), encoding="utf-8")
+            src.write_text(source.replace("function TryRuneUtf8Path(",
+                                          "procedure Unrelated;\nfunction TryRuneUtf8Path(", 1), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "TryRuneUtf8Path"):
+                audit.check_coverage(self.work, shared, [unit])
+
     def test_unknown_or_duplicate_parameter_rejected(self):
         method=('<procedure name="Notify" file="Example.pas"><devnotes><summary>Notify owner.</summary>{}'
                 '</devnotes><parameters><parameter name="Owner"/></parameters></procedure>')

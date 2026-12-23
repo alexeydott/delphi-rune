@@ -6,7 +6,7 @@ program RuneSdkExample;
 
 uses
 {$IFDEF FPC}
-  cthreads, cwstring, BaseUnix, SysUtils, RuneFpcFloatEnv,
+  cthreads, cwstring, BaseUnix, SysUtils, RuneFpcFloatEnv, RuneWireUtf8,
 {$ELSE}
   System.SysUtils, System.Math,
 {$ENDIF}
@@ -55,8 +55,6 @@ procedure Run;
 var Host: PRuneHost; State: TObservation; LibraryFile: string;
 {$IFDEF FPC}
   ArgumentBytes: RawByteString;
-  EncodedPath: UTF8String;
-  ValidUtf8: Boolean;
 {$ENDIF}
 begin
   if ParamCount <> 1 then
@@ -64,12 +62,7 @@ begin
 {$IFDEF FPC}
   // POSIX argv is bytes. A process using the C locale must still accept a UTF-8 path.
   ArgumentBytes := RawByteString(PAnsiChar(System.argv[1]));
-  LibraryFile := UTF8Decode(ArgumentBytes);
-  EncodedPath := UTF8Encode(LibraryFile);
-  ValidUtf8 := Length(EncodedPath) = Length(ArgumentBytes);
-  if ValidUtf8 and (Length(ArgumentBytes) <> 0) then
-    ValidUtf8 := CompareMem(PAnsiChar(ArgumentBytes), PAnsiChar(EncodedPath), Length(ArgumentBytes));
-  if not ValidUtf8 then
+  if not TryRuneUtf8Path(ArgumentBytes, LibraryFile) then
     raise Exception.Create('An absolute UTF-8 library filename is required');
 {$ELSE}
   LibraryFile := ParamStr(1);

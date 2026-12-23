@@ -118,7 +118,9 @@ type
     function ToNodeJson(const Name: string; X,Y,Width,Height: Double): string;
   end;
 
-  /// <summary>Version of one named widget in one loaded tree. Do not copy tokens to another host or target.</summary>
+  /// <summary>Opaque optimistic-update token for a named ordinary or rich widget. Generation identifies its live tree; Revision identifies that widget's state.</summary>
+  /// <remarks>Tree generations are nonzero and do not repeat across hosts in one loaded bridge module. They need not be consecutive.
+  /// Compare for equality only, together with the original host and target ID. Never synthesize or persist these values.</remarks>
   TRuneControlVersion = record Generation, Revision: UInt64 end;
   /// <summary>Owned copy of one native snapshot; no borrowed JSON, strings or callback pointers are retained.</summary>
   TRuneControlState = record
@@ -146,7 +148,7 @@ type
     /// <summary>Read the native widget's current identity and owner-visible version; does not emit an event.</summary>
     class function ReadState(Host: PRuneHost; const TargetId: string): TRuneControlState; static;
     /// <summary>Commit only Fields of Desired.Widget against Desired.Id and Desired.Version. Omitted fields are untouched; present empty optionals clear.</summary>
-    /// <remarks>If ERuneControlStaleError is raised, call ReadState on the same host and ID, then reapply the intended fields.
+    /// <remarks>ERuneControlStaleError leaves the current document intact. ReadState again and decide whether the intended edit still applies; never replay it automatically on a replacement host or tree.
     /// A rejected transaction leaves the native widget unchanged; a successful owner patch does not synthesize a user event.</remarks>
     class procedure ApplyAt(Host: PRuneHost; const Desired: TRuneControlState; Fields: TRuneControlFields); static;
     /// <summary>Recognize the two v1 event names before dispatching; all legacy event names remain independent.</summary>

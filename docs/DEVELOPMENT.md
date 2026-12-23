@@ -103,11 +103,10 @@ does not require a GPU. Clearing `target` also clears these local caches.
 From the repository root in PowerShell, with the RAD Studio 23.0 command-prompt environment loaded:
 
 ```powershell
-if (-not $env:BDS) { throw 'Load the RAD Studio 23.0 command-prompt environment or set BDS to its installation root.' }
-.\build-win64.ps1 -DelphiRoot $env:BDS
+.\build-win64.ps1
 ```
 
-The path must contain `bin/dcc64.exe` and `lib/win64/release/`. Pass your installation explicitly if multiple RAD Studio versions are installed.
+All Win64 build scripts prefer an explicit `-DelphiRoot`, otherwise the active RAD command prompt's `BDS`. If neither is set they look only for a registered RAD Studio 23.0 Win64 installation, not the newest compiler on PATH. An invalid or untested active environment is rejected instead of silently switching installations. The tested compiler reports 36.x. To deliberately try a different installed Win64 compiler, pass its installation root explicitly; the build warns that it is outside the tested matrix. A valid installation must contain the Win64 compiler, Delphi MSBuild targets and Win64 RTL (including FMX for the full demo suite).
 
 The script runs the Rust tests, builds the Win64 release DLL and the Delphi
 console demo, then runs the demo twice with fresh output files. Look in
@@ -116,7 +115,7 @@ console demo, then runs the demo twice with fresh output files. Look in
 The DLL and EXE must stay together when running the demo. Keep the included
 `licenses` notices with any copy you redistribute.
 
-The canonical Win64 build needs Python 3.10+ and never installs a DLL by looking
+The canonical Win64 source build checks for Python 3.11+ on PATH before native compilation and never installs a DLL by looking
 up a shared Cargo filename. It compiles the staged bridge and native stress EXE
 into private final outputs, while reusing the dependency cache. It verifies
 Cargo's package, source, features and fresh link, freezes both files, and checks

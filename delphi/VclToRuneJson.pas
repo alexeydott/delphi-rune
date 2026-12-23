@@ -213,6 +213,37 @@ begin
   end;
 end;
 
+// Typed reads also catch callbacks assigned from code to non-published base properties.
+// The projection never recreates native pointer coordinates, drag objects or docking decisions.
+function UnmappedPointerProperty(C:TControl):string;
+var A:TLayoutControl; W:TLayoutContainer;
+begin
+  A:=TLayoutControl(C);
+  if Assigned(A.OnMouseActivate) then Exit('OnMouseActivate');
+  if Assigned(A.OnMouseDown) then Exit('OnMouseDown');
+  if Assigned(A.OnMouseUp) then Exit('OnMouseUp');
+  if Assigned(A.OnMouseMove) then Exit('OnMouseMove');
+  if Assigned(A.OnMouseEnter) then Exit('OnMouseEnter');
+  if Assigned(A.OnMouseLeave) then Exit('OnMouseLeave');
+  if Assigned(A.OnMouseWheel) then Exit('OnMouseWheel');
+  if Assigned(A.OnMouseWheelDown) then Exit('OnMouseWheelDown');
+  if Assigned(A.OnMouseWheelUp) then Exit('OnMouseWheelUp');
+  if Assigned(A.OnDragDrop) then Exit('OnDragDrop');
+  if Assigned(A.OnDragOver) then Exit('OnDragOver');
+  if Assigned(A.OnStartDrag) then Exit('OnStartDrag');
+  if Assigned(A.OnEndDrag) then Exit('OnEndDrag');
+  if Assigned(A.OnStartDock) then Exit('OnStartDock');
+  if Assigned(A.OnEndDock) then Exit('OnEndDock');
+  if C is TWinControl then begin
+    W:=TLayoutContainer(C);
+    if Assigned(W.OnDockDrop) then Exit('OnDockDrop');
+    if Assigned(W.OnDockOver) then Exit('OnDockOver');
+    if Assigned(W.OnGetSiteInfo) then Exit('OnGetSiteInfo');
+    if Assigned(W.OnUnDock) then Exit('OnUnDock');
+  end;
+  Result:='';
+end;
+
 // Metadata-only capability preflight. Never realizes a source window or invokes an authored handler.
 function UnsupportedBehavior(C:TControl;out Prop,Reason:string):Boolean;
 var W:TLayoutContainer;F:TForm;
@@ -222,6 +253,17 @@ begin
   Prop:='';Reason:='';
   if TLayoutControl(C).PopupMenu<>nil then Exit(Reject('PopupMenu','A native context menu is attached; project its commands explicitly'));
   if Assigned(TLayoutControl(C).OnContextPopup) then Exit(Reject('OnContextPopup','Native context-menu routing is not projected'));
+  // A press on a button and a changed checkbox value run their native Click.
+  // Other click handlers, and every native double-click, have no projected action.
+  if Assigned(TLayoutControl(C).OnClick) and
+     (C.ClassType<>TButton) and (C.ClassType<>TCheckBox) then
+    Exit(Reject('OnClick','Only button and checkbox click actions are projected'));
+  if Assigned(TLayoutControl(C).OnDblClick) then
+    Exit(Reject('OnDblClick','A native double-click action is not projected'));
+  Prop:=UnmappedPointerProperty(C);
+  if Prop<>'' then begin
+    Reason:='Native mouse, drag or docking callbacks cannot be replayed by this projection';Exit(True)
+  end;
   if C is TWinControl then begin
     W:=TLayoutContainer(C);
     if Assigned(W.OnKeyPress) then Exit(Reject('OnKeyPress','A native character filter cannot run after Rune has committed text'));

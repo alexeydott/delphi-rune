@@ -75,7 +75,7 @@ not publish.
   It cannot change type, target, topology or geometry. Use ordinary APIs for
   generic visibility, theme, layout and enabled state. Re-read after STALE;
   don't blindly replay a change against a replacement form. No-op patches
-  retain the revision. The first revision in a new tree is 1.
+  retain the revision. A newly installed widget starts at revision 1. Its generation identifies the tree, not the widget or its host pointer. It does not repeat for a later tree in the same loaded bridge module; do not infer chronology or continuity across trees. See [receipt lifetime](CONTROLS-PASCAL.md#receipt-lifetime).
 - These exports and all 16 widget types are mandatory in the paired DLL/SO.
   A different SDK contract fails to initialize; no unsupported placeholder is drawn.
   The product version is 0.4.8; use the contract fingerprint, not that version, to pair bindings.

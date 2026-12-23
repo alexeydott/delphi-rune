@@ -25,7 +25,9 @@ type
   TRuneRibbonItems = array of TRuneRibbonItem;
   /// <summary>Ordered control or tab IDs.</summary>
   TRuneRibbonIds = array of string;
-  /// <summary>A version of one Ribbon document. Both fields must match for a checked owner update.</summary>
+  /// <summary>Opaque version of one loaded Ribbon document; both fields must match for a checked owner update.</summary>
+  /// <remarks>A successful XML import obtains a nonzero generation distinct from other imports across hosts in the same loaded bridge module.
+  /// A refresh or a value change does not replace that generation. Never synthesize, order or persist tokens; read them from this Ribbon.</remarks>
   TRuneRibbonVersion = record
     Generation, Revision: UInt64;
   end;
@@ -121,7 +123,7 @@ type
   end;
   /// <summary>An owned array of control descriptions; ordered children and tabs retain their XML order.</summary>
   TRuneRibbonControls = array of TRuneRibbonControl;
-  /// <summary>Immutable copy of one atomic state, including XML load generation and monotonically changing revision.</summary>
+  /// <summary>Owned copy of one atomic Ribbon state, including its import generation and document revision. Neither field identifies a control inside the Ribbon.</summary>
   TRuneRibbonSnapshot = record
     Generation, Revision: UInt64;
     ActiveTab: string;
@@ -138,7 +140,7 @@ type
     ContextGroups: TRuneRibbonIds;
     /// <summary>Commands declared outside tabs, including targets referenced by the Quick Access Toolbar.</summary>
     Commands: TRuneRibbonIds;
-    /// <summary>Capture both counters for a later UpdateAt. Do not mix tokens between Ribbon controllers.</summary>
+    /// <summary>Capture this Ribbon's version for a later UpdateAt. It is stale after reimport, tree replacement or host recreation, even when the new document reuses its IDs.</summary>
     function Version: TRuneRibbonVersion;
     /// <summary>Find an exact case-sensitive control ID without raising. On a miss Value is cleared. Structural events may identify a surface rather than a command.</summary>
     function TryControl(const Id: string; out Value: TRuneRibbonControl): Boolean;

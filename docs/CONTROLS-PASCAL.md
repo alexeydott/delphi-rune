@@ -16,11 +16,23 @@ x86-64 Linux .so; do not copy it or generate a new copy for every demo.
 ```pascal
 program BadgeExample;
 {$IFDEF FPC}{$mode delphiunicode}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
-uses RuneBridge, RuneControls, RuneWireUtf8;
-var H: PRuneHost; State: TRuneControlState; Tree: UTF8String;
+uses {$IFDEF FPC}BaseUnix,{$ELSE}System.SysUtils,{$ENDIF}
+  RuneBridge, RuneControls, RuneWireUtf8;
+var H: PRuneHost; State: TRuneControlState; Tree: UTF8String; LibFile: UnicodeString;
+{$IFDEF FPC}Info: Stat;{$ENDIF}
 begin
   if ParamCount <> 1 then Halt(2);
-  LoadBridgeLib(ParamStr(1));  { pass the absolute filename of your matching library }
+{$IFDEF FPC}
+  if not TryRuneUtf8Path(RawByteString(PAnsiChar(System.argv[1])), LibFile) then Halt(2);
+  if Copy(LibFile, 1, 1) <> '/' then Halt(2);
+  if fpStat(PAnsiChar(System.argv[1]), Info) <> 0 then Halt(2);
+  if not fpS_ISREG(Info.st_mode) then Halt(2);
+{$ELSE}
+  LibFile := ExpandFileName(ParamStr(1));
+  if not FileExists(LibFile) then Halt(2);
+{$ENDIF}
+  LoadBridgeLib(LibFile);
+  if RuneBridgeLoadedPath <> LibFile then Halt(5);
   H := rune_host_create(nil, nil);
   if H = nil then Halt(3);
   try
@@ -37,7 +49,7 @@ begin
 end.
 ```
 
-Save the listing as `BadgeExample.dpr`. Use the compiler setup and library location from the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project); on Linux include both `-Fu/path/to/delphi` and `-Fi/path/to/delphi`. Run with the matching library's absolute path. Expected output: `Saved`.
+Save the listing as `BadgeExample.dpr`. Use the compiler setup and library location from the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project); on Linux include both `-Fu/path/to/delphi` and `-Fi/path/to/delphi`. Run with the matching library's absolute path. The file is checked before discovery and the selected name is checked before creating a host. On Linux the argument is decoded as UTF-8 even in the C locale. Expected output: `Saved`.
 The SDK uses the stock FCL JSON units. No per-machine locale is used for dates,
 numbers or Unicode identifiers. `ToNodeJson` emits one absolutely positioned
 node. For an authored container, embed `ToWidgetJson` as the ordinary node's
@@ -98,6 +110,14 @@ be projected as independently editable and fails explicitly; use a read-only
 label or an explicitly disabled widget where appropriate. Configure an explicit
 `TRuneControlSpec` on a normal TLayout for unmatched native widget types. These
 are runtime widgets; the Delphi IDE does not acquire a native Rune designer.
+
+## Receipt lifetime
+
+A control snapshot carries a **generation** for its loaded tree and a **revision** for the named widget's state. Use the pair returned by `ReadState` on that host and keep the original target ID. Two widgets in one tree share its generation and may happen to have the same revision; their versions are not interchangeable. A Ribbon has a separate generation for its imported XML, not the generation of its containing tree.
+
+Consider two documents with the same `Status` ID. After closing A and loading B, applying A's saved snapshot against B fails with `ERuneControlStaleError`; it does not change B. Read B's actual state and decide whether the action still belongs there. A rejected tree replacement, on the other hand, leaves the current tree and its receipts intact.
+
+Generations are nonzero and unique for the lifetime of the **loaded native library**, including across host destruction and recreation. Compare them for equality only: neither an initial value nor consecutive numbers are guaranteed. Do not save generations or revisions in documents, transmit them to another process, or reconstruct them by adding one. Persist business data and stable application IDs instead. The Pascal controller's `Generation` property is a separate local lifecycle serial.
 
 ## Events, stale work and lifetime
 

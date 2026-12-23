@@ -9,12 +9,23 @@ This runs on Win64 Delphi or Linux x86-64 FPC with the Pascal units and include 
 ```pascal
 program RichClient;
 {$IFDEF FPC}{$mode delphiunicode}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
-uses {$IFDEF FPC}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
+uses {$IFDEF FPC}BaseUnix, SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
   RuneBridge, RuneErrors, RuneControls, RuneRichControls, RuneWireUtf8;
-var H: PRuneHost; Spec: TRuneRichSpec; State: TRuneRichState; Tree: UTF8String;
+var H: PRuneHost; Spec: TRuneRichSpec; State: TRuneRichState; Tree: UTF8String; LibFile: UnicodeString;
+{$IFDEF FPC}Info: Stat;{$ENDIF}
 begin
   if ParamCount <> 1 then Halt(2);
-  LoadBridgeLib(ParamStr(1));
+{$IFDEF FPC}
+  if not TryRuneUtf8Path(RawByteString(PAnsiChar(System.argv[1])), LibFile) then Halt(2);
+  if Copy(LibFile, 1, 1) <> '/' then Halt(2);
+  if fpStat(PAnsiChar(System.argv[1]), Info) <> 0 then Halt(2);
+  if not fpS_ISREG(Info.st_mode) then Halt(2);
+{$ELSE}
+  LibFile := ExpandFileName(ParamStr(1));
+  if not FileExists(LibFile) then Halt(2);
+{$ENDIF}
+  LoadBridgeLib(LibFile);
+  if RuneBridgeLoadedPath <> LibFile then Halt(5);
   H := rune_host_create(nil, nil);
   if H = nil then Halt(4);
   try
@@ -33,7 +44,7 @@ begin
 end.
 ```
 
-Save the listing as `RichClient.dpr` and use the same compiler, search paths and matching library as the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project). Its output is the host's revision after the edit, not a document length or a frame count.
+Save the listing as `RichClient.dpr` and use the same compiler, search paths and matching library as the [SDK quick start](PRIVATE-SDK.md#start-without-an-ide-project). The selected file must match the requested library. On Linux its argument is UTF-8, independent of the current locale. The program prints the host's revision after the edit, not a document length or a frame count.
 
 The matching alpha SDK includes all five rich control kinds; there is no disposable feature-probe host. The loader verifies the fixed-width ABI, event/JSON schema and exact contract fingerprint before creating the first host. A matching SDK does not guarantee that the current machine can decode or present a video: handle the real media status/error event separately.
 
@@ -49,7 +60,7 @@ The matching alpha SDK includes all five rich control kinds; there is no disposa
 
 Media accepts only bounded **local, self-contained, non-fragmented AVC MP4 video** supplied by the owner (up to 6 MiB). A path or URL is not a source. The transport is initially stopped; replacing the source does not start playback. Media Foundation on Windows or GStreamer plus its video/app, ISO demuxer and H.264 decoder on Linux still have to decode the actual bitstream. Video presentation requires a negotiated GPU-capable renderer. An explicitly CPU-only window reports a playback error instead of faking running frames. There is no audio-device output or network player in this ABI. Observed error/ended is not an implicit replay request. See [the full wire contract and runtime prerequisites](CONTROLS-WAVE5.md) for all field limits and supported behavior.
 
-Use `Desired := TRuneRichControl.ReadState(...)`, edit `Desired.Widget`, then `ApplyAt(Host, Desired, [fields])`. Read again to get the next version. Read and patch don't generate application input events. A stale revision or tree generation raises `ERuneControlStaleError`: re-read and decide whether the action still applies. Never automatically replay against a replaced document. Invalid policy/selection/edges reject the whole transaction; remove a node and its edges in one change. Omitted fields are left to the native policy (for example a removed chart selection is dropped). Pascal record assignment shares dynamic arrays; use `Widget.Clone` if you need an independently editable descriptor. Caller-supplied media bytes cannot be modified through the getter.
+Use `Desired := TRuneRichControl.ReadState(...)`, edit `Desired.Widget`, then `ApplyAt(Host, Desired, [fields])`. Read again to get the current version. Rich and ordinary widgets share the [receipt lifetime rules](CONTROLS-PASCAL.md#receipt-lifetime), including invalidation across host recreation. Read and patch don't generate application input events. A stale revision or tree generation raises `ERuneControlStaleError`: re-read and decide whether the action still applies. Never automatically replay against a replaced document. Invalid policy/selection/edges reject the whole transaction; remove a node and its edges in one change. Omitted fields are left to the native policy (for example a removed chart selection is dropped). Pascal record assignment shares dynamic arrays; use `Widget.Clone` if you need an independently editable descriptor. Caller-supplied media bytes cannot be modified through the getter.
 
 From the existing `cdecl` event callback, copy the three UTF-8 strings before returning, then call `TRuneRichControl.TryDecodeEvent(RoutedId, EventName, Payload, E)`. For `control_change` or `control_action`, `E.Kind` and `E.Action` select the typed payload; `control_status`/`phase=status` is a backend observation, not user input. For unrelated families and known ordinary types the decoder returns false; malformed claimed events raise `ERuneProtocolError`. Never unwind a Pascal exception over the C boundary. Events carry `E.Version`; a version-checked owner patch in a callback is silent. Keep host and UI-thread ownership explicit and do not destroy a host from its callback; defer teardown until window processing returns. For a real Linux FPC window see the scoped, restoring `RuneFpcFloatEnv` usage in the probe below.
 

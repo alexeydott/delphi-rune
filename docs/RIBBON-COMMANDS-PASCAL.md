@@ -4,8 +4,7 @@ Use `RuneBridge`, `RuneRibbon` and `RuneErrors` with the matching native library
 `RuneRibbon.SurfaceTypes.inc` and `RuneRibbon.SurfaceWire.inc` belong **beside**
 `RuneRibbon.pas` in a source distribution; neither is a runtime dependency.
 No new DLL entry point is needed: the typed API uses the same XML import,
-snapshot and atomic patch functions. A library from before compound controls still
-works for its original documents; it rejects a document it does not implement.
+snapshot and atomic patch functions. The current Pascal bindings require the matching native contract before importing any document. A Ribbon that uses only supported markup does not make an older DLL or shared library compatible.
 
 ## Safe starting point
 
@@ -100,6 +99,8 @@ begin
   end;
 end;
 ```
+
+Get the expected version from this Ribbon's snapshot or callback. It addresses the **whole imported Ribbon**, not one command and not the controller's `Generation`. Identical XML imported a second time is a new document. After reimport, tree replacement, or closing and recreating the host, a guarded update with the old version is stale even if all command IDs and the new revision look the same. In the replacement tree, obtain a new wrapper with `Doc.Ribbon(NodeName)`; do not call the old wrapper. An invalid import keeps the active Ribbon. Never store versions in files or carry them across processes. Unconditional setters do not supply this stale-write protection; use `UpdateAt` or `ApplyModelAt` for a delayed edit derived from a snapshot.
 
 With a matching token all fields succeed in **one** revision or all roll back.
 An identical owner patch does not advance the revision. Reordering entries/pins

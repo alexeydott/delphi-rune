@@ -27,6 +27,11 @@ FPC_SOURCE_ONLY = {
                           "Destroy", "Close", "WatchErrors", "Active", "Notification", "BindRuneLcl"),
     "RuneLclDispatchQueue": ("IRuneLclQueuedDelivery", "SignalHandler", "Cancel", "CreateRuneLclQueuedDelivery"),
 }
+# These units are also compiled and audited by RAD. Only these individual
+# interface declarations are conditional on FPC and absent from the Win64 XML.
+FPC_MEMBERS_IN_SHARED_UNITS = {
+    "RuneWireUtf8": ("TryRuneUtf8Path", "WireJsonUtf8", "WireJsonString"),
+}
 # RAD 23 emits no namespace node at all for these straightforward Pascal type synonyms.
 # Require their exact public targets and their own summaries directly beside the declarations.
 SOURCE_SYNONYMS = {
@@ -127,11 +132,15 @@ def check_coverage(xml_dir, source, units):
         matches = re.findall(r"(?im)^\s*"+re.escape(alias)+r"\s*=\s*"+re.escape(target)+r"\s*;",src)
         need(len(matches)==1, "missing or changed public alias: "+unit+"."+alias)
         check_note(source_note(src,alias),unit+"."+alias)
-    for unit, names in FPC_SOURCE_ONLY.items():
+    need(set(FPC_MEMBERS_IN_SHARED_UNITS) <= set(units), "FPC members of a shared unit cannot replace its Win64 XML")
+    fpc_notes = 0
+    for unit, names in (*FPC_SOURCE_ONLY.items(), *FPC_MEMBERS_IN_SHARED_UNITS.items()):
         src = (source/(unit+".pas")).read_text(encoding="utf-8-sig")
-        for name in names: check_note(source_note(src,name),unit+"."+name)
+        for name in names:
+            check_note(source_note(src,name),unit+"."+name)
+            fpc_notes += 1
     return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
-            "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":len(SOURCE_SYNONYMS), "fpc_only_source_summaries":sum(len(names) for names in FPC_SOURCE_ONLY.values()),
+            "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":len(SOURCE_SYNONYMS), "fpc_only_source_summaries":fpc_notes,
             "internal_mfc_implementation_units":sorted(INTERNAL)}
 
 

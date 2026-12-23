@@ -2,6 +2,7 @@
 import argparse
 import ctypes as C
 from collections import Counter
+import errno
 import json
 import os
 from pathlib import Path
@@ -35,7 +36,14 @@ def native_ready(w,edit_roi,button_roi):
 def focus_window(w):
     bind(w.x,'XSetInputFocus',C.c_int,C.c_void_p,C.c_ulong,C.c_int,C.c_ulong)(w.d,w.xid,2,0);w.sync(w.d,0)
 
-def read_entry(w,x,y,expected):
+def fresh_clipboard():
+    # A separate GTK reader cannot return this verifier's cached GtkTextBuffer selection when
+    # switching between a GtkTextView (native status memo) and a GtkEntry (document title).
+    return S.check_output([sys.executable,'-B','-c',
+        'from verify_hybrid_lcl_x11 import clipboard; print(clipboard(), end="")'],
+        cwd=REPO/'tests'/'acceptance',text=True,timeout=4)
+
+def read_entry(w,x,y,expected,reader=clipboard):
     # One physical click per focus transition. Only idempotent select/copy is replayed if GTK has
     # not yet processed the selection/focus change. Never retry a Ribbon/application action.
     w.click(x,y)
@@ -45,7 +53,7 @@ def read_entry(w,x,y,expected):
         if time.monotonic()>=next_copy:
             pulse(w,'Control_L','a');pulse(w,'Control_L','c');next_copy=time.monotonic()+.35
         if time.monotonic()-start>.09:
-            last=clipboard()
+            last=reader()
             if last==expected:return
         time.sleep(.025)
     raise AssertionError(f'{w.title}: expected GTK field {expected!r}, observed system clipboard {last!r} after one native click; XID {w.xid:#x}')
@@ -59,7 +67,16 @@ def run(exe,lib,out):
                '--exe',str(exe),'--lib',str(lib),'--out',str(out)],env=env).returncode
     assert re.fullmatch(r':\d+(\.0)?',os.environ['DISPLAY'])
     with Window(exe,[],TITLE,lib,out) as w:
-        def read():return json.loads(w.trace.read_text())
+        def read():
+            # drvfs can transiently return ENODATA across the producer's atomic rename.
+            # Only retry this IO race; no stale sample is accepted or written back.
+            for attempt in range(5):
+                try:
+                    return json.loads(w.trace.read_text())
+                except OSError as err:
+                    if err.errno not in (errno.ENODATA,errno.EAGAIN) or attempt==4:
+                        raise
+                    time.sleep(.025)
         def expect(fn,desc):
             def take():
                 # WSL/drvfs rename-over-existing can briefly make the filepath unavailable.
@@ -119,7 +136,28 @@ def run(exe,lib,out):
             w.close();assert demo.returncode==0
         finally:
             if demo.poll() is None:demo.terminate();demo.wait(6)
-        report={'status':'PASS','mapped_so_sha256':hashlib.sha256(lib.read_bytes()).hexdigest(),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'returned':last,
+        # A failed first frame is asynchronous. Suppress Vulkan ICDs for this process only:
+        # the ordinary GUI must display the real surface error, not claim that binding/painting succeeded.
+        w.title='Rune Ribbon unavailable'
+        absent=out/'nonexistent-vulkan-icd.json'
+        assert not absent.exists(), 'negative test requires a nonexistent Vulkan driver file'
+        negative_env=dict(w.env,VK_DRIVER_FILES=str(absent),VK_ICD_FILENAMES=str(absent))
+        with (out/'short-example-surface.stderr').open('wb') as errlog:
+            failed=S.Popen([str(example)],cwd=out,env=negative_env,stdout=S.DEVNULL,stderr=errlog)
+            try:
+                w.proc=failed;w.xid=w.wait(w.window,'visible public example surface failure',12)
+                focus_window(w)
+                error_text=('The embedded Ribbon needs GTK2/X11 and a working Vulkan compositor.\n'
+                            'embed open failed (rune_bridge status -11): requested native surface/backend is unavailable')
+                w.wait(lambda:sum(glyph_mask(w.pixels(17,173,205,17,1)))>=20
+                       and sum(glyph_mask(w.pixels(18,213,510,37,2)))>=40,
+                       'rendered native title and visible diagnostic text')
+                read_entry(w,100,183,'Native document',fresh_clipboard)
+                read_entry(w,112,226,error_text,fresh_clipboard)
+                w.close();assert failed.returncode==0
+            finally:
+                if failed.poll() is None:failed.terminate();failed.wait(6)
+        report={'status':'PASS','short_example_visible_surface_error':error_text,'mapped_so_sha256':hashlib.sha256(lib.read_bytes()).hexdigest(),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'returned':last,
                 'short_example_actual_clipboard':'Updated by Rune','short_example_initial_clipboard':'Native document','short_example_native_title':'alpha','short_example_visual_update':bool(ex_delta),'short_example_changed_caption_pixels':ex_delta,'label_changed_pixels':delta,'width_px':size[0],'height_px':size[1]}
         (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
     return 0

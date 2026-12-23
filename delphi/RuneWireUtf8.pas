@@ -7,6 +7,9 @@ interface
 /// <summary>Validate a UTF-16 wire value and encode it without the process locale. Rejects NUL and unpaired surrogates.</summary>
 function WireEncode(const S: UnicodeString): UTF8String;
 {$IFDEF FPC}
+/// <summary>Decode a POSIX filename or path-list entry from original UTF-8 bytes, independently of locale and cwstring.</summary>
+/// <remarks>Empty input decodes to an empty string. NUL, malformed byte sequences and non-scalar values return False and clear Value.</remarks>
+function TryRuneUtf8Path(const Bytes: RawByteString; out Value: UnicodeString): Boolean;
 /// <summary>Prepare raw UTF-8 for fpjson without passing JSON Unicode escapes through a process-wide string manager.</summary>
 function WireJsonUtf8(const Text: UnicodeString): UTF8String;
 /// <summary>Read a prepared fpjson string, including escaped controls, literally and without a locale conversion.</summary>
@@ -39,6 +42,43 @@ begin
 end;
 
 {$IFDEF FPC}
+function TryRuneUtf8Path(const Bytes: RawByteString; out Value: UnicodeString): Boolean;
+var I, J, N, More: SizeInt; Lead, Lo, Hi, B: Byte;
+begin
+  Value := '';
+  I := 1;
+  N := Length(Bytes);
+  while I <= N do
+  begin
+    Lead := Byte(Bytes[I]);
+    Inc(I);
+    if (Lead >= 1) and (Lead <= $7F) then Continue;
+    Lo := $80; Hi := $BF;
+    case Lead of
+      $C2..$DF: More := 1;
+      $E0..$EF: begin
+        More := 2;
+        if Lead = $E0 then Lo := $A0; // overlong sequence
+        if Lead = $ED then Hi := $9F; // UTF-16 surrogate
+      end;
+      $F0..$F4: begin
+        More := 3;
+        if Lead = $F0 then Lo := $90;
+        if Lead = $F4 then Hi := $8F; // above U+10FFFF
+      end;
+    else Exit(False);
+    end;
+    if N - I + 1 < More then Exit(False);
+    B := Byte(Bytes[I]);
+    if (B < Lo) or (B > Hi) then Exit(False);
+    for J := 1 to More - 1 do
+      if (Byte(Bytes[I+J]) and $C0) <> $80 then Exit(False);
+    Inc(I, More);
+  end;
+  Value := UTF8Decode(Bytes);
+  Result := True;
+end;
+
 { fpjson's UseUTF8=True round-trips string tokens through the process ANSI
   code page. A plain Linux program has no wide-string manager. Keep UTF-8 bytes
   in fpjson and normalize ONLY JSON Unicode escapes, including surrogate pairs.

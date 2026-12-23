@@ -39,7 +39,7 @@ reads document/values as UTF-8 JSON. For get, the size includes a trailing NUL,
 NULL/0 queries the size, and a short buffer is left unchanged. This mirrors
 other host query contracts. The read can be retried if the model changed
 between calls. Invalid imports, mismatched generation/revision and malformed
-property batches do not partially change state.
+property batches do not partially change state. For delayed writes, send both fields from the same import. A successful reimport receives a new nonzero generation even across host recreation in the same loaded native library. Do not compare it to a tree generation, assume consecutive values, or persist it. See [guarded Pascal updates](RIBBON-COMMANDS-PASCAL.md).
 
 Example authored host tree, before calling the import:
 

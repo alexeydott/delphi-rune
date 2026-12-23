@@ -3,7 +3,7 @@ program ProjectionVclBehavior;
 {$R *.res}
 uses Winapi.Windows,Winapi.Messages,System.Classes,System.Generics.Collections,System.SysUtils,System.IOUtils,System.JSON,
  Vcl.Forms,Vcl.Controls,Vcl.StdCtrls,Vcl.ExtCtrls,Vcl.Menus,
- RuneProjection,RuneErrors,RuneHostController,VclToRuneJson;
+ RuneProjection,RuneErrors,RuneHostController,VclToRuneJson,VclPointerContract,VclMigrationDocument;
 type
  TFormAccess=class(TForm);
  TBehavior=class
@@ -84,6 +84,7 @@ var M:TMainMenu;Pop:TPopupMenu;P:TVclRuneProjection;E:TRuneHostEvent;
   finally Pr.Free end end;
  end;
 begin
+ AuditVclPointerContract(Data);
  PrepareVclProjectionLayout(Blueprint);
  Capability('stock defaults','',False);
  P:=TVclRuneProjection.CreateProjection(Blueprint);
@@ -147,10 +148,19 @@ var Test:TBehavior;Mode,OutDir:string;
 begin
  ExitCode:=1;OutDir:='';
  try
-  Need((ParamCount=2) and ((ParamStr(1)='--audit') or (ParamStr(1)='--close') or (ParamStr(1)='--close-retire') or (ParamStr(1)='--close-late-action')),'Usage: ProjectionVclBehavior --audit|--close|--close-retire|--close-late-action OUTPUT');
+  Need(ParamCount=2,'Usage: ProjectionVclBehavior MODE OUTPUT');
   Mode:=ParamStr(1);OutDir:=ExpandFileName(ParamStr(2));ForceDirectories(OutDir);
   Application.Initialize;Application.ShowMainForm:=False;
-  Test:=TBehavior.Create(OutDir);try Test.RetireInQuery:=Mode='--close-retire';Test.LateCloseAction:=Mode='--close-late-action';if Mode<>'--audit' then Test.RunClose else Test.Audit finally Test.Free end;
+  if (Mode='--document-hybrid') or (Mode='--document-fixed') or (Mode='--document-responsive') then
+    RunMigrationDocument(Mode,OutDir)
+  else begin
+    Need((Mode='--audit') or (Mode='--close') or (Mode='--close-retire') or (Mode='--close-late-action'),'Unknown mode: '+Mode);
+    Test:=TBehavior.Create(OutDir);
+    try
+      Test.RetireInQuery:=Mode='--close-retire';Test.LateCloseAction:=Mode='--close-late-action';
+      if Mode='--audit' then Test.Audit else Test.RunClose;
+    finally Test.Free end;
+  end;
   ExitCode:=0;
  except on E:Exception do if OutDir<>'' then TFile.WriteAllText(TPath.Combine(OutDir,'failure.txt'),E.ClassName+': '+E.Message,TEncoding.UTF8) end;
 end.

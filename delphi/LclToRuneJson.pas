@@ -78,7 +78,8 @@ function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';A
 /// <remarks>The controller owns the projection after success, never the caller's form. Keep the form alive for its authored events.
 /// Source property changes do not automatically update Rune; patch the controller or reload the blueprint. A rejected replacement preserves the previous document.
 /// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
-/// Unsupported native input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
+/// Only button and two-state checkbox clicks are represented. Other assigned clicks, any double-click,
+/// the unsupported mouse/wheel/drag/dock/file-drop callbacks, input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
@@ -224,14 +225,42 @@ begin
 end;
 
 function TLclRuneProjection.UnsupportedInteraction(Control:TControl):UnicodeString;
-var W:TLclProjectionWinAccess; F:TForm;
+var C:TLclProjectionControlAccess; W:TLclProjectionWinAccess; F:TForm;
 begin
-  Result:='';
-  if TLclProjectionControlAccess(Control).PopupMenu<>nil then Exit('PopupMenu');
-  if Assigned(TLclProjectionControlAccess(Control).OnContextPopup) then Exit('OnContextPopup');
+  Result:='';C:=TLclProjectionControlAccess(Control);
+  // Projected buttons call Click; a changed GTK2 checkbox state notifies both OnChange and OnClick.
+  // No projected interaction represents an arbitrary edit/label/panel/form click or any double-click.
+  if Assigned(C.OnClick) and
+     (Control.ClassType<>TButton) and (Control.ClassType<>TCheckBox) then Exit('OnClick');
+  if Assigned(C.OnDblClick) then Exit('OnDblClick');
+  // GTK input/drag handlers have no counterpart in the projection's press/change protocol.
+  if Assigned(C.OnMouseDown) then Exit('OnMouseDown');
+  if Assigned(C.OnMouseUp) then Exit('OnMouseUp');
+  if Assigned(C.OnMouseMove) then Exit('OnMouseMove');
+  if Assigned(C.OnMouseEnter) then Exit('OnMouseEnter');
+  if Assigned(C.OnMouseLeave) then Exit('OnMouseLeave');
+  if Assigned(C.OnMouseWheel) then Exit('OnMouseWheel');
+  if Assigned(C.OnMouseWheelUp) then Exit('OnMouseWheelUp');
+  if Assigned(C.OnMouseWheelDown) then Exit('OnMouseWheelDown');
+  if Assigned(C.OnDragOver) then Exit('OnDragOver');
+  if Assigned(C.OnDragDrop) then Exit('OnDragDrop');
+  if Assigned(C.OnStartDrag) then Exit('OnStartDrag');
+  if Assigned(C.OnEndDrag) then Exit('OnEndDrag');
+  if Assigned(C.OnMouseWheelHorz) then Exit('OnMouseWheelHorz');
+  if Assigned(C.OnMouseWheelLeft) then Exit('OnMouseWheelLeft');
+  if Assigned(C.OnMouseWheelRight) then Exit('OnMouseWheelRight');
+  if Assigned(C.OnStartDock) then Exit('OnStartDock');
+  if Assigned(C.OnEndDock) then Exit('OnEndDock');
+  if C.PopupMenu<>nil then Exit('PopupMenu');
+  if Assigned(C.OnContextPopup) then Exit('OnContextPopup');
   if (Control is TLabel) and (TLabel(Control).FocusControl<>nil) then Exit('FocusControl');
   if not (Control is TWinControl) then Exit;
   W:=TLclProjectionWinAccess(Control);
+  if Assigned(W.OnDockDrop) then Exit('OnDockDrop');
+  if Assigned(W.OnDockOver) then Exit('OnDockOver');
+  if Assigned(W.OnGetSiteInfo) then Exit('OnGetSiteInfo');
+  if Assigned(W.OnUnDock) then Exit('OnUnDock');
+  if Assigned(W.OnGetDockCaption) then Exit('OnGetDockCaption');
   if Assigned(W.OnKeyDown) then Exit('OnKeyDown');
   if Assigned(W.OnKeyUp) then Exit('OnKeyUp');
   if Assigned(W.OnKeyPress) then Exit('OnKeyPress');
@@ -244,6 +273,7 @@ begin
     if not W.TabStop then Exit('TabStop');
   if Control=FForm then begin
     F:=TForm(Control);
+    if Assigned(F.OnDropFiles) then Exit('OnDropFiles');
     if F.Menu<>nil then Exit('Menu');
     if Assigned(F.OnShortcut) then Exit('OnShortcut');
     if Assigned(F.OnClose) then Exit('OnClose');

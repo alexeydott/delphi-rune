@@ -70,5 +70,23 @@ two-state-checkbox subset. Password or nonnormal echo, unsupported native
 filters, hidden/disabled ancestor interactions, invalid IDs or event payloads
 and unsupported control classes are rejected explicitly. Neither mode
 reproduces arbitrary native styles, control subclasses, tab ordering or
-unsupported native layout policies. Native keyboard filters, custom focus handlers, menus and other observable unsupported interaction properties must not silently disappear. Rebuild the snapshot if the trusted blueprint
+unsupported native layout policies. Review your form's event assignments as well as its control classes. Rebuild the snapshot if the trusted blueprint
 structure or source properties change. There is no arbitrary DFM/LFM parser.
+
+### Which native input handlers survive projection?
+
+In both fixed and responsive DFM/LFM projection, a button press calls the source `TButton.OnClick`, an accepted edit change calls `TEdit.OnChange`, and a changed two-state checkbox uses the native setter. This preserves `TCheckBox.OnClick` and, on GTK2/LCL, the checkbox's `OnChange` as well. A native form's `OnCloseQuery` is a separate close policy; it is not a click.
+
+The projection forwards these commands, **not** the toolkit's raw mouse, drag or docking stream. In both fixed and responsive mode, an assignment to an unrepresentable handler in the following table blocks publication. The diagnostic identifies both the source path and the property.
+
+| Toolkit | Rejected assignments |
+| --- | --- |
+| VCL and GTK2/LCL | `OnClick` on a form, panel, label or edit; `OnDblClick` on any supported class. |
+| VCL and GTK2/LCL | `OnMouseDown`, `OnMouseUp`, `OnMouseMove`, `OnMouseEnter`, `OnMouseLeave`, `OnMouseWheel`, `OnMouseWheelUp`, `OnMouseWheelDown`; `OnStartDrag`, `OnEndDrag`, `OnDragOver`, `OnDragDrop`. |
+| Both; toolkit exposure differs | `OnStartDock`, `OnEndDock`, `OnDockDrop`, `OnDockOver`, `OnGetSiteInfo`, `OnUnDock`. On VCL the last four apply to windowed controls. |
+| VCL only | `OnMouseActivate`. |
+| GTK2/LCL only | `OnMouseWheelHorz`, `OnMouseWheelLeft`, `OnMouseWheelRight`; `OnGetDockCaption` on a stock `TPanel`, and `OnDropFiles` on a stock `TForm`. |
+
+Apart from `OnClick` and `OnDblClick`, the VCL guard checks 19 named callbacks (9 mouse, 10 drag/dock). The GTK2/LCL guard checks 23; the six accepted stock classes in Lazarus 4.4 publish 93 class/property pairs between them. These counts describe rejection of assigned handlers, not successful delivery of OS drop or docking gestures.
+
+For example, adding `OnMouseDown` to an edit *after* publication blocks its next mapped change; adding it to a parent blocks the corresponding change from its descendant. It does not create a new Rune gesture. These checks are not a general audit of native lifecycle, touch, owner-draw or third-party events. If existing code depends on pointer coordinates, a drag object or a docking decision, keep that control native alongside a [Rune surface](EMBEDDED-CONTROLS.md), or expose an equivalent application command explicitly in Rune.

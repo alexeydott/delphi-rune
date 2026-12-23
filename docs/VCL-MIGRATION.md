@@ -32,8 +32,7 @@ Keep the original DFM in the project, normally constructed by VCL. Its source fo
 
 ```pascal
 uses
-  Vcl.Forms, DocumentForm, RuneProjection, VclToRuneJson,
-  RuneHostController;
+  Vcl.Forms, DocumentForm, VclToRuneJson, RuneHostController;
 
 var
   Blueprint: TDocumentForm;
@@ -44,8 +43,7 @@ begin
   try
     Doc := TRuneHostController.Create(nil);
     try
-      PrepareVclProjectionLayout(Blueprint);
-      LoadVclForm(Doc, Blueprint, '', rpmResponsive);
+      LoadVclForm(Doc, Blueprint); // fixed geometry, no layout preparation
       Blueprint.Controller := Doc; // a nullable form property
       try
         Doc.RunStandalone(Blueprint.Caption, 640, 480);
@@ -61,7 +59,18 @@ begin
 end.
 ```
 
-This path deliberately does not call `Application.CreateForm` or `Application.Run` for the hidden source. `RunStandalone` owns the native blocking window on the current thread. `PrepareVclProjectionLayout` can create hidden VCL handles and run ordinary sizing callbacks; the blueprint must remain alive and unshown. To use fixed reference geometry instead, omit preparation and request `rpmFixed` (the default).
+This path deliberately does not call `Application.CreateForm` or `Application.Run` for the hidden source. `RunStandalone` owns the native blocking window on the current thread. The default `rpmFixed` captures the design geometry; the controls will not reflow when the Rune window resizes.
+
+**Need resize behavior?** In RAD Studio 23, a stock `TEdit` and `TLabel` default to `AutoSize=True`. Fixed projection accepts their resolved size; responsive projection rejects them with a diagnostic naming `AutoSize`. If an authored fixed height/size is appropriate, set `AutoSize=False` in the designer, set the bounds explicitly, and configure the supported alignment/anchors. Add `RuneProjection` to the uses list and replace the single load above with:
+
+```pascal
+PrepareVclProjectionLayout(Blueprint);
+LoadVclForm(Doc, Blueprint, '', rpmResponsive);
+```
+
+Preparation can create hidden VCL handles and run ordinary sizing callbacks. Keep the blueprint alive and unshown. If your application needs native content measurement when text or fonts change, keep that control in a native form instead of disabling `AutoSize` just to pass validation.
+
+**Which existing commands survive?** A plain button's `OnClick`, an actual change to a two-state checkbox (its `OnClick`), a plain edit's `OnChange`, and the form's `OnCloseQuery` use the original VCL handlers. A click on a form, panel, label or edit and an authored `OnDblClick` have no equivalent projected action: the loader rejects the assigned event by name. An assigned native mouse callback (including mouse activation, move, button, enter/leave or wheel), drag/drop callback or docking callback is also rejected by name: Rune does not recreate its native coordinates, drag object or docking decision. For example, keep a filename editor with an `OnKeyPress` filter or double-click file picker on the native side; an embedded Rune Ribbon can call the same document commands.
 
 Inspect [RuneProjectionVcl.dpr](../examples/pascal/RuneProjectionVcl/RuneProjectionVcl.dpr) for an actual form with existing VCL handlers, expected layout and error checks. An altered control hierarchy requires a new projection; do not keep sending events to an obsolete snapshot. The application still owns the source form; free the controller before freeing the form. A native window close request consults the blueprint's existing OnCloseQuery and any controller close-query handler; either may refuse it. The source must normally remain alive until RunStandalone returns; if its destruction is observed while the adapter still exists, the orphaned window can be closed on a later request but cannot dispatch source events. Explicit controller shutdown is not a request to close the source form. Unsupported native OnClose actions require native embedding or an explicit application lifecycle action.
 

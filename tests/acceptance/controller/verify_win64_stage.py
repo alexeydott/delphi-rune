@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import zlib
 
+from counter_cli import check_counter_cli
+
 
 def png(path, width, height):
     data = path.read_bytes()
@@ -31,7 +33,11 @@ def verify(bin_dir, out):
         if p.returncode:
             reason = (projection / "failure.txt").read_text(encoding="utf-8-sig") if (projection / "failure.txt").is_file() else ""
             raise ValueError(f"{name} returned {p.returncode}: {reason or p.stderr[-2000:].decode(errors='replace')}")
+    check_counter_cli(bin_dir / "RuneControllerDemo.exe", out / "counter-cli")
     launch("RuneControllerDemo", "--headless-out", out / "counter.png")
+    unicode_output = out / "\u0441\u0447\u0451\u0442\u0447\u0438\u043a \u5de5.png"
+    launch("RuneControllerDemo", "--headless-out", unicode_output)
+    png(unicode_output, 480, 160)
     png(out / "counter.png", 480, 160)
     launch("RuneProjectionVcl", "--self-test", projection)
     if not (projection / "selftest.txt").read_text(encoding="utf-8-sig").startswith("PASS:"):
