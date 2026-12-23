@@ -76,7 +76,11 @@ EXPORT int32_t RUNE_BRIDGE_CALL rune_bridge_sdk_contract_v1(uint8_t *out, uint32
     static const uint8_t bytes[] = RUNE_BRIDGE_CONTRACT_BYTES;
     if (!out) return -1;
     if (cap < sizeof bytes) return -8;
+#ifdef PARTIAL_STAMP
+    memcpy(out, bytes, sizeof bytes - 1); /* lies about the final output byte */
+#else
     memcpy(out, bytes, sizeof bytes);
+#endif
 #ifdef WRONG_STAMP
     out[sizeof bytes - 1] ^= 0x80; /* catch prefix-only comparisons */
 #endif
@@ -189,6 +193,7 @@ def main():
         ("missing-file", None, "Cannot load module"),
         ("no-stamp", "OMIT_STAMP", "Missing local SDK export: rune_bridge_sdk_contract_v1"),
         ("wrong-final-byte", "WRONG_STAMP", "SDK contract mismatch"),
+        ("partial-success", "PARTIAL_STAMP", "SDK contract mismatch"),
         ("missing-required-feature", "OMIT_FEATURE", "Missing local SDK export: rune_bridge_control_patch_v1"),
     ]:
         fake = missing
@@ -207,6 +212,45 @@ def main():
         error = run([exe, fake], work, env, 3)
         assert fragment in error, (tag, error)
         checks[tag] = fragment
+    # Today's real digest need not contain zero. Prove a NOT-written zero in
+    # a hypothetical future digest fails too. These tiny fabricated headers,
+    # fixture and probe never build/use a product host or alter the actual SDK.
+    alt = work / "synthetic-future"; alt.mkdir()
+    for name in HEADERS:
+        shutil.copyfile(include / name, alt / name)
+    (alt / "rune_bridge_contract.h").write_text(
+        "#define RUNE_BRIDGE_CONTRACT_SIZE 32u" + chr(10) +
+        "#define RUNE_BRIDGE_CONTRACT_BYTES {" + ",".join(["0xa5"] * 31 + ["0x00"]) + "}" + chr(10),
+        encoding="ascii")
+    probe = alt / "probe.c"
+    probe.write_text("""#include "rune_loader.h"
+#include <stdio.h>
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv)
+#else
+int main(int argc, char **argv)
+#endif
+{
+    RuneLibrary api = {0}; char msg[512];
+    if (argc != 2) return 2;
+    if (rune_example_open(&api, argv[1], msg, sizeof msg)) { rune_example_close(&api); return 6; }
+    puts(msg); return 3;
+}
+""", encoding="ascii")
+    flags_alt = ([*flags[:-1], "/I" + str(alt), "/I" + str(sources)] if WIN
+                 else [*flags[:-1], str(alt), "-I", str(sources)])
+    probe_exe = alt / ("probe.exe" if WIN else "probe")
+    probe_lib = alt / ("partial.dll" if WIN else "partial.so")
+    opts = (["/DPARTIAL_STAMP", "/LD", str(stub), "/Fe:" + str(probe_lib),
+             "/link", "/DEF:" + str(work / "partial-success.def")] if WIN else
+            ["-DPARTIAL_STAMP", "-fPIC", "-shared", "-Wno-unused-parameter",
+             str(stub), "-o", str(probe_lib)])
+    run([cc, *flags_alt, *opts], alt, env)
+    out = ["/Fe:" + str(probe_exe)] if WIN else ["-ldl", "-o", str(probe_exe)]
+    run([cc, *flags_alt, probe, sources / "rune_loader.c", *out], alt, env)
+    expected_error = "SDK contract mismatch"
+    assert expected_error in run([probe_exe, probe_lib], alt, env, 3)
+    checks["incomplete-future-zero-byte"] = expected_error
     assert "absolute library path" in run([exe, "rune_bridge.dll"], work, env, 3)
     result = {"compiler": cc, "negative_cases": checks, "relative_path_rejected": True,
               "inputs": {p.relative_to(sdk).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}}

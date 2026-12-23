@@ -80,8 +80,8 @@ int rune_example_open(RuneLibrary *lib, const RunePathChar *path, char *message,
     memcpy(&next.name, &p, sizeof next.name); \
 } while (0)
     BIND(rune_bridge_sdk_contract_v1);
-    /* Fill first so a malformed function that writes nothing cannot pass. */
-    memset(actual, 0, sizeof actual);
+    /* A provider must overwrite EVERY byte, including zeros in a future digest. */
+    for (size_t i = 0; i != sizeof actual; ++i) actual[i] = (uint8_t)~expected[i];
     if (next.rune_bridge_sdk_contract_v1(actual, (uint32_t)sizeof actual) != RUNE_BRIDGE_OK ||
         memcmp(actual, expected, sizeof actual) != 0) {
         problem(message, n, "SDK contract mismatch", NULL); goto fail;
