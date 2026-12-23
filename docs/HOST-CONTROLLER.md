@@ -30,7 +30,7 @@ A working display is needed for the normal standalone GUI; `--headless-out` does
 ## Event ownership
 
 * Node IDs and event kinds match **exactly**; they are not captions. Registering the same pair replaces the previous route. Nil or `Unregister` removes it. `RegisterOrdinary` and `RegisterRich` validate existing typed SDK payloads instead of requiring application code to parse JSON. Do not register click and generic callbacks for the same logical action expecting both to fire.
-* A matching installed Ribbon handler owns its event first. Otherwise the exact raw/ordinary/rich route runs, otherwise `OnControlEvent` runs. A claimed malformed typed event raises an error, not a second fallback event. `SetRibbonHandler('Tools', rhAction, Receiver.Action)` and `SetRibbonProvider` watch receiving components; use `RefreshRibbon` to run a managed provider. Direct raw `Ribbon(...).On…` assignments and non-component method receivers are borrowed and must outlive their subscriptions.
+* A matching installed Ribbon handler owns its event first. Otherwise the exact raw/ordinary/rich route runs, then any active projected-form adapter. Only an unclaimed event reaches `OnControlEvent`. A claimed malformed typed event raises an error, not a second fallback event. `SetRibbonHandler('Tools', rhAction, Receiver.Action)` and `SetRibbonProvider` watch receiving components; use `RefreshRibbon` to run a managed provider. Direct raw `Ribbon(...).On…` assignments and non-component method receivers are borrowed and must outlive their subscriptions.
 * `Ribbon('Tools')` reuses `TRuneRibbon` rather than maintaining another Ribbon model. Never free or use the borrowed instance after a successful tree replacement, native host close or component destruction. Re-fetch it and reinstall its handlers for a replacement tree. A **failed** replacement preserves the old object, tree and `Generation`. Ordinary named event registrations survive a replacement. Ordinary and rich controls use native `Generation`/`Revision` receipts of their own: re-read stale snapshots before reapplying an edit.
 * The registered handler may patch ordinary state, including labels, theme or enabled status. Exceptions, including non-`Exception` raises, do not unwind through C; `Press` and the checked standalone loop report the first pending failure after returning to normal Pascal code. Check `CheckCallbackError` after an operation made through a borrowed SDK wrapper or the raw ABI. A close-query exception vetoes *that* close attempt. There is no standalone programmatic close operation in this API.
 * Treat every controller and its component owner as thread-affine. Do not free an owner, close a host, recursively press a control, or replace a tree from a native callback (this also applies to foreign, hand-written C callbacks). Post the operation to the normal framework loop. Checked native destruction also refuses shutdown inside an unrelated raw callback: the owning controller and Ribbon references remain live on BUSY. No library can reverse an already running external component owner's destructor.
@@ -72,7 +72,11 @@ The examples demonstrate a real Rune Ribbon and native edit/button in a single f
 
 `TRuneApplication` is an ordinary component, not a replacement for the toolkit application. `NewDocument` creates a lazy child. `NewDocument(TreeJson)` removes the incomplete child if its load fails. `Run(Doc, Title, W, H)` accepts a document this instance owns and delegates to its checked, blocking standalone run. Multiple documents can coexist and keep independent state; that is not a promise of concurrent nonblocking standalone windows. Detach all views before destroying the application. Closing several documents is not one atomic transaction: if a later custom projection refuses disposal, an earlier document may already be closed. Resolve the veto and retry on the owner thread.
 
-The [dual-link acceptance consumer](../tests/acceptance/controller/RuneHostControllerTests.dpr) runs without a GUI toolkit. The real DLL/SO tests and the small close-query scheduling fixture have separate receipts. Neither substitutes for actual toolkit input and paint acceptance.
+The [dual-link acceptance consumer](../tests/acceptance/controller/RuneHostControllerTests.dpr) runs without a GUI toolkit. The real DLL/SO tests and the small close-query scheduling fixture have separate receipts. Neither substitutes for actual toolkit input and paint acceptance. To deliver actual
+OS close requests, run `python tests/acceptance/controller/verify_projection_close_window.py TEST_EXE LIBRARY REPORT_DIR`
+with the compiled controller test executable, matching DLL/SO and an existing report
+directory. It uses an inactive desktop on Windows or a private Xvfb server on Linux,
+and checks the original HWND/XID survives each veto before the normal final exit.
 
 ## Project a compiled VCL or LCL form without replacing your event handler
 
@@ -104,7 +108,7 @@ and the form are weakly observed. For a fixed snapshot after a structural
 change, create a fresh projection. The short helpers are different from a
 real native child hosted alongside a Rune Ribbon.
 
-**Custom toolkit adapters:** `LoadProjectedTree(Json, Receiver, Handler)`
+**Custom toolkit adapters:** `LoadProjectedTree(Json, Receiver, Handler, ProjectionCloseQuery)` (the fourth argument is optional)
 accepts a live previously unowned `TComponent` and a method of that exact
 component returning `rpdUnclaimed`, `rpdHandled` or `rpdRejected`.
 Pass the component only once. A failed load leaves it with the caller; success
@@ -113,6 +117,52 @@ it is explicitly removed anyway, non-explicit events fail closed until reload.
 Do not invoke application behavior in component-container notifications or a
 destructor. As with ordinary Rune events, defer document lifecycle changes
 out of callbacks and keep application-owned source controls on their UI thread.
+
+### Close requests and source state
+
+On an OS close request for **RunStandalone**, the controller asks the live
+projection first, then its ordinary `OnCloseQuery`. Both receive the controller
+as sender and their own initially true `AllowClose` vote. Both must approve;
+setting your vote to true cannot cancel someone else's veto. A callback
+exception vetoes that attempt. Both policies are still consulted, and the
+first error is reported when the native loop eventually returns. The same
+bound method registered in both positions runs once. A nested request does not
+recursively open a second confirmation dialog. If the projection removes or
+replaces an existing ordinary handler during a request, that attempt is vetoed
+rather than implicitly receiving the old handler's consent.
+
+Pass a close-query method **of the same adopted receiver**. A failed tree
+replacement leaves the old close policy intact; a successful plain reload
+removes it. Two different lifetimes matter:
+
+* **The adopted adapter** is owned by the controller. Never free or reparent
+  it yourself. If a required adapter disappears unexpectedly, its lost policy
+  cannot silently grant consent. Its veto persists for that generation; there
+  is no reload or forced-close escape hatch within the blocking standalone loop.
+* **The native blueprint** is weakly observed by the live adapter. For a live
+  source the adapter asks its `CloseQuery`, never `Close`. If the source is
+  destroying, or goes away while answering, that attempt is vetoed. On a
+  **later** request after the weak removal notification, there is no source
+  to protect: the adapter may consent without touching it. The ordinary
+  controller handler still gets its vote. Events for retired source controls
+  remain rejected; a close request is not a way to invoke a stale control.
+
+A projection without a close policy does not impose a new veto.
+Programmatic controller `Close`, replacement, detach and component destruction
+never invoke either policy. In a real embedded form the toolkit owns the
+top-level window and applies its own close lifecycle.
+
+The projection is **not** bidirectional property observation. In your Pascal
+handler, update the source's authoritative state, then mirror it explicitly:
+`Doc.SetChecked('Pinned', Pinned.Checked)` or
+`Doc.SetValue('Completion', 0.5)`. Both are owner-thread writes to Rune and
+emit no user event, so the handler is not called a second time. Use the
+untranslated wire ID of an actual checkbox with `SetChecked`: it is a
+Boolean convenience that writes 0/1, not a second type checker. The native
+numeric API accepts finite values in [0,1] for progress and authored motion;
+a checkbox accepts exactly 0 or 1. Directly setting a motion value takes
+control back from its managed animation. These calls do not assign any
+property on the source VCL/LCL/FMX component.
 
 A custom receiver that explicitly vetoes `BeforeDestruction` remains owned by
 one retired slot. Use `CheckCallbackError` for the original disposal diagnostic,

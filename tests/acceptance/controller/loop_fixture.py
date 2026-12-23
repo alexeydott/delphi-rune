@@ -17,7 +17,18 @@ def build(repo, out):
       'rune_host_destroy':'FN int rune_host_destroy(void *h){(void)h;return 0;}',
       'rune_bridge_sdk_contract_v1':'FN int rune_bridge_sdk_contract_v1(unsigned char*p,unsigned n){unsigned i;if(!p||n<32)return -8;for(i=0;i<32;++i)p[i]=stamp[i];return 0;}',
       'rune_bridge_load_tree':'FN int rune_bridge_load_tree(void*h,const char*tree){return h&&tree&&*tree?0:-1;}',
-      'rune_bridge_run_window_checked':'FN int rune_bridge_run_window_checked(void*h,const char*t,unsigned w,unsigned d,close_cb query,void*ctx){ if(!h||!t||!w||!d||!query)return -1; if(query(ctx)!=0)return -3;if(query(ctx)!=0)return -3;return query(ctx)==1?0:-3;}'
+      'rune_bridge_run_window_checked':'''FN int rune_bridge_run_window_checked(void*h,const char*t,unsigned w,unsigned d,close_cb query,void*ctx){
+        if(!h||!t||!w||!d||!query) return -1;
+        /* @ followed by expected votes drives the installed Pascal callback. Unlike an OS loop,
+           the synthetic driver can return after a permanently vetoed script. */
+        if(*t=='@'){
+          if(!*++t) return -8;
+          for(;*t;++t) if((*t!='0'&&*t!='1') || query(ctx)!=*t-'0') return -3;
+          return 0;
+        }
+        if(query(ctx)!=0 || query(ctx)!=0) return -3;
+        return query(ctx)==1?0:-3;
+      }'''
     }
     for s in sorted(symbols): code.append(live[s] if s in live else 'FN void '+s+'(void){}') # uninvoked manifest names for binding only
     src=out/'loop.c'; src.write_text('\n'.join(code)+'\n',encoding='ascii')

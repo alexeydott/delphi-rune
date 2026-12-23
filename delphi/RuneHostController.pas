@@ -58,11 +58,14 @@ type
     private
       FReceiver:TComponent;
       FHandler:TRuneProjectionEventHandler;
+      FCloseQuery:TRuneHostCloseQuery;
+      FRequiresCloseQuery:Boolean; // A lost close policy is not permission to close.
     protected
       procedure Notification(AComponent:TComponent;Operation:TOperation);override;
     public
       Generation:UInt64;
-      procedure Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler);
+      procedure Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler;CloseQuery:TRuneHostCloseQuery);
+      function ResolveCloseQuery(out Query:TRuneHostCloseQuery):Boolean;
       procedure Rollback;
       function TryProjectedEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
     end;
@@ -83,6 +86,9 @@ type
     FFatalPending: Boolean;
     FOnControlEvent: TRuneHostEventHandler;
     FOnCloseQuery: TRuneHostCloseQuery;
+    FCloseQueryTarget:TComponent; // weak; never call a component already in its destruction sequence
+    FCloseQueryRevision:UInt64;
+    FAskingClose:Boolean;
     FErrorSignal, FDetachHandler: TNotifyEvent;
     FRefreshing:Boolean;
     FRefreshIndex:Integer;
@@ -101,13 +107,14 @@ type
     procedure Watch(const Target:TMethod);
     procedure SetOnEvent(Value:TRuneHostEventHandler);
     procedure SetOnQuery(Value:TRuneHostCloseQuery);
+    function AllowsStandaloneClose:Boolean;
     procedure ValidateResult(const Op:string; Code:Integer);
     procedure Route(const Event:TRuneHostEvent);
     procedure Capture(const Node, Kind:string; Cause:TObject);
     procedure ForwardProvider(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
     procedure UnlinkDeferred;
     procedure FlagFailure;
-    procedure LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+    procedure LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler;CloseQuery:TRuneHostCloseQuery);
     procedure ReleaseRetiredProjection(Strict:Boolean);
     function GetAttached:Boolean;
   protected
@@ -138,8 +145,11 @@ type
     /// closed until reload. Ribbon and explicit exact routes retain precedence; OnControlEvent is never reassigned.
     /// Do not run application logic in ownership notifications or a destructor. A custom receiver that vetoes
     /// BeforeDestruction remains owned (at most one retired receiver) and blocks subsequent replacement or close
-    /// until its teardown is permitted. A post-commit disposal exception is available via CheckCallbackError.</remarks>
-    procedure LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+    /// until its teardown is permitted. A post-commit disposal exception is available via CheckCallbackError.
+    /// Optional ProjectionCloseQuery must belong to the same receiver. Only an OS close request in RunStandalone
+    /// consults it, before OnCloseQuery; either may veto. It does not replace the ordinary handler.</remarks>
+    procedure LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler;
+      ProjectionCloseQuery:TRuneHostCloseQuery=nil);
     /// <summary>Register or replace the single handler for one exact ID/kind pair. A nil method removes it.</summary>
     procedure RegisterHandler(const Id,Kind:string; Handler:TRuneHostEventHandler);
     /// <summary>Install a typed, validated ordinary handler for control_action or control_change, replacing any prior route.</summary>
@@ -170,6 +180,14 @@ type
     procedure ApplyRich(const Desired:TRuneRichState;Fields:TRuneRichFields);
     /// <summary>Patch the authoritative text of a supported node without generating a synthetic application event.</summary>
     procedure SetText(const Id,Value:string);
+    /// <summary>Silently set a finite normalized value in [0,1] on progress or an authored motion node; a checkbox accepts only 0 or 1.</summary>
+    /// <remarks>The native SDK checks the target and range. Setting an authored motion value takes control back from its managed animation.
+    /// No user event is emitted. This updates Rune; it does not set the projected source component's property.</remarks>
+    procedure SetValue(const Id:string;Value:Single);
+    /// <summary>Silently mirror a Boolean checkbox state into Rune. Supply the ID of the checkbox to update.</summary>
+    /// <remarks>This convenience writes 0 or 1 through the same normalized-value API as SetValue. It does not independently
+    /// verify that the target is a checkbox. It emits no event and never changes the source toolkit control.</remarks>
+    procedure SetChecked(const Id:string;Value:Boolean);
     /// <summary>Enable or disable interaction with the named node.</summary>
     procedure SetEnabled(const Id:string;Value:Boolean);
     /// <summary>Show or hide the named subtree without replacing the tree or invalidating its handles.</summary>
@@ -193,8 +211,10 @@ type
     procedure DeferErrorSignal(const Lease:TRuneHostLease);
     /// <summary>Optionally detach the real toolkit surface synchronously on normal controller destruction; it must call EndAttach on success.</summary>
     procedure SetDetachHandler(const Lease:TRuneHostLease; Detach:TNotifyEvent);
-    /// <summary>Run the real native blocking window on the owner thread, using OnCloseQuery if assigned.</summary>
-    /// <remarks>Not a second embedded view or a programmatic close operation. Native callback failures are reported after the loop exits.</remarks>
+    /// <summary>Run the native blocking window on the owner thread. The active projection and OnCloseQuery can each veto OS close.</summary>
+    /// <remarks>Callbacks are evaluated in that order, each initially allowed. A lost projected receiver with a registered
+    /// close policy, an exception or a nested close request vetoes the attempt. Errors are reported after the window loop exits.
+    /// Explicit Close, replacement, detach, destruction and embedded toolkit windows do not invoke these queries.</remarks>
     procedure RunStandalone(const Title:string;Width,Height:Cardinal);
     /// <summary>Raise and clear the first retained callback error on the owner thread, never across a foreign callback frame.</summary>
     procedure CheckCallbackError;
@@ -210,7 +230,7 @@ type
     property RunningStandalone:Boolean read FRunning;
     /// <summary>Fallback if no Ribbon handler, explicit exact route or current projected event consumer claimed the event.</summary>
     property OnControlEvent:TRuneHostEventHandler read FOnControlEvent write SetOnEvent;
-    /// <summary>Optional synchronous user close query. An exception is retained and the close request is vetoed.</summary>
+    /// <summary>Optional ordinary standalone close query. It cannot undo a projection veto. An exception is retained and vetoes that close request.</summary>
     property OnCloseQuery:TRuneHostCloseQuery read FOnCloseQuery write SetOnQuery;
   end;
 
@@ -324,18 +344,18 @@ begin
     // application events. On rollback, a throwing receiver must never prevent RTL detachment.
     if Operation=opRemove then begin
       RemoveFreeNotification(AComponent);
-      if AComponent=FReceiver then begin FReceiver:=nil;FHandler:=nil end;
+      if AComponent=FReceiver then begin FReceiver:=nil;FHandler:=nil;FCloseQuery:=nil end;
     end;
     Exit;
   end;
   inherited;
 end;
 
-procedure TRuneHostController.TProjectionSlot.Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler);
+procedure TRuneHostController.TProjectionSlot.Reserve(AReceiver:TComponent;Handler:TRuneProjectionEventHandler;CloseQuery:TRuneHostCloseQuery);
 begin
   // A private component owner is a unique reservation, including across unrelated controllers.
   // It also delivers opRemove before an externally freed or reparented receiver could be called again.
-  FReceiver:=AReceiver;FHandler:=Handler;
+  FReceiver:=AReceiver;FHandler:=Handler;FCloseQuery:=CloseQuery;FRequiresCloseQuery:=Assigned(CloseQuery);
   InsertComponent(AReceiver);
   if (FReceiver=nil) or (FReceiver.Owner<>Self) then
     raise ERuneProtocolError.Create('The projected event receiver did not remain in its owning slot');
@@ -344,9 +364,17 @@ end;
 procedure TRuneHostController.TProjectionSlot.Rollback;
 var R:TComponent;
 begin
-  R:=FReceiver;FHandler:=nil;
+  R:=FReceiver;FHandler:=nil;FCloseQuery:=nil;
   if (R<>nil) and (R.Owner=Self) then RemoveComponent(R);
   FReceiver:=nil;
+end;
+
+function TRuneHostController.TProjectionSlot.ResolveCloseQuery(out Query:TRuneHostCloseQuery):Boolean;
+begin
+  Query:=nil;
+  if not FRequiresCloseQuery then Exit(True);
+  if (FReceiver=nil) or (csDestroying in FReceiver.ComponentState) or not Assigned(FCloseQuery) then Exit(False);
+  Query:=FCloseQuery;Result:=True;
 end;
 
 function TRuneHostController.TProjectionSlot.TryProjectedEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
@@ -454,7 +482,7 @@ begin
   CheckRune(Op,Code);
 end;
 
-procedure TRuneHostController.LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+procedure TRuneHostController.LoadBytes(const Bytes:UTF8String;Receiver:TComponent;Handler:TRuneProjectionEventHandler;CloseQuery:TRuneHostCloseQuery);
 var Code:Integer;Candidate:TProjectionSlot;Ancestor:TComponent;
 begin
   Lifecycle('load tree');
@@ -468,6 +496,8 @@ begin
     if Receiver<>nil then begin
       if not Assigned(Handler) or (TMethod(Handler).Data<>Pointer(Receiver)) then
         raise ERuneProtocolError.Create('The projected event method must belong to its receiver');
+      if Assigned(CloseQuery) and (TMethod(CloseQuery).Data<>Pointer(Receiver)) then
+        raise ERuneProtocolError.Create('The projected close-query method must belong to its receiver');
       if (Receiver.Owner<>nil) or (csDestroying in Receiver.ComponentState) then
         raise ERuneProtocolError.Create('The projected event receiver must be live and unowned');
       Ancestor:=Self;while Ancestor<>nil do begin
@@ -476,7 +506,7 @@ begin
       end;
       Candidate:=TProjectionSlot.Create(nil);
       FProjectionComponentBusy:=True;
-      try Candidate.Reserve(Receiver,Handler) finally FProjectionComponentBusy:=False end;
+      try Candidate.Reserve(Receiver,Handler,CloseQuery) finally FProjectionComponentBusy:=False end;
     end;
     Code:=rune_bridge_load_tree(NeedHost, PAnsiChar(Bytes));CheckRune('load tree',Code);
     ClearRibbons;FHasTree:=True;Inc(FGeneration);
@@ -496,15 +526,16 @@ var Bytes:UTF8String;
 begin
   Lifecycle('load tree');if Attached then Busy('load tree','detach before replacing the tree');
   if Length(Json)>MaxBytes then raise ERuneProtocolError.Create('Tree text exceeds the UTF-8 byte limit');
-  Bytes:=WireEncode(Json);LoadBytes(Bytes,nil,nil);
+  Bytes:=WireEncode(Json);LoadBytes(Bytes,nil,nil,nil);
 end;
 
-procedure TRuneHostController.LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler);
+procedure TRuneHostController.LoadProjectedTree(const Json:string;Receiver:TComponent;Handler:TRuneProjectionEventHandler;
+  ProjectionCloseQuery:TRuneHostCloseQuery);
 begin
   Lifecycle('load projected tree');if Attached then Busy('load projected tree','detach before replacing the tree');
   if Receiver=nil then raise ERuneProtocolError.Create('A projected event receiver is required');
   if Length(Json)>MaxBytes then raise ERuneProtocolError.Create('Tree text exceeds the UTF-8 byte limit');
-  LoadBytes(WireEncode(Json),Receiver,Handler);
+  LoadBytes(WireEncode(Json),Receiver,Handler,ProjectionCloseQuery);
 end;
 
 procedure TRuneHostController.LoadTree(Stream:TStream);
@@ -531,7 +562,7 @@ begin
   finally FTransition:=False end;
   SetLength(Bytes,Used);
   if (Used>=3) and (Ord(Bytes[1])=$EF) and (Ord(Bytes[2])=$BB) and (Ord(Bytes[3])=$BF) then Delete(Bytes,1,3);
-  LoadBytes(Bytes,nil,nil); // the native transactional decoder rejects non-UTF8, schema errors and invalid node names
+  LoadBytes(Bytes,nil,nil,nil); // the native transactional decoder rejects non-UTF8, schema errors and invalid node names
 end;
 
 
@@ -579,7 +610,9 @@ begin
     if TMethod(R.OnResolve).Data=Pointer(AComponent) then R.OnResolve:=nil;
   end;
   if TMethod(FOnControlEvent).Data=Pointer(AComponent) then FOnControlEvent:=nil;
-  if TMethod(FOnCloseQuery).Data=Pointer(AComponent) then FOnCloseQuery:=nil;
+  if Assigned(FOnCloseQuery) and (TMethod(FOnCloseQuery).Data=Pointer(AComponent)) then begin
+    FOnCloseQuery:=nil;FCloseQueryTarget:=nil;Inc(FCloseQueryRevision);
+  end;
   if TMethod(FDetachHandler).Data=Pointer(AComponent) then FDetachHandler:=nil;
   if (FGuard<>nil) then begin
     FGuard.Acquire;try if TMethod(FErrorSignal).Data=Pointer(AComponent) then FErrorSignal:=nil finally FGuard.Release end;
@@ -622,7 +655,13 @@ procedure TRuneHostController.SetOnEvent(Value:TRuneHostEventHandler);
 begin OwnerOnly('set event fallback');Watch(TMethod(Value));FOnControlEvent:=Value end;
 
 procedure TRuneHostController.SetOnQuery(Value:TRuneHostCloseQuery);
-begin OwnerOnly('set close query');Watch(TMethod(Value));FOnCloseQuery:=Value end;
+begin
+  OwnerOnly('set close query');
+  if (TMethod(FOnCloseQuery).Code=TMethod(Value).Code) and (TMethod(FOnCloseQuery).Data=TMethod(Value).Data) then Exit;
+  Watch(TMethod(Value));FCloseQueryTarget:=nil;
+  if Assigned(Value) and (TObject(TMethod(Value).Data) is TComponent) then FCloseQueryTarget:=TComponent(TMethod(Value).Data);
+  FOnCloseQuery:=Value;Inc(FCloseQueryRevision);
+end;
 
 procedure TRuneHostController.Route(const Event:TRuneHostEvent);
 var I:Integer;R:TRuneRibbon;T:TRoute;Raw:TRuneHostEventHandler;
@@ -731,14 +770,48 @@ begin
   finally LeaveCallback end;
 end;
 
+function TRuneHostController.AllowsStandaloneClose:Boolean;
+var Projected,Ordinary:TRuneHostCloseQuery;Revision:UInt64;HadOrdinary,Voted,Allowed:Boolean;
+  function Ask(const Query:TRuneHostCloseQuery;const Kind:string):Boolean;
+  var Allow:Boolean;
+  begin
+    Allow:=True;
+    try Query(Self,Allow);Result:=Allow
+    except
+      Result:=False;
+      try Capture('',Kind,ExceptObject) except try FlagFailure except end end;
+    end;
+  end;
+begin
+  OwnerOnly('native close query');
+  if FAskingClose then Exit(False); // A native modal loop must not recursively query the same document.
+  FAskingClose:=True;
+  try
+    Revision:=FCloseQueryRevision;HadOrdinary:=Assigned(FOnCloseQuery);
+    Allowed:=True;Projected:=nil;
+    if FProjection<>nil then
+      Allowed:=(FProjection.Generation=FGeneration) and FProjection.ResolveCloseQuery(Projected);
+    if Assigned(Projected) then Allowed:=Ask(Projected,'projection_close_query');
+    // Read the live ordinary handler *after* application code. A removed/replaced
+    // policy must not turn a pending veto into silent consent, including pointer reuse.
+    if HadOrdinary and (Revision<>FCloseQueryRevision) then Allowed:=False;
+    Ordinary:=FOnCloseQuery;
+    if (FCloseQueryTarget<>nil) and (csDestroying in FCloseQueryTarget.ComponentState) then Allowed:=False
+    else if Assigned(Ordinary) and ((TMethod(Ordinary).Code<>TMethod(Projected).Code) or
+        (TMethod(Ordinary).Data<>TMethod(Projected).Data)) then begin
+      Voted:=Ask(Ordinary,'close_query');Allowed:=Allowed and Voted;
+    end;
+    Result:=Allowed;
+  finally FAskingClose:=False end;
+end;
+
 function QueryNative(Ctx:Pointer):Integer;cdecl;
-var C:TRuneHostController;Allow:Boolean;Query:TRuneHostCloseQuery;
+var C:TRuneHostController;
 begin
   Result:=0;if Ctx=nil then Exit;C:=TRuneHostController(Ctx);Inc(NativeCallbackDepth);
   try
     try
-      C.OwnerOnly('native close query');Allow:=True;Query:=C.FOnCloseQuery;
-      if Assigned(Query) then Query(C,Allow);Result:=Ord(Allow)
+      Result:=Ord(C.AllowsStandaloneClose)
     except
       try C.Capture('','close_query',ExceptObject)
       except try C.FlagFailure except end end
@@ -828,6 +901,14 @@ var N,V:UTF8String;
 begin RequireTree;N:=WireName(Id);V:=WireEncode(Value);
   ValidateResult('set text',rune_bridge_push_text(FHost,PAnsiChar(N),TextOrEmpty(V)))
 end;
+
+procedure TRuneHostController.SetValue(const Id:string;Value:Single);
+var N:UTF8String;
+begin RequireTree;N:=WireName(Id);ValidateResult('set value',rune_bridge_set_value(FHost,PAnsiChar(N),Value)) end;
+
+procedure TRuneHostController.SetChecked(const Id:string;Value:Boolean);
+var N:UTF8String;
+begin RequireTree;N:=WireName(Id);ValidateResult('set checked',rune_bridge_set_value(FHost,PAnsiChar(N),Ord(Value))) end;
 
 procedure TRuneHostController.SetEnabled(const Id:string;Value:Boolean);
 var N:UTF8String;
