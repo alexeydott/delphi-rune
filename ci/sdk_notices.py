@@ -78,7 +78,22 @@ def collect_notices(inventories, upstream, project_licenses):
             name, ver = row["name"], row["version"]
             if not re.fullmatch(r"[a-zA-Z0-9._-]+",name) or not re.fullmatch(r"[a-zA-Z0-9.+_-]+",ver):
                 raise ValueError("Invalid dependency identity")
+            info = origins[(name,ver)]
             if name == "rune_bridge":
+                if info["origin"] != "bridge" or row.get("source") is not None:
+                    raise ValueError("unexpected bridge origin")
+                continue
+            if name == "rune-frame-meter" and info["origin"] == "bridge:crates/rune-frame-meter":
+                roots = [r for r in local[platform] if r["name"] == "rune_bridge"]
+                if len(roots) != 1 or row.get("source") is not None or info.get("license") != row.get("license"):
+                    raise ValueError("unexpected project-owned frame meter identity")
+                root_manifest = host_path(roots[0]["manifest_path"]).resolve(strict=True)
+                helper_manifest = host_path(row["manifest_path"]).resolve(strict=True)
+                if helper_manifest != root_manifest.parent / "crates/rune-frame-meter/Cargo.toml":
+                    raise ValueError("frame meter outside staged bridge sources")
+                cargo = tomllib.loads(helper_manifest.read_text(encoding="utf-8"))["package"]
+                if cargo["name"] != name or cargo["version"] != ver or cargo.get("publish") is not False:
+                    raise ValueError("frame meter manifest identity mismatch")
                 continue
             manifest = host_path(row["manifest_path"]).resolve(strict=True)
             if manifest.name != "Cargo.toml":
@@ -90,7 +105,6 @@ def collect_notices(inventories, upstream, project_licenses):
             src = "pinned Rune workspace" if engine else row["source"]
             if src != "pinned Rune workspace" and src != "registry+https://github.com/rust-lang/crates.io-index":
                 raise ValueError(f"{name}: unreviewed external dependency origin")
-            info=origins[(name,ver)]
             if info.get("license") != row.get("license"):
                 raise ValueError(f"{name}: mismatched SPDX between compiler inventories")
             origin=info["origin"]

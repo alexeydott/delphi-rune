@@ -17,6 +17,16 @@ def write_json(path, obj):
                           encoding="utf-8", newline="\n")
 
 
+def project_crate_origin(package, manifest, stage):
+    # Only the reviewed, staged project-owned helper may bypass registry/upstream
+    # attribution. A same-named external crate is not a project source.
+    helper = (stage / "crates/rune-frame-meter/Cargo.toml").resolve()
+    if (package["name"] == "rune-frame-meter" and package["source"] is None
+            and manifest == helper):
+        return "bridge:crates/rune-frame-meter"
+    return None
+
+
 def collect(metadata, selected, stage, upstream, engine, target, out):
     edges = {p["id"]: p["deps"] for p in metadata["resolve"]["nodes"]}
     packages = {p["id"]: p for p in metadata["packages"]}
@@ -55,6 +65,8 @@ def collect(metadata, selected, stage, upstream, engine, target, out):
         local.append(dict(row, manifest_path=str(manifest)))
         if ident == root:
             origin = "bridge"
+        elif project_origin := project_crate_origin(p, manifest, stage):
+            origin = project_origin
         elif manifest.is_relative_to(upstream):
             origin = f"rune:{engine}/"+manifest.parent.relative_to(upstream).as_posix()
         elif p["source"] and p["source"].startswith("registry+") and sums.get((p["name"], p["version"], p["source"])):

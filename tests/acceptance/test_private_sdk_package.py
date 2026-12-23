@@ -11,6 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ci"))
 import package_private_sdk as sdk
+import native_inventory
 
 
 class ArchiveTests(unittest.TestCase):
@@ -20,6 +21,17 @@ class ArchiveTests(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory(dir=target)
         self.addCleanup(self.scratch.cleanup)
         self.tmp = Path(self.scratch.name)
+
+    def test_project_helper_origin_is_bound_to_exact_staged_manifest(self):
+        manifest = self.tmp / "crates/rune-frame-meter/Cargo.toml"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('[package]\nname = "rune-frame-meter"\n', encoding="utf-8")
+        package = {"name": "rune-frame-meter", "source": None}
+        self.assertEqual(native_inventory.project_crate_origin(package, manifest, self.tmp),
+                         "bridge:crates/rune-frame-meter")
+        self.assertIsNone(native_inventory.project_crate_origin(package, self.tmp / "Cargo.toml", self.tmp))
+        self.assertIsNone(native_inventory.project_crate_origin(dict(package, source="registry+elsewhere"), manifest, self.tmp))
+        self.assertIsNone(native_inventory.project_crate_origin(dict(package, name="unreviewed"), manifest, self.tmp))
 
     def test_exact_stored_reproducibility_and_no_clobber(self):
         member = {"README.md": b"private\n", sdk.ELF: b"binary"}
