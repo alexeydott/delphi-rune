@@ -93,7 +93,7 @@ def run(exe,lib,out):
         w.click(554,233);after=expect(lambda s:s['rebound']==1 and s['bound'] and s['sid']!=state['sid'],'true binding teardown then new X11 child session')
         assert after['serial']>state['serial'] and after['errors']==1,after
         w.click(42,66);last=expect(lambda s:s['applied']==2,'reattached Ribbon still invokes exactly one callback')
-        w.close();assert w.proc.returncode==0 and read()['closing']
+        w.close();last=read();assert w.proc.returncode==0 and last['closing']
         # A second real app: the actual short public example has no test hooks, trace, or extra buttons.
         example=exe.with_name('RuneControllerLclExample')
         w.title='Rune Ribbon and Lazarus controls'
@@ -120,7 +120,7 @@ def run(exe,lib,out):
         finally:
             if demo.poll() is None:demo.terminate();demo.wait(6)
         report={'status':'PASS','mapped_so_sha256':hashlib.sha256(lib.read_bytes()).hexdigest(),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'returned':last,
-                'short_example_actual_clipboard':'Updated by Rune','short_example_initial_clipboard':'Native document','short_example_native_title':'alpha','short_example_changed_caption_pixels':ex_delta,'label_changed_pixels':delta,'width_px':size[0],'height_px':size[1]}
+                'short_example_actual_clipboard':'Updated by Rune','short_example_initial_clipboard':'Native document','short_example_native_title':'alpha','short_example_visual_update':bool(ex_delta),'short_example_changed_caption_pixels':ex_delta,'label_changed_pixels':delta,'width_px':size[0],'height_px':size[1]}
         (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
     return 0
 if __name__=='__main__':
