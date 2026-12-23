@@ -46,6 +46,9 @@ if ! rustup run "$toolchain" cargo --version >/dev/null 2>&1; then
     rustup toolchain install "$toolchain" --profile minimal --no-self-update
 fi
 cd -- "$root"
+# Unlike the GitHub/Win64 staging paths, this build tests the checkout itself.
+# Its include_bytes! tests need the original PNG and silent MP4; check them before Cargo.
+python3 -B "$root/ci/atlas_assets.py"
 rustup run "$toolchain" cargo test --locked --target "$target"
 rustup run "$toolchain" cargo build --locked --release --target "$target"
 
@@ -127,7 +130,12 @@ install -m 644 -- "$root/docs/THEMES.md" "$out/docs/THEMES.md"
 install -m 644 -- "$root/docs/RIBBON-UI.md" "$out/docs/RIBBON-UI.md"
 install -m 644 -- "$root/docs/RIBBON-EDITORS.md" "$root/docs/RIBBON-EDITORS-PASCAL.md" \
   "$root/docs/RIBBON-SURFACES.md" "$root/docs/RIBBON-COMMANDS-PASCAL.md" "$root/docs/RIBBON-MFC-RESOURCES.md" \
-  "$root/docs/CONTROLS-WAVE4.md" "$root/docs/CONTROLS-PASCAL.md" "$out/docs/"
-install -m 644 -- "$root/licenses/Rune-MIT.txt" "$root/licenses/Rune-SVG-BSD-3-Clause.txt" "$root/licenses/Inter-OFL.txt" "$root/licenses/roxmltree-MIT.txt" "$root/licenses/roxmltree-APACHE-2.0.txt" "$out/licenses"
+  "$root/docs/CONTROLS-WAVE4.md" "$root/docs/CONTROLS-PASCAL.md" "$root/docs/CONTROLS-WAVE5.md" \
+  "$root/docs/CONTROLS-RICH-PASCAL.md" "$root/docs/OBSERVATORY.md" "$out/docs/"
+# The Linux distribution ships the same silent reference for Pascal consumers,
+# not the Delphi/FMX Atlas executable. No FFmpeg is required for installation.
+install -d -- "$out/media-samples"
+install -m 644 -- "$root/delphi/demo/observatory-transit.mp4" "$out/media-samples/observatory-transit.mp4"
+for notice in "$root"/licenses/*.txt; do install -m 644 -- "$notice" "$out/licenses/"; done
 printf 'Linux ELF and bridge: %s\nPreview: %s/fpc-preview.png\n' "$out" "$out"
 

@@ -8,6 +8,9 @@ thumbnails or user-chosen swatches. **Возможности → Экспеди�
 same semantic surface, text, disabled, focus and status colors. Switching the
 policy does not change the worksheet's selected route, committed schedule or
 checklist. Spinner/loader/skeleton indicate simulated work, not theme changes.
+**Возможности → Обсерватория** uses the same theme switch for its chart, code editor,
+Markdown, media chrome and graph. The original silent video itself is never
+recoloured. Selecting a palette must not lose a journal draft or start playback.
 
 
 A theme is a **per-host rendering policy**, not a change to the Windows or Linux desktop. It is independent of CPU/GPU selection, the FMX style, and the EXE's Windows manifest. A new host requests System. No user preference needs to be written to the registry.

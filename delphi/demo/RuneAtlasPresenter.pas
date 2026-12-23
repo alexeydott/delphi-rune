@@ -2,7 +2,7 @@
 
 interface
 
-uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneFieldLab, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
+uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneFieldLab, RuneObservatory, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
 
 type
   /// <summary>Delphi controller for the editable Field Atlas. Rune owns only presentation and input.</summary>
@@ -17,6 +17,8 @@ type
     FInputs: TInputGalleryFrame;
     FData: TDataShowcaseFrame;
     FFieldLab: TFieldLabFrame;
+    FObservatory: TObservatoryFrame;
+    FObservatorySelected: Boolean;
     FTrace: TStream;
     FGallery: TControlsGallery;
     FEvents: TEventGraphicsDemo;
@@ -31,6 +33,7 @@ type
     FPublishedPending: Boolean;
     FPath, FFile, FMessage, FAssets: string;
     procedure Bind;
+    procedure UpdateSheetTools(const Key: string);
     procedure RibbonEvent(const E: TRuneRibbonEvent);
     procedure TraceEvent(const E: TRuneRibbonEvent);
     procedure ShowSheet(const Key:string);
@@ -62,8 +65,8 @@ type
   public
     constructor Create(const Assets: string; Trace: TStream = nil);
     destructor Destroy; override;
-    /// <summary>Check the actual packaged Field Lab, native controls and document isolation without opening a window.</summary>
-    procedure VerifyExpedition;
+    /// <summary>Check both actual packaged worksheets, native controls and document isolation without opening a window.</summary>
+    procedure VerifyWorksheets;
     procedure Run;
   end;
 
@@ -72,7 +75,7 @@ implementation
 uses System.IOUtils, System.JSON, System.Types, System.StrUtils, RuneTheme, RuneRibbonFmx,
   Winapi.Windows, Winapi.CommDlg, RuneErrors, FmxToRuneJson,
   FMX.Types, FMX.Forms, FMX.TabControl, RuneControlsView,
-  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance, RuneFieldLabChecks;
+  RuneOverlayDemo, RuneEventGraphicsView, RuneDataNavigation, RuneDemoAppearance, RuneAtlasAppearance, RuneFieldLabChecks, RuneObservatoryChecks;
 
 const
   DraftChangedStatus = 'Черновик изменён. «Применить» обновит карточку; «Сохранить как…» запишет коллекцию.';
@@ -192,6 +195,9 @@ begin
   Mount(Events, 'EventsPage', FView.TabEvents);
   FFieldLab := TFieldLabFrame.Create(FView);
   Mount(FFieldLab, 'FieldLabPage', FView.TabFieldLab);
+  FObservatory := TObservatoryFrame.Create(FView);
+  FObservatory.Configure(FAssets);
+  Mount(FObservatory, 'ObservatoryPage', FView.TabObservatory);
   FDispatch := TRuneDispatcher.Create(FView);
   FHost := rune_host_create(@RuneEventTrampoline, FDispatch);
   if FHost = nil then
@@ -209,6 +215,7 @@ begin
   FInputs.Bind(FHost, FDispatch);
   FData.Bind(FHost, FDispatch);
   FFieldLab.Bind(FHost, FDispatch, FRibbon, FTrace);
+  FObservatory.Bind(FHost, FDispatch, FRibbon, FTrace);
   Overlays.Bind(FHost, FDispatch);
   FEvents := TEventGraphicsDemo.Create(FHost, FDispatch);
   InitialMessage := 'Пример атласа. Выберите карточку и измените название или иллюстрацию.';
@@ -299,6 +306,8 @@ begin
   finally
     Patch.Free;
   end;
+  if (FPage = apFeatures) and FObservatorySelected and (ARequestedPage <> apFeatures) then
+    FObservatory.Leave;
   CheckRune('switch demo page', rune_bridge_patch_visibility(FHost, PAnsiChar(Wire)));
   if (FPage=apAtlas) <> (ARequestedPage=apAtlas) then
     FRibbon.SetContextVisible('pictureTools',ARequestedPage=apAtlas);
@@ -315,6 +324,7 @@ begin
     for I := 0 to FView.FeatureTabs.TabCount - 1 do
       if FView.FeatureTabs.Tabs[I].Name = Key then begin
         // Keep the hidden Delphi blueprint ready for re-serialization. Rune already switched pages.
+        UpdateSheetTools(Key);
         FView.FeatureTabs.TabIndex := I;
         FRibbon.SelectItem('featureSheet',Key);
         Exit;
@@ -346,6 +356,24 @@ begin
   FRibbon.ApplyModel(D);
 end;
 
+procedure TAtlasPresenter.UpdateSheetTools(const Key: string);
+const Groups: array[0..3] of string = ('observatoryActions','fieldActions','sheetTools','motion');
+var ShowRich: Boolean; D: TRuneRibbonModelDelta; I: Integer;
+begin
+  ShowRich := Key = 'TabObservatory';
+  if ShowRich = FObservatorySelected then Exit;
+  if not ShowRich then FObservatory.Leave;
+  D := Default(TRuneRibbonModelDelta);
+  D.Fields := [rmfControls];
+  SetLength(D.Controls, Length(Groups));
+  for I := Low(Groups) to High(Groups) do begin
+    D.Controls[I].Id := Groups[I]; D.Controls[I].Delta.Fields := [rrVisible];
+    D.Controls[I].Delta.Visible := (I = 0) = ShowRich;
+  end;
+  FRibbon.ApplyModel(D);
+  FObservatorySelected := ShowRich;
+end;
+
 procedure TAtlasPresenter.ShowSheet(const Key:string);
 var I:Integer;
 begin
@@ -353,6 +381,7 @@ begin
     if FView.FeatureTabs.TabIndex<>I then begin
       SetRuneActiveTab(FHost,'FeatureTabs',Key); FView.FeatureTabs.TabIndex:=I;
     end;
+    UpdateSheetTools(Key);
     if FRibbon.ReadControl('featureSheet').SelectedItemId<>Key then FRibbon.SelectItem('featureSheet',Key);
     Exit;
   end;
@@ -472,6 +501,9 @@ begin
     else if E.Id='resetInputs' then begin ShowSheet('TabInputs'); FInputs.Reset end
     else if MatchStr(E.Id,['labStep','labLock','labReset']) then begin
       ShowSheet('TabFieldLab'); FFieldLab.Command(E.Id);
+    end
+    else if MatchStr(E.Id,['obsCommit','obsReadOnly','obsReset']) then begin
+      ShowSheet('TabObservatory'); FObservatory.Command(E.Id);
     end
     else if E.Id='resetData' then begin ShowSheet('TabData'); FData.ResetView end
     else if MatchStr(E.Id,['showToast','showModal']) then begin
@@ -954,7 +986,7 @@ begin
   end;
 end;
 
-procedure TAtlasPresenter.VerifyExpedition;
+procedure TAtlasPresenter.VerifyWorksheets;
 var Baseline: string; Index: Integer; Pending, Modified: Boolean; Starter: TAtlasDocument;
 begin
   Baseline := FDoc.Json; Index := FIndex; Pending := FPending; Modified := FModified;
@@ -964,9 +996,10 @@ begin
       raise ERuneProtocolError.Create('Field Atlas did not load the packaged starter');
   finally Starter.Free end;
   VerifyFieldLab(FHost, FRibbon, FFieldLab);
+  VerifyObservatory(FHost, FRibbon, FObservatory);
   FDispatch.CheckCallbackError;
   if (FDoc.Json <> Baseline) or (FIndex <> Index) or (FPending <> Pending) or (FModified <> Modified) then
-    raise ERuneProtocolError.Create('Expedition preflight mutated the Atlas document');
+    raise ERuneProtocolError.Create('Worksheet preflight mutated the Atlas document');
 end;
 
 procedure TAtlasPresenter.Run;

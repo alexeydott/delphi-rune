@@ -77,8 +77,9 @@ def prepare(work, source):
     shutil.copytree(ROOT / "src", stage / "src")
     (stage / ".cargo").mkdir()
     shutil.copy2(ROOT / ".cargo" / "config.toml", stage / ".cargo" / "config.toml")
-    # Cargo recognises the binary targets even for --lib; one Rust test embeds alpine.png.
-    for rel in ("delphi/demo/alpine.png", "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs"):
+    # Cargo recognises the binary targets even for --lib. Native tests embed both original image/media fixtures.
+    for rel in ("delphi/demo/alpine.png", "delphi/demo/observatory-transit.mp4",
+                "benchmarks/render-stress/main.rs", "benchmarks/rune-compare/live.rs"):
         dest = stage / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest)

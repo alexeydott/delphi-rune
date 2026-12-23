@@ -19,6 +19,10 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = ("alpine", "dunes", "tidal", "midnight", "mesa", "polar")
+CLIP = "observatory-transit.mp4"
+# Byte-pinned source, not a path from imported user markup. Decode/track oracle:
+# python -B tests/fixtures/generate_observatory_clip.py --verify (FFmpeg optional here).
+CLIP_SHA = "8968f5079fc9869c932c2085caccfabd5ca0640b44f11fcd3508298aaa719789"
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -118,6 +122,11 @@ def check_ribbon(xml):
 def source_plan(demo):
     """Runtime relative names map to the flat checked-in source filenames."""
     plan = {"atlas-ribbon.xml": demo / "atlas-ribbon.xml", "sample.atlas.json": demo / "sample.atlas.json"}
+    clip = file_bytes(demo / CLIP, 128 * 1024)
+    require(sha(clip) == CLIP_SHA, "Unexpected bytes in the known local observatory recording")
+    owner = file_bytes(demo / "RuneObservatory.pas", 256 * 1024).decode("utf-8-sig")
+    require(f"ClipSha = '{CLIP_SHA}';" in owner, "Delphi owner and package disagree about the clip pin")
+    plan[CLIP] = demo / CLIP
     xml = file_bytes(plan["atlas-ribbon.xml"], 1024 * 1024)
     check_ribbon(xml)
     doc = json.loads(file_bytes(plan["sample.atlas.json"], 12 * 1024 * 1024))

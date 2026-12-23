@@ -100,7 +100,17 @@ $required = [ordered] @{
         'HoverCard','Drawer','Sheet','ToWidgetJson','ToNodeJson','ReadState','ApplyAt','IsEvent','DecodeEvent',
         'RuneControlKindName','RuneControlActionName','RuneControlReasonName'
     )
+    RuneRichControls = @(
+        'TRuneRichStrings','TRuneChartValues','TRuneChartCategories','TRuneChartSeriesList',
+        'TRuneGraphPorts','TRuneGraphNodes','TRuneGraphEdges','TRuneGraphMoves',
+        'TRuneRichKind','TRuneChartKind','TRuneChartCategory','TRuneChartSeries','TRuneCodeSelection','TRuneGraphNode','TRuneGraphPort',
+        'TRuneGraphEdge','TRuneGraphMove','TRuneMediaTransport','TRuneMediaStatus','TRuneMediaSource','TRuneRichField','TRuneRichFields',
+        'TRuneRichSpec','TRuneRichState','TRuneRichAction','TRuneRichEvent','TRuneRichControl','Chart','CodeEditor','Markdown',
+        'Media','NodeGraph','Mp4Bytes','Mp4Stream','Supports','ReadState','ApplyAt','TryDecodeEvent','ToWidgetJson','ToNodeJson',
+        'RuneRichKindName','RuneRichActionName','RuneMediaStatusName','RuneMediaTransportName'
+    )
     RuneControlsFmx = @(
+        'ConfigureRuneRichControl','ConfigureRuneCodeMemo','ConfigureRuneMarkdownMemo',
         'TRuneWidgetLayout','ConfigureRuneControl','ConfigureRuneLink','ConfigureRuneBadge','ConfigureRuneProgressCircle',
         'ConfigureRuneTimeEdit','ConfigureRuneActivityIndicator','IsConfiguredRuneControl','RuneWidgetIsLeaf','TryWriteRuneControl'
     )
@@ -164,10 +174,11 @@ foreach ($unit in $required.Keys) {
         # Check both the actual exported array type and the corresponding source XML-doc.
         if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls','TRuneRibbonUtilityItems')) -or
             ($unit -eq 'RuneControls' -and $symbol -in @('TRuneControlChoices','TRuneControlSections')) -or
+            ($unit -eq 'RuneRichControls' -and $symbol -in @('TRuneRichStrings','TRuneChartValues','TRuneChartCategories','TRuneChartSeriesList','TRuneGraphPorts','TRuneGraphNodes','TRuneGraphEdges','TRuneGraphMoves')) -or
             ($unit -eq 'RuneMfcRibbonAssets' -and $symbol -eq 'TMfcRibbonAssets')) {
             $declFile = if ($symbol -eq 'TRuneRibbonUtilityItems') { 'RuneRibbon.SurfaceTypes.inc' } else { $unit+'.pas' }
             $pas = [IO.File]::ReadAllText((Join-Path $delphi $declFile))
-            $pattern = '(?m)^\s*/// <summary>[^<]+</summary>\r?\n\s*'+[regex]::Escape($symbol)+' = array of '
+            $pattern = '(?m)^\s*/// <summary>[^<]+</summary>\r?\n\s*'+[regex]::Escape($symbol)+'\s*=\s*array of '
             if ($null -eq $xml.SelectSingleNode("/namespace/array[@name='$symbol']") -or $pas -notmatch $pattern) {
                 throw "Missing documented array alias $unit.$symbol."
             }

@@ -6,6 +6,7 @@
 tests/ru-signs-font/*.json -text -whitespace
 tests/ru-signs-font/*.html -text -whitespace
 *.png binary
+*.mp4 binary
 *.ttf binary
 *.woff2 binary
 

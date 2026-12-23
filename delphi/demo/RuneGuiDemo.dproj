@@ -37,6 +37,10 @@
       <FormType>fmx</FormType>
       <DesignClass>TFrame</DesignClass>
     </DCCReference>
+    <DCCReference Include="RuneObservatory.pas">
+      <Form>ObservatoryPage</Form><FormType>fmx</FormType><DesignClass>TFrame</DesignClass>
+    </DCCReference>
+    <DCCReference Include="RuneObservatoryChecks.pas"/>
     <DCCReference Include="RuneFieldLabChecks.pas"/>
     <DCCReference Include="RuneFieldLab.pas">
       <Form>FieldLabPage</Form><FormType>fmx</FormType><DesignClass>TFrame</DesignClass>

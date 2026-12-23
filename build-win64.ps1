@@ -162,8 +162,8 @@ try {
     $env:RUNE_BRIDGE_LIB_PATH = Join-Path $out 'rune_bridge.dll'
     $licenses = Join-Path $out 'licenses'
     [void] [IO.Directory]::CreateDirectory($licenses)
-    foreach ($notice in @('Rune-MIT.txt', 'Rune-SVG-BSD-3-Clause.txt', 'Inter-OFL.txt', 'roxmltree-MIT.txt', 'roxmltree-APACHE-2.0.txt')) {
-        Copy-Item -LiteralPath (Join-Path $root "licenses\$notice") -Destination $licenses -Force
+    Get-ChildItem -LiteralPath (Join-Path $root 'licenses') -Filter '*.txt' -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $licenses -Force
     }
 
     # A unique working directory prevents a stale PNG from passing this smoke test.
@@ -202,7 +202,7 @@ try {
         $atlasAssets = Join-Path $out 'atlas-samples'
         # One verified source-to-runtime mapping: full document art stays separate from Ribbon previews.
         & python -B (Join-Path $root 'ci/atlas_assets.py') --stage $atlasAssets
-        Assert-ExitCode 'Stage Field Atlas document, Ribbon and six matching thumbnails' $LASTEXITCODE
+        Assert-ExitCode 'Stage Field Atlas document, Ribbon, six matching thumbnails and silent recording' $LASTEXITCODE
         if ($prebuiltGui) {
             if (-not [string]::Equals($prebuiltGui, $guiPath, [StringComparison]::OrdinalIgnoreCase)) {
                 Copy-Item -LiteralPath $prebuiltGui -Destination $guiPath -Force
@@ -221,7 +221,7 @@ try {
         Assert-Win64Gui $guiPath
         & $runtimeCheck -Path $guiPath
         $selftest=Start-Process -FilePath $guiPath -ArgumentList '--selftest' -WorkingDirectory $out -WindowStyle Hidden -Wait -PassThru
-        Assert-ExitCode 'Installed Field Atlas ordinary-control preflight' $selftest.ExitCode
+        Assert-ExitCode 'Installed Field Atlas ordinary and rich worksheet preflight' $selftest.ExitCode
         Write-Output "Win64 GUI demo: $guiPath"
     }
     if ($Robustness) {

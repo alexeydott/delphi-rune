@@ -74,8 +74,12 @@ begin
       Inc(I);
     end;
     if SelfTesting and (TracePath <> '') then raise EArgumentException.Create('Selftest does not create trace files');
-    if Mode=drDefault then Mode:=drCpu;
-    ConfigureRuneRenderer(Mode);
+    { Native video surfaces require the GPU compositor. Select Auto only for
+      this application, never overwrite a caller's explicit environment policy.
+      A command-line switch has priority. The core library default is unchanged. }
+    if Mode<>drDefault then ConfigureRuneRenderer(Mode)
+    else if System.SysUtils.GetEnvironmentVariable('RUNE_CPU_FIRST')='' then
+      ConfigureRuneRenderer(drAuto);
   except on E:EArgumentException do begin ExitCode:=2; Exit end end;
   Application.Initialize;
   HideFmxTaskbarWindow;
@@ -88,7 +92,7 @@ begin
     end;
     Atlas:=TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)),'atlas-samples'),Trace);
     try
-      if SelfTesting then Atlas.VerifyExpedition else Atlas.Run;
+      if SelfTesting then Atlas.VerifyWorksheets else Atlas.Run;
     finally Atlas.Free end;
   finally
     Trace.Free;

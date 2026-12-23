@@ -9,6 +9,8 @@ For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
 
+For Chart, Code Editor, Markdown, local video and Node Graph, see the [native widget contract](docs/CONTROLS-WAVE5.md), [Delphi/FPC SDK](docs/CONTROLS-RICH-PASCAL.md), and the [interactive Field Atlas observatory](docs/OBSERVATORY.md).
+
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
 Normal GUI examples expose real **System / Light / Dark** controls: the Atlas
 Ribbon’s permanent **Тема** group at the top, the document Ribbon, the Ribbon
@@ -65,8 +67,9 @@ The Win64 distribution has just one bridge DLL: `build/win64/rune_bridge.dll`.
 GUI, headless, RuSignsFont, Delphi stress and the comparison bridge use this
 same ABI and binary. The standard build retains the pinned upstream revision
 plus the verified renderer-policy patch, and enables the stress export and
-opt-in benchmark observer in that one DLL. Ordinary GUI startup remains
-CPU-only; stress or comparison modes explicitly select a renderer. The
+opt-in benchmark observer in that one DLL. The generic bridge remains CPU-only by
+default. Field Atlas requests Auto to support video, while stress and comparison
+demos keep their own renderer policies. The
 native comparison and native stress EXEs do not load a second DLL.
 The patch and prepared locked source are validated by build-win64-common.ps1.
 Historical timing reports retain their original binary hashes and must not
@@ -139,8 +142,10 @@ With an explicit Cargo target, the unpackaged DLL is at
 The build still runs both offscreen smoke cases. It does not open a window
 automatically; the second command opens the interactive demo. Building with
 `-Gui` also runs the Delphi atlas-model tests. Keep `rune_bridge.dll` next to
-the executable. Use at most one renderer switch: `--cpu` (default), `--gpu`
-(direct GPU) or `--auto` (start on CPU and use a GPU when available).
+the executable. Field Atlas defaults to `--auto` (start on CPU and use a GPU
+when available), unless the caller has set `RUNE_CPU_FIRST`. An explicit
+`--cpu`, `--gpu` (direct GPU) or `--auto` switch takes precedence. The CPU
+painter can show the rest of the worksheet but cannot display live video.
 For diagnostics, add `--trace <new absolute .jsonl path>`: the optional log
 records Ribbon command, source, item ID and model revision, not the document’s
 text or user-entered file paths. Unknown or conflicting switches return code 2.
@@ -296,6 +301,7 @@ The original Atlas, Controls and Layout pages are still available.
 | Ввод | Enter several lines in the memo, adjust one value or a range, choose a radio option, toggle the switch and filter the combo. The number, date and RGB editors report typed values; Reset updates the controls from Delphi. |
 | Данные | Expand a branch, select an item or row, sort by a column heading, resize a column, drag or keyboard-adjust the pane divider, collapse and reopen the details, and edit text cells with F2. |
 | Диалоги | Open the context menu with a secondary click or Shift+F10, check the tooltip on hover/focus, open the popover and modal, and trigger a toast. The demo reports named actions in Delphi. |
+| Обсерватория | Select a light reading, edit a session note, follow an owner-handled Markdown link, play a short silent local recording, and move or reconnect a telemetry graph. See the [walkthrough and source of the clip](docs/OBSERVATORY.md). |
 | Экспедиция | Plan a field visit with route options, a date range, time, checklist, live progress and two review panels. The steps below describe the interaction. |
 | События | Drop files from Explorer onto the drop zone. Use F7 or Ctrl+Shift+J with focus outside an editor, or the matching button; Delphi changes the vector scene and the Rune motion destination. The compass uses SVG. |
 
@@ -326,7 +332,7 @@ it never launches the guide URI or changes the real Atlas document.
 
 The FMX layout and Delphi owner are in `delphi/demo/RuneFieldLab.{fmx,pas}`.
 `RuneGuiDemo.exe --selftest` loads the installed Atlas XML/assets and sibling
-bridge, reads all 16 widget kinds, and exercises silent owner updates, unlock
+bridge, reads all 16 expedition and five observatory widget kinds, and exercises silent owner updates, unlock
 and reset without opening a Rune window. On success it exits 0; a failing
 preflight exits nonzero. It does not test mouse gestures, placement or pixels.
 When separately using `--trace`, true widget gestures add stable IDs, action

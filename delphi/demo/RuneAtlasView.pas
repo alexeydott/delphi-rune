@@ -15,6 +15,7 @@ type
     TabOverlays: TTabItem;
     TabEvents: TTabItem;
     TabFieldLab: TTabItem;
+    TabObservatory: TTabItem;
     AtlasPage: TLayout;
     FileHint: TLabel;
     edtPath: TEdit;

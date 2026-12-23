@@ -40,13 +40,18 @@
     <tab id="features" label="Возможности" keytip="V" onAction="SelectPage">
       <group id="featureWorksheets" label="Рабочие листы" keytip="W">
         <dropDown id="featureSheet" label="Рабочий лист" keytip="S" onAction="SelectSheet">
-          <item id="TabInputs" label="Ввод"/><item id="TabData" label="Данные"/><item id="TabOverlays" label="Диалоги"/><item id="TabEvents" label="События"/><item id="TabFieldLab" label="Экспедиция"/>
+          <item id="TabInputs" label="Ввод"/><item id="TabData" label="Данные"/><item id="TabOverlays" label="Диалоги"/><item id="TabEvents" label="События"/><item id="TabFieldLab" label="Экспедиция"/><item id="TabObservatory" label="Обсерватория"/>
         </dropDown>
       </group>
       <group id="sheetTools" label="Команды листа" keytip="C">
         <button id="resetInputs" label="Сбросить ввод" keytip="I" onAction="Execute"/><button id="resetData" label="Сбросить каталог" keytip="D" onAction="Execute"/>
         <button id="showToast" label="Уведомление" keytip="N" onAction="Execute"/><button id="showModal" label="Диалог публикации" keytip="P" onAction="Execute"/>
         <button id="eventDraw" label="Перерисовать холст" keytip="C" onAction="Execute"/><button id="eventMove" label="Переместить маркер" keytip="M" onAction="Execute"/>
+      </group>
+      <group id="observatoryActions" label="Журнал станции" keytip="B" visible="false">
+        <button id="obsCommit" label="Принять запись" keytip="A" enabled="false" onAction="ObservatoryCommit"/>
+        <toggleButton id="obsReadOnly" label="Защитить текст" keytip="L" onAction="ObservatoryLock"/>
+        <button id="obsReset" label="Исходный пример" keytip="R" onAction="ObservatoryReset"/>
       </group>
       <group id="fieldActions" label="Экспедиция" keytip="E">
         <button id="labStep" label="Ещё точка" keytip="S" onAction="FieldStep"/>

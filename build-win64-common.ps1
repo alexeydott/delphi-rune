@@ -96,7 +96,7 @@ function Copy-RuneBuildInputs([string]$Root,[string]$Stage) {
     foreach($sub in @('delphi\demo','benchmarks\render-stress','benchmarks\rune-compare')){
         [void][IO.Directory]::CreateDirectory((Join-Path $Stage $sub))
     }
-    Copy-Item -LiteralPath (Join-Path $Root 'delphi\demo\alpine.png') -Destination (Join-Path $Stage 'delphi\demo')
+    Copy-Item -LiteralPath (Join-Path $Root 'delphi\demo\alpine.png'),(Join-Path $Root 'delphi\demo\observatory-transit.mp4') -Destination (Join-Path $Stage 'delphi\demo')
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\render-stress\main.rs') -Destination (Join-Path $Stage 'benchmarks\render-stress')
     Copy-Item -LiteralPath (Join-Path $Root 'benchmarks\rune-compare\live.rs') -Destination (Join-Path $Stage 'benchmarks\rune-compare')
 }
