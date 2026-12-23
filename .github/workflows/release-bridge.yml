@@ -93,6 +93,7 @@ jobs:
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 96 --out "$scratch/layout-96"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 144 --out "$scratch/layout-144"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe "$scratch/units/input-test/ProjectionLclInteractions" --lib "$library" --out "$scratch/projection-lcl-interactions"
+          /usr/bin/python3 -B tests/acceptance/sdk_fpc_quickstart_paths.py --lib "$library" --out "$scratch/quick-start-paths"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
         shell: bash

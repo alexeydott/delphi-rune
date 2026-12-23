@@ -2,16 +2,19 @@ program RuneSdkExample;
 
 // The same portable source builds in Win64 Delphi and Linux x86-64 Free Pascal.
 {$IFDEF FPC}{$mode delphiunicode}{$codepage utf8}{$ELSE}{$APPTYPE CONSOLE}{$ENDIF}
+{$B-}
 
 uses
 {$IFDEF FPC}
-  cthreads, cwstring, SysUtils, RuneFpcFloatEnv,
+  cthreads, cwstring, BaseUnix, SysUtils, RuneFpcFloatEnv,
 {$ELSE}
   System.SysUtils, System.Math,
 {$ENDIF}
   RuneBridge, RuneTheme;
 
 const
+  AcceptId: UTF8String = 'Accept';
+  PressKind: UTF8String = 'press';
   Scene: UTF8String = '{"kind":"form","name":"Root","w":200,"h":80,' +
     '"children":[{"kind":"button","name":"Accept","text":"Accept","x":10,"y":12,"w":120,"h":40}]}';
 
@@ -29,7 +32,7 @@ begin
   State := PObservation(Context);
   if State = nil then Exit;
   try
-    if (UTF8String(Id) = 'Accept') and (UTF8String(Kind) = 'press') then
+    if (UTF8String(Id) = AcceptId) and (UTF8String(Kind) = PressKind) then
       Inc(State^.PressCount);
   except
     State^.CallbackFailed := True;
@@ -38,11 +41,23 @@ end;
 
 procedure Run;
 var Host: PRuneHost; State: TObservation; LibraryFile: string;
+{$IFDEF FPC}
+  ArgumentBytes: RawByteString;
+  EncodedPath: UTF8String;
+  Info: Stat;
+{$ENDIF}
 begin
   if ParamCount <> 1 then
     raise Exception.Create('Usage: RuneSdkExample <absolute path to the SDK library>');
 {$IFDEF FPC}
-  LibraryFile := UTF8Decode(ParamStr(1));
+  // POSIX argv is bytes. A process using the C locale must still accept a UTF-8 path.
+  ArgumentBytes := RawByteString(PAnsiChar(System.argv[1]));
+  LibraryFile := UTF8Decode(ArgumentBytes);
+  EncodedPath := UTF8Encode(LibraryFile);
+  if (Length(EncodedPath) <> Length(ArgumentBytes)) or
+    ((Length(ArgumentBytes) > 0) and not CompareMem(PAnsiChar(ArgumentBytes),
+      PAnsiChar(EncodedPath), Length(ArgumentBytes))) then
+    raise Exception.Create('An absolute UTF-8 library filename is required');
 {$ELSE}
   LibraryFile := ParamStr(1);
 {$ENDIF}
@@ -50,7 +65,7 @@ begin
   // its first argument. Do not silently run an installation found on PATH.
 {$IFDEF FPC}
   if (LibraryFile = '') or (LibraryFile[1] <> '/') or
-    not FileExists(UTF8Encode(LibraryFile)) then
+    (fpStat(PAnsiChar(ArgumentBytes), Info) <> 0) or not fpS_ISREG(Info.st_mode) then
 {$ELSE}
   if not (((Length(LibraryFile) >= 3) and (LibraryFile[2] = ':') and
       CharInSet(LibraryFile[3], ['/', '\'])) or (Copy(LibraryFile, 1, 2) = '\\')) or

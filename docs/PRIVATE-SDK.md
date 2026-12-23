@@ -24,6 +24,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Delphi compilation failed' }
 & ./out/RuneSdkExample.exe (Resolve-Path ./bin/win64/rune_bridge.dll).Path
 ```
 
+On Linux, pass an absolute UTF-8 filename. The quick start reads the original POSIX argument bytes and accepts non-ASCII paths even under `LC_ALL=C`; it rejects invalid UTF-8 rather than trying another library.
+
 On either system the expected output is `OK: one Accept/press callback, light theme`. A mismatch is an error, not a feature probe. The public C headers live under `include/` and must remain together. For MSVC and GCC compile/run commands see [the standalone C example](../examples/c/README.md).
 
 ## Use a Pascal controller for application code
