@@ -200,10 +200,9 @@ try {
     if ($buildGui) {
         $guiPath = Join-Path $out 'RuneGuiDemo.exe'
         $atlasAssets = Join-Path $out 'atlas-samples'
-        [void] [IO.Directory]::CreateDirectory($atlasAssets)
-        foreach ($asset in @('sample.atlas.json','alpine.png','dunes.png','tidal.png','midnight.png','mesa.png','polar.png')) {
-            Copy-Item -LiteralPath (Join-Path $demo $asset) -Destination $atlasAssets -Force
-        }
+        # One verified source-to-runtime mapping: full document art stays separate from Ribbon previews.
+        & python -B (Join-Path $root 'ci/atlas_assets.py') --stage $atlasAssets
+        Assert-ExitCode 'Stage Field Atlas document, Ribbon and six matching thumbnails' $LASTEXITCODE
         if ($prebuiltGui) {
             if (-not [string]::Equals($prebuiltGui, $guiPath, [StringComparison]::OrdinalIgnoreCase)) {
                 Copy-Item -LiteralPath $prebuiltGui -Destination $guiPath -Force

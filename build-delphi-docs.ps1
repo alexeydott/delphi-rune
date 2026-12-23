@@ -72,6 +72,7 @@ $required = [ordered] @{
         'TRuneRibbonControls', 'TRuneRibbonSnapshot', 'TRuneRibbonEventPhase', 'TRuneRibbonEvent', 'TRuneRibbonField', 'TRuneRibbonFields',
         'TRuneRibbonVersion','TRuneRibbonEditorKind','SetEditorText','SetEditorWidth','SetMaxLength','SetComboEditable','SetFontFamily','SetSpinRange','UpdateAt',
         'TRuneRibbonColor','TRuneRibbonOptionalColor','TRuneRibbonCollectionEntry','TRuneRibbonCollectionDelta','TRuneRibbonQat','TRuneRibbonBackstage','TRuneRibbonModelDelta',
+        'TRuneRibbonUtilityItem','TRuneRibbonUtilityItems','TRuneRibbonUtilities','TryUtilityTarget','SetUtilitiesVisible',
         'ApplyModelAt','UpdateCollection','SetNoColor','SetQuickAccessPinned','NavigateBackstage','SetContextVisible','TryControl','Png',
         'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
@@ -146,9 +147,10 @@ foreach ($unit in $required.Keys) {
     foreach ($symbol in $required[$unit]) {
         # DCC64 omits devnotes for dynamic-array aliases, even with source summaries.
         # Check both the actual exported array type and the corresponding source XML-doc.
-        if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls')) -or
+        if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls','TRuneRibbonUtilityItems')) -or
             ($unit -eq 'RuneMfcRibbonAssets' -and $symbol -eq 'TMfcRibbonAssets')) {
-            $pas = [IO.File]::ReadAllText((Join-Path $delphi ($unit+'.pas')))
+            $declFile = if ($symbol -eq 'TRuneRibbonUtilityItems') { 'RuneRibbon.SurfaceTypes.inc' } else { $unit+'.pas' }
+            $pas = [IO.File]::ReadAllText((Join-Path $delphi $declFile))
             $pattern = '(?m)^\s*/// <summary>[^<]+</summary>\r?\n\s*'+[regex]::Escape($symbol)+' = array of '
             if ($null -eq $xml.SelectSingleNode("/namespace/array[@name='$symbol']") -or $pas -notmatch $pattern) {
                 throw "Missing documented array alias $unit.$symbol."

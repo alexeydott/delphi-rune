@@ -10,9 +10,10 @@ For x86_64 Linux and WSL2, see [Linux / Free Pascal](#linux--free-pascal).
 For Office Ribbon XML import, bidirectional Delphi control and the native-inspired Ribbon Gallery, see [Ribbon UI](docs/RIBBON-UI.md) and [gallery source provenance](delphi/demo/ribbon-sample-sources.md) (in built packages: `ribbon-samples/ribbon-sample-sources.md`). For galleries, palettes, undo history, File, Quick Access and contextual tabs, see [Ribbon surfaces](docs/RIBBON-SURFACES.md), the [typed Delphi/FPC API](docs/RIBBON-COMMANDS-PASCAL.md) and [MFC resource ownership](docs/RIBBON-MFC-RESOURCES.md). Try `RuneRibbonGallery.exe --sample surfaces` for a working example with real local artwork and a Delphi-owned undo history.
 
 For per-host System, Light and Dark palettes, runtime switching and the Delphi/FPC Theme Lab, see [Themes](docs/THEMES.md).
-Normal GUI examples expose real **System / Light / Dark** controls: the Atlas footer,
-the document Ribbon, the Ribbon Gallery heading, the FPC Notebook heading and all three
-road-sign specimens. The current policy is disabled; the other two remain selectable.
+Normal GUI examples expose real **System / Light / Dark** controls: the Atlas
+Ribbon’s permanent **Тема** group at the top, the document Ribbon, the Ribbon
+Gallery heading, the FPC Notebook heading and all three road-sign specimens.
+At narrow widths open **Тема** for the three Atlas policies.
 Choosing a palette does not rebuild the document or change Windows/Linux settings.
 The native, Delphi Bridge and standalone FMX sign catalogues use the same shell colours,
 private fonts, and unchanged sign-glyph colours. The FMX specimen does not load the Rune DLL.
@@ -131,25 +132,24 @@ With an explicit Cargo target, the unpackaged DLL is at
 The build still runs both offscreen smoke cases. It does not open a window
 automatically; the second command opens the interactive demo. Building with
 `-Gui` also runs the Delphi atlas-model tests. Keep `rune_bridge.dll` next to
-the executable. The GUI has no command-line modes; unexpected arguments
-return code 2 without opening a window.
+the executable. Use at most one renderer switch: `--cpu` (default), `--gpu`
+(direct GPU) or `--auto` (start on CPU and use a GPU when available).
+Unknown or conflicting switches return code 2 without opening a window.
 
 The design and behavior are authored in Delphi. Open `delphi/demo/RuneGuiDemo.dproj`
 in RAD Studio, then open `RuneAtlasView.pas` for the Atlas form or
-`RuneControlsView.pas` for the Controls Designer frame. Delphi loads the FMX
-control tree as a layout blueprint, exports it through the bridge, and handles
-application state and callbacks. Rune builds the real visible window from that
-description, lays out the controls on resize, and forwards pointer and text
-events. The FMX form is not displayed.
+`RuneControlsView.pas` for the Controls Designer frame. Delphi exports the FMX
+content layout and loads the top command surface from `delphi/demo/atlas-ribbon.xml`.
+These are real Ribbon commands, not FMX buttons styled to look like tabs.
+Delphi owns state and routes events; Rune draws and lays out the visible window.
+The FMX form itself is not displayed.
 
 ### Adaptive layout: Макет
 
-Open **Макет** in the top navigation and resize the window in both directions.
-The edge bands demonstrate docking; the client panel takes the space left
-over. The alignment badge stays centered. The color strip stretches between
-its left and right anchors, while **Цвет полосы** keeps its size and its
-distance from the bottom-right corner. Click the button after resizing to
-try the relocated hit target.
+Open the **Макет** Ribbon tab and resize the window in both directions. The edge
+bands demonstrate docking and the client panel takes the space left over. The
+alignment badge stays centered and the color strip stretches between its
+anchors. Use the **Цвет полосы** Ribbon command to test the resized page.
 
 The demo layout is authored in `delphi/demo/RuneAtlasView.fmx`. In the FMX
 Object Inspector set a docked control's `Align` and spacing, or set
@@ -166,7 +166,9 @@ the existing `rune-fmx/scroll-width` opt-in for content that should fit the
 width of a vertical viewport. FMX flow/grid layout, style effects, and
 arbitrary Delphi resize handlers are not translated into Rune.
 
-Run the independent Win64 resize check against the built EXE and adjacent DLL:
+For the redesigned window use the [Atlas acceptance matrix](tests/acceptance/ATLAS-RIBBON-REDESIGN.md).
+This historical resize probe used the previous top navigation; its old positional
+clicks are not acceptance evidence for the Ribbon layout:
 
 ```powershell
 py -3-64 -B tests\acceptance\gallery_adaptive_native.py build\win64\RuneGuiDemo.exe
@@ -182,20 +184,21 @@ Autopilot MCP and capture its frames, run the gallery scenario with
 Double-click `build/win64/RuneGuiDemo.exe` with `rune_bridge.dll` and
 `atlas-samples/` beside it. The bundled atlas opens as a working copy.
 
-1. Select **Copper dunes** in the index. The print proof and editor follow the
-   selected card. **End of index** is intentionally disabled.
-2. Edit the title or caption, mark **Ready for print**, and click **Apply**.
-   The ready count and progress bar update. **Revert** abandons the current draft.
-3. **Import PNG** from disk or pick one of six landscape studies in the ribbon.
-   See the same image on the proof board and lower in the inspector. Scroll
-   horizontally in the ribbon, vertically in the inspector, and in both
-   directions on the oversize proof board.
-4. **Save as...** writes a self-contained `*.atlas.json`, including the current
-   draft, Unicode text, stable card IDs, ready state and original PNG bytes.
-   Use **New atlas** then **Open...** to revisit the file. **Add card** adds
-   to the current document. Imported PNGs need not remain on disk.
-5. **Export view** writes an offscreen PNG from the current model at the Delphi
-   design size, not a screenshot of native focus, live scroll or the resized window.
+1. Select **Copper dunes** in the **Атлас** index. The print proof and editor
+   follow the selected card. **End of index** is intentionally disabled.
+2. Edit the title or caption, mark the card ready and choose **Применить**.
+   The ready count and progress bar update. **Отменить правки** discards the draft.
+3. For an image on disk choose **Файл → Изображения → Импорт PNG…**. For a
+   bundled illustration choose **Атлас → К образцам → Иллюстрация → Образцы**.
+   Hovering over a 240×125 thumbnail does not edit the card. Choosing a study
+   loads its 480×250 original into the draft; the proof and inspector display
+   that original. You can apply or revert the draft as usual.
+4. **Файл → Документ → Сохранить как…** writes a self-contained `*.atlas.json`,
+   including the current draft, Unicode text, stable card IDs, ready state and
+   original image bytes. Reopen it with **Открыть…**. Imported files need not
+   remain on disk. **Добавить карточку** appends to the current document.
+5. **Файл → Изображения → Экспорт снимка PNG…** writes an offscreen render at
+   the design size, not a screenshot of native focus, current scroll or a resized window.
 
 When the path field is empty, the file command opens a Windows chooser. A typed
 local path uses the same operation directly. A successful command clears the field.
@@ -208,17 +211,26 @@ The UTF-8 document has `format: "rune-field-atlas"`, `version: 1` and `cards`.
 Each card has a unique `key`, `title`, `caption`, Boolean `ready` and `png`
 (base64 of a static PNG, or empty). Limits: 12 MiB and 1–128 cards per file,
 2 MiB / 2,097,152 pixels and maximum side 4096 per PNG. No APNG or network images.
-The original PNGs, sample document and deterministic `make_samples.py`
-generator all live beside the demos in `delphi/demo/`. The build copies only
-the runtime assets into `build/win64/atlas-samples/`. To reproduce the source
-assets, run `python -B delphi/demo/make_samples.py` from the project root.
+The illustrations are original project artwork generated by
+`delphi/demo/make_samples.py`, not images extracted from Office or an MFC
+project. The six stable keys are `alpine`, `dunes`, `tidal`, `midnight`,
+`mesa` and `polar`. In `atlas-samples/`, `thumbs/<key>.png` previews
+`<key>.png`. The Delphi demo loads the local thumbnails as Ribbon PNG data,
+not machine-specific paths. The original PNGs and three-card starter are
+unchanged and remain usable independently.
+
+From the checkout, `python -B delphi/demo/make_samples.py --thumbs-only`
+regenerates just the previews. The Win64 build stages 14 files (12 PNGs,
+the starter JSON and the XML). Run
+`python -B ci/atlas_assets.py --verify-stage build/win64/atlas-samples`
+to check all six ID mappings, file bytes and every thumbnail pixel.
 
 | On the designer form | What the live example demonstrates |
 | --- | --- |
 | Form, layout, rectangles, labels | Docking, anchors, style, sections, status, resize |
 | Buttons and edits | Commands, single-line Unicode editing, focus |
 | List box and items | Stable keys, details, selection, disabled row |
-| Horizontal, vertical and two-axis scroll boxes | Study ribbon, inspector and oversized proof board |
+| Horizontal, vertical and two-axis scroll boxes | Control gallery, inspector and oversized proof board |
 | Images | Real bitmaps in native Rune and CPU snapshots |
 | Check box and horizontal progress bar | Per-card state and collection completion |
 
@@ -228,13 +240,13 @@ saving and event handling are Delphi code; Rust doesn't interpret atlas document
 
 ### Controls gallery («Контролы»)
 
-Select **Контролы** in the top navigation (or focus it with Tab and press Enter).
+Select the **Контролы** Ribbon tab with the pointer or keyboard.
 The underline marks the active page. **Атлас** returns to the same open document
 and card, including a pending draft and any typed file path.
 
 The gallery collects the original control families on one page. For the
-additional input, data, overlay and graphics controls, open **«Ещё»**.
-Type a caption and click **Обновить подпись**, toggle **Эскиз готов** to fill
+additional input, data, overlay and graphics controls, open **Возможности**.
+Type a caption and use **Применить подпись**, toggle **Эскиз готов** to fill
 the progress bar, or pick a landscape in the list to replace the real sample
 PNG. The disabled button and row show the noninteractive state. The adjacent
 ribbon, column and canvas scroll independently along X, Y, and X/Y; use the
@@ -252,10 +264,11 @@ The gallery's layout is a separate Delphi Designer frame,
 The tab switches without replacing the control snapshot, keeping each page's
 scroll positions and separating navigation from any document load or save.
 
-### Extended controls («Ещё»)
+### Extended controls (Возможности)
 
 The four category tabs are a native Rune Kit TabStrip, populated by the FMX
-Designer’s `TTabControl` and named `TTabItem`s. Each item owns its page in the
+Designer’s `TTabControl` and named `TTabItem`s. **Возможности → Рабочий лист**
+also chooses those pages. Each item owns its page in the
 FMX hierarchy. Rune switches its contents by key; Delphi receives the selection
 and handles the controls. The page frames are in `delphi/demo`.
 The original Atlas, Controls and Layout pages are still available.
@@ -365,8 +378,9 @@ or stage a candidate without replacing `build\win64`, pass `-OutputDir` (for
 example, `-OutputDir 'target\win64-check'`). Build projects use `target/`
 for compiler caches; `delphi/demo/` contains only source files and source assets.
 
-To run the native-window acceptance from an interactive Windows session with
-x64 Python 3:
+This native-window probe drove the previous navigation. In an interactive Windows
+session with x64 Python 3, follow the [current Ribbon acceptance plan](tests/acceptance/ATLAS-RIBBON-REDESIGN.md)
+as well; the old positional probes alone do not establish that the redesigned GUI works:
 
 ```powershell
 py -3-64 tests\acceptance\native_gui_probe.py build\win64\RuneGuiDemo.exe --headless-exe build\win64\RuneHeadlessDemo.exe
@@ -604,7 +618,9 @@ The Win64 bridge exposes Rune controls to native Windows accessibility clients; 
 expose the hidden FMX designer window. To check the actual provider (not a headless snapshot),
 run `python -B tests/acceptance/uia_native.py build/win64/RuneGuiDemo.exe` on 64-bit Windows
 with .NET Framework 4.x/WPF. On a private desktop this uses the Microsoft UI Automation client
-to find and invoke the **Ещё** button and observe the resulting feature tabs. It is not a
+to inspect the native provider. For the redesigned top-level Ribbon, use
+[Atlas acceptance](tests/acceptance/ATLAS-RIBBON-REDESIGN.md); former **Ещё**
+button locators are not valid for this layout. A provider smoke test is not a
 full Narrator or keyboard accessibility certification. Linux AT-SPI is not enabled by this change.
 
 ## Autopilot acceptance
@@ -692,7 +708,7 @@ the rendered Cyrillic words to independent Unicode references.
 - `delphi/`: `RuneBridge.pas` (DLL bindings and native window),
   `FmxToRuneJson.pas` (FMX snapshots), `RuneEventDispatch.pas` (routing),
   `RuneIdentity.pas` (control IDs), `RuneErrors.pas` (typed exceptions),
-  and the four control-specific units listed under [Extended controls](#extended-controls-ещё).
+  and the four control-specific units listed under [Extended controls](#extended-controls-возможности).
 - `delphi/demo/`: flat directory of both demo projects, Delphi units, FMX
   Designer forms, and original sample assets. `RuneHeadlessDemo.dpr` renders
   both offscreen examples; `RuneGuiDemo.dpr` opens Field Atlas, Controls,
@@ -706,7 +722,7 @@ the rendered Cyrillic words to independent Unicode references.
 
 - A snapshot includes form geometry; labels, buttons, edits, rectangles, images, checkboxes and horizontal progress;
   horizontal, vertical and two-axis scroll containers; and list rows with
-  keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls-ещё)
+  keys, text, detail, selection and enabled state. The [extended mapping](#extended-controls-возможности)
   adds typed inputs, data and navigation, overlays, events and graphics.
   Unmapped FMX controls may become generic layout nodes, not working widgets. Internal presentation controls are not exported.
 - Named controls use exact, unique IDs; the native importer rejects duplicate

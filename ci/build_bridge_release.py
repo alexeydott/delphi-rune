@@ -174,23 +174,46 @@ def check_payload(lib, work, is_windows):
         examples = sorted((ROOT / "delphi" / "demo").glob("ribbon-sample-*.xml"))
         if len(examples) < 9:
             raise RuntimeError("Ribbon gallery examples missing")
-        for sample in examples:
-            code = dll.rune_bridge_ribbon_load_v1(h, b"Tools", sample.read_bytes())
-            if code != 0:
-                raise RuntimeError(f"Ribbon example failed: {sample.name}, status {code}")
+        # Atlas is a distinct application resource, not an 11th Gallery example.
+        def ribbon_snapshot(sample):
             needed = C.c_uint32()
             if dll.rune_bridge_ribbon_get_v1(h, b"Tools", None, 0, C.byref(needed)) != 0 or not 1 < needed.value < 8 * 1024 * 1024:
                 raise RuntimeError(f"Ribbon example size query failed: {sample.name}")
             model = C.create_string_buffer(needed.value)
             if dll.rune_bridge_ribbon_get_v1(h, b"Tools", model, len(model), C.byref(needed)) != 0:
                 raise RuntimeError(f"Ribbon example snapshot failed: {sample.name}")
-            data = json.loads(model.value)
+            return json.loads(model.value)
+
+        for sample in [*examples, ROOT / "delphi" / "demo" / "atlas-ribbon.xml"]:
+            code = dll.rune_bridge_ribbon_load_v1(h, b"Tools", sample.read_bytes())
+            if code != 0:
+                raise RuntimeError(f"Ribbon example failed: {sample.name}, status {code}")
+            data = ribbon_snapshot(sample)
             if not data["tabs"] or not data["controls"]:
                 raise RuntimeError(f"Ribbon example is empty: {sample.name}")
+            if sample.name == "atlas-ribbon.xml":
+                # Bind the actual resources, select the contextual tab and require exact
+                # ID/PNG readback. This is ABI coverage, not an interactive FMX test.
+                keys = ("alpine", "dunes", "tidal", "midnight", "mesa", "polar")
+                entries = data["controls"]["studyGallery"]["collection"]["entries"]
+                if [(e["id"], e["tag"]) for e in entries] != [(k, k) for k in keys]:
+                    raise RuntimeError("Unexpected Atlas study identity in the loaded model")
+                for entry in entries:
+                    art = (sample.parent / f"atlas-thumb-{entry['id']}.png").read_bytes()
+                    entry["icon"] = {"kind": "png", "png": art.hex()}
+                changes = {"controls": [{"id":"pictureTools", "visible":True},
+                                        {"id":"studyGallery", "collection":{"entries":entries}}],
+                           "active_tab":"picture"}
+                if dll.rune_bridge_ribbon_patch_v1(h, b"Tools", json.dumps(changes).encode()) != 0:
+                    raise RuntimeError("Native bridge rejected the real Atlas thumbnails")
+                data = ribbon_snapshot(sample)
+                if (data["active_tab"] != "picture" or
+                        data["controls"]["studyGallery"]["collection"]["entries"] != entries):
+                    raise RuntimeError("Native bridge lost an Atlas thumbnail or item identity")
             png = work / (sample.stem + ".png")
             if dll.rune_bridge_render_headless_png(h, 300, 120, str(png).encode("utf-8")) != 0 or not png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
                 raise RuntimeError(f"Ribbon example render failed: {sample.name}")
-            print(f"Ribbon gallery sample {sample.name}: {len(data['tabs'])} tabs, {len(data['controls'])} controls", flush=True)
+            print(f"Ribbon markup {sample.name}: {len(data['tabs'])} tabs, {len(data['controls'])} controls", flush=True)
     finally:
         dll.rune_host_destroy(h)
     print(f"ABI smoke passed; all {len(syms)} exports are present", flush=True)
@@ -313,6 +336,8 @@ def main():
     if platform.system() not in ("Windows", "Linux") or platform.machine().lower() not in ("amd64", "x86_64"):
         raise RuntimeError("Only native x86_64 Windows and Linux builds are supported")
     target = "x86_64-pc-windows-msvc" if is_windows else "x86_64-unknown-linux-gnu"
+    # Both hosts validate data/markup. The FMX Atlas EXE itself is Windows-only.
+    run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "test_atlas_assets.py", cwd=ROOT)
     target_root = ROOT / "target" / "ci-release"
     target_root.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("CARGO_TARGET_DIR", str(target_root / "compile"))

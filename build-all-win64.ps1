@@ -39,6 +39,8 @@ try {
         --samples-dir (Join-Path $stage 'ribbon-samples') --guide (Join-Path $stage 'docs/RIBBON-SURFACES.md') `
         --bridge (Join-Path $stage 'rune_bridge.dll')
     if($LASTEXITCODE -ne 0){throw 'The packaged Studio sample or a Ribbon guide example failed on the staged DLL.'}
+    & python -B (Join-Path $root 'ci/atlas_assets.py') --verify-stage (Join-Path $stage 'atlas-samples')
+    if($LASTEXITCODE -ne 0){throw 'Field Atlas command layout, source art or Ribbon previews failed verification.'}
     & (Join-Path $root 'install-win64-package.ps1') -Stage $stage
     $completed=$true
 }finally{

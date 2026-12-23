@@ -23,6 +23,9 @@ $requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDIT
 foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-surfaces.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
     if(-not(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Stage missing $name"}
 }
+# Fail before archiving or publishing anything if this stage mismatches the Atlas source.
+& python -B (Join-Path $root 'ci/atlas_assets.py') --verify-stage (Join-Path $stage 'atlas-samples')
+if($LASTEXITCODE -ne 0){throw 'Refusing a missing, stale or incomplete Field Atlas resource set.'}
 foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','MfcRibbonToRibbonX')){
     Assert-RuneDelphiManifest (Join-Path $stage "$name.exe")
 }

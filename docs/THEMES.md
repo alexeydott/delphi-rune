@@ -1,5 +1,12 @@
 # Host appearance: Delphi and Free Pascal
 
+**Field Atlas (Windows):** The theme selector belongs to the top Ribbon, not
+the document footer. Use **Системная**, **Светлая** or **Тёмная**; at narrow
+widths open **Тема** first. These actions change this host’s theme. Switching
+themes does not select a different card or recolour original PNGs, gallery
+thumbnails or user-chosen swatches.
+
+
 A theme is a **per-host rendering policy**, not a change to the Windows or Linux desktop. It is independent of CPU/GPU selection, the FMX style, and the EXE's Windows manifest. A new host requests System. No user preference needs to be written to the registry.
 
 ## Runtime API
