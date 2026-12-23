@@ -268,11 +268,16 @@ def write_zip(path,items):
         with path.open("xb") as f:
             created=True
             with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED,allowZip64=False) as z:
+                folded=set()
                 for name,blob in sorted(items.items()):
                     p=PurePosixPath(name)
                     need(not p.is_absolute() and p.as_posix()==name and all(
                         re.fullmatch(r"[A-Za-z0-9._-]+",part) and not part.startswith(".") for part in p.parts),
                         "invalid archive name: "+name)
+                    need(name.casefold() not in folded and not any(
+                        part.endswith(".") or re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])",part.split(".")[0])
+                        for part in p.parts),"ambiguous archive name on Windows: "+name)
+                    folded.add(name.casefold())
                     info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
                     info.create_system=3
                     info.external_attr=(stat.S_IFREG | (0o755 if name==ELF else 0o644))<<16
@@ -285,6 +290,12 @@ def write_zip(path,items):
 def assemble(a):
     rev=git("rev-parse","--verify",a.source+"^{commit}").decode().strip()
     need(REV.fullmatch(rev),"expected exact Git source")
+    packager={}
+    for key in ("ci/package_private_sdk.py","ci/sdk_notices.py"):
+        committed=tracked(rev,key)
+        need((ROOT/key).read_bytes().replace(b"\r\n",b"\n")==committed.replace(b"\r\n",b"\n"),
+             "checkout must use the packaging rules from the selected SDK revision: "+key)
+        packager[key]=digest(committed)
     payload=src_payload(rev)
     contract=json_read(payload[CONTRACT])
     canonical=json.dumps(contract,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
@@ -312,15 +323,23 @@ def assemble(a):
     payload.update(xml)
     notices={n:tracked(rev,"licenses/"+n) for n in PINNED_NOTICES}
     payload.update(collect_notices(deps,a.upstream,notices))
+    toolchains={b["toolchain"].split("-x86_64-")[0] for b in binaries.values()}
+    need(len(toolchains)==1 and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",next(iter(toolchains))),
+         "the two native runtimes need the same identifiable Rust standard library notice")
     standard=a.rust_std_notice.read_bytes()
     need(a.rust_std_notice.name=='COPYRIGHT-library.html' and 0<len(standard)<4_000_000 and
          b'<title>Copyright notices for The Rust Standard Library</title>' in standard and
          b'<script' not in standard.lower(),'expected canonical Rust standard library notice from the build toolchain')
     payload['notices/Rust-Standard-Library.html']=standard
-    payload["README.md"]=b"# Private Delphi Rune SDK\n\nStart with [the setup and run instructions](docs/PRIVATE-SDK.md).\n"
+    payload["README.md"]=(f"# Private Delphi Rune SDK {version}\n\n"
+        "Start with [the setup and run instructions](docs/PRIVATE-SDK.md).\n\n"
+        f"Supplied libraries: Windows x64; Linux x86-64, glibc {binaries['linux-x64']['glibc_required']} or newer "
+        "(the highest required GLIBC symbol version found in this exact ELF). "
+        "These binaries are not a macOS, 32-bit or musl build.\n").encode()
     payload["PROVENANCE.json"]=json_bytes({"format":1,"product":"Private Delphi Rune SDK","product_version":version,
         "sdk_source_revision":rev,"abi_contract_sha256":stamp,"abi_contract_file":CONTRACT,
-        "native_binaries":binaries,"xml":compiled,
+        "native_binaries":binaries,"xml":compiled,"packaging_rules":packager,
+        "rust_standard_library":{"release":next(iter(toolchains)),"notice_sha256":digest(standard)},
         "packaging":"Stored ZIP, sorted regular entries, 1980-01-01 UTC, deterministic permissions; no release signature."})
     validate_links(payload)
     validate_private_paths(payload,[ROOT,Path.home(),a.upstream.resolve().parent,Path(a.xml).resolve()])

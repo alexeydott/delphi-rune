@@ -45,6 +45,12 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaises(ValueError): sdk.write_zip(dest, {"A":b"prior", name:b"x"})
             self.assertFalse(dest.exists())
 
+    def test_windows_extraction_aliases_rejected(self):
+        for i,items in enumerate(({"ReadMe":b"x","README":b"y"},{"docs/CON.txt":b"device"},{"README.":b"alias"})):
+            dest=self.tmp/(str(i)+".zip")
+            with self.assertRaisesRegex(ValueError,"ambiguous"): sdk.write_zip(dest,items)
+            self.assertFalse(dest.exists())
+
     def test_dangling_link_cannot_ship(self):
         sdk.validate_links({"docs/a.md":b"[ok](../README.md#b)","README.md":b"[local](#x)"})
         with self.assertRaisesRegex(ValueError,"broken"):
