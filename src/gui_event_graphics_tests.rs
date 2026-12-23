@@ -78,6 +78,7 @@ fn rune_routes_visible_drops_shortcuts_and_filters_typing_and_key_repeat() {
         inputs: Default::default(),
         geometry: Default::default(),
         overlay_input: Default::default(),
+        advanced: Default::default(),
         ribbon_ui: Default::default(),
     };
     state.update_fields(true);

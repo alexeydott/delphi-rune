@@ -478,6 +478,17 @@ pub(super) fn control(
         });
     }
     let font = node.font_size.unwrap_or(15.0);
+    if let Some(widget) = &node.widget {
+        // These presenters own their nested content and portals. Do not mount
+        // their children a second time in the ordinary FMX containment loop.
+        let frame = if super::advanced::supports(&widget.spec) {
+            super::advanced::control(state, placed, out, enabled, layers)
+        } else {
+            super::basic::control(state, placed, out, enabled, layers, control)
+        };
+        let frame = super::pointer::bind(frame, node, stamp, enabled);
+        return Some(super::overlays::bind(frame, node, stamp, enabled));
+    }
     if kind == "ribbon" {
         let frame = super::ribbon::control(state, placed, out, enabled, layers);
         let frame = super::pointer::bind(frame, node, stamp, enabled);
@@ -719,6 +730,7 @@ pub(super) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
         body
     };
     super::ribbon::append_file_layer(state, cx.window_size(), &mut layers);
+    super::advanced::append_layers(state, cx, &mut layers);
     super::overlays::append_layers(state, cx, &mut layers);
     rune_kit_core::root(body, layers)
 }
@@ -733,12 +745,21 @@ fn preview_widget(
     inherited: bool,
 ) -> Option<El> {
     let data = crate::data_nav::is_kind(&authored.kind);
-    if !data && authored.kind != "ribbon" && authored.input.is_none() && !authored.multiline {
+    if !data && authored.widget.is_none() && authored.kind != "ribbon" && authored.input.is_none() && !authored.multiline {
         return None;
     }
     let rect = Rect::from(bounds);
     let node = Placed::with_bounds(authored, rect);
-    if data {
+    if let Some(widget) = &authored.widget {
+        let key = node_key(state.snapshot.stamp, &authored.name);
+        let (frame, _, _) = base_rect(state, authored, rect, key, inherited);
+        let enabled = inherited && authored.enabled;
+        Some(if super::advanced::supports(&widget.spec) {
+            super::advanced::control(state, node, frame, enabled, &mut Vec::new())
+        } else {
+            super::basic::control(state, node, frame, enabled, &mut Vec::new(), preview_child)
+        })
+    } else if data {
         let key = node_key(state.snapshot.stamp, &authored.name);
         let (frame, _, _) = base_rect(state, authored, rect, key, inherited);
         Some(super::data_nav::control(

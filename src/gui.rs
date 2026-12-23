@@ -15,6 +15,13 @@ mod data_nav;
 mod event_graphics;
 #[path = "gui_geometry.rs"]
 mod geometry;
+#[path = "gui_extended_basic.rs"]
+mod basic;
+#[cfg(test)]
+#[path = "gui_extended_basic_tests.rs"]
+mod basic_tests;
+#[path = "gui_extended_advanced.rs"]
+mod advanced;
 #[path = "gui_inputs.rs"]
 mod inputs;
 #[path = "gui_overlays.rs"]
@@ -156,6 +163,7 @@ struct WindowState {
     viewport_offsets: ScrollOffsets,
     shutdown: Rc<Cell<Option<Code>>>,
     inputs: inputs::Inputs,
+    advanced: advanced::Local,
     pointer: pointer::InputState,
     overlay_input: overlays::Hints,
     ribbon_ui: ribbon::Local,
@@ -178,6 +186,7 @@ impl WindowState {
             self.inputs = inputs::Inputs::default();
         }
         self.inputs.sync(&self.snapshot.tree, true);
+        advanced::sync(&mut self.advanced, &self.snapshot, reset);
         let mut seen = HashSet::new();
         // Reuse the edit synchronization pass. Ordinary scenes never scan a
         // second time or rebuild a global modal index on pointer/frame events.
@@ -362,6 +371,7 @@ fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
         }
     }) || changed;
     state.animations.tick(std::time::Instant::now(), tx);
+    let changed = advanced::tick(state, tx) || changed;
     let changed = overlays::tick(state, tx) || changed;
     #[cfg(all(feature = "bench-telemetry", windows))]
     let changed = if state.compare_live.as_ref().is_some_and(|m| m.tick(tx))
@@ -413,6 +423,7 @@ impl WindowState {
             inputs: inputs::Inputs::default(),
             pointer: pointer::InputState::default(),
             overlay_input: Default::default(),
+            advanced: Default::default(),
             ribbon_ui: Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,

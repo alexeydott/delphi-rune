@@ -290,7 +290,7 @@ pub(crate) fn snapshot_body(
 #[cfg(any(windows, target_os = "linux"))]
 fn preview_input_tree(node: &UiNode) -> bool {
     node.visible
-        && (node.input.is_some() || node.multiline || node.kind == "ribbon" || node.children.iter().any(preview_input_tree))
+        && (node.widget.is_some() || node.input.is_some() || node.multiline || node.kind == "ribbon" || node.children.iter().any(preview_input_tree))
 }
 
 fn pixels(tree: &UiNode, w: u32, h: u32,dark:bool) -> io::Result<Vec<u8>> {
