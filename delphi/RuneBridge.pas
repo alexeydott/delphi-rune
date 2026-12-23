@@ -142,6 +142,18 @@ const
   RUNE_RIBBON_UNAVAILABLE = -12;
   /// <summary>The selected dynamic library lacks the complete optional per-host theme v1 group.</summary>
   RUNE_THEME_UNAVAILABLE = -13;
+  /// <summary>The loaded dynamic library lacks the complete optional control read/patch group.</summary>
+  RUNE_CONTROL_UNAVAILABLE = -14;
+
+/// <summary>Whether the two control v1 entry points are both available. Dynamic loading remains lazy.</summary>
+function RuneBridgeSupportsControls: Boolean;
+/// <summary>Read a versioned widget snapshot. Sizes include the final NUL; the usual two-pass buffer contract applies.</summary>
+function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+/// <summary>Apply a generation/revision-checked UTF-8 property patch to one widget. No application callback is emitted.</summary>
+function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+/// <summary>Copy a native control snapshot into owned Unicode text, validating length, UTF-8 and retryable sizing.</summary>
+function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
 
 /// <summary>Whether the selected native library provides both theme v1 operations.</summary>
 /// <remarks>Probing lazily loads the library. A missing/broken library is a load error, not an unsupported feature.</remarks>
@@ -437,7 +449,7 @@ type
   end;
   TNativeThemeSet = function(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
   TNativeThemeGet = function(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
-  TNativeRibbonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
+  TNativeJsonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
   TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
     ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   TNativeLayoutPatch = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
@@ -456,6 +468,11 @@ function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer;
 function NativeRibbonGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
   ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_get_v1';
+function NativeControlPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_control_patch_v1';
+function NativeControlGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  external RUNE_BRIDGE_DLL name 'rune_bridge_control_get_v1';
 function NativeLayoutPatch(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   external RUNE_BRIDGE_DLL name 'rune_bridge_patch_layout_v1';
 function NativeFill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
@@ -590,6 +607,38 @@ begin
 {$ENDIF}
 end;
 
+function RuneBridgeSupportsControls: Boolean;
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := True;
+{$ELSE}
+  Result := RequireBridgeProc(rbControlGetV1) <> nil;
+{$ENDIF}
+end;
+
+function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeControlPatch(AHost, AName, APatch);
+{$ELSE}
+  Proc := TNativeJsonWrite(RequireBridgeProc(rbControlPatchV1));
+  if Assigned(Proc) then Result := Proc(AHost,AName,APatch) else Result := RUNE_CONTROL_UNAVAILABLE;
+{$ENDIF}
+end;
+
+function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
+  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonRead;{$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeControlGet(AHost,AName,ABuffer,ACapacity,ARequired);
+{$ELSE}
+  Proc := TNativeJsonRead(RequireBridgeProc(rbControlGetV1));
+  if Assigned(Proc) then Result := Proc(AHost,AName,ABuffer,ACapacity,ARequired) else Result := RUNE_CONTROL_UNAVAILABLE;
+{$ENDIF}
+end;
+
 function RuneBridgeSupportsRibbon: Boolean;
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
@@ -600,23 +649,23 @@ begin
 end;
 
 function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeRibbonWrite;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeRibbonLoad(AHost, AName, AXml);
 {$ELSE}
-  Proc := TNativeRibbonWrite(RequireBridgeProc(rbRibbonLoadV1));
+  Proc := TNativeJsonWrite(RequireBridgeProc(rbRibbonLoadV1));
   if Assigned(Proc) then Result := Proc(AHost, AName, AXml) else Result := RUNE_RIBBON_UNAVAILABLE;
 {$ENDIF}
 end;
 
 function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeRibbonWrite;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeRibbonPatch(AHost, AName, APatch);
 {$ELSE}
-  Proc := TNativeRibbonWrite(RequireBridgeProc(rbRibbonPatchV1));
+  Proc := TNativeJsonWrite(RequireBridgeProc(rbRibbonPatchV1));
   if Assigned(Proc) then Result := Proc(AHost, AName, APatch) else Result := RUNE_RIBBON_UNAVAILABLE;
 {$ENDIF}
 end;
@@ -766,6 +815,8 @@ begin
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
     RUNE_IO_ERROR:
       raise ERuneBridgeIOError.CreateStatus(Operation, Code);
+    RUNE_CONTROL_UNAVAILABLE:
+      raise ERuneControlUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with both control v1 entry points');
     RUNE_THEME_UNAVAILABLE:
       raise ERuneThemeUnavailableError.CreateStatus(Operation, Code, 'Use a rune_bridge library with both theme v1 entry points');
     RUNE_RIBBON_UNAVAILABLE:
@@ -841,6 +892,11 @@ begin
 {$ENDIF}
 end;
 
+
+function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
+begin
+  Result := ReadRuneJson(rune_bridge_control_get_v1, AHost, AName, 'get_control');
+end;
 
 function ReadRuneEditJson(AHost: PRuneHost; const AName: UTF8String): string;
 begin

@@ -48,6 +48,11 @@ type
   /// <summary>The selected library is missing all or part of the optional theme v1 API.</summary>
   ERuneThemeUnavailableError = class(ERuneBridgeError);
 
+  /// <summary>The selected library lacks at least one of the two typed control v1 entry points.</summary>
+  ERuneControlUnavailableError = class(ERuneBridgeError);
+  /// <summary>The control generation/revision no longer matches. Read the current control before retrying.</summary>
+  ERuneControlStaleError = class(ERuneBridgeError);
+
   /// <summary>A Ribbon import, state update, or action failed. Operation and Status preserve the failed call.</summary>
   ERuneRibbonError = class(ERuneBridgeError);
   /// <summary>The Ribbon generation or revision changed. Read the current snapshot before retrying an application-owned update.</summary>

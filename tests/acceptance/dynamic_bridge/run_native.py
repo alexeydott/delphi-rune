@@ -164,7 +164,7 @@ def prepare():
     partial.parent.mkdir(exist_ok=True)
     spec=fx/'ribbon_partial.c'
     spec.write_text('\n'.join(f'{decl} int {name}(void) {{return 0;}}' for name in
-                              required+['rune_bridge_ribbon_load_v1','rune_bridge_set_theme_v1']),encoding='ascii')
+                              required+['rune_bridge_ribbon_load_v1','rune_bridge_set_theme_v1','rune_bridge_control_patch_v1']),encoding='ascii')
     if w:
         obj=fx/'ribbon_partial.obj'
         run([bindir/'x64'/'cl.exe','/nologo','/c','/GS-','/O1','/Fo'+str(obj),spec])
@@ -185,6 +185,8 @@ def prepare():
                f'{decl} void rune_host_destroy(void *host) {{}}',
                f'{decl} int rune_bridge_get_theme_v1(void *host,unsigned *r,unsigned *e,unsigned *s) '
                '{if (!host || !r || !e || !s) return -1; *r=1; *e=2; *s=0; return 0;}']
+        if flavor=='getter-only':
+            body+=[f'{decl} int rune_bridge_control_get_v1(void) {{return 0;}}']
         if flavor=='bad-theme':
             body+=[f'{decl} int rune_bridge_set_theme_v1(void *host,unsigned request) {{return 0;}}']
         c.write_text(chr(10).join(body),encoding='ascii')

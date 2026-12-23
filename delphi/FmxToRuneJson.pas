@@ -56,7 +56,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.JSON, System.Types, System.UITypes, System.Math, RuneErrors, RuneIdentity,
-  System.Generics.Collections, System.Generics.Defaults, RuneInputs, RuneOverlayControls, RuneEventGraphics, RuneDataNavigation, RuneRibbonFmx,
+  System.Generics.Collections, System.Generics.Defaults, RuneInputs, RuneOverlayControls, RuneEventGraphics, RuneDataNavigation, RuneRibbonFmx, RuneControlsFmx,
   FMX.Types, FMX.Graphics, FMX.TabControl, FMX.StdCtrls, FMX.Objects, FMX.Layouts, FMX.Edit;
 
 type
@@ -137,6 +137,9 @@ end;
 
 function ContentOf(AParent: TFmxObject): TFmxObject;
 begin
+  if IsConfiguredRuneControl(AParent) then begin
+    if RuneWidgetIsLeaf(AParent) then Exit(nil) else Exit(AParent);
+  end;
   if IsRuneRibbonLayout(AParent) then Exit(nil);
   if (AParent is TControl) and RuneIsInputLeaf(TControl(AParent)) then Exit(nil);
   if IsRuneTabControl(AParent) then Exit(AParent);
@@ -458,14 +461,18 @@ var
         AddFinite(O, 'opacity', C.Opacity);
         if AIncludeResponsiveLayout then AddResponsiveLayout(C, O);
         AddNativeOptions(C, O);
-        AddRuneOverlayDescriptor(C, O);
+        // An explicitly bound modern widget owns its own native surface; a stock
+        // FMX ShowHint must not attach an incompatible legacy button overlay.
+        if not IsConfiguredRuneControl(C) then AddRuneOverlayDescriptor(C, O);
         if C is TCustomScrollBox then
         begin
           View := TCustomScrollBox(C).ViewportPosition;
           AddFinite(O, 'scroll_x', View.X);
           AddFinite(O, 'scroll_y', View.Y);
         end;
-        if IsRuneRibbonLayout(C) then begin
+        if TryWriteRuneControl(C,O) then
+        begin { Ordinary native widget; layout, parent and named children are preserved. } end
+        else if IsRuneRibbonLayout(C) then begin
           ValidateRuneRibbonLeaf(C);
           O.AddPair('kind','ribbon');
         end

@@ -7,7 +7,8 @@ type
     rbEditInput, rbGetEdit, rbPress, rbSelectItem,
     rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue,
     rbRunWindowChecked, rbRunWindow, rbSetEnabled, rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1,
-    rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1
+    rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1,
+    rbControlPatchV1, rbControlGetV1
   );
   TBridgeProcs = array[TBridgeSymbol] of Pointer;
   TBridgeModule = NativeUInt;
@@ -71,5 +72,6 @@ const
     'rune_bridge_register_font_v1',
     'rune_bridge_patch_layout_v1',
     'rune_bridge_ribbon_load_v1', 'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1',
-    'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1'
+    'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
+    'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1'
   );

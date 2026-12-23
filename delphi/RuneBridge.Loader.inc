@@ -379,7 +379,7 @@ end;
 function IsOptionalBridgeSymbol(S:TBridgeSymbol):Boolean;
 begin
   Result := S in [rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1,
-    rbThemeSetV1, rbThemeGetV1];
+    rbThemeSetV1, rbThemeGetV1, rbControlPatchV1, rbControlGetV1];
 end;
 
 function NativeBridgeExport(AModule: TBridgeModule; AName: PAnsiChar): Pointer;
@@ -532,6 +532,12 @@ begin
     begin
       Resolved[rbThemeSetV1] := nil;
       Resolved[rbThemeGetV1] := nil;
+    end;
+    // A control mutation is available only together with an observable versioned snapshot.
+    if (Resolved[rbControlPatchV1] = nil) or (Resolved[rbControlGetV1] = nil) then
+    begin
+      Resolved[rbControlPatchV1] := nil;
+      Resolved[rbControlGetV1] := nil;
     end;
     // Publication is one locked transaction. No bridge function runs while the lock is held.
     BridgeFile := Candidate;

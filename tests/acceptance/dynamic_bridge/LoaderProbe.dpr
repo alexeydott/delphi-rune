@@ -121,6 +121,11 @@ begin
   Writeln('theme_supported=',Ord(RuneBridgeSupportsTheme));
   if IsLegacy then begin
     if RuneBridgeSupportsTheme then raise Exception.Create('Incomplete theme pair published');
+    if RuneBridgeSupportsControls then raise Exception.Create('Incomplete control pair published');
+    A:=31337;
+    if (rune_bridge_control_get_v1(nil,nil,nil,0,@A)<>RUNE_CONTROL_UNAVAILABLE) or
+       (A<>31337) or (rune_bridge_control_patch_v1(nil,nil,nil)<>RUNE_CONTROL_UNAVAILABLE) then
+      raise Exception.Create('An incomplete standalone control pair dispatched or wrote output');
     A:=12; B:=34; C:=56;
     Code:=rune_bridge_set_theme_v1(nil,1);
     if (Code<>RUNE_THEME_UNAVAILABLE) or
