@@ -304,6 +304,47 @@ fn media_source_mount_is_inert_and_hide_releases_actual_video_handle_without_rep
 }
 
 #[test]
+fn fresh_decoder_after_visibility_loss_waits_for_the_saved_frame_before_playing() {
+    let source = json!({"mime":"video/mp4","data_base64":encode(include_bytes!("../delphi/demo/observatory-transit.mp4"))});
+    run(
+        json!({"type":"media","label":"Mount","source":source}),
+        |rt, _, host| {
+            owner_patch(rt, host, json!({"transport":"paused","position_ms":2400}));
+            assert!(rt.state.studio.media["Object"].player.is_some());
+            rt.set_live_visible(false);
+            rt.update(|s, tx| super::visibility(s, false, tx));
+            rt.set_live_visible(true);
+            rt.update(|s, tx| super::visibility(s, true, tx));
+            frames(rt);
+            assert!(
+                rt.state.studio.media["Object"].player.is_none(),
+                "mapping by itself cannot decode or play"
+            );
+            assert_eq!(widget(rt)["position_ms"], 2400);
+            owner_patch(rt, host, json!({"transport":"playing"}));
+            let p = rt.state.studio.media["Object"].player.as_ref().unwrap();
+            assert!(
+                !p.is_playing(),
+                "fresh decoder must not run ahead from zero before its saved frame is presented"
+            );
+            assert_eq!(widget(rt)["position_ms"], 2400);
+            owner_patch(rt, host, json!({"transport":"stopped","position_ms":0}));
+            let p = rt.state.studio.media["Object"].player.as_ref().unwrap();
+            assert!(!p.is_playing(), "Stop cancels a pending resume");
+            owner_patch(rt, host, json!({"transport":"playing"}));
+            assert!(
+                rt.state.studio.media["Object"]
+                    .player
+                    .as_ref()
+                    .unwrap()
+                    .is_playing(),
+                "fresh normal start from zero must not wait on an old checkpoint"
+            );
+        },
+    );
+}
+
+#[test]
 fn graph_camera_observes_settled_native_view_without_changing_model_revision() {
     run(graph(), |rt, ev, _| {
         let before = rt.state.snapshot.tree.children[0]

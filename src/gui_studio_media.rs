@@ -19,6 +19,16 @@ const HANDOVER_ERROR: &str =
 // controls must render and respond on CPU. Never change the owner's renderer policy.
 const PROBE_WINDOW: Duration = Duration::from_millis(80);
 const HANDOVER_LIMIT: Duration = Duration::from_secs(5);
+const RESUME_LIMIT: Duration = Duration::from_secs(12);
+
+/// A new decoder has no memory of the previous native surface. Keep it paused
+/// until its *presented* timestamp, not its optimistic transport clock, reaches
+/// the last confirmed cursor. This belongs to this Entry/session only.
+struct Resume {
+    at: u64,
+    since: Instant,
+    retried_after_metadata: bool,
+}
 fn ms(seconds: f64) -> u64 {
     if !seconds.is_finite() || seconds <= 0. {
         0
@@ -62,6 +72,7 @@ pub(super) struct Entry {
     probe_surface: bool,
     issue: Option<&'static str>,
     seek_started: Option<Instant>,
+    resume: Option<Resume>,
 }
 impl Drop for Entry {
     fn drop(&mut self) {
@@ -80,6 +91,7 @@ impl Entry {
         self.pending = None;
         self.next_check = None;
         self.seek_started = None;
+        self.resume = None;
     }
     pub(super) fn sync(
         &mut self,
@@ -133,12 +145,13 @@ impl Entry {
         // Authoring, focusing, showing or merely inspecting this widget cannot start a
         // decoder. A source change is stopped by schema; restoring a window never
         // resumes playback on its own.
-        if self.player.is_none()
+        let reopening = self.player.is_none()
             || self
                 .player
                 .as_ref()
-                .is_some_and(|p| matches!(p.state(), PlayerState::Failed(_)))
-        {
+                .is_some_and(|p| matches!(p.state(), PlayerState::Failed(_)));
+        let was_restoring = self.resume.take().is_some();
+        if reopening {
             if m.transport == Transport::Stopped && !seek {
                 return;
             }
@@ -161,17 +174,31 @@ impl Entry {
             }
             Transport::Paused => {
                 p.pause();
-                if seek {
+                if seek || (reopening && m.position_ms != 0) {
                     p.seek(m.position_ms as f64 / 1000.);
                     self.seek_started = Some(Instant::now());
                 }
+            }
+            Transport::Playing if (reopening || was_restoring) && m.position_ms != 0 => {
+                p.pause();
+                p.seek(m.position_ms as f64 / 1000.);
+                self.resume = Some(Resume {
+                    at: m.position_ms,
+                    since: Instant::now(),
+                    retried_after_metadata: false,
+                });
             }
             Transport::Playing => {
                 if seek {
                     p.seek(m.position_ms as f64 / 1000.);
                     self.seek_started = Some(Instant::now());
                 }
-                if prior.0 != Transport::Playing || switched || old_rev == 0 {
+                if reopening
+                    || was_restoring
+                    || prior.0 != Transport::Playing
+                    || switched
+                    || old_rev == 0
+                {
                     p.play();
                 }
             }
@@ -180,6 +207,15 @@ impl Entry {
         self.next_check = Some(Instant::now());
     }
     fn position(&self) -> u64 {
+        if let Some(resume) = &self.resume {
+            // Metadata can arrive between sync, a visibility change and the next tick.
+            return self
+                .player
+                .as_ref()
+                .and_then(Player::duration)
+                .map(ms)
+                .map_or(resume.at, |duration| duration.min(resume.at));
+        }
         self.player
             .as_ref()
             .map(|p| {
@@ -201,7 +237,7 @@ fn status_text(m: &MediaSpec) -> String {
     }
     match m.status {
         MediaStatus::Unloaded => "Stopped",
-        MediaStatus::Loading => "Opening video…",
+        MediaStatus::Loading => "Opening videoРІР‚В¦",
         MediaStatus::Ready => "Ready",
         MediaStatus::Playing => "Playing",
         MediaStatus::Paused => "Paused",
@@ -241,6 +277,16 @@ pub(super) fn control(
             .key(format!("{key}-video"))
     } else {
         el().w_full().h_full().fill(k.c.bg_base)
+    };
+    // Mount the real native surface so its paused preroll/seek can make progress.
+    // Mask its initial poster until the decoder displays the requested frame.
+    let primary = if e.resume.is_some() {
+        el().w_full()
+            .h_full()
+            .child(primary.absolute(0., 0.))
+            .child(el().absolute(0., 0.).w_full().h_full().fill(k.c.bg_base))
+    } else {
+        primary
     };
     let viewer = MediaViewer::new(
         move |s: &mut WindowState| {
@@ -361,7 +407,7 @@ pub(super) fn control(
         body = body.child(buttons).child(slider.build(k));
     }
     let total = m.duration_ms.map(clock).unwrap_or_else(|| "?:??".into());
-    let display = format!("{} · {} / {}", status_text(m), clock(at), total);
+    let display = format!("{} Р’В· {} / {}", status_text(m), clock(at), total);
     let caption = text(display.clone())
         .key(format!("{key}-status"))
         .role("status")
@@ -561,32 +607,95 @@ pub(super) fn tick(s: &mut WindowState, tx: &mut Tx) -> bool {
         } else {
             continue;
         }
-        let (status, error) = match p.state() {
-            PlayerState::Loading => (MediaStatus::Loading, None),
-            PlayerState::Ready if e.requested == Transport::Paused => (MediaStatus::Paused, None),
-            PlayerState::Ready => (MediaStatus::Ready, None),
-            PlayerState::Playing => (MediaStatus::Playing, None),
-            PlayerState::Ended => (MediaStatus::Ended, None),
-            PlayerState::Failed(err) => {
-                let mut msg = String::new();
-                for c in err
-                    .chars()
-                    .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-                {
-                    if msg.len() + c.len_utf8() > 4095 {
-                        break;
-                    }
-                    msg.push(c);
+        if let Some(resume) = &mut e.resume {
+            let native = p.state();
+            let duration = p.duration().map(ms);
+            let failure = if duration.is_some_and(|d| resume.at > d) {
+                Some("The saved video position is past the end of this clip.")
+            } else if resume.since.elapsed() >= RESUME_LIMIT {
+                Some(
+                    "The decoder did not reach the saved video position; playback was not resumed.",
+                )
+            } else {
+                None
+            };
+            if matches!(native, PlayerState::Failed(_) | PlayerState::Ended) {
+                // Preserve the genuine backend reason/endpoint; do not start a failed clip.
+                e.resume = None;
+                redraw = true;
+            } else if let Some(reason) = failure {
+                // Source duration was unknown when the owner requested this position.
+                // Keep the rejection observable: canonical checkpoints never exceed duration.
+                let at = duration.map_or(resume.at, |d| d.min(resume.at));
+                e.park();
+                actions.push((
+                    name.clone(),
+                    e.rev,
+                    MediaStatus::Error,
+                    duration,
+                    at,
+                    Some(reason.into()),
+                ));
+                redraw = true;
+                continue;
+            } else {
+                let tolerance = p
+                    .frame_duration()
+                    .map(ms)
+                    .filter(|step| *step > 0)
+                    .unwrap_or(40)
+                    .max(2);
+                // A genuine low-rate frame may itself span several seconds.
+                let tolerance = duration.map_or(tolerance, |length| tolerance.min(length));
+                let landed = duration.is_some()
+                    && !p.is_seeking()
+                    && p.presented_time()
+                        .map(ms)
+                        .is_some_and(|pts| pts.abs_diff(resume.at) <= tolerance);
+                if landed {
+                    e.resume = None;
+                    p.play();
+                    redraw = true;
+                } else if duration.is_some() && !resume.retried_after_metadata {
+                    // A codec may discard commands issued before its metadata is known.
+                    // Retry once while paused; polling never generates repeated seeks.
+                    resume.retried_after_metadata = true;
+                    p.seek(resume.at as f64 / 1000.);
                 }
-                if msg.trim().is_empty() {
-                    msg = "Native decoder rejected the clip".into();
-                }
-                (MediaStatus::Error, Some(msg))
             }
-            _ => (
-                MediaStatus::Error,
-                Some("Unrecognized native player state".into()),
-            ),
+        }
+        let (status, error) = if e.resume.is_some() {
+            (MediaStatus::Loading, None)
+        } else {
+            match p.state() {
+                PlayerState::Loading => (MediaStatus::Loading, None),
+                PlayerState::Ready if e.requested == Transport::Paused => {
+                    (MediaStatus::Paused, None)
+                }
+                PlayerState::Ready => (MediaStatus::Ready, None),
+                PlayerState::Playing => (MediaStatus::Playing, None),
+                PlayerState::Ended => (MediaStatus::Ended, None),
+                PlayerState::Failed(err) => {
+                    let mut msg = String::new();
+                    for c in err
+                        .chars()
+                        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+                    {
+                        if msg.len() + c.len_utf8() > 4095 {
+                            break;
+                        }
+                        msg.push(c);
+                    }
+                    if msg.trim().is_empty() {
+                        msg = "Native decoder rejected the clip".into();
+                    }
+                    (MediaStatus::Error, Some(msg))
+                }
+                _ => (
+                    MediaStatus::Error,
+                    Some("Unrecognized native player state".into()),
+                ),
+            }
         };
         let duration = p.duration().map(ms);
         let at = e.position();
