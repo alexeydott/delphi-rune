@@ -53,6 +53,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust install failed' }
       - name: Test and build staged Rust bridge
         run: python ci/build_bridge_release.py
+      - name: Verify real Linux animation-frame diagnostics
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=$(mktemp -d "$RUNNER_TEMP/rune-frame-meter.XXXXXXXX")
+          python3 -B tests/acceptance/LinuxAnimationMeter.py "$PWD/target/ci-release/out/librune_bridge.so" "$evidence"
       - name: Verify the shipped Linux library plays the local MP4
         if: runner.os == 'Linux'
         shell: bash

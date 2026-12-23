@@ -10,6 +10,8 @@ The shipping DLL/SO must define exactly the complete application and diagnostic 
 
 For a paired private SDK build, run `python -B ci/verify_private_candidate.py --help` on each matching x64 host. After the complete Rust suite and FMX oracle, run `python -B ci/seal_native_receipt.py <stage>/candidate.json --upstream <verified-Rune-tree>`. Supply its separate `candidate-complete.json` to the SDK packager; sealing rechecks the actual native files, upstream commit, ordered patch blobs and the linked media compiler record without relinking or replacing any file.
 
+The Linux CI also exercises the optional animation **session** with the mandatory diagnostic export on a real private X11 window. A deferred close repaints a reference tile; the GUI-owner counter must advance, its observed backend must be SoftwareCpu, and another thread must see no active meter. This checks drawn Rune frames, not monitor presentations.
+
 The Ribbon gallery additionally verifies every packaged RibbonX example through the actual DLL/SO XML import and PNG render, tests the local MFC-to-RibbonX converter, and compiles/runs the gallery selftest on Linux FPC.
 
 The Windows Field Atlas has a separate, authored Ribbon. Both hosted platforms validate its six stable gallery IDs, full PNGs and thumbnail pixels, then import its XML, bind and read back all six actual thumbnails by ID and render the illustration tab through the built library. This is not a Linux port of the Windows FMX application or a test of its live event routing. Run `python -B ci/atlas_assets.py --verify-stage build/win64/atlas-samples` to check a local Windows package.
