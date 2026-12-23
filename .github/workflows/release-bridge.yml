@@ -71,6 +71,12 @@ jobs:
       - name: Verify failed Win64 payloads propagate errors and release the staged DLL
         if: runner.os == 'Windows'
         run: python -B tests/acceptance/verify_release_stage_cleanup.py target/ci-release/out/rune_bridge.dll --failure-only
+      - name: Verify literal SDK first-use commands
+        shell: pwsh
+        run: |
+          $lib = if ($IsWindows) { 'rune_bridge.dll' } else { 'librune_bridge.so' }
+          python -B tests/acceptance/first_use_docs.py --lib "target/ci-release/out/$lib" --out "$env:RUNNER_TEMP/rune-doc-commands"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify native embedding lifecycle on X11
         if: runner.os == 'Linux'
         shell: bash
@@ -105,13 +111,17 @@ jobs:
           set -euo pipefail
           evidence=$(mktemp -d "$RUNNER_TEMP/rune-frame-meter.XXXXXXXX")
           python3 -B tests/acceptance/LinuxAnimationMeter.py "$PWD/target/ci-release/out/librune_bridge.so" "$evidence"
+      # Keep the bare FPC/ABI checks independent of optional codecs, and
+      # distinguish slow mirror downloads from actual playback regressions.
+      - name: Install Linux media acceptance dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
       - name: Verify the shipped Linux library plays the local MP4
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
-          # Keep the existing bare FPC/ABI checks independent of media plugins.
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
           python3 -B tests/acceptance/test_linux_fpc_native.py
           python3 -B tests/acceptance/test_linux_media_receipts.py
           library="$PWD/target/ci-release/out/librune_bridge.so"

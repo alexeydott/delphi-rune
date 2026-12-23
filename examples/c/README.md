@@ -8,8 +8,8 @@ a trusted absolute path; the contract check is not a signature or a sandbox.
 **Windows**, from the extracted SDK in an x64 Developer Command Prompt:
 
 ~~~bat
-cl /nologo /std:c11 /utf-8 /O2 /W4 /WX /Iinclude examples\c\rune_example.c examples\c\rune_loader.c /Fe:rune-example.exe
-rune-example.exe "D:\path to SDK\bin\win64\rune_bridge.dll" --window
+cl /nologo /std:c11 /utf-8 /O2 /W4 /WX /Iinclude ^
+  examples\c\rune_example.c examples\c\rune_loader.c /Fe:rune-example.exe && rune-example.exe "%CD%\bin\win64\rune_bridge.dll"
 ~~~
 
 `wmain` and `LoadLibraryExW` accept Windows Unicode paths. The operating
@@ -20,11 +20,11 @@ application library after a failed contract check.
 
 ~~~sh
 cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude \
-  examples/c/rune_example.c examples/c/rune_loader.c -ldl -o rune-example
-./rune-example "$(realpath ./bin/linux-x64/librune_bridge.so)" --window
+  examples/c/rune_example.c examples/c/rune_loader.c -ldl -o rune-example &&
+./rune-example "$PWD/bin/linux-x64/librune_bridge.so"
 ~~~
 
-Omit `--window` for a no-display smoke test. Both modes send real edit/button
+These commands run without a display and never run an old executable after a failed compile. To open a window on a working desktop, rerun the compiled example with the same absolute library path and append `--window`. Both modes send real edit/button
 input, synchronously read the changed UTF-8 text back during its callback,
 and reject a stale revision without overwriting the edit. The three-scalar
 fixture contains Greek omega, a CJK character and a supplementary emoji; its

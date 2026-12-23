@@ -14,7 +14,8 @@ type
   /// must still match their exact snapshot name, path and owner form.</remarks>
   TVclRuneProjection = class(TComponent)
   private type
-    TSourceEdge = record Node,ParentNode: Integer end;
+    TSourceEdge = record Node,ParentNode: Integer; HoverMask: Byte end;
+    TMeasuredEdit = record Height,PPI,FontHeight:Integer; Font,WindowFont:NativeUInt; Face:string; Anchors:TAnchors; Ctl3D:Boolean end;
   private
     FForm: TForm;
     FDoc: TRuneProjectionDocument;
@@ -22,6 +23,8 @@ type
 
     FTargets: TDictionary<string,TControl>;
     FClaims: TDictionary<string,string>;
+    FHoverClaims: TDictionary<string,Byte>;  // Only for opted-in leaves; retained through target retirement.
+    FMeasuredEdits: TDictionary<TControl,TMeasuredEdit>;
     FEdges: TDictionary<TControl,TSourceEdge>;
     FDiagnosticNames:TDictionary<string,string>;
     FScopes: string;
@@ -37,6 +40,7 @@ type
     procedure CheckThread;
     procedure Scan(ParentControl: TWinControl; ParentNode: Integer; const Path: string; Depth: Integer);
     function CanDispatch(C: TControl): Boolean;
+    function MeasuredEditCurrent(C:TControl):Boolean;
     function MatchesIdentity(C:TControl;const AId:string):Boolean;
   protected
     /// <summary>Retire references to removed source controls; another component with the same name does not inherit their event routes.</summary>
@@ -48,7 +52,7 @@ type
     destructor Destroy; override;
     /// <summary>Publish the Rune JSON snapshot only when there are no blocking diagnostics.</summary>
     function ToJson: string;
-    /// <summary>Apply a recognized press/change to the exact live VCL control; false means unhandled, stale or blocked.</summary>
+    /// <summary>Apply a recognized press, change or opted-in leaf mouse enter/leave to the exact live VCL control; false means unhandled, stale or blocked.</summary>
     /// <remarks>No generic method invocation. Only the typed component's ordinary authored handler may run.
     /// Do not destroy the projection synchronously from that handler. Duplicate values are idempotent.</remarks>
     function DispatchRuneEvent(const AId, AKind, APayload: string): Boolean;
@@ -70,7 +74,7 @@ type
 function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string='';Mode:TRuneProjectionMode=rpmFixed):string;
 
 /// <summary>Explicitly realize the native clients and settle their dock/anchor layout before projecting a hidden VCL form.</summary>
-/// <remarks>Trusted VCL main thread only. Creates HWNDs for the form and nonempty panels, never calls Show or pumps messages.
+/// <remarks>Trusted VCL main thread only. Creates HWNDs for the form, nonempty panels and supported AutoSize edits; never calls Show or pumps messages.
 /// Standard native creation and sizing callbacks may run. Keep the source alive, with alignment enabled, during the explicit operation.
 /// The read-only serializer never calls this routine. Already prepared live forms need not be prepared again.</remarks>
 procedure PrepareVclProjectionLayout(Blueprint:TForm);
@@ -80,13 +84,16 @@ procedure PrepareVclProjectionLayout(Blueprint:TForm);
 /// source is asked, including one assigned after loading, vetoes the request without running that native action.
 /// Retirement during the source query vetoes that attempt; an already destroyed source has no remaining veto.
 /// The caller still owns the blueprint; keep it alive to receive its authored events. A failed load retains the preceding document and receiver.
-/// Changing a source property after loading does not automatically update Rune: patch the controller or reload the blueprint.</remarks>
+/// TLabel, TEdit, TButton and TCheckBox leaves project only the mouse-enter/leave directions assigned at capture,
+/// with the original control as Sender. Reload to subscribe to another direction; forms and panels do not share native hover semantics.
+/// A responsive stock AutoSize edit needs an explicitly prepared native height, one vertical anchor, no docking and its ordinary single border.
+/// Reload after its source font, border or DPI changes. Other source changes also do not automatically update Rune.</remarks>
 procedure LoadVclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:string='';Mode:TRuneProjectionMode=rpmFixed);
 
 implementation
 
 uses
-  System.SysUtils, System.JSON, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, RuneErrors, RuneWireUtf8;
+  System.SysUtils, System.JSON, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics, RuneErrors, RuneWireUtf8;
 
 /// <summary>Serialize a trusted VCL form to fixed or opt-in responsive Rune JSON without retaining event binding.</summary>
 function SerializeVclFormToRuneJson(AForm:TForm;const AScope:string;Mode:TRuneProjectionMode):string;
@@ -96,7 +103,14 @@ begin
   try Result:=Projection.ToJson finally Projection.Free end;
 end;
 
-/// <summary>Realize container client HWNDs and resolve pending VCL geometry as an explicit owner operation.</summary>
+function AutoEditShape(E:Vcl.StdCtrls.TEdit):Boolean;
+begin
+  // Only the ordinary fixed-height Windows edit, never a vertically stretched/docked native control.
+  Result:=E.AutoSize and (E.BorderStyle=bsSingle) and (E.Align=alNone) and
+    ((akTop in E.Anchors) xor (akBottom in E.Anchors)) and (csFixedHeight in E.ControlStyle);
+end;
+
+/// <summary>Realize supported clients and resolve VCL geometry as an explicit owner operation.</summary>
 /// <remarks>Does not show windows, but ordinary trusted VCL creation and layout callbacks may run.</remarks>
 procedure PrepareVclProjectionLayout(Blueprint:TForm);
 var Count,Work:Integer;
@@ -125,7 +139,11 @@ var Count,Work:Integer;
     Tick;W.HandleNeeded;W.Realign;
     I:=0;while I<W.ControlCount do begin
       C:=W.Controls[I];
-      if (C.ClassType=TPanel) and (TWinControl(C).ControlCount>0) then Realize(TWinControl(C),Depth+1) else Tick;
+      if (C.ClassType=TPanel) and (TWinControl(C).ControlCount>0) then Realize(TWinControl(C),Depth+1)
+      else begin
+        Tick;
+        if (C.ClassType=TEdit) and AutoEditShape(TEdit(C)) then TEdit(C).HandleNeeded;
+      end;
       Inc(I);
     end;
   end;
@@ -163,7 +181,12 @@ begin
     if Assigned(TLayoutContainer(C).OnAlignPosition) then begin Reject('OnAlignPosition','Native custom docking positions are not projected');Exit end;
     if Assigned(TLayoutContainer(C).OnAlignInsertBefore) then begin Reject('OnAlignInsertBefore','Native custom docking order is not projected');Exit end;
   end;
-  if TLayoutControl(C).AutoSize or ((C.ClassType=TEdit) and TEdit(C).AutoSize) or ((C.ClassType=TLabel) and TLabel(C).AutoSize) then begin Reject('AutoSize','Runtime content sizing needs toolkit measurement');Exit end;
+  if (C.ClassType=TEdit) and TEdit(C).AutoSize then begin
+    if not AutoEditShape(TEdit(C)) then begin Reject('AutoSize','Only an undocked single-border edit with one vertical anchor has a reusable measured height');Exit end;
+    if not TEdit(C).HandleAllocated or (C.Height<=0) then begin Reject('HandleAllocated','PrepareVclProjectionLayout must realize the AutoSize edit before measuring it');Exit end;
+  end else if TLayoutControl(C).AutoSize or ((C.ClassType=TLabel) and TLabel(C).AutoSize) then begin
+    Reject('AutoSize','Runtime content sizing needs toolkit measurement');Exit
+  end;
   if (C.Constraints.MinWidth<>0) or (C.Constraints.MaxWidth<>0) or
      (C.Constraints.MinHeight<>0) or (C.Constraints.MaxHeight<>0) then begin Reject('Constraints','A constrained control can redistribute its siblings');Exit end;
   if C.BiDiMode<>bdLeftToRight then begin Reject('BiDiMode','Mirrored native layout is not covered by this projection');Exit end;
@@ -213,6 +236,17 @@ begin
   end;
 end;
 
+const HoverEnter=1; HoverLeave=2;
+function HoverLeaf(C:TControl):Boolean;inline;
+begin Result:=(C.ClassType=TLabel) or (C.ClassType=TButton) or (C.ClassType=TEdit) or (C.ClassType=TCheckBox) end;
+
+function HoverInterests(C:TControl):Byte;
+begin
+  Result:=0;
+  if Assigned(TLayoutControl(C).OnMouseEnter) then Result:=HoverEnter;
+  if Assigned(TLayoutControl(C).OnMouseLeave) then Result:=Result or HoverLeave;
+end;
+
 // Typed reads also catch callbacks assigned from code to non-published base properties.
 // The projection never recreates native pointer coordinates, drag objects or docking decisions.
 function UnmappedPointerProperty(C:TControl):string;
@@ -223,8 +257,10 @@ begin
   if Assigned(A.OnMouseDown) then Exit('OnMouseDown');
   if Assigned(A.OnMouseUp) then Exit('OnMouseUp');
   if Assigned(A.OnMouseMove) then Exit('OnMouseMove');
-  if Assigned(A.OnMouseEnter) then Exit('OnMouseEnter');
-  if Assigned(A.OnMouseLeave) then Exit('OnMouseLeave');
+  if not HoverLeaf(C) then begin  // Native leaves a container on entry into a child; Rune's ancestor remains hovered.
+    if Assigned(A.OnMouseEnter) then Exit('OnMouseEnter');
+    if Assigned(A.OnMouseLeave) then Exit('OnMouseLeave');
+  end;
   if Assigned(A.OnMouseWheel) then Exit('OnMouseWheel');
   if Assigned(A.OnMouseWheelDown) then Exit('OnMouseWheelDown');
   if Assigned(A.OnMouseWheelUp) then Exit('OnMouseWheelUp');
@@ -310,9 +346,30 @@ begin
 end;
 
 procedure TVclRuneProjection.Remember(C:TControl;Node,ParentNode:Integer);
-var Edge:TSourceEdge;
+var Edge:TSourceEdge; Measured:TMeasuredEdit; E:TEdit;
 begin
-  Edge.Node:=Node;Edge.ParentNode:=ParentNode;FEdges.Add(C,Edge);
+  Edge.Node:=Node;Edge.ParentNode:=ParentNode;Edge.HoverMask:=HoverInterests(C);FEdges.Add(C,Edge);
+  if (FMode=rpmResponsive) and (C.ClassType=TEdit) then begin
+    E:=TEdit(C);
+    if not AutoEditShape(E) or not E.HandleAllocated then Exit;
+    Measured.Height:=E.Height;Measured.PPI:=E.Parent.PixelsPerInch;
+    Measured.Anchors:=E.Anchors;Measured.Face:=E.Font.Name;Measured.FontHeight:=E.Font.Height;Measured.Ctl3D:=E.Ctl3D;
+    Measured.Font:=NativeUInt(E.Font.Handle);Measured.WindowFont:=NativeUInt(SendMessage(E.Handle,WM_GETFONT,0,0));
+    if FMeasuredEdits=nil then FMeasuredEdits:=TDictionary<TControl,TMeasuredEdit>.Create;
+    FMeasuredEdits.Add(C,Measured);
+  end;
+end;
+
+function TVclRuneProjection.MeasuredEditCurrent(C:TControl):Boolean;
+var E:TEdit;M:TMeasuredEdit;
+begin
+  if (FMode<>rpmResponsive) or (C.ClassType<>TEdit) then Exit(True);
+  E:=TEdit(C);
+  if (FMeasuredEdits=nil) or not FMeasuredEdits.TryGetValue(C,M) then Exit(not E.AutoSize);
+  Result:=AutoEditShape(E) and E.HandleAllocated and (E.Parent<>nil) and (E.Height=M.Height) and
+    (E.Parent.PixelsPerInch=M.PPI) and (E.Anchors=M.Anchors) and (E.Ctl3D=M.Ctl3D) and (E.Font.Name=M.Face) and
+    (E.Font.Height=M.FontHeight) and (NativeUInt(E.Font.Handle)=M.Font) and
+    (NativeUInt(SendMessage(E.Handle,WM_GETFONT,0,0))=M.WindowFont);
 end;
 
 function TVclRuneProjection.CheckFocusOrder(W:TWinControl;const Path:string;Depth:Integer):Boolean;
@@ -418,7 +475,7 @@ end;
 
 procedure TVclRuneProjection.Scan(ParentControl:TWinControl; ParentNode:Integer; const Path:string; Depth:Integer);
 var I,N,Dpi:Integer; C:TControl; K:TRuneProjectionKind; P,Id,Caption,Prop,Reason:string;
-    E:TEdit; B:TCheckBox; Panel:TPanel;
+    E:TEdit; B:TCheckBox; Panel:TPanel;Mask:Byte;
 begin
   if Depth>=60 then begin RejectSource(ParentControl,'depth',Path,'Controls','Control tree too deep');Exit end;
   // VCL PixelsPerInch is the actual layout DPI. CurrentPPI may instead return the hidden HWND's monitor DPI
@@ -472,6 +529,11 @@ begin
     // Only the document may decide whether publication is valid. Store the first exact ID until validated.
     if not FTargets.ContainsKey(Id) then begin
       FTargets.Add(Id,C);Remember(C,N,ParentNode);C.FreeNotification(Self);
+      Mask:=HoverInterests(C);
+      if Mask<>0 then begin
+        if FHoverClaims=nil then FHoverClaims:=TDictionary<string,Byte>.Create;
+        FHoverClaims.Add(Id,Mask);FDoc.SetTrackPointer(N,True)
+      end;
       if K=rpkButton then FClaims.Add(Id,'press') else if K in [rpkEdit,rpkCheckBox] then FClaims.Add(Id,'change');
     end;
     case K of
@@ -505,11 +567,13 @@ begin
 end;
 
 function TVclRuneProjection.CanDispatch(C:TControl):Boolean;
-var Prop,Reason:string;
+var Prop,Reason:string;Edge:TSourceEdge;
 begin
   if (FDoc.DiagnosticCount<>0) or (FForm=nil) or (C=nil) then Exit(False);
   while C<>nil do begin
     if (csDestroying in C.ComponentState) or not C.Enabled or UnsupportedBehavior(C,Prop,Reason) then Exit(False);
+    if HoverLeaf(C) and (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit(False);
+    if not FEdges.TryGetValue(C,Edge) or ((HoverInterests(C) and not Edge.HoverMask)<>0) or not MeasuredEditCurrent(C) then Exit(False);
     if C=FForm then Exit(True);
     if not C.Visible then Exit(False);
     C:=C.Parent
@@ -550,11 +614,21 @@ begin
 end;
 
 function TVclRuneProjection.DispatchRuneEvent(const AId,AKind,APayload:string):Boolean;
-var C:TControl; V:TJSONValue;J:TJSONObject; E:TEdit; B:TCheckBox; T:string; Checked:Boolean; Raw:UTF8String; Bytes:TBytes;
+var C:TControl; V:TJSONValue;J:TJSONObject; E:TEdit; B:TCheckBox; T:string; Checked:Boolean; Raw:UTF8String; Bytes:TBytes; Mask,Bit:Byte;Notify:TNotifyEvent;
 begin
   CheckThread; Result:=False;
   if not FTargets.TryGetValue(AId,C) or not CanDispatch(C) then Exit;
   if not MatchesIdentity(C,AId) then Exit;
+  if (AKind='pointer_enter') or (AKind='pointer_leave') then begin
+    if (FHoverClaims=nil) or not FHoverClaims.TryGetValue(AId,Mask) then Exit;
+    if AKind='pointer_enter' then begin Bit:=HoverEnter;Notify:=TLayoutControl(C).OnMouseEnter end
+    else begin Bit:=HoverLeave;Notify:=TLayoutControl(C).OnMouseLeave end;
+    if ((Mask and Bit)=0) or not Assigned(Notify) or not RuneProjectionEmptyNotifyPayload(APayload) then Exit;
+    if (C.ClassType=TEdit) and (ProtectedEdit(TEdit(C)) or TEdit(C).NumbersOnly or (TEdit(C).CharCase<>ecNormal)) then Exit;
+    if (C.ClassType=TButton) and not PlainButton(TButton(C)) then Exit;
+    if (C.ClassType=TCheckBox) and (TCheckBox(C).AllowGrayed or (TCheckBox(C).State=cbGrayed)) then Exit;
+    Notify(C);Exit(True);  // No C access after the authored callback: it may retire its sender.
+  end;
   if (C.ClassType=TButton) and (AKind='press') then begin
     if not PlainButton(TButton(C)) then Exit;
     // A native ordinary button has no payload fields; parsing precedes any authored action.
@@ -592,9 +666,18 @@ begin
 end;
 
 function TVclRuneProjection.DispatchHostEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
-var Claim:string;
+var Claim:string;C:TControl;
 begin
   CheckThread;
+  if (Event.Kind='pointer_enter') or (Event.Kind='pointer_leave') then begin
+    if (FHoverClaims<>nil) and FHoverClaims.ContainsKey(Event.ControlId) then begin
+      if DispatchRuneEvent(Event.ControlId,Event.Kind,Event.Payload) then Exit(rpdHandled);
+      Exit(rpdRejected)
+    end;
+    // A handler first assigned after capture has no live native subscription. Do not invent delivery.
+    if FTargets.TryGetValue(Event.ControlId,C) and (HoverInterests(C)<>0) then Exit(rpdRejected);
+  end else if ((Event.Kind='pointer_move') or (Event.Kind='pointer_down') or (Event.Kind='pointer_end')) and
+     (FHoverClaims<>nil) and FHoverClaims.ContainsKey(Event.ControlId) then Exit(rpdRejected);
   if not FClaims.TryGetValue(Event.ControlId,Claim) or (Claim<>Event.Kind) then Exit(rpdUnclaimed);
   if DispatchRuneEvent(Event.ControlId,Event.Kind,Event.Payload) then Result:=rpdHandled else Result:=rpdRejected;
 end;
@@ -604,16 +687,17 @@ var Pair:TPair<string,TControl>;Key:string;
 begin
   inherited;
   if (Operation<>opRemove) or (FTargets=nil) then Exit;
-  if AComponent=FForm then begin FForm:=nil; FTargets.Clear;if FEdges<>nil then FEdges.Clear;Exit end;
+  if AComponent=FForm then begin FForm:=nil; FTargets.Clear;if FEdges<>nil then FEdges.Clear;if FMeasuredEdits<>nil then FMeasuredEdits.Clear;Exit end;
   if not (AComponent is TControl) then Exit;
   if FEdges<>nil then FEdges.Remove(TControl(AComponent));
+  if FMeasuredEdits<>nil then FMeasuredEdits.Remove(TControl(AComponent));
   Key:='';for Pair in FTargets do if Pair.Value=AComponent then begin Key:=Pair.Key;Break end;
   if Key<>'' then FTargets.Remove(Key);
 end;
 
 destructor TVclRuneProjection.Destroy;
 begin
-  FreeAndNil(FDiagnosticNames);FreeAndNil(FEdges);FreeAndNil(FClaims);FreeAndNil(FTargets);FreeAndNil(FDoc);inherited;
+  FreeAndNil(FMeasuredEdits);FreeAndNil(FHoverClaims);FreeAndNil(FDiagnosticNames);FreeAndNil(FEdges);FreeAndNil(FClaims);FreeAndNil(FTargets);FreeAndNil(FDoc);inherited;
 end;
 
 end.

@@ -268,26 +268,35 @@ type
   /// <summary>A thread-confined controller of one named Ribbon node on a borrowed host, independent of FMX.</summary>
   /// <remarks>Keep the host alive through callbacks and controller use. Do not destroy/reload it inside an action.
   /// Dispatch an incoming copied event via HandleEvent from the host callback or a registered TRuneDispatcher handler.
-  /// Programmatic updates do not echo user actions.</remarks>
+  /// Programmatic updates do not echo user actions. Owner lifecycle changes during a caller stream read
+  /// or a synchronous Refresh provider must be deferred until the operation returns.</remarks>
   TRuneRibbon = class
   private
     FHost: PRuneHost;
     FName: string;
     FNameUtf8: UTF8String;
-    FRefreshing: Boolean;
+    FRefreshing, FReadingStream: Boolean;
     FOnAction, FOnPreview, FOnChange, FOnNavigation: TRuneRibbonAction;
     FOnResolve: TRuneRibbonProvider;
     procedure ApplyOne(const Id: string; const Delta: TRuneRibbonDelta);
     procedure ImportBytes(const Xml: UTF8String);
+    procedure BeginStreamRead;
+    function GetOperationActive:Boolean;
   public
     /// <summary>Attach to an existing named kind=ribbon node without loading or replacing the host tree.</summary>
     constructor Create(AHost: PRuneHost; const NodeName: string);
+    /// <summary>Whether this wrapper is consuming a caller stream or resolving a property provider.</summary>
+    /// <remarks>The owning controller refuses lifecycle transitions while this is true. Raw callers must
+    /// still keep the borrowed host and wrapper alive through such operations.</remarks>
+    property OperationActive:Boolean read GetOperationActive;
     /// <summary>Replace a host's entire tree with a form containing a single ribbon node. Call only when no other content needs preserving.</summary>
     class procedure PrepareStandalone(AHost: PRuneHost; const NodeName: string;
       ClientWidth: Integer = 960; ClientHeight: Integer = 220); static;
     /// <summary>Atomically import UTF-16 Delphi text. Unpaired surrogates, NUL and over-limit XML are rejected.</summary>
     procedure LoadXml(const Xml: string); overload;
     /// <summary>Read UTF-8 XML (optional BOM) from the current stream position to EOF. Supports nonseekable streams, up to 1 MiB; never closes or rewinds the stream.</summary>
+    /// <remarks>A managed owning controller rejects close, reload, destruction and new attachment/window
+    /// transitions during the stream read. The protection also applies to the icon stream overloads.</remarks>
     procedure LoadXml(Stream: TStream); overload;
     /// <summary>Read one consistent copy of the active tab, nodes, metadata and states.</summary>
     function ReadState: TRuneRibbonSnapshot;
@@ -626,9 +635,21 @@ begin
   SetLength(Bytes,Used); Result:=Bytes;
 end;
 
+function TRuneRibbon.GetOperationActive:Boolean;
+begin Result:=FReadingStream or FRefreshing end;
+
+procedure TRuneRibbon.BeginStreamRead;
+begin
+  if FReadingStream then
+    raise ERuneBridgeBusyError.CreateStatus('read Ribbon stream',RUNE_BUSY,'defer nested stream reads until the current operation returns');
+  FReadingStream:=True;
+end;
+
 procedure TRuneRibbon.LoadXml(Stream: TStream);
 begin
-  ImportBytes(ReadBounded(Stream,'load ribbon stream',MaxXml));
+  BeginStreamRead;
+  try ImportBytes(ReadBounded(Stream,'load ribbon stream',MaxXml))
+  finally FReadingStream:=False end;
 end;
 
 type
@@ -1057,7 +1078,11 @@ begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Markup); ApplyOne(Id,D) en
 
 procedure TRuneRibbon.SetSvgIcon(const Id: string; Stream:TStream);
 var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Stream); ApplyOne(Id,D) end;
+begin
+  BeginStreamRead;
+  try D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Svg(Stream);ApplyOne(Id,D)
+  finally FReadingStream:=False end;
+end;
 
 procedure TRuneRibbon.SetPngIcon(const Id:string;const Bytes:TBytes);
 var D:TRuneRibbonDelta;
@@ -1065,7 +1090,11 @@ begin D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Bytes);ApplyOne(Id,D) end;
 
 procedure TRuneRibbon.SetPngIcon(const Id:string;Stream:TStream);
 var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Stream);ApplyOne(Id,D) end;
+begin
+  BeginStreamRead;
+  try D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Stream);ApplyOne(Id,D)
+  finally FReadingStream:=False end;
+end;
 
 procedure TRuneRibbon.ClearIcon(const Id: string);
 var D:TRuneRibbonDelta;

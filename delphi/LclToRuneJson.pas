@@ -16,7 +16,7 @@ type
       Instance: TControl;  // weak; cleared by TComponent.Notification, never re-bound
       ParentNode, ChildOrdinal: Integer;
       Kind: TRuneProjectionKind;
-      TabBranch: Boolean;
+      TabBranch,HoverEnter,HoverLeave: Boolean;
     end;
   private
     FForm: TForm;
@@ -53,7 +53,7 @@ type
     destructor Destroy; override;
     /// <summary>Publish a complete validated JSON snapshot, or raise with structured diagnostics.</summary>
     function ToJson: UnicodeString;
-    /// <summary>Forward recognized Rune press/change events to an unblocked, still-live real control.</summary>
+    /// <summary>Forward recognized press, change and opted-in leaf hover events to the still-live original control.</summary>
     /// <remarks>Assigning an identical value is idempotent. Handlers own their native business logic;
     /// queue disposal until they return. Rebuild after any change to structure or projected properties.</remarks>
     function DispatchRuneEvent(const AId, AKind, APayload: UnicodeString): Boolean;
@@ -78,7 +78,7 @@ function SerializeLclFormToRuneJson(AForm:TForm; const AScope:UnicodeString='';A
 /// <remarks>The controller owns the projection after success, never the caller's form. Keep the form alive for its authored events.
 /// Source property changes do not automatically update Rune; patch the controller or reload the blueprint. A rejected replacement preserves the previous document.
 /// A user close request asks the live source form's CloseQuery on its GUI thread. It never closes, shows or destroys that form.
-/// Only button and two-state checkbox clicks are represented. Other assigned clicks, any double-click,
+/// Button and two-state checkbox clicks are represented. A stock label, button, edit or checkbox with an assigned OnMouseEnter or OnMouseLeave receives that boundary notification with the original control as Sender. Reload to add a new direction. Form and panel hover cannot match native child crossings. Other assigned clicks, any double-click,
 /// the unsupported mouse/wheel/drag/dock/file-drop callbacks, input filters, menus or focus semantics produce blocking diagnostics instead of an approximation.</remarks>
 procedure LoadLclForm(Controller:TRuneHostController;Blueprint:TForm;const Scope:UnicodeString='';Mode:TRuneProjectionMode=rpmFixed);
 
@@ -204,6 +204,11 @@ begin
   if Node>=Length(FNodes) then SetLength(FNodes,2*(Node+1));
   FNodes[Node].Instance:=Control; FNodes[Node].ParentNode:=ParentNode;
   FNodes[Node].ChildOrdinal:=Ordinal; FNodes[Node].Kind:=Kind;
+  if Kind in [rpkLabel,rpkButton,rpkEdit,rpkCheckBox] then begin
+    FNodes[Node].HoverEnter:=Assigned(TLclProjectionControlAccess(Control).OnMouseEnter);
+    FNodes[Node].HoverLeave:=Assigned(TLclProjectionControlAccess(Control).OnMouseLeave);
+    if FNodes[Node].HoverEnter or FNodes[Node].HoverLeave then FDoc.SetTrackPointer(Node,True);
+  end;
   FNodes[Node].TabBranch:=Kind in [rpkButton,rpkEdit,rpkCheckBox];
   FWeakNodes.Add(ShortString(IntToHex(PtrUInt(Control),SizeOf(Pointer)*2)),Pointer(PtrUInt(Node+1)));
   if Control<>FForm then Control.FreeNotification(Self);
@@ -212,6 +217,11 @@ begin
     while (C<>nil) and (C<>FForm) and C.Enabled and C.Visible do C:=C.Parent;
     if C=FForm then FFirstFocus:=TWinControl(Control);
   end;
+end;
+
+function HoverLeaf(C:TControl):Boolean;inline;
+begin
+  Result:=(C.ClassType=TLabel) or (C.ClassType=TEdit) or (C.ClassType=TButton) or (C.ClassType=TCheckBox);
 end;
 
 function TLclRuneProjection.LiveNode(Control:TControl):Integer;
@@ -237,8 +247,11 @@ begin
   if Assigned(C.OnMouseDown) then Exit('OnMouseDown');
   if Assigned(C.OnMouseUp) then Exit('OnMouseUp');
   if Assigned(C.OnMouseMove) then Exit('OnMouseMove');
-  if Assigned(C.OnMouseEnter) then Exit('OnMouseEnter');
-  if Assigned(C.OnMouseLeave) then Exit('OnMouseLeave');
+  // Rune's ancestor remains hovered over a child; GTK sends the container a leave.
+  if not HoverLeaf(Control) then begin
+    if Assigned(C.OnMouseEnter) then Exit('OnMouseEnter');
+    if Assigned(C.OnMouseLeave) then Exit('OnMouseLeave');
+  end;
   if Assigned(C.OnMouseWheel) then Exit('OnMouseWheel');
   if Assigned(C.OnMouseWheelUp) then Exit('OnMouseWheelUp');
   if Assigned(C.OnMouseWheelDown) then Exit('OnMouseWheelDown');
@@ -408,11 +421,25 @@ begin
 end;
 
 function TLclRuneProjection.DispatchHostEvent(const Event:TRuneHostEvent):TRuneProjectionDecision;
-var N:Integer;
+var N:Integer; Node:TSourceNode; A:TLclProjectionControlAccess;
 begin
   CheckThread;N:=FDoc.FindWireId(Event.ControlId);Result:=rpdUnclaimed;
   if (N<1) or (N>=Length(FNodes)) then Exit;
-  case FNodes[N].Kind of
+  Node:=FNodes[N];
+  if (Event.Kind='pointer_enter') or (Event.Kind='pointer_leave') then begin
+    if not (Node.HoverEnter or Node.HoverLeave) then begin
+      A:=TLclProjectionControlAccess(Node.Instance);
+      if (A=nil) or not HoverLeaf(A) or
+         not (Assigned(A.OnMouseEnter) or Assigned(A.OnMouseLeave)) then Exit;
+    end;
+    if DispatchRuneEvent(Event.ControlId,Event.Kind,Event.Payload) then Exit(rpdHandled);
+    Exit(rpdRejected);
+  end;
+  // Enabling track_pointer also enables these internal messages. They are not native LCL input.
+  // An explicit controller registration has already taken precedence; do not leak them to fallback.
+  if (Node.HoverEnter or Node.HoverLeave) and
+     ((Event.Kind='pointer_move') or (Event.Kind='pointer_down') or (Event.Kind='pointer_end')) then Exit(rpdRejected);
+  case Node.Kind of
     rpkButton:if Event.Kind<>'press' then Exit;
     rpkEdit,rpkCheckBox:if Event.Kind<>'change' then Exit;
     else Exit;
@@ -544,6 +571,11 @@ begin
     if (C=nil) or (csDestroying in C.ComponentState) or not C.Enabled then Exit;
     try if U(C.Name)<>FDoc.SourceInfo(Node).SourceName then Exit except on ELclProjectionEncoding do Exit end;
     if UnsupportedInteraction(C)<>'' then Exit;
+    if HoverLeaf(C) then begin
+      if (Assigned(TLclProjectionControlAccess(C).OnMouseEnter) and not FNodes[Node].HoverEnter) or
+         (Assigned(TLclProjectionControlAccess(C).OnMouseLeave) and not FNodes[Node].HoverLeave) then Exit;
+      if (C is TWinControl) and (TWinControl(C).ControlCount<>0) then Exit;
+    end;
     ParentNode:=FNodes[Node].ParentNode;
     if ParentNode<0 then Exit(C=FForm);
     P:=C.Parent;Ordinal:=FNodes[Node].ChildOrdinal;
@@ -554,11 +586,30 @@ begin
 end;
 
 function TLclRuneProjection.DispatchRuneEvent(const AId,AKind,APayload:UnicodeString):Boolean;
-var I:Integer; C:TControl; J,V:TJSONData; E:TEdit; B:TCheckBox; T:UnicodeString; Want,IsPress:Boolean; Raw:UTF8String; Parser:TJSONParser;
+var I:Integer; C:TControl; J,V:TJSONData; E:TEdit; B:TCheckBox; T:UnicodeString; Want,IsPress:Boolean; Raw:UTF8String; Parser:TJSONParser; Notify:TNotifyEvent;
 begin
   CheckThread;Result:=False;
   I:=FDoc.FindWireId(AId);if (I<1) or not CanDispatch(I) then Exit;
   C:=FNodes[I].Instance;
+  if (AKind='pointer_enter') or (AKind='pointer_leave') then begin
+    if not RuneProjectionEmptyNotifyPayload(APayload) then Exit;
+    if C.ClassType=TEdit then begin
+      E:=TEdit(C);if ProtectedEdit(E) or (E.CharCase<>ecNormal) or E.NumbersOnly then Exit;
+    end else if C.ClassType=TButton then begin
+      if TButton(C).Default or TButton(C).Cancel or (TButton(C).ModalResult<>mrNone) then Exit;
+    end else if C.ClassType=TCheckBox then begin
+      B:=TCheckBox(C);if B.AllowGrayed or (B.State=cbGrayed) then Exit;
+    end;
+    if AKind='pointer_enter' then begin
+      if not FNodes[I].HoverEnter then Exit;
+      Notify:=TLclProjectionControlAccess(C).OnMouseEnter
+    end else begin
+      if not FNodes[I].HoverLeave then Exit;
+      Notify:=TLclProjectionControlAccess(C).OnMouseLeave
+    end;
+    if not Assigned(Notify) then Exit;
+    Notify(C);Exit(True)
+  end;
   IsPress:=(C.ClassType=TButton) and (AKind='press');
   if not IsPress and ((AKind<>'change') or ((C.ClassType<>TEdit) and (C.ClassType<>TCheckBox))) then Exit;
   if (Length(APayload)>RuneProjectionMaxBytes) or (Pos(#0,APayload)>0) then Exit;

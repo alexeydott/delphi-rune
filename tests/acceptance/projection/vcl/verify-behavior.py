@@ -13,7 +13,10 @@ def validate_audit(matrix):
  sentinels={'real RAD23 mouse and drag properties surveyed','preflight did not invoke handlers',
             'TForm.OnMouseWheel','TEdit.OnMouseDown','TButton.OnDragDrop','TPanel.OnGetSiteInfo',
             'late target mouse down blocks edit','late ancestor drag over blocks edit',
-            'late root wheel blocks edit','removing the unsupported callbacks restores the valid route'}
+            'late root wheel blocks edit','removing the unsupported callbacks restores the valid route',
+            'late hover is rejected until reload','proper hover payload and original sender',
+            'reject nonempty invalid and trailing hover data','reserve opposite and native tracking companions',
+            'disabled tracked target','hidden tracked ancestor','late native child invalidates captured leaf','retired hover claim stays consumed'}
  required={m+' unmapped: '+s for m in ('fixed','responsive') for s in sentinels}
  missing=sorted(required-set(matrix))
  failed=[k for k,v in matrix.items() if not (v is True or (isinstance(v,dict) and v.get('correct') is True))]
@@ -59,9 +62,25 @@ def run():
     finally:
      if app.poll() is None:app.kill()
      app.close()
+   haw={}
+   for mode in ('native','fixed','responsive','measured'):
+    dr=out/('hover-'+mode);app=desktop.spawn(exe,['--hover-'+mode,str(dr)],exe.parent)
+    try:
+     hrc=app.wait(35);data=read(dr/'hover.json');assert hrc==0 and data.get('complete') is True,(mode,hrc,(dr/'failure.txt').read_text('utf-8-sig') if (dr/'failure.txt').exists() else data)
+     if mode!='native':assert Path(data['dll']).samefile(lib),(data['dll'],lib)
+     haw[mode]=data
+    finally:
+     if app.poll() is None:app.kill()
+     app.close()
+   order=['enter:Entry','leave:Entry','enter:Apply','leave:Apply','enter:HintLeaf','leave:HintLeaf','enter:Flag','leave:Flag']
+   for mode in ('native','fixed','responsive'):
+    assert haw[mode]['leaf_sequence']==order
+    if mode!='native':assert haw[mode]['clicks']==1 and haw[mode]['pointer_fallbacks']==0
+   trials=haw['measured']['measured'];assert len(trials)==24 and {(x['source_ppi'],x['bottom_anchor']) for x in trials}=={(dpi,a) for dpi in (96,144,192) for a in (False,True)} and sum(x['edge_probes'] for x in trials)==192
+   result['physical_hover']=haw
    result['documents']={mode:document_run(desktop,exe,lib,out/('document-'+mode),mode)
                         for mode in ('hybrid','fixed','responsive')}
   assert rc==0,result['audit'];validate_audit(result['audit']);result['passed']=True
  finally:(out/'receipt.json').write_text(json.dumps(result,indent=2),encoding='utf8')
- print('PASS: VCL capability bounds, close ownership and three document workflows (13 OS close requests).')
+ print('PASS: VCL capability bounds, leaf hover, measured AutoSize edit and three document workflows (13 OS close requests).')
 if __name__=='__main__':run()

@@ -5,6 +5,7 @@ type
     Document: TRuneHostController;
     TraceFile, History: string;
     ReleaseOnQuery: TComponent;
+    ReplacementQuery:TRuneHostCloseQuery;
   end;
   PClosePolicyState = ^TClosePolicyState;
   TProjectionCloseProbe = class(TComponent)
@@ -46,6 +47,9 @@ begin
    'V':AllowClose:=False;
    'E':raise Exception.Create('scripted close-query error');
    'D':FreeAndNil(State^.ReleaseOnQuery);
+   'R':State^.Document.OnCloseQuery:=State^.ReplacementQuery;
+   'C':State^.Document.OnCloseQuery:=nil;
+   'S':State^.Document.OnCloseQuery:=Query;
    'G':begin
      WasBusy:=False;try State^.Document.Close except on ERuneBridgeBusyError do WasBusy:=True end;
      Need(WasBusy,'projected close query cannot destroy a running document');
@@ -55,12 +59,12 @@ begin
 end;
 
 procedure RunProjectionCloseScript(const Mode,Title,TraceFile:string;Synthetic:Boolean);
-var C:TRuneHostController;State:TClosePolicyState;P,Ordinary,Candidate:TProjectionCloseProbe;
+var C:TRuneHostController;State:TClosePolicyState;P,Ordinary,Candidate,NextPolicy:TProjectionCloseProbe;
   Lease:TRuneHostLease;Serial:UInt64;Guard:Boolean;Observed,Expected,ExpectedError:string;
   function NewProbe(Role:Char;const Plan:string):TProjectionCloseProbe;
   begin Result:=TProjectionCloseProbe.Create(nil);Result.State:=@State;Result.Role:=Role;Result.Plan:=Plan end;
 begin
-  State:=Default(TClosePolicyState);C:=TRuneHostController.Create(nil);P:=nil;Ordinary:=nil;Candidate:=nil;
+  State:=Default(TClosePolicyState);C:=TRuneHostController.Create(nil);P:=nil;Ordinary:=nil;Candidate:=nil;NextPolicy:=nil;
   try
     State.Document:=C;State.TraceFile:=TraceFile;
     Candidate:=NewProbe('X','E');C.LoadProjectedTree(PolicyTree,Candidate,Candidate.Consume,Candidate.Query);Candidate:=nil;
@@ -77,6 +81,10 @@ begin
     else if Mode='same' then begin P.Plan:='VA';C.OnCloseQuery:=P.Query;Expected:='P1V;P2A;' end
     else if Mode='remove-user' then begin P.Plan:='DA';Expected:='P1D;P2A;' end
     else if Mode='remove-adapter-in-ordinary' then begin Ordinary.Plan:='DA';Expected:='P1A;U1D;U2A;' end
+    else if Mode='replace-ordinary' then begin
+      NextPolicy:=NewProbe('N','VA');State.ReplacementQuery:=NextPolicy.Query;Ordinary.Plan:='R';Expected:='U1R;N1V;N2A;'
+    end else if Mode='remove-ordinary' then begin Ordinary.Plan:='C';Expected:='U1C;' end
+    else if Mode='same-ordinary' then begin Ordinary.Plan:='S';Expected:='U1S;' end
     else raise EArgumentException.Create('Unknown close-script mode');
 
     if Mode='optional' then C.LoadProjectedTree(PolicyTree,P,P.Consume)
@@ -97,7 +105,11 @@ begin
     if Mode='user-destroying' then Ordinary.Destroying;
     if (Mode='orphan') or (Mode='optional') then begin P.Free;P:=nil end
     else if Mode='destroying' then begin P.Destroying;P:=nil end
-    else begin P:=nil; if Mode='raw-replacement' then C.LoadTree(PolicyTree) end;
+    else begin
+      P:=nil;
+      if (Mode='raw-replacement') or (Mode='replace-ordinary') or (Mode='remove-ordinary') or (Mode='same-ordinary') then
+        C.LoadTree(PolicyTree)
+    end;
     C.BeginAttach(Lease);C.EndAttach(Lease);
     Need(State.History='','no close queries from tree replacement or attaching/detaching');
     if TraceFile<>'' then WritePolicyLog(State,'ready');
@@ -109,7 +121,7 @@ begin
     if TraceFile<>'' then WritePolicyLog(State,'done');
   finally
     if (P<>nil) and (P.Owner=nil) then P.Free;
-    Candidate.Free;State.ReleaseOnQuery.Free;Ordinary.Free;C.Free;
+    Candidate.Free;State.ReleaseOnQuery.Free;Ordinary.Free;NextPolicy.Free;C.Free;
   end;
 end;
 
@@ -125,4 +137,7 @@ begin
   RunProjectionCloseScript('remove-user','@01','',True);
   RunProjectionCloseScript('remove-adapter-in-ordinary','@00','',True);
   RunProjectionCloseScript('raw-replacement','@1','',True);
+  RunProjectionCloseScript('replace-ordinary','@001','',True);
+  RunProjectionCloseScript('remove-ordinary','@01','',True);
+  RunProjectionCloseScript('same-ordinary','@1','',True);
 end;

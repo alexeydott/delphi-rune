@@ -3,7 +3,7 @@ program ProjectionVclBehavior;
 {$R *.res}
 uses Winapi.Windows,Winapi.Messages,System.Classes,System.Generics.Collections,System.SysUtils,System.IOUtils,System.JSON,
  Vcl.Forms,Vcl.Controls,Vcl.StdCtrls,Vcl.ExtCtrls,Vcl.Menus,
- RuneProjection,RuneErrors,RuneHostController,VclToRuneJson,VclPointerContract,VclMigrationDocument;
+ RuneProjection,RuneErrors,RuneHostController,VclToRuneJson,VclPointerContract,VclMigrationDocument,VclHoverPhysical;
 type
  TFormAccess=class(TForm);
  TBehavior=class
@@ -151,7 +151,9 @@ begin
   Need(ParamCount=2,'Usage: ProjectionVclBehavior MODE OUTPUT');
   Mode:=ParamStr(1);OutDir:=ExpandFileName(ParamStr(2));ForceDirectories(OutDir);
   Application.Initialize;Application.ShowMainForm:=False;
-  if (Mode='--document-hybrid') or (Mode='--document-fixed') or (Mode='--document-responsive') then
+  if (Mode='--hover-native') or (Mode='--hover-fixed') or (Mode='--hover-responsive') or (Mode='--hover-measured') then
+    VerifyVclPointerGeometry(Mode,OutDir)
+  else if (Mode='--document-hybrid') or (Mode='--document-fixed') or (Mode='--document-responsive') then
     RunMigrationDocument(Mode,OutDir)
   else begin
     Need((Mode='--audit') or (Mode='--close') or (Mode='--close-retire') or (Mode='--close-late-action'),'Unknown mode: '+Mode);

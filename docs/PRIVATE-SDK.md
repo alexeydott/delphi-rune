@@ -8,12 +8,13 @@ Extract the complete archive to a trusted directory. The commands below start in
 
 If you have the **source checkout** instead, first build [Win64](DEVELOPMENT.md#build-and-run-on-win64) or [Linux](DEVELOPMENT.md#linux--free-pascal). The example source and `delphi/` paths are the same; the library is in `build/win64/` or `build/linux-x64/`, not `bin/`. Native-only CI archives are not Pascal SDKs.
 
-**Linux x86-64, Free Pascal 3.2.2** with its RTL and FCL:
+**Linux x86-64, Free Pascal 3.2.2** with its RTL and FCL. Headless means no display server or GPU is required; the ELF still links the X11 **client libraries**. For the supplied Linux build, the Ubuntu runtime packages are `libx11-6`, `libx11-xcb1`, `libxcb1`, `libgcc-s1` and a compatible `libc6`. They are OS dependencies, not files to copy from another SDK. Read `glibc_required` and `needed_libraries` under `native_binaries.linux-x64` in `PROVENANCE.json` for the exact artifact. The latter is the ELF's direct dependency list, not a list of optional plugins. A loader error naming `libX11-xcb.so.1` means the X11/XCB runtime is missing; installing Vulkan or starting X11 will not supply it. If the system's glibc is older than the recorded minimum, use a matching SDK built for that distribution instead of replacing system glibc.
+
+From the extracted SDK root:
 
 ```sh
-cd /path/to/unpacked-sdk
-mkdir -p out/units
-fpc -B -O2 -Fudelphi -Fidelphi -FUout/units -FEout examples/pascal/RuneSdkExample.dpr
+mkdir -p out/units &&
+fpc -B -O2 -Fudelphi -Fidelphi -FUout/units -FEout examples/pascal/RuneSdkExample.dpr &&
 ./out/RuneSdkExample "$PWD/bin/linux-x64/librune_bridge.so"
 ```
 

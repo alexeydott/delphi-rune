@@ -131,7 +131,9 @@ begin
  Form.Anchor01.Constraints.MinWidth:=8;try Expect('Constraints') finally Form.Anchor01.Constraints.MinWidth:=0 end;
  Form.Anchor20.AlignWithMargins:=True;try Expect('AlignWithMargins') finally Form.Anchor20.AlignWithMargins:=False end;
  Form.Canvas.BevelOuter:=bvRaised;try Expect('Bevel') finally Form.Canvas.BevelOuter:=bvNone end;
- Form.StretchEdit.AutoSize:=True;try Expect('AutoSize') finally Form.StretchEdit.AutoSize:=False end;
+ Form.StretchEdit.AutoSize:=True;
+ A:=Form.StretchEdit.Anchors;Form.StretchEdit.Anchors:=A+[akBottom];
+ try Expect('AutoSize') finally Form.StretchEdit.Anchors:=A;Form.StretchEdit.AutoSize:=False end;
 end;
 procedure TRun.OriginClick(Sender:TObject);
 begin if TComponent(Sender).Owner.Name='OwnerA' then Inc(CounterA) else Inc(CounterB) end;

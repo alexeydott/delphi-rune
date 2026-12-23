@@ -137,7 +137,6 @@ begin
         Form.Filename.OnKeyPress := nil;
         if Mode = '--document-fixed' then LoadVclForm(Doc, Form)
         else if Mode = '--document-responsive' then begin
-          Form.Filename.AutoSize := False;
           PrepareVclProjectionLayout(Form);
           LoadVclForm(Doc, Form, '', rpmResponsive);
         end else raise EArgumentException.Create('Unknown document mode: ' + Mode);

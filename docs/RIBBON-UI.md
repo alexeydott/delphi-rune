@@ -103,7 +103,7 @@ These controls extend the supported subset; they do not depend on Office, FMX pr
 </group>
 ```
 
-`TRuneRibbon.OnPreview` is independent of `OnChange` and `OnAction`. A moved slider does not repeatedly trigger an existing command handler. The routed symbolic name is in `Event.Callback`; `Event.Phase` is `repPreview` or `repCommit` and `Event.HasValue` distinguishes a real zero. A preview has not mutated the owner snapshot or revision; the changed commit is visible before its event. A canceled or unchanged gesture does not manufacture a committed command. Raw calls and `Set*` methods change owner state without event echo. Virtual names, links and tags are data; the application must explicitly decide what to do with them.
+`TRuneRibbon.OnPreview` is independent of `OnChange` and `OnAction`. A moved slider does not repeatedly trigger an existing command handler. The routed symbolic name is in `Event.Callback`. For the slider, `Event.Phase` distinguishes `repPreview` from `repCommit`, and `Event.HasValue` distinguishes a real zero. A color palette, gallery or Undo history can also send a preview or a `repCancel` notification through `OnPreview`. See [collection event routing](RIBBON-SURFACES.md). A preview has not mutated the owner snapshot or revision; the changed commit is visible before its event. A canceled or unchanged gesture does not manufacture a committed command. Raw calls and `Set*` methods change owner state without event echo. Virtual names, links and tags are data; the application must explicitly decide what to do with them.
 
 `HasMin/HasMax/HasStep/HasValue` distinguish null properties from zero. Bounds use signed 32-bit integers. Owners must pass min < max, a positive slider step, and an in-range value on the min-based lattice or the exact maximum. There is no implicit rounding of an invalid programmatic value. Change all dependent fields in one call or one `TRuneRibbonDelta`; rejected operations preserve the revision and the previous values. Set `rrTooltip` with an empty string (or call `SetTooltip(Id,'')`) to clear. Set `OnResolve` and explicitly call `Refresh` to resolve XML `getValue`/`getIndeterminate` via `rrValue`/`rrIndeterminate` in one revision-checked batch. The current paired library implements all documented kinds; old SDK libraries are not a supported deployment.
 
@@ -192,6 +192,16 @@ getters `getLabel`, `getVisible`, `getEnabled`, `getPressed`, `getItemCount`,
 `getItemLabel`, and `getSelectedItemIndex` are exposed in Delphi metadata.
 `Refresh` invokes the application provider and publishes a single generation-
 and-revision-checked owner transaction. It is not a render callback.
+
+For a controller-owned Ribbon, custom `TStream` reads in `LoadXml`, `SetSvgIcon`
+and `SetPngIcon`, and application providers called by `Refresh`, may run your
+Pascal code synchronously. Finish that call before closing, freeing or
+reloading its owning document, attaching a new view or starting its standalone
+window. A reentrant transition raises `ERuneBridgeBusyError`. The guard is
+released as the outer call exits, including when a stream raises. Defer the
+lifecycle change to a later owner-thread turn. Use `Doc.RefreshRibbon` for a
+controller-managed provider. A raw Ribbon still borrows its native host:
+keep that host alive through the operation.
 
 Programmatic patches do not simulate user command invocation or forcing focus
 and popup state. Reimport XML to replace structural layout; command size itself can be patched without reimport. The application

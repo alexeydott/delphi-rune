@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SCENARIOS = {
     "matrix": [["P1G", "U1A"], ["P2A", "U2V"], ["P3E", "U3A"], ["P4A", "U4E"], ["P5A", "U5A"]],
     "alone": [["P1V"], ["P2A"]],
+    # A previous vote cannot close under a newly installed or removed policy.
+    "replace-ordinary": [["U1R"], ["N1V"], ["N2A"]],
+    "remove-ordinary": [["U1C"], []],
+    "same-ordinary": [["U1S"]],
 }
 
 def lines(file):

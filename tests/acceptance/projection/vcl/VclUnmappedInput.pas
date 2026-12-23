@@ -15,7 +15,7 @@ uses System.Classes, System.SysUtils, System.Types, System.TypInfo, Vcl.StdCtrls
 
 type
   THandlers = class
-    Calls: Integer;
+    Calls: Integer;LastSender:TObject;
     procedure Notify(Sender: TObject);
     procedure Mouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X,Y: Integer);
     procedure Move(Sender: TObject; Shift: TShiftState; X,Y: Integer);
@@ -33,7 +33,7 @@ type
     function MethodFor(Info: PPropInfo): TMethod;
   end;
 
-procedure THandlers.Notify(Sender: TObject); begin Inc(Calls) end;
+procedure THandlers.Notify(Sender: TObject); begin Inc(Calls);LastSender:=Sender end;
 procedure THandlers.Mouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X,Y: Integer); begin Inc(Calls) end;
 procedure THandlers.Move(Sender: TObject; Shift: TShiftState; X,Y: Integer); begin Inc(Calls) end;
 procedure THandlers.Activate(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X,Y,HitTest: Integer; var Response: TMouseActivate); begin Inc(Calls) end;
@@ -78,7 +78,7 @@ procedure AuditUnmappedVclInput(Results: TJSONObject; Form: TForm; const Control
   Mode: TRuneProjectionMode);
 var
   H: THandlers; C: TControl; Name,Prefix: string; I,Count,Surveyed: Integer; L: PPropList;
-  Props: TStringList; Plain: TVclRuneProjection; Edit: TEdit; Panel: TPanel;
+  Props: TStringList; Plain: TVclRuneProjection; Edit: TEdit; Panel: TPanel;Temp,Kid:TLabel;BeforeCalls:Integer;Pr:TVclRuneProjection;
 
   procedure Check(const Key: string; Ok: Boolean);
   begin Results.AddPair(Prefix+Key,TJSONBool.Create(Ok)) end;
@@ -100,6 +100,10 @@ var
     try
       Pr:=TVclRuneProjection.CreateProjection(Form,'',Mode);
       try
+        if ((N='OnMouseEnter') or (N='OnMouseLeave')) and
+           ((Control.ClassType=TEdit) or (Control.ClassType=TLabel) or (Control.ClassType=TButton) or (Control.ClassType=TCheckBox)) then begin
+          Check(Control.ClassName+'.'+N,(Pr.DiagnosticCount=0) and (Pos('"track_pointer":true',Pr.ToJson)>0));Exit;
+        end;
         Exact:=Pr.DiagnosticCount=1;
         if Exact then begin
           D:=Pr.Diagnostics[0];Exact:=(D.Code='unsupported-behavior') and (D.SourceClass=Control.ClassName)
@@ -111,6 +115,10 @@ var
       finally Pr.Free end;
     finally SetMethodProp(Control,Info,Before) end;
   end;
+
+  function Route(P:TVclRuneProjection;const Name,Kind,Payload:string):TRuneProjectionDecision;
+  var E:TRuneHostEvent;
+  begin E.ControlId:=Name;E.Kind:=Kind;E.Payload:=Payload;Result:=P.DispatchHostEvent(E) end;
 
   function Change(const Value: string): TRuneProjectionDecision;
   var E: TRuneHostEvent;
@@ -152,6 +160,43 @@ begin
       { A no-op target change checks recovery without firing the good fixture's OnChange. }
       Check('removing the unsupported callbacks restores the valid route',(Change('initial')=rpdHandled) and
         (Edit.Text='initial') and (H.Calls=0));
+      Edit.OnMouseEnter:=H.Notify;
+      try
+        Check('late hover is rejected until reload',(Route(Plain,Edit.Name,'pointer_enter','{}')=rpdRejected) and (Change('blocked')=rpdRejected));
+        Temp:=TLabel.Create(Form);
+        try
+          Temp.Parent:=Panel; Temp.Name:='HoverRetire'; Temp.AutoSize:=False;Temp.SetBounds(2,2,12,10);Temp.OnMouseLeave:=H.Notify;
+          Pr:=TVclRuneProjection.CreateProjection(Form,'',Mode);
+          try
+            BeforeCalls:=H.Calls;
+            Check('proper hover payload and original sender',(Route(Pr,Edit.Name,'pointer_enter',' { } ')=rpdHandled) and
+              (H.Calls=BeforeCalls+1) and (H.LastSender=Edit));
+            BeforeCalls:=H.Calls;
+            Check('reject nonempty invalid and trailing hover data',(Route(Pr,Edit.Name,'pointer_enter','{"x":1}')=rpdRejected) and
+              (Route(Pr,Edit.Name,'pointer_enter','{}junk')=rpdRejected) and (Route(Pr,Edit.Name,'pointer_enter','[]')=rpdRejected) and
+              (Route(Pr,Edit.Name,'pointer_enter','{}'+#0)=rpdRejected) and (H.Calls=BeforeCalls));
+            Check('reserve opposite and native tracking companions',(Route(Pr,Edit.Name,'pointer_leave','{}')=rpdRejected) and
+              (Route(Pr,Edit.Name,'pointer_move','{"x":5}')=rpdRejected) and (Route(Pr,Edit.Name,'pointer_down','{}')=rpdRejected) and
+              (Route(Pr,Edit.Name,'pointer_end','{}')=rpdRejected) and (Route(Pr,'foreign','pointer_enter','{}')=rpdUnclaimed));
+            Edit.OnMouseLeave:=H.Notify;
+            try Check('late opposite handler does not join snapshot',Route(Pr,Edit.Name,'pointer_leave','{}')=rpdRejected)
+            finally Edit.OnMouseLeave:=nil end;
+            Edit.Enabled:=False;try Check('disabled tracked target',Route(Pr,Edit.Name,'pointer_enter','{}')=rpdRejected) finally Edit.Enabled:=True end;
+            Panel.Visible:=False;try Check('hidden tracked ancestor',Route(Pr,Edit.Name,'pointer_enter','{}')=rpdRejected) finally Panel.Visible:=True end;
+            Kid:=TLabel.Create(Form);
+            try
+              Kid.Parent:=Edit;
+              Check('late native child invalidates captured leaf',(Kid.Parent=Edit) and (Edit.ControlCount=1) and
+                (Route(Pr,Edit.Name,'pointer_enter','{}')=rpdRejected) and
+                (Route(Pr,Edit.Name,'change','{"text":"stale"}')=rpdRejected) and (Edit.Text='initial'));
+            finally Kid.Free end;
+            Edit.PasswordChar:='*';try Check('newly protected tracked edit',Route(Pr,Edit.Name,'pointer_enter','{}')=rpdRejected) finally Edit.PasswordChar:=#0 end;
+            Edit.OnMouseEnter:=nil;Check('removed handler stays consumed',Route(Pr,Edit.Name,'pointer_enter','{}')=rpdRejected);
+            Temp.Parent:=Form;Check('reparented hover target stays consumed',Route(Pr,'HoverRetire','pointer_leave','{}')=rpdRejected);
+            FreeAndNil(Temp);Check('retired hover claim stays consumed',(Route(Pr,'HoverRetire','pointer_leave','{}')=rpdRejected) and (H.Calls=BeforeCalls));
+          finally Pr.Free end;
+        finally Temp.Free end;
+      finally Edit.OnMouseEnter:=nil end;
     finally Plain.Free end;
   finally Props.Free;H.Free end;
 end;

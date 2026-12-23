@@ -1,0 +1,63 @@
+object Blueprint: TProjectionHoverForm
+  Width = 480
+  Height = 240
+  Caption = 'LCL leaf boundaries'
+  ClientWidth = 480
+  ClientHeight = 240
+  DesignTimePPI = 96
+  object Group: TPanel
+    Left = 22
+    Top = 22
+    Width = 417
+    Height = 180
+    Caption = ''
+    BevelOuter = bvNone
+    TabOrder = 0
+    object Guide: TLabel
+      Left = 10
+      Top = 12
+      Width = 130
+      Height = 30
+      AutoSize = False
+      Caption = 'Description'
+      OnMouseEnter = LeafEnter
+      OnMouseLeave = LeafLeave
+    end
+    object Field: TEdit
+      Left = 190
+      Top = 12
+      Width = 183
+      Height = 30
+      AutoSize = False
+      Text = 'Seed'
+      TabOrder = 0
+      OnChange = Command
+      OnMouseEnter = LeafEnter
+      OnMouseLeave = LeafLeave
+    end
+    object Commit: TButton
+      Left = 10
+      Top = 85
+      Width = 125
+      Height = 34
+      Caption = 'Apply'
+      TabOrder = 1
+      OnClick = Command
+      OnMouseEnter = LeafEnter
+      OnMouseLeave = LeafLeave
+    end
+    object Flag: TCheckBox
+      Left = 190
+      Top = 85
+      Width = 170
+      Height = 34
+      AutoSize = False
+      Caption = 'Flag'
+      TabOrder = 2
+      OnClick = Command
+      OnMouseEnter = LeafEnter
+      OnMouseLeave = LeafLeave
+    end
+  end
+end
+.

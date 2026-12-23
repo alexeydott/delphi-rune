@@ -21,7 +21,7 @@ The font catalog is captured at Ribbon XML import. Register private fonts **befo
 
 ## Two-way changes without echo
 
-Pascal's `OnChange` receives **one accepted user commit**. An edit field's initial typing, candidate list search, IME preedit, Escape, and an unchanged value do not emit this event. `OnPreview` remains a slider-only event. `ribbon_action` remains the route for existing command buttons. Programmatic setters never emulate these user events.
+Pascal's `OnChange` receives **one accepted user commit**. An edit field's initial typing, candidate list search, IME preedit, Escape, and an unchanged value do not emit this event. Typing or cancelling in an editor does not call `OnPreview`. That handler is used for transient slider values and for [collection previews or cancellations](RIBBON-COMMANDS-PASCAL.md) from a color palette, gallery or Undo history. `ribbon_action` remains the route for existing command buttons. Programmatic setters never emulate these user events.
 
 For example, let the application copy a confirmed title into a second edit box. Assume the two controls have these declarations in the same Ribbon:
 

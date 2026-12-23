@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$DelphiRoot='', [switch]$StageOnly, [string]$NativeCandidate)
+param([string]$DelphiRoot='', [switch]$StageOnly, [string]$NativeCandidate, [switch]$EmbeddedGuiAcceptance)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
@@ -50,6 +50,20 @@ try {
     $qaComplete=$false
     try {
         $lib=Join-Path $stage 'rune_bridge.dll'
+        if ($EmbeddedGuiAcceptance) {
+            # Requires a local RAD/Win64 installation and a usable embedded GPU; never ship these QA binaries.
+            foreach ($toolkit in 'Fmx', 'Vcl') {
+                $starter = "RuneController${toolkit}Example"
+                $project = Join-Path $root "examples/pascal/$starter/$starter.dproj"
+                Invoke-RuneDelphiWin64Build $DelphiRoot $project $qa (Join-Path $qa "$starter-dcu")
+                $exe = Join-Path $qa "$starter.exe"
+                $kind = $toolkit.ToLowerInvariant()
+                & python -B (Join-Path $root "tests/acceptance/controller/$kind/example_smoke.py") --exe $exe --lib $lib --out (Join-Path $qa "$kind-healthy")
+                if ($LASTEXITCODE -ne 0) { throw "$toolkit starter healthy GUI acceptance failed." }
+                & python -B (Join-Path $root 'tests/acceptance/controller/surface_recovery_win64.py') --toolkit $kind --exe $exe --lib $lib --out (Join-Path $qa "$kind-recovery")
+                if ($LASTEXITCODE -ne 0) { throw "$toolkit starter embedded recovery failed." }
+            }
+        }
         & python -B (Join-Path $root 'tests/acceptance/controller/run_controller.py') $lib --rad $DelphiRoot --output (Join-Path $qa 'controller')
         if($LASTEXITCODE -ne 0){throw 'Portable controller regression suite failed.'}
         foreach($test in @('RuneProjectionTests','RuneProjectionLayoutTests')){

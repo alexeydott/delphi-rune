@@ -58,11 +58,11 @@ For responsive projection use `rpmResponsive` explicitly. On VCL, call
 rpmResponsive)`. The preparation resolves hidden HWND layout; it may call the
 application's native sizing events. Preparation itself never calls `Show`; the caller must keep the blueprint alive and hidden and must not destroy or restructure it from those handlers. The serializer
 itself does not create HWNDs or mutate layout; it rejects unprepared responsive
-sources. Custom native resize or alignment handlers are not projected. On LCL,
+sources. See [the VCL migration guide](VCL-MIGRATION.md) for the opt-in prepared, stock single-line `TEdit.AutoSize=True` case: single border, fixed measured height, undocked with one vertical anchor. It uses the native edit's existing height at the source DPI, not a Rune text measurement. Changing the source font, border or DPI requires a fresh prepared snapshot. This exception does not apply to labels, containers or GTK2. Custom native resize or alignment handlers are not projected. On LCL,
 `LoadLclForm(Doc, Blueprint, '', rpmResponsive)` calculates the supported reference
 layout read-only from Lazarus's authored anchor baseline, without realizing or
 showing the form. Nonzero LCL BorderSpacing, linked AnchorSide targets, custom
-ChildSizing and constraints are rejected. Fixed mode remains the default in the
+ChildSizing and constraints are rejected. GTK2 intrinsic sizing also requires a real widget: in a compiled Lazarus 4.4 form, a stock `TEdit.AutoSize=True` was 21 px tall while hidden at both 96 and 144 DPI, but measured 25 and 32 px after GTK mapped it. A responsive reader must not use that stale height or display the hidden form to measure it. Set `AutoSize=False` and give the edit an explicit height, use fixed projection for the current source bounds, or keep the actual editor native alongside Rune if native measurement is required. Fixed mode remains the default in the
 SDK helpers.
 
 The exact supported class family is the common form/panel/label/button/edit/
@@ -77,16 +77,19 @@ structure or source properties change. There is no arbitrary DFM/LFM parser.
 
 In both fixed and responsive DFM/LFM projection, a button press calls the source `TButton.OnClick`, an accepted edit change calls `TEdit.OnChange`, and a changed two-state checkbox uses the native setter. This preserves `TCheckBox.OnClick` and, on GTK2/LCL, the checkbox's `OnChange` as well. A native form's `OnCloseQuery` is a separate close policy; it is not a click.
 
-The projection forwards these commands, **not** the toolkit's raw mouse, drag or docking stream. In both fixed and responsive mode, an assignment to an unrepresentable handler in the following table blocks publication. The diagnostic identifies both the source path and the property.
+An exact stock `TLabel`, `TButton`, `TEdit` or `TCheckBox` can also publish an assigned `OnMouseEnter` and/or `OnMouseLeave`. A real crossing of that leaf calls the corresponding original handler with the source control as `Sender`. Moving within the same leaf does not re-enter it; a hover is not a click, an OS coordinates callback, or a change to the hidden control's native mouse state. Only the directions assigned when the snapshot was loaded are bound. Reload after adding a new direction. If a target is hidden, disabled, retired or reparented, the old route does not call it. An explicit matching controller registration still takes precedence; ancillary pointer stream messages do not spill into the application's fallback handler.
+
+The projection forwards these commands and leaf boundaries, **not** the toolkit's raw mouse, drag or docking stream. In both fixed and responsive mode, an assignment to an unrepresentable handler in the following table blocks publication. The diagnostic identifies both the source path and the property.
 
 | Toolkit | Rejected assignments |
 | --- | --- |
 | VCL and GTK2/LCL | `OnClick` on a form, panel, label or edit; `OnDblClick` on any supported class. |
-| VCL and GTK2/LCL | `OnMouseDown`, `OnMouseUp`, `OnMouseMove`, `OnMouseEnter`, `OnMouseLeave`, `OnMouseWheel`, `OnMouseWheelUp`, `OnMouseWheelDown`; `OnStartDrag`, `OnEndDrag`, `OnDragOver`, `OnDragDrop`. |
+| VCL and GTK2/LCL | `OnMouseEnter` and `OnMouseLeave` on a form or panel. Moving from the panel's own background onto a child leaves the native panel's direct hit area, but Rune still considers the ancestor hovered. |
+| VCL and GTK2/LCL | `OnMouseDown`, `OnMouseUp`, `OnMouseMove`, `OnMouseWheel`, `OnMouseWheelUp`, `OnMouseWheelDown`; `OnStartDrag`, `OnEndDrag`, `OnDragOver`, `OnDragDrop`. |
 | Both; toolkit exposure differs | `OnStartDock`, `OnEndDock`, `OnDockDrop`, `OnDockOver`, `OnGetSiteInfo`, `OnUnDock`. On VCL the last four apply to windowed controls. |
 | VCL only | `OnMouseActivate`. |
 | GTK2/LCL only | `OnMouseWheelHorz`, `OnMouseWheelLeft`, `OnMouseWheelRight`; `OnGetDockCaption` on a stock `TPanel`, and `OnDropFiles` on a stock `TForm`. |
 
-Apart from `OnClick` and `OnDblClick`, the VCL guard checks 19 named callbacks (9 mouse, 10 drag/dock). The GTK2/LCL guard checks 23; the six accepted stock classes in Lazarus 4.4 publish 93 class/property pairs between them. These counts describe rejection of assigned handlers, not successful delivery of OS drop or docking gestures.
+Apart from `OnClick` and `OnDblClick`, RAD Studio 23 VCL publishes 81 class/property pairs across 19 named callbacks on the six accepted stock classes; Lazarus 4.4 GTK2/LCL publishes 93 across 23. In each mode and toolkit, eight pairs are the two supported leaf boundaries on four classes. The other 73 VCL or 85 LCL assignments are rejected. These are configuration and routing checks, not a claim that OS drop or docking gestures are forwarded.
 
 For example, adding `OnMouseDown` to an edit *after* publication blocks its next mapped change; adding it to a parent blocks the corresponding change from its descendant. It does not create a new Rune gesture. These checks are not a general audit of native lifecycle, touch, owner-draw or third-party events. If existing code depends on pointer coordinates, a drag object or a docking decision, keep that control native alongside a [Rune surface](EMBEDDED-CONTROLS.md), or expose an equivalent application command explicitly in Rune.

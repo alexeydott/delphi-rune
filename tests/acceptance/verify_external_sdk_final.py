@@ -165,6 +165,36 @@ def hashes(archive,data):
     return out
 
 
+def verify_needed_libraries(elf, recorded):
+    """Independently read the allocated SHT_DYNAMIC and its linked string table."""
+    require(len(elf)>=64 and elf[:6]==b"\x7fELF\x02\x01", "bad ELF for dependency inventory")
+    off=struct.unpack_from("<Q",elf,40)[0]
+    size,n=struct.unpack_from("<HH",elf,58)
+    require(size==64 and 0<n and off+n*size<=len(elf),"invalid dependency section table")
+    sections=[struct.unpack_from("<IIQQQQIIQQ",elf,off+i*size) for i in range(n)]
+    dynamic=[s for s in sections if s[1]==6 and s[2]&2]  # SHT_DYNAMIC / SHF_ALLOC
+    require(len(dynamic)==1,"missing/ambiguous allocated dynamic section")
+    section=dynamic[0]
+    require(section[6]<n and sections[section[6]][1]==3 and section[9]==16,
+            "invalid dynamic section link or entry size")
+    def contents(s):
+        start,length=s[4:6]
+        require(start+length<=len(elf),"truncated ELF dependency section")
+        return elf[start:start+length]
+    records=contents(section); strings=contents(sections[section[6]])
+    require(len(records)%16==0,"truncated ELF dependency entry")
+    names=set()
+    for tag,val in struct.iter_unpack("<qQ",records):
+        if tag==0: break
+        if tag!=1: continue
+        end=strings.find(b"\0",val)
+        require(0<=val<end and re.fullmatch(rb"[A-Za-z0-9][A-Za-z0-9._+-]{0,254}",strings[val:end]),
+                "invalid ELF shared-library dependency")
+        names.add(strings[val:end].decode("ascii"))
+    else: raise ValueError("unterminated ELF dynamic section")
+    require(names and recorded==sorted(names),"recorded Linux DT_NEEDED differs from the native file")
+
+
 def binary_header(archive,name):
     with archive.open(name) as f:
         h=f.read(64)
@@ -317,6 +347,7 @@ def verify(a,b,source,native_source,win,elf,expected_contract,out):
                     native["native_source"].lower()==native_source and
                     native["observed_sdk_contract_sha256"].lower()==expected_contract,
                     f"native provenance does not attest the exact {label} input")
+        verify_needed_libraries(z.read(ELF), provenance["native_binaries"]["linux-x64"].get("needed_libraries"))
         component_count,notice_files=notice_inventory(z,data,receipts)
         require(provenance["rust_standard_library"]["notice_sha256"]==
                 receipts["notices/Rust-Standard-Library.html"],

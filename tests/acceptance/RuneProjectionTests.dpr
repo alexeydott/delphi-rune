@@ -71,6 +71,7 @@ begin
     20:begin C:=D.AddNode(R,rpkEdit,'E',0,0,1,1);D.SetEdit(C,'a'+#10+'b','',False,0) end;
     21:begin C:=D.AddNode(R,rpkEdit,'E',0,0,1,1);D.SetEdit(C,'a'+#13+'b','',False,0) end;
     22:begin C:=D.AddNode(R,rpkEdit,'E',0,0,1,1);D.SetEdit(C,'a','one'+#13#10+'two',False,0) end;
+    23:D.SetTrackPointer(R,True);
    end;
   except on ERuneSerializationError do Failed:=True end;
   Need(Failed,'invalid case accepted '+UnicodeString(IntToStr(CaseNo)));
@@ -79,6 +80,21 @@ begin
   if CaseNo=15 then Need((Di.SourceClass='TEdit') and (Di.PropertyName='PasswordChar') and (Di.Path='Panel/Edit'),'semantic diagnostic details');
   Failed:=False;try D.ToJson except on ERuneSerializationError do Failed:=True end;
   Need(Failed,'invalid document should never publish');
+ finally D.Free end
+end;
+
+procedure TestPointer;
+var D:TRuneProjectionDocument; R,C:Integer;Plain:UnicodeString;
+begin
+ D:=TRuneProjectionDocument.Create;
+ try
+   R:=D.AddNode(-1,rpkForm,'Root',0,0,320,200);
+   C:=D.AddNode(R,rpkLabel,'Leaf',0,0,80,20);Plain:=D.ToJson;
+   D.SetTrackPointer(C,True);Need(Pos('"track_pointer":true',D.ToJson)>0,'opted-in leaf tracking was omitted');
+   D.SetTrackPointer(C,False);Need(D.ToJson=Plain,'cleared tracking did not restore exact old JSON');
+   Need(RuneProjectionEmptyNotifyPayload(' {} ') and RuneProjectionEmptyNotifyPayload(#9'{ '#10'}'#13),'valid empty notify');
+   Need(not RuneProjectionEmptyNotifyPayload('{}{}') and not RuneProjectionEmptyNotifyPayload('{"x":0}')
+     and not RuneProjectionEmptyNotifyPayload(WideChar($0120)+'{}') and not RuneProjectionEmptyNotifyPayload('{}'+#0),'malformed notify');
  finally D.Free end
 end;
 
@@ -97,14 +113,14 @@ end;
 begin
  try
   if (ParamCount=1) and (ParamStr(1)='--fixture') then begin WriteLn(Fixture);Halt(0) end;
-  TestId;Fixture;
+  TestId;TestPointer;Fixture;
   InvalidCase(1,'empty-tree');InvalidCase(2,'duplicate-id');InvalidCase(3,'invalid-geometry');
   InvalidCase(4,'invalid-geometry');InvalidCase(5,'invalid-geometry');InvalidCase(6,'invalid-geometry');
   InvalidCase(7,'depth-limit');InvalidCase(8,'node-limit');InvalidCase(9,'invalid-text');
   InvalidCase(10,'invalid-text');InvalidCase(11,'invalid-limit');InvalidCase(12,'invalid-limit');
   InvalidCase(13,'leaf-parent');InvalidCase(14,'invalid-property');InvalidCase(15,'password-edit');
   InvalidCase(16,'byte-limit');InvalidCase(17,'invalid-parent');InvalidCase(18,'invalid-id');InvalidCase(19,'invalid-id');
-  InvalidCase(20,'multiline-edit');InvalidCase(21,'multiline-edit');InvalidCase(22,'multiline-edit');
+  InvalidCase(20,'multiline-edit');InvalidCase(21,'multiline-edit');InvalidCase(22,'multiline-edit'); InvalidCase(23,'invalid-property');
   WriteLn('PASS projection assertions=',Assertions);
  except on X:Exception do begin WriteLn(X.ClassName,': ',X.Message);Halt(1) end end
 end.

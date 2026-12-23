@@ -51,6 +51,7 @@ type
   /// Model patches are allowed from a Rune handler. Never destroy a form/component owner or synchronously
   /// change the native window, tree or attachment from inside its own or another Rune callback.
   /// Post that work back to the toolkit. This rule includes legacy, non-controller native callbacks and raw ABI consumers.
+  /// The controller also rejects lifecycle transitions during its borrowed Ribbon's caller-stream I/O or synchronous Refresh.
   /// A component cannot undo its owner's partially executed destructor. Standalone runs block; they are not concurrent child windows.</remarks>
   TRuneHostController = class(TComponent)
   private type
@@ -129,7 +130,7 @@ type
     destructor Destroy;override;
     /// <summary>Release the native host for reuse. Idempotent before creation; refuses active binding, callback or window.</summary>
     procedure Close;
-    /// <summary>Check the controller's local owner-thread, lease and callback/transition/standalone guards without creating or changing the native host.</summary>
+    /// <summary>Check the controller's local owner-thread, lease and callback/transition/standalone/Ribbon-operation guards without creating or changing the native host.</summary>
     /// <remarks>A third-party raw callback may still make the final native Close return BUSY. Only a successful Close consumes the host.</remarks>
     procedure CheckCanClose;
     /// <summary>Atomically replace the tree. The previous tree, generation and Ribbon references survive any rejected native load.</summary>
@@ -214,7 +215,8 @@ type
     procedure SetDetachHandler(const Lease:TRuneHostLease; Detach:TNotifyEvent);
     /// <summary>Run the native blocking window on the owner thread. The active projection and OnCloseQuery can each veto OS close.</summary>
     /// <remarks>Callbacks are evaluated in that order, each initially allowed. A lost projected receiver with a registered
-    /// close policy, an exception or a nested close request vetoes the attempt. Errors are reported after the window loop exits.
+    /// close policy, an exception or a nested close request vetoes the attempt. Replacing or removing the ordinary
+    /// close handler during either vote invalidates consent to that attempt. Errors are reported after the window loop exits.
     /// Explicit Close, replacement, detach, destruction and embedded toolkit windows do not invoke these queries.</remarks>
     procedure RunStandalone(const Title:string;Width,Height:Cardinal);
     /// <summary>Raise and clear the first retained callback error on the owner thread, never across a foreign callback frame.</summary>
@@ -320,9 +322,13 @@ begin
 end;
 
 procedure TRuneHostController.Lifecycle(const Op:string);
+var I:Integer;
 begin
   OwnerOnly(Op);
   if (NativeCallbackDepth<>0) or FTransition or FRunning then Busy(Op,'defer until the current callback, transition or window run has returned');
+  for I:=0 to High(FRibbons) do
+    if FRibbons[I].Instance.OperationActive then
+      Busy(Op,'defer until the active Ribbon stream or property provider has returned');
 end;
 
 function TRuneHostController.GetAttached:Boolean;
@@ -773,7 +779,7 @@ begin
 end;
 
 function TRuneHostController.AllowsStandaloneClose:Boolean;
-var Projected,Ordinary:TRuneHostCloseQuery;Revision:UInt64;HadOrdinary,Voted,Allowed:Boolean;
+var Projected,Ordinary:TRuneHostCloseQuery;Revision,VoteRevision:UInt64;HadOrdinary,Voted,Allowed:Boolean;
   function Ask(const Query:TRuneHostCloseQuery;const Kind:string):Boolean;
   var Allow:Boolean;
   begin
@@ -801,7 +807,12 @@ begin
     if (FCloseQueryTarget<>nil) and (csDestroying in FCloseQueryTarget.ComponentState) then Allowed:=False
     else if Assigned(Ordinary) and ((TMethod(Ordinary).Code<>TMethod(Projected).Code) or
         (TMethod(Ordinary).Data<>TMethod(Projected).Data)) then begin
-      Voted:=Ask(Ordinary,'close_query');Allowed:=Allowed and Voted;
+      VoteRevision:=FCloseQueryRevision;
+      Voted:=Ask(Ordinary,'close_query');
+      // Consent belongs to the method that was consulted. Do not close under a
+      // new policy installed (or removed) while that method was answering.
+      // Let the next OS request query the then-current registration once.
+      Allowed:=Allowed and Voted and (VoteRevision=FCloseQueryRevision);
     end;
     // Either vote can retire the required adapter. Recheck its lifetime, not its vote:
     // this must never invoke user code twice or treat a disappeared policy as consent.

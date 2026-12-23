@@ -77,7 +77,7 @@ type
       Id, Text, Placeholder, SourceName, SourcePath: UnicodeString;
       X,Y,W,H: Double;
       First,Last,Next,Depth,TextBytes: Integer;
-      Visible,Enabled,Checked,ReadOnly: Boolean;
+      Visible,Enabled,Checked,ReadOnly,TrackPointer: Boolean;
       MaxLength: Cardinal;
     end;
     TLayout = record
@@ -133,6 +133,9 @@ type
     /// <remarks>A toolkit adapter must reject protected edits before it reads the source Text property.</remarks>
     procedure SetEdit(ANode:Integer; const AText,APlaceholder:UnicodeString;
       AReadOnly:Boolean; AMaxLength:Cardinal);
+    /// <summary>Opt a label, button, edit or checkbox into Rune's existing pointer stream. False is the default and emits no extra JSON.</summary>
+    /// <remarks>The toolkit adapter owns the typed hover routes; this flag alone does not provide native mouse or container semantics.</remarks>
+    procedure SetTrackPointer(ANode:Integer; AValue:Boolean);
     /// <summary>Set a two-state checkbox value; adapters must explicitly reject unsupported three-state behavior.</summary>
     procedure SetChecked(ANode:Integer; AValue:Boolean);
     /// <summary>Record a blocking diagnostic without throwing, allowing an adapter to report several incompatibilities.</summary>
@@ -144,6 +147,9 @@ type
     /// <summary>Read one retained diagnostic by zero-based index.</summary>
     property Diagnostics[Index:Integer]:TRuneProjectionDiagnostic read GetDiagnostic;
   end;
+
+/// <summary>True only for a complete empty JSON object, allowing JSON whitespace. A native hover notification has no payload fields.</summary>
+function RuneProjectionEmptyNotifyPayload(const Payload:UnicodeString):Boolean;
 
 /// <summary>Return the effective anchor mask for a dock; None defaults to left/top.</summary>
 function RuneProjectionDockAnchors(AAlign:TRuneProjectionAlign):TRuneProjectionAnchors;
@@ -508,6 +514,28 @@ begin
   N:=GetTextBytes(ANode,AText)+GetTextBytes(ANode,APlaceholder); AssignBudget(ANode,N);
   with FNodes[ANode] do begin Text:=AText; Placeholder:=APlaceholder; ReadOnly:=AReadOnly; MaxLength:=AMaxLength end
 end;
+function RuneProjectionEmptyNotifyPayload(const Payload:UnicodeString):Boolean;
+var I,N:Integer;
+  procedure SkipSpace;
+  begin
+    while I<=N do case Ord(Payload[I]) of 9,10,13,32:Inc(I) else Break end
+  end;
+begin
+  Result:=False;if (Length(Payload)<2) or (Length(Payload)>RuneProjectionMaxBytes) then Exit;
+  N:=Length(Payload);
+  I:=1;SkipSpace;if (I>N) or (Payload[I]<>'{') then Exit;
+  Inc(I);SkipSpace;if (I>N) or (Payload[I]<>'}') then Exit;
+  Inc(I);SkipSpace;Result:=I>N;
+end;
+
+procedure TRuneProjectionDocument.SetTrackPointer(ANode:Integer;AValue:Boolean);
+begin
+  CheckIndex(ANode);
+  if AValue and not (FNodes[ANode].Kind in [rpkLabel,rpkButton,rpkEdit,rpkCheckBox]) then
+    Fail('invalid-property',FNodes[ANode].Id,'TrackPointer','Native container hover differs from Rune descendant hover');
+  FNodes[ANode].TrackPointer:=AValue
+end;
+
 procedure TRuneProjectionDocument.SetChecked(ANode:Integer;AValue:Boolean);
 begin
   CheckIndex(ANode);
@@ -573,6 +601,7 @@ var S:TJsonSink; FS:TFormatSettings; D:TRuneProjectionDiagnostic;
       S.Put(',"x":'); S.Put(Num(X)); S.Put(',"y":'); S.Put(Num(Y));
       S.Put(',"w":'); S.Put(Num(W)); S.Put(',"h":'); S.Put(Num(H));
       S.Put(',"visible":'); BoolValue(Visible); S.Put(',"enabled":'); BoolValue(Enabled);
+      if TrackPointer then S.Put(',"track_pointer":true');
       if FResponsive then with FLayouts[I] do begin
         if I=0 then S.Put(',"fmx_layout":true') else begin
           S.Put(',"align":');S.Quoted(WireAlign[Align]);

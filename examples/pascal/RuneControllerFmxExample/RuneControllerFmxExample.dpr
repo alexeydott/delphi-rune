@@ -4,14 +4,21 @@ program RuneControllerFmxExample;
 {$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
 
 uses
-  System.Classes, System.SysUtils, FMX.Forms, FMX.Types, FMX.Controls, FMX.Edit, FMX.Edit.Win,
-  RuneEmbeddedFmx, RuneControllerFmx, RuneHostController, RuneRibbon;
+  System.Classes, System.SysUtils, FMX.Forms, FMX.Types, FMX.Controls, FMX.Edit, FMX.Edit.Win, FMX.StdCtrls,
+  RuneEmbeddedFmx, RuneControllerFmx, RuneHostController, RuneRibbon, RuneErrors;
 
 type
   TDocumentForm = class(TForm)
   private
     FDocument: TEdit;
     FRune: TRuneHostController;
+    FSlot: TRuneFmxHost;
+    FBinding: TRuneFmxBinding;
+    FRetry: TButton;
+    FSurfaceError: string;
+    procedure BindView(Sender: TObject);
+    procedure SurfaceError(Sender: TObject; const Detail: string);
+    procedure UpdateCaption;
     procedure Edited(Sender: TObject);
     procedure Apply(const Event: TRuneRibbonEvent);
   public
@@ -27,15 +34,22 @@ const
     '</group></tab></tabs></ribbon></customUI>';
 
 constructor TDocumentForm.Create(AOwner: TComponent);
-var Slot: TRuneFmxHost;
 begin
   inherited CreateNew(AOwner);
   ClientWidth := 700;
   ClientHeight := 320;
-  Slot := TRuneFmxHost.Create(Self);
-  Slot.Parent := Self;
-  Slot.Align := TAlignLayout.Top;
-  Slot.Height := 150;
+  FSlot := TRuneFmxHost.Create(Self);
+  FSlot.Parent := Self;
+  FSlot.Align := TAlignLayout.Top;
+  FSlot.Height := 150;
+  FSlot.OnHostError := SurfaceError;  // A later frame can fail after BindRuneFmx returns.
+  FRetry := TButton.Create(Self);
+  FRetry.Parent := Self;
+  FRetry.Align := TAlignLayout.Bottom;
+  FRetry.Height := 40;
+  FRetry.Visible := False;
+  FRetry.Text := 'Retry Rune view';
+  FRetry.OnClick := BindView;
   FDocument := TEdit.Create(Self);
   FDocument.ControlType := FMX.Controls.TControlType.Platform;
   FDocument.Parent := Self;
@@ -46,15 +60,42 @@ begin
   FRune.LoadTree(Scene);
   FRune.Ribbon('Tools').LoadXml(Markup);
   FRune.SetRibbonHandler('Tools', rhAction, Apply);
-  BindRuneFmx(FRune, Slot); // The slot owns the binding; no message-loop hook is needed.
   FDocument.OnChangeTracking := Edited;
   Edited(FDocument);
+  BindView(nil);
+end;
+
+procedure TDocumentForm.BindView(Sender: TObject);
+begin
+  // Only from form setup or an explicit toolkit button, never from a Rune callback.
+  try
+    if FBinding <> nil then begin FBinding.Close; FreeAndNil(FBinding) end;
+    FSurfaceError := '';
+    FRetry.Visible := False;
+    UpdateCaption;
+    FBinding := BindRuneFmx(FRune, FSlot); // Slot-owned; keep the same document and model.
+  except
+    on E: ERuneError do SurfaceError(Self, E.Message);
+  end;
+end;
+
+procedure TDocumentForm.SurfaceError(Sender: TObject; const Detail: string);
+begin
+  FSurfaceError := Detail;
+  FRetry.Visible := True;
+  UpdateCaption; // The native edit remains available; no automatic retry or modal dialog.
+end;
+
+procedure TDocumentForm.UpdateCaption;
+begin
+  Caption := 'FMX document: ' + FDocument.Text;
+  if FSurfaceError <> '' then Caption := Caption + ' | Rune view unavailable: ' + FSurfaceError;
 end;
 
 procedure TDocumentForm.Edited(Sender: TObject);
 begin
   FRune.Ribbon('Tools').SetLabel('apply', 'Apply ' + Copy(FDocument.Text, 1, 18));
-  Caption := 'FMX document: ' + FDocument.Text;
+  UpdateCaption;
 end;
 
 procedure TDocumentForm.Apply(const Event: TRuneRibbonEvent);

@@ -127,6 +127,30 @@ class ArchiveTests(unittest.TestCase):
         with zipfile.ZipFile(good) as z:
             self.assertEqual(set(z.namelist()), set(files))
 
+    def test_elf_needed_reads_loader_metadata_not_arbitrary_binary_strings(self):
+        # PT_DYNAMIC and SHT_DYNAMIC are independent views used by producer and verifier.
+        import verify_external_sdk_final as audit
+        obj=bytearray(512);obj[:6]=b"\x7fELF\x02\x01";obj[16:20]=b"\x03\0\x3e\0"
+        struct.pack_into("<QQ",obj,32,64,320)
+        struct.pack_into("<HHHH",obj,54,56,2,64,3)
+        table=b"\0libz.so.1\0liba.so.2\0unused-fake.so\0"
+        strings,dynamic=184,224;obj[strings:strings+len(table)]=table
+        records=[(1,1),(1,11),(5,0x1000+strings),(10,len(table)),(0,0)]
+        for i,rec in enumerate(records): struct.pack_into("<qQ",obj,dynamic+16*i,*rec)
+        struct.pack_into("<IIQQQQQQ",obj,64,1,4,0,0x1000,0,len(obj),len(obj),8)
+        struct.pack_into("<IIQQQQQQ",obj,120,2,4,dynamic,0x1000+dynamic,0,80,80,8)
+        struct.pack_into("<IIQQQQIIQQ",obj,384,0,3,2,0x1000+strings,strings,len(table),0,0,1,0)
+        struct.pack_into("<IIQQQQIIQQ",obj,448,0,6,2,0x1000+dynamic,dynamic,80,1,0,8,16)
+        actual=sdk.elf_needed_libraries(obj);self.assertEqual(actual,["liba.so.2","libz.so.1"])
+        audit.verify_needed_libraries(obj,actual)
+        for wrong in (None, actual[::-1], ["libz.so.1"], actual+["unused-fake.so"]):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(AssertionError,"recorded Linux DT_NEEDED"):
+                audit.verify_needed_libraries(obj,wrong)
+        for pos,raw in ((dynamic+8,struct.pack("<Q",9999)),(strings+1,b"/"),
+                        (dynamic+40,struct.pack("<Q",99999)),(dynamic+64,struct.pack("<q",1))):
+            bad=bytearray(obj);bad[pos:pos+len(raw)]=raw
+            with self.subTest(pos=pos),self.assertRaises(ValueError): sdk.elf_needed_libraries(bad)
+
     def test_elf_glibc_verneed_not_embedded_text(self):
         # Minimal ELF64 with a real string table + GNU version-needed record.
         obj=bytearray(64+3*64)

@@ -15,21 +15,25 @@ The complete [counter demo](../examples/pascal/RuneControllerDemo/RuneController
 
 On Windows, open `examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj` in RAD Studio and build **Win64 / Release**. Set `RUNE_BRIDGE_LIB_PATH` to the absolute path of the matching DLL (or put the DLL beside the executable).
 
-On Linux x86-64, run the following from the root of either a **source checkout** or an **extracted SDK**. The counter is the same Pascal program. Set the exact library path for your layout; the build does not download one.
+On Linux x86-64, copy the following **headless** check from the root of either an extracted SDK or a source checkout with an existing build. A complete SDK has `PROVENANCE.json` and keeps its library in `bin/`; the source checkout keeps it in `build/`. The block does not download a library, start a window or change the calling shell's environment. Compilation must succeed before the new executable runs.
 
 ```sh
-# Source checkout with an existing build:
-export RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so"
-# Extracted private SDK: use this path instead:
-# export RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so"
-test -f "$RUNE_BRIDGE_LIB_PATH" || { echo 'Matching Rune library not found' >&2; exit 1; }
-mkdir -p target/controller-demo/bin target/controller-demo/units
-fpc -Fu"$PWD/delphi" -Fi"$PWD/delphi" -FU"$PWD/target/controller-demo/units" \
-    -FE"$PWD/target/controller-demo/bin" examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr
-./target/controller-demo/bin/RuneControllerDemo --headless-out target/controller-demo/counter.png
-# To open the interactive window on a working desktop:
-./target/controller-demo/bin/RuneControllerDemo
+(
+  set -eu
+  if [ -f PROVENANCE.json ]; then
+    RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so"    # extracted SDK
+  else
+    RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so"  # source checkout
+  fi
+  export RUNE_BRIDGE_LIB_PATH
+  [ -f "$RUNE_BRIDGE_LIB_PATH" ] || { printf 'Missing library: %s\n' "$RUNE_BRIDGE_LIB_PATH" >&2; exit 1; }
+  mkdir -p out/units &&
+  fpc -B -Fudelphi -Fidelphi -FUout/units -FEout examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr &&
+  ./out/RuneControllerDemo --headless-out out/counter.png
+)
 ```
+
+To open the interactive window **instead**, run the compiled program on a working desktop: `RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerDemo` for the SDK, or `RUNE_BRIDGE_LIB_PATH="$PWD/build/linux-x64/librune_bridge.so" ./out/RuneControllerDemo` for the checkout.
 
 Only a no-argument invocation opens a window. Use `--headless-out <PNG file>` to export, or `--help` for usage without loading the library. Unknown options, a missing filename and invalid POSIX UTF-8 filenames exit nonzero without opening a GUI. On Linux, paths to the SDK and PNG may contain spaces and non-ASCII characters, including under the C locale.
 
@@ -61,20 +65,27 @@ Prefer a packaged toolkit binding where available. Authors of new native shell a
 For the extracted SDK on Linux, set `LAZARUS_DIR` to the installed Lazarus root containing matching GTK2 units and `lazutils`. The following command uses only the bundled example and sources (FPC 3.2.2, x86-64):
 
 ```sh
-mkdir -p out/units
 arch=x86_64-linux
-fpc -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
+mkdir -p out/units &&
+fpc -B -Mobjfpc -dLCL -dLCLgtk2 -Fudelphi -Fidelphi -FUout/units -FEout \
     -Fu"$LAZARUS_DIR/lcl/units/$arch/gtk2" \
     -Fu"$LAZARUS_DIR/lcl/units/$arch" \
     -Fu"$LAZARUS_DIR/components/lazutils/lib/$arch" \
     -Fu"$LAZARUS_DIR/packager/units/$arch" \
-    examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr
+    examples/pascal/RuneControllerLclExample/RuneControllerLclExample.lpr &&
 RUNE_BRIDGE_LIB_PATH="$PWD/bin/linux-x64/librune_bridge.so" ./out/RuneControllerLclExample
 ```
 
 On Ubuntu, the optional GUI compiler dependencies include `lcl-units`, `lcl-gtk2`, `fp-units-gtk2` and `fp-units-misc`. Start under a supported X11 desktop. If FPC stops with `Can't find unit FastHTMLParser used by Clipbrd`, install the matching `fp-units-misc` for that compiler; this is a build-time Lazarus dependency, not a Rune library search failure. The non-GUI controller itself does not require Lazarus.
 
-The examples demonstrate a real Rune Ribbon and native edit/button in a single form. Logic is Pascal; no example implements its own C event trampoline. `WatchErrors` lets a binding deliver an application exception to a local component, or fall back to the existing toolkit exception policy. The binding and controller do not install or override `Application.OnIdle`, `OnException`, global message hooks or accelerators. In the GTK2/X11 example a **surface** failure is a different event: set `RibbonView.OnSurfaceError` before `BindRuneLcl`. The call can return before the first frame attempts to bind the drawable. Show this error on the native form; `WatchErrors` is for Pascal dispatch failures, not graphics initialization. See the [LCL starter](../examples/pascal/RuneControllerLclExample/README.md).
+The examples put a Rune Ribbon and ordinary toolkit controls on one form. Pascal owns the application logic. No example installs a C trampoline or replaces `Application.OnIdle`, `OnException`, global message hooks or accelerators.
+
+Two kinds of error need different handlers:
+
+- **Pascal dispatch:** use the binding's `WatchErrors` to deliver an exception to a local component, or retain the toolkit's existing exception policy.
+- **Embedded surface:** set `TRuneFmxHost.OnHostError` (Win64 FMX) or `OnSurfaceError` on the VCL or GTK2 slot **before binding**. A bind may return before the first frame; a later resize can also fail. Show the reported operation and reason on the native form, which remains usable without the Rune view.
+
+The Windows starters leave the native edit available and offer **Retry Rune view**. Correct the cause first. The native button closes and frees the previous binding, then binds the *same* controller to the slot, outside the error callback. A new frame request alone does not clear a fault, and there is no embedded CPU fallback. The [LCL starter](../examples/pascal/RuneControllerLclExample/README.md) shows the error in a native panel.
 
 ## Optional document owner
 
@@ -137,7 +148,10 @@ first error is reported when the native loop eventually returns. The same
 bound method registered in both positions runs once. A nested request does not
 recursively open a second confirmation dialog. If the projection removes or
 replaces an existing ordinary handler during a request, that attempt is vetoed
-rather than implicitly receiving the old handler's consent.
+rather than implicitly receiving the old handler's consent. The same applies
+if the ordinary handler removes or replaces itself while voting: the current
+attempt is vetoed. The next OS request reads the current policy; assigning the
+same bound method again is not a change.
 
 Pass a close-query method **of the same adopted receiver**. A failed tree
 replacement leaves the old close policy intact; a successful plain reload

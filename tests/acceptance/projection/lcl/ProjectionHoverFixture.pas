@@ -1,0 +1,85 @@
+unit ProjectionHoverFixture;
+
+{$mode objfpc}{$H+}
+interface
+
+uses Classes, Forms, Controls, StdCtrls, ExtCtrls, RuneHostController;
+
+type
+  TProjectionHoverForm = class(TForm)
+    Field: TEdit;
+    Commit: TButton;
+    Flag: TCheckBox;
+    Guide: TLabel;
+    Group: TPanel;
+    procedure LeafEnter(Sender: TObject);
+    procedure LeafLeave(Sender: TObject);
+    procedure Command(Sender: TObject);
+  private
+    Projected: Boolean;
+    procedure LogLeaf(const EventName: string; Sender: TObject);
+    procedure Unclaimed(Sender: TObject; const Event: TRuneHostEvent);
+  end;
+
+procedure RunHoverFixture(const Mode, TraceFile: string);
+
+implementation
+
+uses SysUtils, RuneBridge, RuneProjection, LclToRuneJson;
+
+{$R *.lfm}
+
+procedure TProjectionHoverForm.LogLeaf(const EventName: string; Sender: TObject);
+begin
+  if (Sender<>Field) and (Sender<>Commit) and (Sender<>Flag) and (Sender<>Guide) then
+    raise Exception.Create('Projected callback has the wrong source identity');
+  if Projected and Showing then raise Exception.Create('The hidden LFM became visible');
+  WriteLn(EventName, ' ', TControl(Sender).Name); Flush(Output)
+end;
+
+procedure TProjectionHoverForm.LeafEnter(Sender: TObject);
+begin LogLeaf('ENTER',Sender) end;
+
+procedure TProjectionHoverForm.LeafLeave(Sender: TObject);
+begin LogLeaf('LEAVE',Sender) end;
+
+procedure TProjectionHoverForm.Command(Sender: TObject);
+begin LogLeaf('ACTION',Sender) end;
+
+procedure TProjectionHoverForm.Unclaimed(Sender: TObject; const Event: TRuneHostEvent);
+begin WriteLn('FALLBACK ',UTF8Encode(Event.ControlId),' ',UTF8Encode(Event.Kind)); Flush(Output) end;
+
+procedure RunHoverFixture(const Mode, TraceFile: string);
+var
+  F: TProjectionHoverForm;
+  H: TRuneHostController;
+  M: TRuneProjectionMode;
+  Trace: TFileStream;
+begin
+  Trace:=TFileStream.Create(TraceFile,fmCreate); Trace.Free;
+  if Mode='--hover-native' then begin
+    // Same mapped library identity as the independent projected runs, but GTK draws the form and delivers events.
+    LoadBridgeLib;
+    Application.ShowMainForm:=True;
+    Application.CreateForm(TProjectionHoverForm,F);
+    try WriteLn('SOURCE_PPI ',F.PixelsPerInch);Flush(Output); Application.Run finally F.Free end;
+    Exit
+  end;
+  if Mode='--hover-fixed' then M:=rpmFixed
+  else if Mode='--hover-responsive' then M:=rpmResponsive
+  else raise Exception.Create('Unknown hover fixture mode');
+  F:=TProjectionHoverForm.Create(nil);
+  try
+    F.Projected:=True;
+    WriteLn('SOURCE_PPI ',F.PixelsPerInch);Flush(Output);
+    H:=TRuneHostController.Create(nil);
+    try
+      H.OnControlEvent:=@F.Unclaimed;
+      LoadLclForm(H,F,'',M);
+      H.RunStandalone('LCL leaf boundaries',480,240);
+      H.CheckCallbackError;
+      if F.Showing then raise Exception.Create('The source form was shown')
+    finally H.Free end
+  finally F.Free end
+end;
+end.

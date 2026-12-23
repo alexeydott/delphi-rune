@@ -1,7 +1,7 @@
 program ProjectionLclInteractions;
 {$mode objfpc}{$H+}{$codepage utf8}{$B-}
 uses cthreads,cwstring,Interfaces,Forms,Controls,LCLType,LCLProc,LMessages,Types,Gtk2,GLib2,Classes,SysUtils,Menus,StdCtrls,ExtCtrls,FPJSON,TypInfo,
-  RuneBridge,RuneHostController,RuneProjection,LclToRuneJson,RuneErrors;
+  RuneBridge,RuneHostController,RuneProjection,LclToRuneJson,RuneErrors,ProjectionHoverFixture;
 
 type
   TClickProbeAccess=class(TControl);
@@ -10,7 +10,9 @@ type
   private
     F:TForm; Body:TPanel; Edit:TEdit; Button:TButton; Header:TLabel;
     H:TRuneHostController; Dir,Trace:string; Presses,FilterCalls,Queries,OwnerVotes:Integer;
-    Checks,Scenario,BoxClicks,BoxChanges:Integer;
+    Checks,Scenario,BoxClicks,BoxChanges,HoverCalls:Integer;
+    LastHover:TObject;
+    procedure CountHover(Sender:TObject);
     procedure CountBoxClick(Sender:TObject);
     procedure CountBoxChange(Sender:TObject);
     procedure ObserveMouseButton(Sender:TObject;ABtn:TMouseButton;Shift:TShiftState;X,Y:Integer);
@@ -28,6 +30,7 @@ type
     procedure ObserveDockTitle(Sender:TObject;Control:TControl;var Caption:string);
     procedure ObserveFiles(Sender:TObject;const FileNames:array of string);
     procedure CheckClickContracts;
+    procedure CheckHoverLifetime;
     procedure SaveProbeState;
     procedure ButtonClick(Sender:TObject);
     procedure KeyFilter(Sender:TObject;var Key:Char);
@@ -66,6 +69,7 @@ destructor TProbe.Destroy;begin H.Free;F.Free;inherited end;
 procedure TProbe.ButtonClick(Sender:TObject);begin Inc(Presses) end;
 procedure TProbe.CountBoxClick(Sender:TObject);begin Inc(BoxClicks) end;
 procedure TProbe.CountBoxChange(Sender:TObject);begin Inc(BoxChanges) end;
+procedure TProbe.CountHover(Sender:TObject);begin LastHover:=Sender;Inc(HoverCalls) end;
 procedure TProbe.ObserveMouseButton(Sender:TObject;ABtn:TMouseButton;Shift:TShiftState;X,Y:Integer);begin Inc(FilterCalls) end;
 procedure TProbe.ObserveMouseMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);begin Inc(FilterCalls) end;
 procedure TProbe.ObserveWheel(Sender:TObject;Shift:TShiftState;WheelDelta:Integer;MousePos:TPoint;var Handled:Boolean);begin Inc(FilterCalls) end;
@@ -143,7 +147,7 @@ const RawNames:array[0..22] of string=(
   'OnMouseWheelHorz','OnMouseWheelLeft','OnMouseWheelRight','OnStartDock','OnEndDock',
   'OnDockDrop','OnDockOver','OnGetSiteInfo','OnUnDock','OnGetDockCaption','OnDropFiles');
 var P:TLclRuneProjection;Box:TCheckBox;Ev:TRuneHostEvent;Mode:TRuneProjectionMode;
-    BeforePress,BeforeClick,BeforeChange,J,K,Pairs:Integer;Old:UInt64;Rejected,OldEditAuto,OldLabelAuto:Boolean;
+    BeforePress,BeforeClick,BeforeChange,J,K,Pairs,MappedPairs:Integer;Old:UInt64;Rejected,OldEditAuto,OldLabelAuto:Boolean;
     Sources:array[0..5] of TControl;
   procedure RawHook(C:TControl;Index:Integer;Install:Boolean);
   var A:TClickProbeAccess;
@@ -154,8 +158,8 @@ var P:TLclRuneProjection;Box:TCheckBox;Ev:TRuneHostEvent;Mode:TRuneProjectionMod
       0: if Install then A.OnMouseDown:=@ObserveMouseButton else A.OnMouseDown:=nil;
       1: if Install then A.OnMouseUp:=@ObserveMouseButton else A.OnMouseUp:=nil;
       2: if Install then A.OnMouseMove:=@ObserveMouseMove else A.OnMouseMove:=nil;
-      3: if Install then A.OnMouseEnter:=@Entered else A.OnMouseEnter:=nil;
-      4: if Install then A.OnMouseLeave:=@Entered else A.OnMouseLeave:=nil;
+      3: if Install then A.OnMouseEnter:=@CountHover else A.OnMouseEnter:=nil;
+      4: if Install then A.OnMouseLeave:=@CountHover else A.OnMouseLeave:=nil;
       5: if Install then A.OnMouseWheel:=@ObserveWheel else A.OnMouseWheel:=nil;
       6: if Install then A.OnMouseWheelUp:=@ObserveWheelDirection else A.OnMouseWheelUp:=nil;
       7: if Install then A.OnMouseWheelDown:=@ObserveWheelDirection else A.OnMouseWheelDown:=nil;
@@ -177,7 +181,8 @@ var P:TLclRuneProjection;Box:TCheckBox;Ev:TRuneHostEvent;Mode:TRuneProjectionMod
     end
   end;
   procedure CheckInteraction(C:TControl;const Prop:string;RawIndex:Integer=-1);
-  var Bad:TLclRuneProjection;I:Integer;Found,Refused:Boolean;D:TRuneProjectionDiagnostic;
+  var Bad:TLclRuneProjection;I,Before,OppositeIndex:Integer;Found,Refused:Boolean;D:TRuneProjectionDiagnostic;
+      Msg:TRuneHostEvent;Direction,Other:UnicodeString;
   begin
     if RawIndex>=0 then RawHook(C,RawIndex,True)
     else if Prop='OnClick' then TClickProbeAccess(C).OnClick:=@Entered
@@ -185,6 +190,30 @@ var P:TLclRuneProjection;Box:TCheckBox;Ev:TRuneHostEvent;Mode:TRuneProjectionMod
     try
       Bad:=TLclRuneProjection.CreateProjection(F,'',Mode);
       try
+        if (RawIndex in [3,4]) and (C<>F) and (C<>Body) then begin
+          Inc(MappedPairs);Before:=HoverCalls;LastHover:=nil;
+          Check(Bad.DiagnosticCount=0,'supported leaf '+C.Name+'.'+Prop+' rejected');
+          Check(Pos('"track_pointer":true',Bad.ToJson)>0,'missing track_pointer for '+C.Name);
+          if RawIndex=3 then begin Direction:='pointer_enter';Other:='pointer_leave';OppositeIndex:=4 end
+          else begin Direction:='pointer_leave';Other:='pointer_enter';OppositeIndex:=3 end;
+          Msg.ControlId:=UTF8Decode(C.Name);Msg.Kind:=Direction;Msg.Payload:='{}';
+          Check((Bad.DispatchHostEvent(Msg)=rpdHandled) and (HoverCalls=Before+1) and (LastHover=C),'wrong hover sender or count');
+          Msg.Payload:='{}{}';Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'trailing hover payload accepted');
+          Msg.Payload:='{"unused":true}';Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'invented hover fields accepted');Msg.Payload:='{}';
+          Msg.Kind:=Other;Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'unrequested hover boundary leaked');
+          Msg.Kind:='pointer_move';Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'move leaked to fallback');
+          Msg.Kind:='pointer_down';Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'down leaked to fallback');
+          Msg.Kind:='pointer_end';Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'end leaked to fallback');
+          Msg.Kind:='custom';Check(Bad.DispatchHostEvent(Msg)=rpdUnclaimed,'unrelated fallback claimed');
+          Msg.Kind:=Other;RawHook(C,OppositeIndex,True);
+          try Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'a new boundary on an already tracked leaf needs a reload')
+          finally RawHook(C,OppositeIndex,False) end;
+          Msg.Kind:=Direction;C.Enabled:=False;try Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'disabled hover target') finally C.Enabled:=True end;
+          C.Visible:=False;try Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'hidden hover target') finally C.Visible:=True end;
+          Body.Enabled:=False;try Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'disabled hover ancestor') finally Body.Enabled:=True end;
+          RawHook(C,RawIndex,False); Check(Bad.DispatchHostEvent(Msg)=rpdRejected,'removed hover callback was invoked');
+          Check(HoverCalls=Before+1,'blocked hover called application code');Exit
+        end;
         Found:=False;
         for I:=0 to Bad.DiagnosticCount-1 do begin
           D:=Bad.Diagnostics[I];
@@ -228,7 +257,7 @@ begin
         Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"must not run"}';
         // Enumerate only *published* stock LFM class/property pairs for this Lazarus.
         // A label has no recognized command event; for it, only the publication rejection applies.
-        Pairs:=0;
+        Pairs:=0;MappedPairs:=0;
         for K:=Low(Sources) to High(Sources) do
           for J:=Low(RawNames) to High(RawNames) do begin
             if GetPropInfo(Sources[K],RawNames[J])=nil then Continue;
@@ -243,7 +272,8 @@ begin
             finally RawHook(Sources[K],J,False) end;
           end;
         Check(Pairs>0,'empty published input property matrix');
-        Writeln('Stock LCL raw mouse/drag/dock/file-drop published pairs, mode ',Ord(Mode),': ',Pairs);
+        Check(MappedPairs=8,'expected two hover notifications for each of four stock leaves');
+        Writeln('Stock LCL published pointer/drag/dock/file-drop pairs, mode ',Ord(Mode),': ',Pairs,', mapped hover=',MappedPairs,', refused=',Pairs-MappedPairs);
         Ev.ControlId:='Draft';Ev.Kind:='change';Ev.Payload:='{"text":"must not run"}';
         Edit.OnClick:=@Entered;
         try
@@ -267,6 +297,33 @@ begin
       finally P.Free end;
     end;
   finally F.OnShow:=nil;F.OnHide:=nil;Box.Free;Edit.AutoSize:=OldEditAuto;Header.AutoSize:=OldLabelAuto end;
+  CheckHoverLifetime;
+end;
+
+procedure TProbe.CheckHoverLifetime;
+var Fm:TProjectionHoverForm;P:TLclRuneProjection;Ev:TRuneHostEvent;Mode:TRuneProjectionMode;Old:Integer;
+begin
+  for Mode:=rpmFixed to rpmResponsive do begin
+    Fm:=TProjectionHoverForm.Create(nil);P:=nil;
+    try
+      Fm.Field.OnMouseEnter:=@CountHover;P:=TLclRuneProjection.CreateProjection(Fm,'shared',Mode);
+      Ev.ControlId:='shared/Field';Ev.Kind:='pointer_enter';Ev.Payload:='{}';Old:=HoverCalls;
+      Check(P.DispatchHostEvent(Ev)=rpdHandled,'fresh scoped hover rejected');
+      Check((HoverCalls=Old+1) and (LastHover=Fm.Field),'fresh scoped hover sender changed');
+      Fm.Group.OnMouseEnter:=@CountHover;
+      try Check(P.DispatchHostEvent(Ev)=rpdRejected,'late incompatible container semantics accepted')
+      finally Fm.Group.OnMouseEnter:=nil end;
+      Fm.Field.PasswordChar:='*';
+      try Check(P.DispatchHostEvent(Ev)=rpdRejected,'late password edit reached owner hover handler')
+      finally Fm.Field.PasswordChar:=#0;Fm.Field.EchoMode:=emNormal end;
+      Fm.Field.Parent:=Fm;Check(P.DispatchHostEvent(Ev)=rpdRejected,'reparented hover target accepted');
+      FreeAndNil(Fm.Field);Fm.Field:=TEdit.Create(Fm);Fm.Field.Name:='Field';Fm.Field.Parent:=Fm.Group;
+      Fm.Field.OnMouseEnter:=@CountHover;
+      Check(P.DispatchHostEvent(Ev)=rpdRejected,'same-name replacement inherited old hover subscription');
+      FreeAndNil(Fm);Check(P.DispatchHostEvent(Ev)=rpdRejected,'retired source hover reached fallback');
+      Check(HoverCalls=Old+1,'a stale hover callback ran');
+    finally P.Free;Fm.Free end
+  end
 end;
 
 procedure TProbe.CheckFrozenDiagnostic;
@@ -388,14 +445,20 @@ begin
 end;
 var P:TProbe;Scope:TFPUExceptionMask;
 begin
- try Scope:=EnterRuneFpcFloatScope;try Application.Initialize;Application.ShowMainForm:=False;
+ try Scope:=EnterRuneFpcFloatScope;try
+   if Copy(ParamStr(1),1,8)='--hover-' then Application.Scaled:=True;
+   Application.Initialize;Application.ShowMainForm:=False;
+   if Copy(ParamStr(1),1,8)='--hover-' then begin
+     if (ParamCount<>4) or (ParamStr(3)<>'--trace') then raise Exception.Create('Expected --hover-MODE DIR --trace FILE');
+     RunHoverFixture(ParamStr(1),ParamStr(4));
+   end else begin
    P:=TProbe.Create(nil);try
      if ParamStr(1)='--self-test' then P.Cases
      else if ParamStr(1)='--close' then P.CloseScenario(0)
      else if ParamStr(1)='--retired-close' then P.CloseScenario(1)
      else if ParamStr(1)='--dispose-during-close' then P.CloseScenario(2)
-     else raise Exception.Create('Usage: ProjectionLclInteractions --self-test | --close DIR | --retired-close DIR | --dispose-during-close DIR');
-   finally P.Free end;
+     else raise Exception.Create('Use --self-test, --close-mode DIR or --hover-native|--hover-fixed|--hover-responsive DIR --trace FILE');
+   finally P.Free end end;
  finally LeaveRuneFpcFloatScope(Scope) end;
  except on E:Exception do begin Writeln(StdErr,E.ClassName,': ',E.Message);DumpExceptionBackTrace(StdErr);ExitCode:=1 end end;
 end.

@@ -150,6 +150,52 @@ def src_payload(rev):
     return items
 
 
+def elf_needed_libraries(elf):
+    """Read direct DT_NEEDED names from the ELF64 loader's active PT_DYNAMIC segment."""
+    need(len(elf)>=64 and elf[:6]==b"\x7fELF\x02\x01" and elf[16:20]==b"\x03\0\x3e\0",
+         "expected Linux x86-64 shared library")
+    off=struct.unpack_from("<Q",elf,32)[0]
+    size,n=struct.unpack_from("<HH",elf,54)
+    need(size==56 and 0<n and off+n*size<=len(elf),"invalid ELF program headers")
+    loads=[]; dynamic=[]
+    for i in range(n):
+        kind,_,pos,va,_,used,mem,_=struct.unpack_from("<IIQQQQQQ",elf,off+i*size)
+        if kind in (1,2):  # PT_LOAD / PT_DYNAMIC
+            need(used<=mem and pos+used<=len(elf),"out-of-file ELF load segment")
+            (loads if kind==1 else dynamic).append((pos,va,used))
+
+    def mapped(address,length):
+        matches={pos+address-va for pos,va,used in loads if va<=address and address+length<=va+used}
+        need(len(matches)==1,"unmapped or ambiguous loader address")
+        return matches.pop()
+
+    need(len(dynamic)==1,"expected one PT_DYNAMIC segment")
+    pos,va,length=dynamic[0]
+    need(length>=16 and length%16==0 and mapped(va,length)==pos,"invalid dynamic segment")
+    offsets=[]; strings=None; string_size=None
+    for cur in range(pos,pos+length,16):
+        tag,val=struct.unpack_from("<qQ",elf,cur)
+        if tag==0: break
+        if tag==1: offsets.append(val)
+        if tag==5:
+            need(strings is None,"duplicate DT_STRTAB")
+            strings=val
+        if tag==10:
+            need(string_size is None,"duplicate DT_STRSZ")
+            string_size=val
+    else: raise ValueError("unterminated ELF dynamic table")
+    need(strings is not None and string_size and offsets,"missing ELF dynamic strings/dependencies")
+    start=mapped(strings,string_size); names=[]
+    for index in offsets:
+        need(index<string_size,"DT_NEEDED outside dynamic string table")
+        end=elf.find(b"\0",start+index,start+string_size)
+        need(end>=start+index,"unterminated DT_NEEDED")
+        name=elf[start+index:end]
+        need(re.fullmatch(rb"[A-Za-z0-9][A-Za-z0-9._+-]{0,254}",name),"nonportable DT_NEEDED library name")
+        names.append(name.decode("ascii"))
+    return sorted(set(names))
+
+
 def glibc_requirement(elf):
     """Minimum GLIBC symbol version from ELF64 DT_VERNEED sections, not arbitrary strings."""
     need(elf[:6] == b"\x7fELF\x02\x01" and len(elf)>=64,"expected little-endian ELF64")
@@ -222,6 +268,7 @@ def read_native(platform,library,candidate,contract):
          "rune_patches":e["patches"],"observed_sdk_contract_sha256":contract}
     if platform=="linux-x64":
         out["glibc_required"]=glibc_requirement(data)
+        out["needed_libraries"]=elf_needed_libraries(data)
     need(isinstance(e["patch_order"],list) and len(e["patch_order"])==len(e["patches"]) and
          set(e["patch_order"])==set(e["patches"]),"missing ordered engine patch proof")
     out.update({"toolchain":tool,"target":target,"native_contract_report_sha256":digest(raw_check),

@@ -165,6 +165,115 @@ end;
 {$I RuneProjectionCloseChecks.inc}
 {$I RuneValueChecks.inc}
 
+type
+  TRibbonReadProbe=class(TMemoryStream)
+  public
+    Doc,Peer:TRuneHostController;
+    Called,FailRead:Boolean;
+    function Read(var Buffer;Count:Longint):Longint;override;
+  end;
+  TRibbonResolveProbe=class
+  public
+    Doc,Peer:TRuneHostController;
+    Calls:Integer;
+    procedure Resolve(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
+  end;
+
+procedure RequireRibbonLifecycleGuard(Doc,Peer:TRuneHostController);
+var X:Boolean;Lease:TRuneHostLease;Serial:UInt64;
+begin
+  // The non-destructive preflight makes the RED fixture safe on old bindings.
+  // Never finish a stream read through a retired wrapper.
+  Serial:=Doc.Generation;
+  X:=False;try Doc.CheckCanClose except on ERuneBridgeBusyError do X:=True end;
+  Need(X,'active Ribbon operation must veto controller teardown preflight');
+  X:=False;try Doc.Close except on ERuneBridgeBusyError do X:=True end;
+  Need(X and Doc.HasTree and (Doc.Generation=Serial),'active Ribbon operation must block Close');
+  X:=False;try Doc.LoadTree(Tree) except on ERuneBridgeBusyError do X:=True end;
+  Need(X and Doc.HasTree and (Doc.Generation=Serial),'active Ribbon operation must block replacement');
+  X:=False;try Doc.BeginAttach(Lease);Doc.EndAttach(Lease) except on ERuneBridgeBusyError do X:=True end;
+  Need(X and not Doc.Attached,'active Ribbon operation must block new attachment');
+  // One controller's synchronous I/O/provider is not a native event callback.
+  Peer.Close;Peer.LoadTree(Tree);
+  Need(Peer.HasTree,'independent document lifecycle remains usable');
+end;
+
+function TRibbonReadProbe.Read(var Buffer;Count:Longint):Longint;
+var Rejected:Boolean;
+begin
+  if not Called then begin
+    Called:=True;
+    Rejected:=False;
+    try Doc.Ribbon('Tools').LoadXml(TStream(nil)) except on ERuneBridgeBusyError do Rejected:=True end;
+    Need(Rejected,'nested stream read rejected before invoking another stream');
+    // A failed nested guard must not release the enclosing stream's guard.
+    RequireRibbonLifecycleGuard(Doc,Peer);
+    if FailRead then raise EReadError.Create('scripted read failure');
+  end;
+  Result:=inherited Read(Buffer,Count);
+end;
+
+procedure TRibbonResolveProbe.Resolve(const Current:TRuneRibbonControl;var Delta:TRuneRibbonDelta);
+begin
+  Inc(Calls);RequireRibbonLifecycleGuard(Doc,Peer);
+  Delta.Fields:=[rrLabel];Delta.LabelText:='Resolved '+Current.Id;
+end;
+
+procedure ExerciseRibbonOperationGuard;
+const
+  SvgText='<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><rect width="8" height="8" fill="#123456"/></svg>';
+  HexPng='89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D49444154789C63D06F3EFF1F0004E70281A59F24FC0000000049454E44AE426082';
+var Doc,Peer:TRuneHostController;R:TRuneRibbon;S:TRibbonReadProbe;P:TRibbonResolveProbe;
+  Old:TRuneRibbonVersion;Serial:UInt64;Data:UTF8String;I,J:Integer;X:Boolean;
+begin
+  Doc:=TRuneHostController.Create(nil);Peer:=TRuneHostController.Create(nil);
+  P:=TRibbonResolveProbe.Create;S:=nil;
+  try
+    Doc.LoadTree(Tree);Peer.LoadTree(Tree);R:=Doc.Ribbon('Tools');R.LoadXml(Xml);
+    Serial:=Doc.Generation;
+    for I:=0 to 3 do begin
+      S:=TRibbonReadProbe.Create;
+      try
+        S.Doc:=Doc;S.Peer:=Peer;S.FailRead:=I=0;
+        if I<=1 then Data:=UTF8String(Xml)
+        else if I=2 then Data:=UTF8String(SvgText)
+        else begin
+          SetLength(Data,Length(HexPng) div 2);
+          for J:=1 to Length(Data) do Data[J]:=AnsiChar(StrToInt('$'+Copy(HexPng,J*2-1,2)));
+        end;
+        S.WriteBuffer(Data[1],Length(Data));S.Position:=0;
+        Old:=R.ReadState.Version;X:=False;
+        try
+          case I of
+            0,1:R.LoadXml(S);
+            2:R.SetSvgIcon('save',S);
+            3:R.SetPngIcon('save',S);
+          end
+        except on E:ERuneRibbonError do begin
+          if I<>0 then raise;
+          X:=(E.Status=RUNE_IO_ERROR) and (Pos('scripted read failure',string(E.Message))<>0)
+        end end;
+        Need(S.Called and (Doc.Generation=Serial) and (Doc.Ribbon('Tools')=R),'stream cannot retire its current Ribbon wrapper');
+        if I=0 then
+          Need(X and (R.ReadState.Generation=Old.Generation) and (R.ReadState.Revision=Old.Revision),
+            'stream error leaves prior model and releases lifecycle guard');
+        if I=1 then Need(R.ReadState.Generation<>Old.Generation,'fresh XML import after stream failure');
+        if I=2 then Need(R.ReadState.Control('save').Icon.Kind=rikSvg,'guarded SVG stream applied');
+        if I=3 then Need(R.ReadState.Control('save').Icon.Kind=rikPng,'guarded PNG stream applied');
+        Doc.CheckCanClose; // finally released even on a failed virtual read
+      finally FreeAndNil(S) end;
+    end;
+    // The raw resolver is also public; its lifetime is not tracked by the
+    // managed RefreshRibbon transition flag when Refresh is called directly.
+    P.Doc:=Doc;P.Peer:=Peer;R.OnResolve:=P.Resolve;
+    R.Refresh;Need((P.Calls=2) and (R.ReadState.Control('save').LabelText='Resolved save'),
+      'direct Refresh protects its controller and publishes the provider batch');
+    R.OnResolve:=nil;
+    Doc.Close;Doc.LoadTree(Tree);
+    Need(Doc.HasTree,'ordinary close and reload resume after Ribbon work');
+  finally S.Free;Doc.Free;P.Free;Peer.Free end;
+end;
+
 procedure ExerciseReopenedReceipts;
 var
   C:TRuneHostController;
@@ -311,7 +420,7 @@ begin
       Q:=TProbe.Create(Shared);C.RegisterHandler('Action','press',Q.Exact);Q.Free;
       Need(True,'explicit early receiver Free under owner')
     finally Shared.Free end;
-    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement;ExerciseProjectionDispatch;ExerciseOwnerValueWrites;ExerciseReopenedReceipts
+    ExerciseOwnerOrder(True);ExerciseOwnerOrder(False);ExerciseApplication;ExerciseCheckedOwnership;ExerciseDeferredRetirement;ExerciseProjectionDispatch;ExerciseOwnerValueWrites;ExerciseReopenedReceipts;ExerciseRibbonOperationGuard
   finally if C.Attached then C.EndAttach(L);if B.Attached then B.EndAttach(L2);P.Free;B.Free;C.Free end
 end;
 
