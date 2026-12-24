@@ -16,7 +16,9 @@ $out=if($OutputDir){[IO.Path]::GetFullPath($OutputDir)}else{Join-Path $root 'bui
 # Only the dedicated ignored experiment directory (or an explicitly named
 # independent directory outside the checkout) may receive runtime artifacts.
 $rootPath=(Resolve-Path -LiteralPath $root).Path.TrimEnd('\')
-$out=[IO.Path]::GetFullPath($out).TrimEnd('\')
+$out=[IO.Path]::GetFullPath($out)
+if($out.TrimEnd('\') -ieq [IO.Path]::GetPathRoot($out).TrimEnd('\')){throw 'Select a dedicated output subdirectory, not a volume root.'}
+$out=$out.TrimEnd('\')
 $dedicated=Join-Path $rootPath 'build\animation-skia'
 if(($out -ieq $rootPath -or $out.StartsWith($rootPath+'\',[StringComparison]::OrdinalIgnoreCase)) -and
    ($out -ine $dedicated -and -not $out.StartsWith($dedicated+'\',[StringComparison]::OrdinalIgnoreCase))){
