@@ -36,6 +36,7 @@ REQUIRED = {
     "examples/pascal/RuneMvvmExample/RuneMvvmExample.dproj",
     "examples/pascal/RuneMvvmExample/README.md",
     "delphi/RuneViewModel.pas", "delphi/RuneBindings.pas", "delphi/RuneBindingJson.pas",
+    "delphi/RuneRibbonCommandBindings.pas",
     "delphi/RuneProjectionSync.pas", "delphi/RuneProjectionAdapters.pas", "docs/MVVM.md",
     *PROJECT_FILES, "notices/PASCAL-DATA.json","notices/Unicode-15-SpecialCasing.txt",
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",

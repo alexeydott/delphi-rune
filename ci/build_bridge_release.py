@@ -299,6 +299,7 @@ def check_fpc(lib, work):
                          ("rune-view-model-tests", "tests/acceptance/mvvm/RuneViewModelTests.dpr"),
                          ("rune-claimed-host-tests", "tests/acceptance/mvvm/RuneClaimedHostTests.dpr"),
                          ("rune-bindings-tests", "tests/acceptance/mvvm/RuneBindingsTests.dpr"),
+                         ("rune-ribbon-command-bindings-tests", "tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr"),
                          ("rune-controller-demo", "examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr"),
                          ("rune-theme-demo", "examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr"),
                          ("rune-control-gallery", "examples/pascal/RuneControlGallery/RuneControlGallery.dpr"),
@@ -345,6 +346,7 @@ def check_fpc(lib, work):
     run(stage / "rune-view-model-tests", cwd=stage, env=env)
     run(stage / "rune-claimed-host-tests", cwd=stage, env=env)
     run(stage / "rune-bindings-tests", cwd=stage, env=env)
+    run(stage / "rune-ribbon-command-bindings-tests", cwd=stage, env=env)
     run(stage / "rune-controller-demo", "--headless-out", stage / "controller.png", cwd=stage, env=env)
     if not (stage / "controller.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Controller demo did not produce PNG")

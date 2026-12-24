@@ -240,3 +240,82 @@ In the source checkout, `tests/acceptance/RuneRibbonUtilitiesTests.dpr` is the p
 ### Snapshot fields and event payloads
 
 `ReadState` expects the current complete snapshot. A toolbar or other optional surface not declared in XML is reported as an explicit JSON `null`; an empty font catalog is `[]` with an empty source map. A missing required field, contradictory type or invalid counter raises `ERuneProtocolError` rather than producing a fabricated default. Event payloads are intentionally sparse and keep their own per-action rules; an ordinary button does not need a made-up phase.
+
+## Reuse existing Pascal commands
+
+`RuneRibbonCommandBindings` is a toolkit-neutral helper for ordinary Ribbon
+buttons and toggle buttons. It does not discover arbitrary methods or replace
+an existing callback. A receiver can implement the same typed command for
+several exact, case-sensitive ordinary XML control IDs. QAT and fixed utility
+references preserve the canonical ID and particular placement in
+`Event.SourceId`; they share the canonical command's state. For distinct
+availability at two ordinary positions, declare two IDs.
+
+```pascal
+// Within the owner of these methods, after importing the markup:
+Bindings := TRuneRibbonCommandBindings.Create(Self);
+Bindings.Bind('save', Self, QueryCommand, ExecuteCommand);
+Bindings.Bind('saveCopy', Self, QueryCommand, ExecuteCommand);
+Bindings.Attach(Doc, 'Tools');
+Doc.SetRibbonHandler('Tools', rhAction, RibbonAction);
+Bindings.Refresh;
+```
+
+```pascal
+procedure TEditor.QueryCommand(const Id: string;
+  var State: TRuneRibbonCommandState);
+begin
+  State.Enabled := DocumentCanSave;
+  State.Visible := DocumentIsOpen;
+  // For a toggle button, also return the authoritative owner Checked value.
+end;
+
+procedure TEditor.ExecuteCommand(const Event: TRuneRibbonEvent);
+begin
+  // Route to real application operations. For toggles, adopt Event.Pressed,
+  // never invert the native committed state a second time.
+  if Event.Id = 'save' then
+    SaveDocument
+  else if Event.Id = 'saveCopy' then
+    SaveDocumentCopy;
+end;
+
+procedure TEditor.RibbonAction(const Event: TRuneRibbonEvent);
+begin
+  case Bindings.Dispatch(Event) of
+    rbrUnclaimed: HandleOtherRibbonActions(Event);
+    rbrHandled, rbrRejected: Bindings.Refresh;
+  end;
+end;
+```
+
+This example assumes the command does not close or replace the document; for
+commands that do, defer lifecycle changes and refresh only a current explicit
+attachment. If either the command or a later refresh fails, never retry the
+command automatically. Correct the owner or attachment and refresh separately.
+
+The helper accepts ordinary direct button/toggle actions and committed QAT or
+fixed-utility invocations. It verifies the current version, the exact source
+occurrence, parent availability and the receiver's live state.
+Two real direct clicks may have the same revision and both must be dispatched.
+Call Dispatch exactly once per received callback. Preview, navigation, tab
+selection and editor changes belong to their existing event routes; Backstage
+page command routing is outside this helper. Never fall through for a claimed
+rejected command. Defer work such as native modal dialog display outside the
+callback and independently revalidate the current application action before
+executing it.
+
+The controller and receivers are borrowed through component notifications.
+A destroyed receiver remains a claimed, disabled command after Refresh. Detach
+before changing declarations or reimporting the Ribbon; explicitly attach to
+the replacement generation. All operations run on the owning UI thread.
+Queries are side-effect free and receive current appearance as a starting
+point; no message pumping, object destruction or bridge mutation in queries.
+Refresh reads one snapshot, compares bound appearance fields and applies a
+single version-checked patch only when necessary. Keep command bodies and
+application-specific adapters in application code, not in the SDK.
+
+The source-checkout regression program
+`tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr` uses a real bridge
+model and synthetic typed receipts to check routing, stale versions, lifetime
+and atomic updates on Delphi Win64 and Linux Free Pascal.

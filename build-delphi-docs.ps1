@@ -74,6 +74,7 @@ try {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     foreach ($test in @('RuneProjectionTests','RuneProjectionLayoutTests')) {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/$test.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
@@ -114,6 +115,7 @@ $required = [ordered] @{
     RuneBindingJson = @('TRuneBindingJson','TRuneJsonKind','TRuneJsonValue','Field','Child','SetString','SetFlag','SetBit')
     RuneBindings = @('TRuneBindings','ERuneBindingError','ERuneBindingPostCommitError','TRuneBindingDirection','Caption','EditText','Checked','Enabled','Visible','Command','NotifyCommand','ListChoice','ComboChoice','LoadBoundTree')
     RuneProjectionAdapters = @('TRuneProjectionLeafState','IRuneProjectionLeafAdapter','TRuneProjectionLeafAdapter','TRuneProjectionAdapters','Capture','Press','ChangeText','ChangeChecked','RegisterAdapter','Clone','Find','BeforeDestruction','CaptureRuneProjectionLeaf','WriteRuneProjectionLeaf','SameRuneProjectionLeafShape','DispatchRuneProjectionLeaf')
+    RuneRibbonCommandBindings = @('ERuneRibbonBindingError','TRuneRibbonBindingResult','TRuneRibbonCommandState','TRuneRibbonCommandQuery','TRuneRibbonCommandExecute','TRuneRibbonCommandBindings','Bind','Attach','Detach','Dispatch','Refresh')
     RuneProjectionSync = @('SyncRuneProjectionValues')
     RuneApplication = @('TRuneApplication','NewDocument','Run','Count','Documents[Index]')
     RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')

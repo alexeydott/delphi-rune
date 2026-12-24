@@ -54,6 +54,7 @@ pascal-unit	delphi/RuneProjectionSync.pas
 pascal-fragment	delphi/RuneRibbon.SurfaceTypes.inc
 pascal-fragment	delphi/RuneRibbon.SurfaceWire.inc
 pascal-unit	delphi/RuneRibbon.pas
+pascal-unit	delphi/RuneRibbonCommandBindings.pas
 pascal-unit	delphi/RuneRibbonFmx.pas
 pascal-fragment	delphi/RuneRichControls.Data.inc
 pascal-fragment	delphi/RuneRichControls.Read.inc
@@ -331,6 +332,7 @@ pascal-project	tests/acceptance/mvvm/RuneMvvmGuiVcl.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionAdapterTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionDockTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionSyncTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneViewModelTests.dpr
 pascal-project	tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
 pascal-unit	tests/acceptance/projection/lcl/ProjectionHoverFixture.pas
