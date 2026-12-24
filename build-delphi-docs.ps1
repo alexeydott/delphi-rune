@@ -248,7 +248,8 @@ foreach ($unit in $required.Keys) {
         # Check both the actual exported array type and the corresponding source XML-doc.
         if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls','TRuneRibbonUtilityItems')) -or
             ($unit -eq 'RuneHostController' -and $symbol -in @('TRuneRouteKeys','TRuneNodeVisibilities')) -or
-            ($unit -eq 'RuneProjection' -and $symbol -eq 'TRuneProjectionGeometry') -or
+            ($unit -eq 'RuneProjection' -and $symbol -in @('TRuneProjectionGeometry','TRuneProjectionFamilyValues')) -or
+            ($unit -eq 'RuneProjectionSync' -and $symbol -eq 'TRuneProjectionFamilyWitnesses') -or
             ($unit -eq 'RuneViewModel' -and $symbol -eq 'TRuneChoiceItems') -or
             ($unit -eq 'RuneControls' -and $symbol -in @('TRuneControlChoices','TRuneControlSections')) -or
             ($unit -eq 'RuneRichControls' -and $symbol -in @('TRuneRichStrings','TRuneChartValues','TRuneChartCategories','TRuneChartSeriesList','TRuneGraphPorts','TRuneGraphNodes','TRuneGraphEdges','TRuneGraphMoves')) -or
