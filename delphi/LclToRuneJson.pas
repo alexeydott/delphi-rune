@@ -352,6 +352,8 @@ begin
     if FMode = rpmResponsive then
       CheckLayout(FForm, 'root');
     Scan(FForm, Root, 'root', 0, FForm.ClientWidth, FForm.ClientHeight);
+    if (FDoc.DiagnosticCount = 0) and (FInternalLedgers.Count <> 0) then
+      CheckLiveTopology;
     // A visible source commonly has its natural first control focused by GTK. Do not
     // mistake that toolkit default for an authored alternate initial target.
     if (FForm.ActiveControl <> nil) and ((not FForm.Showing) or (FForm.ActiveControl <> FFirstFocus)) then
@@ -769,6 +771,25 @@ begin
   Result := True
 end;
 
+function CheckLeafPosition(Source: TControl; Ledger: TRuneProjectionLeafChildren): Boolean;
+var
+  Parent: TWinControl;
+  Ordinal: Integer;
+begin
+  Result := False;
+  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+    Exit;
+  Parent := Source.Parent;
+  if not Ledger.SourcePosition(Source, Parent, Ordinal) then
+    Exit;
+  if (Ordinal < 0) or (Ordinal >= Parent.ControlCount) or (Parent.Controls[Ordinal] <> Source) then
+  begin
+    Ledger.Invalidate;
+    Exit
+  end;
+  Result := True
+end;
+
 function CheckInternalChildren(Source: TControl; Ledger: TRuneProjectionLeafChildren; const Adapter: IRuneProjectionLeafAdapter; CheckPolicy: Boolean = True): Boolean;
 var
   Actual: TRuneProjectionInternalChildArray;
@@ -776,7 +797,7 @@ var
   I: Integer;
 begin
   Result := False;
-  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+  if not CheckLeafPosition(Source, Ledger) then
     Exit;
   if not GatherInternalChildren(Source, Actual) then
   begin
@@ -792,7 +813,7 @@ begin
     Allowed := Ledger.AllowsChild(Adapter, I);
     // A trusted predicate must be pure. Still recheck all identities after
     // each invocation, before another child, state capture or source event.
-    if not Ledger.SourceAlive(Source) then
+    if not CheckLeafPosition(Source, Ledger) then
       Exit;
     if not GatherInternalChildren(Source, Actual) then
     begin
@@ -881,6 +902,9 @@ var
   State: TRuneProjectionLeafState;
   ActualChildren: TRuneProjectionInternalChildArray;
   Children: TRuneProjectionLeafChildren;
+  Captured: Boolean;
+  ParentCountAtCapture: Integer;
+  SourceClassAtCapture: UnicodeString;
   Prop, Reason: UnicodeString;
   procedure Reject(const Code, Prop, Reason: UnicodeString);
   begin
@@ -967,17 +991,24 @@ begin
           Continue
         end;
         Inc(FInternalCount, Length(ActualChildren));
-        Children := TRuneProjectionLeafChildren.Create(nil, C, ActualChildren);
+        ParentCountAtCapture := AParent.ControlCount;
+        SourceClassAtCapture := U(C.ClassName);
+        Children := TRuneProjectionLeafChildren.Create(nil, C, AParent, I, ActualChildren);
         try
           FInternalLedgers.Add(Children)
         except
           Children.Free;
           raise
         end;
-        if not CaptureCustom(C, Adapter, Children, State, Prop, Reason) then
+        Captured := CaptureCustom(C, Adapter, Children, State, Prop, Reason);
+        if not Children.SourceAlive(C) or (C.Parent <> AParent) or (AParent.ControlCount <> ParentCountAtCapture) or
+          (I >= AParent.ControlCount) or (AParent.Controls[I] <> C) then
         begin
-          if not Children.SourceAlive(C) then
-            raise ERuneSerializationError.Create('Custom leaf source retired during capture');
+          FDoc.Reject('unsupported-adapter', P, SourceClassAtCapture, 'Parent', 'Custom source position changed during capture');
+          raise ERuneSerializationError.Create('Custom source position changed during capture')
+        end;
+        if not Captured then
+        begin
           FInternalLedgers.Delete(FInternalLedgers.Count - 1);
           Reject('unsupported-adapter', Prop, Reason);
           Continue

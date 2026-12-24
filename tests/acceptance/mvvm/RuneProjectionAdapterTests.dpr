@@ -52,7 +52,7 @@ type
   TCompoundDraft = class(TCustomDraft)
   public
     Internal: TProtectedImplChild;
-    DenyChild, RetireOnCapture, RetireOnPolicy: Boolean;
+    DenyChild, RetireOnCapture, RetireOnPolicy, MoveSourceOnPolicy, MoveSourceOnCapture, RenameSourceOnCapture: Boolean;
     procedure MakeInternal;
   end;
 
@@ -236,6 +236,11 @@ begin
   begin
     C.RetireOnPolicy := False;
     C.Internal.Parent := nil
+  end;
+  if C.MoveSourceOnPolicy then
+  begin
+    C.MoveSourceOnPolicy := False;
+    C.Parent := nil
   end
 end;
 
@@ -254,6 +259,16 @@ begin
   begin
     C.RetireOnCapture := False;
     C.Internal.Parent := nil
+  end;
+  if C.MoveSourceOnCapture then
+  begin
+    C.MoveSourceOnCapture := False;
+    C.Parent := nil
+  end;
+  if C.RenameSourceOnCapture then
+  begin
+    C.RenameSourceOnCapture := False;
+    C.Name := 'RenamedDuringCapture'
   end;
   Result := True
 end;
@@ -506,6 +521,7 @@ procedure RunCompoundDirect;
 var
   F: TForm;
   C: TCompoundDraft;
+  OtherOwner: TComponent;
   R: TRuneProjectionAdapters;
   P: TTestProjection;
   S: TCompoundNativeEdit;
@@ -517,6 +533,7 @@ begin
   F := TForm.CreateNew(nil);
   R := TRuneProjectionAdapters.Create;
   P := nil;
+  OtherOwner := TComponent.Create(nil);
   try
     F.Name := 'DirectBlueprint';
     F.ClientWidth := 300;
@@ -542,6 +559,24 @@ begin
     FreeAndNil(P);
     P := TTestProjection.CreateProjection(F, '', rpmFixed, R);
     Need(P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 2), 'fresh pure projection uses the new current child');
+    Before := CompoundCaptures;
+    F.RemoveComponent(C);
+    OtherOwner.InsertComponent(C);
+    if C.Parent <> F then
+      C.Parent := F;
+    Need((C.Owner = OtherOwner) and (C.Parent = F), 'test changes only native component owner, not visual parent');
+    Need(not P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 2) and (CompoundCaptures = Before), 'source owner change rejects stale position before Capture');
+    OtherOwner.RemoveComponent(C);
+    F.InsertComponent(C);
+    if C.Parent <> F then
+      C.Parent := F;
+    Need(not P.DispatchRuneEvent('DirectAction', 'press', '{}'), 'observed source ownership change retired until reload');
+    FreeAndNil(P);
+    P := TTestProjection.CreateProjection(F, '', rpmFixed, R);
+    C.Parent := nil;
+    Need(not P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 2), 'source moved out of original visual slot cannot dispatch');
+    C.Parent := F;
+    Need(not P.DispatchRuneEvent('DirectAction', 'press', '{}'), 'observed source visual retirement cannot revive old route');
     FreeAndNil(P);
     C.Free;
     S := TCompoundNativeEdit.Create(F);
@@ -571,6 +606,7 @@ begin
   finally
     P.Free;
     R.Free;
+    OtherOwner.Free;
     F.Free
   end
 end;
@@ -680,6 +716,15 @@ begin
     C.RetireOnCapture := True;
     NeedBadSnapshot(R, 'topology changed during Capture rejected', False);
     C.Internal.Parent := C;
+    C.MoveSourceOnPolicy := True;
+    NeedBadSnapshot(R, 'source moved during policy: reject before any source state capture');
+    C.Parent := F;
+    C.MoveSourceOnCapture := True;
+    NeedBadSnapshot(R, 'source moved during Capture: no stale snapshot published', False);
+    C.Parent := F;
+    C.RenameSourceOnCapture := True;
+    NeedBadSnapshot(R, 'source renamed during Capture: no stale snapshot published', False);
+    C.Name := 'Compound';
     J := Serialize(F, R);
     Need((Pos('Compound', J) > 0) and (Pos('Activate', J) > 0) and (Pos('InternalSecret', J) = 0) and (Pos('PRIVATE_CHILD_ONLY', J) = 0), 'exactly the compound leaf state is serialized');
     Need((ProtectedReads = 0) and (PolicyCalls > 0), 'protected implementation child never read');
@@ -746,6 +791,16 @@ begin
     FreeAndNil(C);
     Inject(D, 'Compound', 'press', '{}');
     Need((CompoundCaptures = Before) and (E.Count = 0), 'retired compound source weak claim consumed');
+    C := TCompoundDraft.Create(F);
+    C.Parent := F;
+    C.Name := 'Compound';
+    C.Kind := rpkButton;
+    C.TabStop := True;
+    C.Value := 'Replacement';
+    C.SetBounds(10, 12, 180, 36);
+    C.MakeInternal;
+    Inject(D, 'Compound', 'press', '{}');
+    Need((CompoundCaptures = Before) and (C.Calls = 0) and (E.Count = 0), 'same-name source recreation cannot inherit stale claim');
     Need(ProtectedReads = 0, 'protected implementation child getter never called by projection')
   finally
     D.Free;

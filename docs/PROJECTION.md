@@ -201,9 +201,13 @@ independent input, command, focus or presentation contract.
   subtree, an unknown authored child, a native container subclass, and an
   independently interactive child are not a single portable leaf.
 - The projection records exact ordered weak identities for the source and
-  its implementation children, including an empty set. It verifies live
-  ancestry, component ownership and child policy before reading custom
-  state and rechecks after capture. A child never becomes a Rune node,
+  its implementation children, including an empty set. It also records the
+  source's component owner, visual parent, exact name and sibling slot.
+  Verify live ancestry, component ownership and child policy before reading
+  custom state; the toolkit rechecks after every predicate and after capture.
+  A custom predicate or capture must never change the source itself, its
+  ownership, slot or surrounding topology; an observed change rejects the
+  snapshot or claimed event. A child never becomes a Rune node,
   independent event route or layout measurement. No internal HWND is created
   by the serializer.
 - Refresh preflights the entire recorded identity topology before recapturing

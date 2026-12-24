@@ -95,7 +95,9 @@ type
   /// It does not inspect child state, expose new event routes or create native windows.</remarks>
   TRuneProjectionLeafChildren = class(TComponent)
   private
-    FSource: TComponent;
+    FSource, FSourceOwner, FParent: TComponent;
+    FSourceName: TComponentName;
+    FSourceOrdinal: Integer;
     FChildren, FChildOwners: TRuneProjectionInternalChildArray;
     FInvalid: Boolean;
   protected
@@ -103,9 +105,12 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     /// <summary>Capture an already validated ordered identity list, including an empty list.</summary>
-    constructor Create(AOwner, Source: TComponent; const Children: TRuneProjectionInternalChildArray); reintroduce;
+    constructor Create(AOwner, Source, Parent: TComponent; Ordinal: Integer; const Children: TRuneProjectionInternalChildArray); reintroduce;
     /// <summary>True only while the originally recorded source has not retired.</summary>
     function SourceAlive(Source: TComponent): Boolean;
+    /// <summary>Check weak source, component owner, name and visual parent identity; return the captured sibling slot.</summary>
+    /// <remarks>The toolkit independently verifies that its current visual slot still contains this exact source.</remarks>
+    function SourcePosition(Source, Parent: TComponent; out Ordinal: Integer): Boolean;
     /// <summary>Invalidate this identity set until the projection is reloaded.</summary>
     procedure Invalidate;
     /// <summary>Compare the current verified identity list without calling adapter code.</summary>
@@ -180,15 +185,22 @@ begin
   Result := False
 end;
 
-constructor TRuneProjectionLeafChildren.Create(AOwner, Source: TComponent; const Children: TRuneProjectionInternalChildArray);
+constructor TRuneProjectionLeafChildren.Create(AOwner, Source, Parent: TComponent; Ordinal: Integer; const Children: TRuneProjectionInternalChildArray);
 var
   I, J: Integer;
 begin
   inherited Create(AOwner);
-  if (Source = nil) or (Length(Children) > RuneProjectionMaxInternalChildrenPerLeaf) then
+  if (Source = nil) or (Parent = nil) or (Source = Parent) or (Ordinal < 0) or (Length(Children) > RuneProjectionMaxInternalChildrenPerLeaf) then
     raise ERuneSerializationError.Create('Invalid implementation-child identity set');
   FSource := Source;
+  FSourceOwner := Source.Owner;
+  FSourceName := Source.Name;
+  FSourceOrdinal := Ordinal;
+  FParent := Parent;
   FSource.FreeNotification(Self);
+  FParent.FreeNotification(Self);
+  if (FSourceOwner <> nil) and (FSourceOwner <> FParent) then
+    FSourceOwner.FreeNotification(Self);
   FChildren := Copy(Children, 0, Length(Children));
   SetLength(FChildOwners, Length(FChildren));
   for I := 0 to High(FChildren) do
@@ -217,6 +229,16 @@ begin
     FSource := nil;
     FInvalid := True
   end;
+  if AComponent = FSourceOwner then
+  begin
+    FSourceOwner := nil;
+    FInvalid := True
+  end;
+  if AComponent = FParent then
+  begin
+    FParent := nil;
+    FInvalid := True
+  end;
   for I := 0 to High(FChildren) do
   begin
     if FChildren[I] = AComponent then
@@ -237,6 +259,17 @@ begin
   Result := (Source <> nil) and (FSource = Source) and not(csDestroying in Source.ComponentState)
 end;
 
+function TRuneProjectionLeafChildren.SourcePosition(Source, Parent: TComponent; out Ordinal: Integer): Boolean;
+begin
+  Ordinal := -1;
+  Result := not FInvalid and SourceAlive(Source) and (Parent <> nil) and (Parent = FParent) and
+    not(csDestroying in Parent.ComponentState) and (Source.Owner = FSourceOwner) and (Source.Name = FSourceName);
+  if Result then
+    Ordinal := FSourceOrdinal
+  else
+    Invalidate
+end;
+
 procedure TRuneProjectionLeafChildren.Invalidate;
 begin
   FInvalid := True
@@ -249,7 +282,7 @@ begin
   Result := False;
   if FInvalid then
     Exit;
-  if not SourceAlive(Source) or (Length(Children) <> Length(FChildren)) then
+  if not SourceAlive(Source) or (Source.Owner <> FSourceOwner) or (Source.Name <> FSourceName) or (Length(Children) <> Length(FChildren)) then
   begin
     Invalidate;
     Exit

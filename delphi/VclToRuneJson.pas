@@ -183,6 +183,25 @@ begin
   Result := True
 end;
 
+function CheckLeafPosition(Source: TControl; Ledger: TRuneProjectionLeafChildren): Boolean;
+var
+  Parent: TWinControl;
+  Ordinal: Integer;
+begin
+  Result := False;
+  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+    Exit;
+  Parent := Source.Parent;
+  if not Ledger.SourcePosition(Source, Parent, Ordinal) then
+    Exit;
+  if (Ordinal < 0) or (Ordinal >= Parent.ControlCount) or (Parent.Controls[Ordinal] <> Source) then
+  begin
+    Ledger.Invalidate;
+    Exit
+  end;
+  Result := True
+end;
+
 function CheckInternalChildren(Source: TControl; Ledger: TRuneProjectionLeafChildren; const Adapter: IRuneProjectionLeafAdapter; CheckPolicy: Boolean = True): Boolean;
 var
   Actual: TRuneProjectionInternalChildArray;
@@ -190,7 +209,7 @@ var
   I: Integer;
 begin
   Result := False;
-  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+  if not CheckLeafPosition(Source, Ledger) then
     Exit;
   if not GatherInternalChildren(Source, Actual) then
   begin
@@ -206,7 +225,7 @@ begin
     Allowed := Ledger.AllowsChild(Adapter, I);
     // A trusted predicate must be pure. Still recheck all identities after
     // each invocation, before another child, state capture or source event.
-    if not Ledger.SourceAlive(Source) then
+    if not CheckLeafPosition(Source, Ledger) then
       Exit;
     if not GatherInternalChildren(Source, Actual) then
     begin
@@ -1049,6 +1068,8 @@ begin
     if FMode = rpmResponsive then
       ConfigureLayout(FForm, Index, 'root', True);
     Scan(FForm, Index, 'root', 0);
+    if (FDoc.DiagnosticCount = 0) and (FInternalLedgers.Count <> 0) then
+      CheckLiveTopology;
     if FDoc.DiagnosticCount = 0 then
       CheckFocusOrder(FForm, 'root', 0);
   except
@@ -1081,6 +1102,9 @@ var
   State: TRuneProjectionLeafState;
   ActualChildren: TRuneProjectionInternalChildArray;
   Children: TRuneProjectionLeafChildren;
+  Captured: Boolean;
+  ParentCountAtCapture: Integer;
+  SourceClassAtCapture: string;
   Edge: TSourceEdge;
 begin
   if Depth >= 60 then
@@ -1126,17 +1150,24 @@ begin
         Continue
       end;
       Inc(FInternalCount, Length(ActualChildren));
-      Children := TRuneProjectionLeafChildren.Create(nil, C, ActualChildren);
+      ParentCountAtCapture := ParentControl.ControlCount;
+      SourceClassAtCapture := C.ClassName;
+      Children := TRuneProjectionLeafChildren.Create(nil, C, ParentControl, I, ActualChildren);
       try
         FInternalLedgers.Add(Children)
       except
         Children.Free;
         raise
       end;
-      if not CaptureCustom(C, Adapter, Children, State, Prop, Reason) then
+      Captured := CaptureCustom(C, Adapter, Children, State, Prop, Reason);
+      if not Children.SourceAlive(C) or (C.Parent <> ParentControl) or (ParentControl.ControlCount <> ParentCountAtCapture) or
+        (I >= ParentControl.ControlCount) or (ParentControl.Controls[I] <> C) then
       begin
-        if not Children.SourceAlive(C) then
-          raise ERuneSerializationError.Create('Custom leaf source retired during capture');
+        FDoc.Reject('unsupported-adapter', P, SourceClassAtCapture, 'Parent', 'Custom source position changed during capture');
+        raise ERuneSerializationError.Create('Custom source position changed during capture')
+      end;
+      if not Captured then
+      begin
         FInternalLedgers.Delete(FInternalLedgers.Count - 1);
         RejectSource(C, 'unsupported-adapter', P, Prop, Reason);
         Continue
