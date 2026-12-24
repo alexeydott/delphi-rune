@@ -65,26 +65,31 @@ var
   M: cuint;
   Mods: Cardinal;
   DX, DY: Single;
+  ObservedTimeMs: UInt64;
+  Stamp: TRuneNativeInputStamp;
 begin
   Result := False;
   if not CanSend then
     Exit;
+  ObservedTimeMs := GetTickCount64;
   if Kind = PtrGrabLost then
   begin
     FPrimaryDown := False;
-    Result := FSession.CaptureLost;
+    Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+    Result := FSession.NativePointerEvent(Stamp, 5, 0, 0, 0, 0, 0, False);
     if Result then
       Schedule;
     Exit
   end;
   if Kind = PtrLeave then
   begin
-    Result := FSession.PointerLeave;
+    Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+    Result := FSession.NativePointerEvent(Stamp, 4, 0, 0, 0, 0, 0, False);
     if Result then
       Schedule;
     Exit
   end;
-  if not rune_coords(Event, @X, @Y) then
+  if (Event = nil) or not rune_coords(Event, @X, @Y) then
     Exit;
   M := 0;
   rune_state(Event, @M);
@@ -102,24 +107,35 @@ begin
   Y := Y / FScale;
   case Kind of
     PtrMotion:
-      Result := FSession.PointerMove(X, Y, Mods);
+      begin
+        Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+        // GTK2's implicit grab is not a verified continuous native capture.
+        Result := FSession.NativePointerEvent(Stamp, 1, X, Y, 0, 0, Mods, False);
+      end;
     PtrDown, PtrUp:
       begin
         if PGdkEventButton(Event)^.button <> 1 then
           Exit;
         if Kind = PtrDown then
         begin
+          // GDK delivers a physical BUTTON_PRESS and may then emit an extra
+          // 2BUTTON_PRESS/3BUTTON_PRESS classification for that same down.
+          // Never mint a second native sequence for its classification.
+          if PGdkEventButton(Event)^._type <> GDK_BUTTON_PRESS then
+            Exit(True);
           if CanFocus then
             SetFocus;
           FPrimaryDown := True;
-          Result := FSession.PointerDown(X, Y, Mods)
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          Result := FSession.NativePointerEvent(Stamp, 2, X, Y, 0, 0, Mods, False)
         end
         else
         begin
           if not FPrimaryDown then
             Exit;
           FPrimaryDown := False;
-          Result := FSession.PointerUp(X, Y, Mods)
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          Result := FSession.NativePointerEvent(Stamp, 3, X, Y, 0, 0, Mods, False)
         end;
       end;
     PtrScroll:
@@ -139,7 +155,8 @@ begin
         else
           Exit;
         end;
-        Result := FSession.Wheel(X, Y, DX, DY, Mods);
+        Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+        Result := FSession.NativePointerEvent(Stamp, 6, X, Y, DX, DY, Mods, False);
         if not Result then
         begin
           Result := RouteNativeWheel(Event);
@@ -165,7 +182,12 @@ begin
     Result := C.RoutePointer(Ev, Kind)
   except
     on E: Exception do
-      C.Report(E.Message)
+    begin
+      // Native input was already targeted; never replay a rejected V2 event
+      // through GTK's ordinary pointer route.
+      Result := True;
+      C.Report(E.Message);
+    end;
   end
 end;
 

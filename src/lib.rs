@@ -41,6 +41,8 @@ mod overlay_model;
 mod ribbon;
 mod ribbon_ffi;
 pub use ribbon_ffi::{rune_bridge_ribbon_get_v1, rune_bridge_ribbon_load_v1, rune_bridge_ribbon_patch_v1};
+mod ribbon_menu_ffi;
+pub use ribbon_menu_ffi::{rune_bridge_ribbon_menu_register_v1,rune_bridge_ribbon_menu_next_v1,rune_bridge_ribbon_menu_claim_v1,rune_bridge_ribbon_menu_reply_v1,rune_bridge_ribbon_menu_finish_v1};
 mod rune_renderer;
 #[cfg(feature = "render-stress")]
 mod stress_fixture;
@@ -778,7 +780,7 @@ pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) -> Code {
     if host.is_null() {
         return OK;
     }
-    if host::in_callback() || unsafe { (*host).window_active() } {
+    if host::in_callback() || unsafe { (*host).window_active() || (*host).menu_busy() } {
         return BUSY;
     }
     // Ownership moves here. In particular, the generic call() wrapper must NOT

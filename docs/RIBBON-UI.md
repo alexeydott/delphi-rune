@@ -215,7 +215,7 @@ text or XML payloads.
 
 The supported XML dialect recognizes Office 2006/01 and 2009/07 namespaces,
 no namespace, and the original proposal alias `http://microsoft.com` (not mixed
-namespaces). It supports tab, group, button, toggleButton, dropDown/item, menu,
+namespaces). It supports tab, group, button, toggleButton, checkBox, dropDown/item, menu,
 splitButton, separator and menuSeparator. Attributes are schema-checked;
 explicit KeyTips are one to three alphanumeric characters. XML and owner patch
 requests are limited to 1 MiB, 4096 controls and 4096 total item IDs, with a
@@ -349,6 +349,53 @@ commands use a small icon plus label, and small commands can be compact icon-onl
 when their icon is identifiable. Narrow windows may adapt further. A label and
 accessible command identity remain available independently of visual size.
 
+For large command captions that need more room, opt into two-line layout:
+
+```xml
+<button id="prepare" size="large" largeLabelLayout="wrap"
+        label="Prepare analysis packet" imageMso="FileSave"/>
+```
+
+`largeLabelLayout="wrap"` is supported on buttons, toggle buttons, menus and
+split buttons. The default (`singleLine`, also used when omitted) preserves
+the existing single-line presentation. This is a presentation preference,
+not a hard size constraint: the expanded command deck measures the actual
+caption, reserves space for up to two lines and a 24- or 32-DIP icon, and may
+demote the command if the window or deck is too small. A split button retains
+separate primary and menu hit targets; the parent or its visible command can
+opt in. Long captions can still be ellipsized, with the full accessible name
+and truncation help retained. Decoded labels reject control characters.
+The quick-access bar, collapsed groups, collection faces and menu rows retain
+their existing layouts.
+
+Use `Ribbon.SetLargeLabelLayout('prepare', rrllWrap)` in Pascal, or
+`{"controls":[{"id":"prepare","large_label_layout":"wrap"}]}` in a native
+owner patch. Reset with `rrllSingleLine` or `"single_line"`; the snapshot
+omits the default preference. Invalid values, null and unsupported control
+kinds reject the entire patch.
+
+For a binary option shown as a checkbox, use the standard RibbonX spelling
+`<checkBox id="details" label="Include details" pressed="true" onAction="Toggle"/>`
+or `<toggleButton id="details" label="Include details" togglePresentation="checkbox"/>`.
+Both normalize to the existing `toggleButton` kind and emit the same
+`ribbon_action` with its committed `pressed` Boolean; `SetPressed` and
+`getPressed` work unchanged. Expanded deck, Quick Access and utility occurrences
+show a native checkbox role, check mark and label. A collapsed group or menu
+presents a native checkable menu item. The checkbox is never reduced to an
+unlabelled icon-only toggle. Keyboard Space, Enter and KeyTips use the same
+guarded command activation. A disabled checkbox still reflects its current
+checked state but cannot be activated.
+
+The default presentation (`button`, omitted from snapshots) retains existing
+toggle buttons. Checkbox presentation requires normal authored size, no icon,
+default large-caption layout and no split-primary or gallery placement. An
+incompatible owner update is rejected transactionally instead of dropping an
+icon or a split action. Use `Ribbon.SetTogglePresentation('details',
+rrtpCheckbox)` or `{"controls":[{"id":"details","toggle_presentation":"checkbox"}]}`,
+and reset with `rrtpButton` or `"button"`. To change an incompatible toggle's
+presentation, clear the icon, select normal size and reset large-caption layout
+in the same owner delta. No additional command or callback is synthesized.
+
 The owner can patch the same command without rebuilding the surrounding tree:
 
 ```json
@@ -362,3 +409,67 @@ sizes leave the batch unchanged. In a real application use the typed Delphi
 controller; the `Icon Studio` sample includes an owner-driven visual change.
 
 An optional system-font-only example (not auto-imported and not required for Linux/CI) is in the complete Windows demo package as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx` (not the SDK archive). On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.
+
+## Owner-managed regular menus
+
+A regular menu may have content that is only known when the user opens it.
+Author an empty menu and declare its owner provider explicitly after importing
+the Ribbon. Do not populate an ordinary menu in response to an unguarded
+generic click or execute application code from a native callback.
+
+```xml
+<menu id="recent" label="Recent items" size="large"/>
+```
+
+Create a component derived from `TRuneManagedMenuProvider` (unit
+`RuneManagedMenus`). Its `AcceptOffer` validates the exact provider token,
+menu path and current source permission without doing business work.
+`Deliver` handles the accepted offer:
+
+- `rmmRequested`: return a complete `<menuContents>...</menuContents>` fragment
+  with stable explicit child IDs and nested declarations, or return False.
+- `rmmOpened`: the toolkit has acknowledged the actual visible presentation.
+- `rmmClosed`: inspect `Presented` and `Reason`; a cancelled unpresented
+  request must not be treated as a shown native menu.
+- `rmmAction`: handle the exact leaf ID and optional desired checked state
+  once. No ordinary Ribbon action is synthesized for this transient entry.
+
+For a bounded Win64 VCL Ribbon island, use `RuneVclManagedMenus`. After loading
+the tree and importing XML, attach the existing overlay and bind the provider:
+
+```pascal
+Binding := BindRuneVclManagedMenus(Self, Controller, Overlay, 'Ribbon', Provider);
+Snapshot := Controller.Ribbon('Ribbon').ReadState;
+SetLength(Declarations, 1);
+Declarations[0].Id := 'recent';
+Declarations[0].Provider := 101; // application-owned, non-reused incarnation
+Binding.Menus.RegisterAt(Snapshot.Generation, Snapshot.Revision, Declarations);
+```
+
+The binding posts work to the existing GUI loop and acknowledges Opened only
+after the exact native region, current attachment and actual frame are proved.
+The provider receives copied data outside all native Rune callbacks. It must
+not destroy the borrowed controller or binding during its active owner turn.
+Retain the provider for pending cleanup; do not recycle a provider token for a
+different source. Reimport requires registration at the new exact native
+generation and revision. The first managed-menu protocol supports one
+explicitly registered ordinary menu mount per host.
+
+A raw owner uses the five `rune_bridge_ribbon_menu_*_v1` functions. The
+`ribbon_menu_wake` event is only a post/wake signal. Read the bounded inert
+offer, validate the source and actual presentation, claim the exact ticket,
+stage a Requested reply if appropriate, then finish the claim once. A stale
+or declined ticket never authorizes a new application action. Pending requests and unacknowledged presentation expire. An unclaimed action
+expires five seconds after the leaf is consumed, even if no offer is read;
+an owed Closed cleanup remains bounded and pending until exact claim, explicit
+decline or receiver detachment. Closed cleanup preserves reverse branch order.
+A claimed owner callback is not automatically retried. Registration, replies and owner declarations are
+strictly bounded and transactional. The native wire schema describes the
+precise fields and limits.
+
+The VCL binding uses the existing bounded, rectangular ordinary-menu overlay.
+An unmanaged or standalone transport must not claim a visible native popup
+from a logical open alone. Compound editor palettes, arbitrary native
+floating windows and application-specific source focus or commit rules need
+their own explicitly supported integration; do not substitute ordinary menu
+buttons for them.

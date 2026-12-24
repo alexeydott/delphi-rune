@@ -31,6 +31,7 @@ PATCHES = {
     "rune-live-render.patch": "e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555",
     "rune-win32-explicit-hide.patch": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
     "rune-gst-appsrc-pull.patch": "5c98c88d30d61374f56e6eceac0b69cf4345106764d13a86163a81b4e3e53c17",
+    "rune-native-input-owner-tag.patch": "15a4268a408868f2dc2a45b0696a5e1b9c34f3a1a746d46a6b9c6b3e9ff20622",
 }
 MEDIA_SOURCE = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
 MEDIA_SOURCE_SHA256 = "83d01cd09e0182d3a3ffb3d38747fd8023076e5146b072b04db54440904fccaf"
@@ -313,6 +314,7 @@ def check_fpc(lib, work):
                          ("rune-ribbon-gallery", "examples/pascal/RuneRibbonGallery/RuneRibbonGallery.dpr"),
                          ("mfc-ribbon-to-ribbonx", "examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
+                         ("rune-managed-menu-wire-tests", "tests/acceptance/RuneManagedMenuWireTests.dpr"),
                          ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
                          ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
                          ("rune-controls-consumer-tests", "tests/acceptance/RuneControlsConsumerTests.dpr"),

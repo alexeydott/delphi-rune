@@ -34,7 +34,7 @@ type
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
-    FInputRetired: Boolean;
+    FInputRetired, FNativePrimaryHeld: Boolean;
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
@@ -50,8 +50,8 @@ type
     procedure Fault(const AMessage: string);
     function InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
     function ChildMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
-    function TextUnit(C: WideChar): Boolean;
-    function ImeComposition(Bits: LPARAM): Boolean;
+    function TextUnit(C: WideChar; ObservedTimeMs: UInt64): Boolean;
+    function ImeComposition(Bits: LPARAM; ObservedTimeMs: UInt64): Boolean;
     function Interactive: Boolean;
     class function ChildProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall; static;
     class function RootProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall; static;
@@ -78,6 +78,9 @@ type
     procedure RetireInput;
     /// <summary>Offer an intercepted framework dialog key to a focused Rune child. If false, the toolkit must perform its usual traversal.</summary>
     function ForwardDialogKey(AVirtualKey: Word): Boolean;
+    /// <summary>Forward an actually intercepted native dialog-key edge once, preserving its observed time and repeat flag.</summary>
+    /// <remarks>Toolkit message ingress only. A stale native observation must not be replayed as a manual dialog key.</remarks>
+    function ForwardNativeDialogKey(AVirtualKey: Word; ARepeat: Boolean; AObservedTimeMs: UInt64): Boolean;
     /// <summary>Currently hooked HWND or zero when unbound. It remains owned by the toolkit.</summary>
     property Child: HWND read FChild;
     /// <summary>Borrowed session for diagnostics; nil before the first positive visible surface. Do not mutate, close, free or rebind it directly.</summary>
@@ -400,6 +403,7 @@ begin
   FFramePosted := False;
   FThemeKnown := False;
   FPendingCancel := False;
+  FNativePrimaryHeld := False;
 end;
 
 procedure TRuneEmbeddedWin.Close;
@@ -500,7 +504,7 @@ begin
         if GetCapture = FChild then
           ReleaseCapture;
         FDrawnGeneration := 0;
-        FSession.SetVisible(False)
+        FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 13, 0)
       end;
       FVisible := False;
       FFocused := False;
@@ -508,7 +512,7 @@ begin
     end;
     if Created or not FVisible then
     begin
-      FSession.SetVisible(True);
+      FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 13, 1);
       InvalidateRect(FChild, nil, False)
     end;
     FVisible := True;
@@ -530,7 +534,7 @@ begin
           ReleaseCapture
       end
       else
-        FSession.SetFocused(Focused);
+        FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 12, Ord(Focused));
       FFocused := Focused;
     end;
     if FNeedTheme or Created then
@@ -538,7 +542,7 @@ begin
       FNeedTheme := False;
       if ReadWindowsDark(Dark) and (Created or not FThemeKnown or (Dark <> FDark)) then
       begin
-        FSession.SystemThemeChanged(Dark);
+        FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 14, Ord(Dark));
         FDark := Dark;
         FThemeKnown := True;
         InvalidateRect(FChild, nil, False);
@@ -564,14 +568,17 @@ begin
 end;
 
 procedure TRuneEmbeddedWin.CancelInput;
+var ObservedTimeMs: UInt64;
 begin
+  ObservedTimeMs := GetTickCount64;
+  FNativePrimaryHeld := False;
   FHigh := #0;
   FTracking := False;
   if FBound then
   begin
-    FSession.CaptureLost;
-    FSession.IMECancel;
-    FSession.SetFocused(False);
+    FSession.NativePointerEvent(FSession.CaptureNativeInput(ObservedTimeMs), 5, 0, 0, 0, 0, 0, False);
+    FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
+    FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 12, 0);
   end;
   FFocused := False;
 end;
@@ -670,7 +677,7 @@ begin
     PostMessage(FChild, MsgFault, 0, 0);
 end;
 
-function TRuneEmbeddedWin.TextUnit(C: WideChar): Boolean;
+function TRuneEmbeddedWin.TextUnit(C: WideChar; ObservedTimeMs: UInt64): Boolean;
 var
   S: UnicodeString;
 begin
@@ -693,10 +700,10 @@ begin
       Exit(False);
     S := C
   end;
-  Result := FSession.CommitText(S);
+  Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), S);
 end;
 
-function TRuneEmbeddedWin.ImeComposition(Bits: LPARAM): Boolean;
+function TRuneEmbeddedWin.ImeComposition(Bits: LPARAM; ObservedTimeMs: UInt64): Boolean;
 var
   Ctx: HIMC;
   S: string;
@@ -729,9 +736,9 @@ begin
       if FInputRetired then Exit(True);
       FHigh := #0;
       if S <> '' then
-        Result := FSession.CommitText(S)
+        Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), S, True)
       else
-        Result := FSession.IMECancel;
+        Result := FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
     end;
     if not FInputRetired and ((Bits and (GCS_COMPSTR or GCS_CURSORPOS)) <> 0) then
     begin
@@ -745,7 +752,7 @@ begin
         N := Length(UTF8String(Copy(S, 1, N)));
       end;
       if FInputRetired then Exit(True);
-      Result := FSession.IMEPreedit(S, N) or Result;
+      Result := FSession.NativeIMEPreedit(FSession.CaptureNativeInput(ObservedTimeMs), S, N) or Result;
     end;
   finally
     ImmReleaseContext(FChild, Ctx)
@@ -773,14 +780,55 @@ begin
     RequestFrame;
 end;
 
+function TRuneEmbeddedWin.ForwardNativeDialogKey(AVirtualKey: Word; ARepeat: Boolean; AObservedTimeMs: UInt64): Boolean;
+var
+  Name: string;
+  Stamp: TRuneNativeInputStamp;
+begin
+  CheckThread;
+  Result := False;
+  if not Interactive or (GetFocus <> FChild) then
+    Exit;
+  if FInRust then
+    Exit(True); // targeted reentrant toolkit key never falls back to VCL
+  if FPendingCancel then
+  begin
+    QueueSync;
+    Exit(True);
+  end;
+  Name := KeyName(AVirtualKey);
+  if Name = '' then
+    Exit;
+  FInRust := True;
+  try
+    Stamp := FSession.CaptureNativeInput(AObservedTimeMs);
+    Result := FSession.NativeKeyEvent(Stamp, True, Name, Mods(ARepeat))
+  finally
+    FInRust := False
+  end;
+  if Result and not FInputRetired then
+    RequestFrame;
+end;
+
+function TargetedInputMessage(Msg: UINT): Boolean;
+begin
+  Result := ((Msg >= WM_MOUSEFIRST) and (Msg <= WM_MOUSELAST)) or
+    ((Msg >= WM_KEYFIRST) and (Msg <= WM_KEYLAST)) or (Msg = WM_MOUSELEAVE) or
+    (Msg = WM_UNICHAR) or (Msg = WM_IME_STARTCOMPOSITION) or
+    (Msg = WM_IME_COMPOSITION) or (Msg = WM_IME_ENDCOMPOSITION) or
+    (Msg = WM_IME_CHAR) or (Msg = WM_IME_KEYDOWN) or (Msg = WM_IME_KEYUP);
+end;
+
 function TRuneEmbeddedWin.InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
 var
   X, Y, S, DX, DY: Single;
   P: TPoint;
   Tracker: TTrackMouseEvent;
   K: string;
-  WasCaptured: Boolean;
+  WasCaptured, HadCapture: Boolean;
   Code: Cardinal;
+  ObservedTimeMs: UInt64;
+  Stamp: TRuneNativeInputStamp;
 begin
   AResult := 0;
   Result := False;
@@ -788,16 +836,22 @@ begin
   begin
     // Already targeted input is stale. Do not replay it through another
     // toolkit, and do not enter the renderer before deferred native concealment.
-    Result := ((Msg >= WM_MOUSEFIRST) and (Msg <= WM_MOUSELAST)) or
-      ((Msg >= WM_KEYFIRST) and (Msg <= WM_KEYLAST)) or
-      (Msg = WM_MOUSELEAVE) or (Msg = WM_UNICHAR) or
-      (Msg = WM_IME_STARTCOMPOSITION) or (Msg = WM_IME_COMPOSITION) or
-      (Msg = WM_IME_ENDCOMPOSITION) or (Msg = WM_IME_CHAR) or
-      (Msg = WM_IME_KEYDOWN) or (Msg = WM_IME_KEYUP);
+    Result := TargetedInputMessage(Msg);
     Exit;
   end;
-  if not Interactive or FInRust then
+  if FInRust then
+    Exit(TargetedInputMessage(Msg));
+  if not Interactive then
     Exit;
+  // Stamp ingress before SetFocus, model callbacks or any synchronous draw.
+  // GetTickCount64 is monotonic and does not wrap at the 32-bit message clock.
+  ObservedTimeMs := GetTickCount64;
+  if FPendingCancel then
+  begin
+    // Do not admit a new gesture while a prior native loss is still deferred.
+    QueueSync;
+    Exit(TargetedInputMessage(Msg));
+  end;
   S := FDpi / 96;
   if S <= 0 then
     Exit;
@@ -817,13 +871,15 @@ begin
             FTracking := TrackMouseEvent(Tracker);
           end;
           if FInputRetired then Exit(True);
-          FSession.PointerMove(X, Y, Mods);
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          FSession.NativePointerEvent(Stamp, 1, X, Y, 0, 0, Mods, GetCapture = FChild);
           Result := True;
         end;
       WM_MOUSELEAVE:
         begin
           FTracking := False;
-          FSession.PointerLeave;
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          FSession.NativePointerEvent(Stamp, 4, 0, 0, 0, 0, 0, False);
           Result := True
         end;
       WM_LBUTTONDOWN, WM_LBUTTONDBLCLK:
@@ -832,20 +888,31 @@ begin
           if FInputRetired then Exit(True);
           if GetFocus = FChild then
           begin
-            FSession.SetFocused(True);
+            if not FFocused then
+              FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 12, 1);
             FFocused := True
           end;
           if FInputRetired then Exit(True);
-          Result := FSession.PointerDown(X, Y, Mods);
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          Result := FSession.NativePointerEvent(Stamp, 2, X, Y, 0, 0, Mods, GetCapture = FChild);
           if Result and not FInputRetired then
+          begin
             Winapi.Windows.SetCapture(FChild);
+            FNativePrimaryHeld := GetCapture = FChild;
+            if not FNativePrimaryHeld then
+              // Native capture failed; explicitly cancel, never synthesize a release.
+              FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64), 5, 0, 0, 0, 0, 0, False);
+          end;
           Result := True;
         end;
       WM_LBUTTONUP:
         begin
-          WasCaptured := GetCapture = FChild;
-          FSession.PointerUp(X, Y, Mods);
-          if WasCaptured then
+          HadCapture := GetCapture = FChild;
+          WasCaptured := FNativePrimaryHeld and HadCapture;
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          FSession.NativePointerEvent(Stamp, 3, X, Y, 0, 0, Mods, WasCaptured);
+          FNativePrimaryHeld := False;
+          if HadCapture and (GetCapture = FChild) then
             ReleaseCapture;
           Result := True;
         end;
@@ -860,20 +927,22 @@ begin
             DY := SmallInt(HIWORD(W)) * 48.0 / WHEEL_DELTA
           else
             DX := -SmallInt(HIWORD(W)) * 48.0 / WHEEL_DELTA;
-          Result := FSession.Wheel(P.X / S, P.Y / S, DX, DY, Mods);
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
+          Result := FSession.NativePointerEvent(Stamp, 6, P.X / S, P.Y / S, DX, DY, Mods, False);
         end;
       WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP:
         begin
           K := KeyName(Word(W));
           if K = '' then
             Exit;
+          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
           if (Msg = WM_KEYDOWN) or (Msg = WM_SYSKEYDOWN) then
-            Result := FSession.KeyDown(K, Mods((L and $40000000) <> 0))
+            Result := FSession.NativeKeyEvent(Stamp, True, K, Mods((L and $40000000) <> 0))
           else
-            Result := FSession.KeyUp(K, Mods);
+            Result := FSession.NativeKeyEvent(Stamp, False, K, Mods);
         end;
       WM_CHAR:
-        Result := TextUnit(WideChar(W));
+        Result := TextUnit(WideChar(W), ObservedTimeMs);
       WM_UNICHAR:
         begin
           Code := Cardinal(W);
@@ -886,18 +955,18 @@ begin
           if (Code < $20) or (Code = $7F) or (Code > $10FFFF) or ((Code >= $D800) and (Code <= $DFFF)) then
             Exit;
           if Code <= $FFFF then
-            Result := FSession.CommitText(WideChar(Code))
+            Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar(Code))
           else
           begin
             Dec(Code, $10000);
-            Result := FSession.CommitText(WideChar($D800 + (Code shr 10)) + WideChar($DC00 + (Code and $3FF)))
+            Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar($D800 + (Code shr 10)) + WideChar($DC00 + (Code and $3FF)))
           end;
         end;
       WM_IME_COMPOSITION:
-        Result := ImeComposition(L);
+        Result := ImeComposition(L, ObservedTimeMs);
       WM_IME_ENDCOMPOSITION:
         begin
-          FSession.IMECancel;
+          FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
           FHigh := #0
         end;
     end;
@@ -1024,15 +1093,26 @@ begin
           ReleaseCapture;
       end;
     WM_CAPTURECHANGED:
-      if FInputRetired then
-        FPendingCancel := FBound
-      else if FBound and not FInRust and not FFaulted then
       begin
-        FInRust := True;
-        try
-          FSession.CaptureLost
-        finally
-          FInRust := False
+        // A normal release clears FNativePrimaryHeld before ReleaseCapture.
+        // A reentrant external loss must be reconciled before another input.
+        if FInputRetired then
+          FPendingCancel := FBound
+        else if FBound and not FFaulted and FInRust and FNativePrimaryHeld then
+        begin
+          FNativePrimaryHeld := False;
+          FPendingCancel := True;
+          QueueSync;
+        end
+        else if FBound and not FInRust and not FFaulted then
+        begin
+          FNativePrimaryHeld := False;
+          FInRust := True;
+          try
+            FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64), 5, 0, 0, 0, 0, 0, False)
+          finally
+            FInRust := False
+          end;
         end;
       end;
     WM_DESTROY:
@@ -1057,7 +1137,7 @@ begin
     on E: Exception do
     begin
       A.Fault(E.ClassName + ': ' + E.Message);
-      if Msg = WM_PAINT then
+      if (Msg = WM_PAINT) or TargetedInputMessage(Msg) then
         Exit(0)
     end
   end;

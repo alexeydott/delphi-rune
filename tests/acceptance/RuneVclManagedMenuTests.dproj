@@ -1,0 +1,30 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{C11F97C3-456F-42F3-B1F5-EAC259BB7F07}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>VCL</FrameworkType>
+    <MainSource>RuneVclManagedMenuTests.dpr</MainSource>
+    <ProjectName>RuneVclManagedMenuTests</ProjectName>
+    <AppType>Application</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\delphi;$(AutopilotBridgePath);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Vcl;Vcl.Imaging;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\target\demo-mcp\RuneVclManagedMenuTests\$(Platform)\$(Config)</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\target\demo-mcp\RuneVclManagedMenuTests\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>..\..\target\demo-mcp\RuneVclManagedMenuTests\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AutopilotBridgePath)'!=''">
+    <DCC_Define>AUTOPILOT;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

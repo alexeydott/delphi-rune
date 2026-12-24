@@ -4,6 +4,11 @@
 mod animation_index;
 #[path = "control_host.rs"]
 mod control_host;
+#[path = "owner_tree_host.rs"]
+mod owner_tree_host;
+#[path="ribbon_menu_host.rs"]
+mod ribbon_menu_host;
+pub(crate) use ribbon_menu_host::{OwnerMenuView,MenuGuiScope,NativeMenuFence};
 #[cfg(test)]
 #[path = "receipt_generation_tests.rs"]
 mod receipt_generation_tests;
@@ -39,6 +44,9 @@ pub(crate) struct State {
     pub(crate) overlays: crate::overlay_model::Sessions,
     stamp: ViewStamp,
     widget_scopes: control_host::Scopes,
+    owner_trees: std::collections::HashMap<String, crate::data_nav::owner_tree::Model>,
+    owner_menu:Option<ribbon_menu_host::OwnerMenuHost>,
+    menu_gui_scope:Option<MenuGuiScope>,
 }
 
 // These IDs are opaque for the lifetime of the loaded library, including across
@@ -71,9 +79,11 @@ impl State {
         // A rejected candidate can leave a gap; it must not change any live receipt.
         let epoch = reserve_generation(source)?;
         Self::validate_tree_receipts(&tree, epoch)?;
+        self.owner_menu_retire();
         self.image_area = tree.image_area();
         self.overlays = Default::default();
         self.widget_scopes = control_host::Scopes::new(&tree);
+        self.owner_trees.clear();
         self.tree = Some(tree);
         self.animation_index = None;
         self.stamp.epoch = epoch;
@@ -96,9 +106,10 @@ impl State {
     fn install_ribbon_from(
         &mut self, name: &str, mut model: crate::ribbon::RibbonModel, source: &AtomicU64,
     ) -> Result<(), Code> {
-        let node = self.node(name, false)?;
-        if node.kind != "ribbon" { return Err(UNKNOWN_CONTROL); }
+        if self.node(name,false)?.kind!="ribbon"{return Err(UNKNOWN_CONTROL);}
         model.generation = reserve_generation(source)?;
+        self.owner_menu_retire_target(name);
+        let node=self.node(name,false)?;
         let changes_scope = node.ribbon.as_deref().is_some_and(control_host::open_file)
             || control_host::open_file(&model);
         node.ribbon = Some(Arc::new(model));
@@ -119,7 +130,7 @@ impl State {
         let new = old.patched(json)?;
         if old.revision == new.revision { return Ok(false); }
         if control_host::open_file(&old) != control_host::open_file(&new) { self.invalidate_control_scope(); }
-        self.node(name, false)?.ribbon = Some(Arc::new(new));
+        self.publish_ribbon_candidate(name,new)?;
         Ok(true)
     }
 
@@ -229,6 +240,7 @@ impl State {
                 self.invalidate_control_scope();
             }
             if self.widget_scopes.dirty { self.reconcile_control_scopes(); }
+            self.owner_menu_sync();
             self.stamp.generation = self.stamp.generation.wrapping_add(1);
         }
         Ok(value)
@@ -493,6 +505,7 @@ impl Drop for RuneHost {
 
 #[cfg(any(windows, target_os = "linux"))]
 static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
+static MENU_GUI_SCOPES:AtomicU64=AtomicU64::new(0);
 #[cfg(all(test, any(windows, target_os = "linux")))]
 pub(crate) static WINDOW_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -500,6 +513,7 @@ pub(crate) static WINDOW_TEST_LOCK: Mutex<()> = Mutex::new(());
 struct GuiEndpoint {
     queue: Arc<Queue>,
     events: EventTarget,
+    menu_gui_scope:u64,
 }
 
 /// An owned handle to the running GUI's state endpoint. It is intentionally not Send.
@@ -530,7 +544,12 @@ impl RuneHost {
             if standalone { WINDOW_ACTIVE.store(false, Ordering::Release); }
             return Err(busy);
         }
-        Ok(WindowScope(Rc::new(GuiEndpoint { queue: self.queue.clone(), events: self.events }), standalone))
+        let scope=reserve_generation(&MENU_GUI_SCOPES).and_then(|id|{
+            let scope=MenuGuiScope{id,thread:std::thread::current().id(),embedded:!standalone,native_eligible:false,viewport:1};
+            self.run(move|s|s.owner_menu_gui_attach(scope))?;Ok(id)
+        });
+        let menu_gui_scope=match scope{Ok(id)=>id,Err(e)=>{self.queue.window_active.store(false,Ordering::Release);if standalone{WINDOW_ACTIVE.store(false,Ordering::Release);}return Err(e)}};
+        Ok(WindowScope(Rc::new(GuiEndpoint { queue: self.queue.clone(), events: self.events,menu_gui_scope }), standalone))
     }
 }
 
@@ -544,6 +563,7 @@ impl WindowScope {
 #[cfg(any(windows, target_os = "linux"))]
 impl Drop for WindowScope {
     fn drop(&mut self) {
+        let id=self.0.menu_gui_scope;let _=self.0.queue.run(move|s|{s.owner_menu_gui_detach(id);Ok(())});
         let _ = self.0.queue.swap_waker(None);
         self.0.queue.window_active.store(false, Ordering::Release);
         if self.1 { WINDOW_ACTIVE.store(false, Ordering::Release); }
@@ -555,6 +575,7 @@ pub(crate) struct ViewSnapshot {
     pub(crate) stamp: ViewStamp,
     pub(crate) tree: UiNode,
     pub(crate) overlays: crate::overlay_model::Sessions,
+    pub(crate) owner_menu:Option<OwnerMenuView>,
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -662,7 +683,7 @@ impl GuiClient {
         id: &str, item_index: Option<usize>,
     ) -> Result<(), Code> {
         let id = id.to_owned();
-        self.ribbon_gesture(stamp, target, generation, revision, move |old| {
+        self.ribbon_gesture(stamp, target, generation, revision, Some(id.clone()), move |old| {
             let (new, event) = old.activate(&id, item_index)?;
             let name = if event.get("kind").and_then(serde_json::Value::as_str) == Some("tab") {
                 "ribbon_select_tab"
@@ -678,7 +699,7 @@ impl GuiClient {
         id: &str, value: i32, commit: bool,
     ) -> Result<(), Code> {
         let id = id.to_owned();
-        self.ribbon_gesture(stamp, target, generation, revision, move |old| {
+        self.ribbon_gesture(stamp, target, generation, revision, Some(id.clone()), move |old| {
             let name = if commit { "ribbon_change" } else { "ribbon_preview" };
             Ok(old.slider_input(&id, value, commit)?.map(|(new, event)| (new, name, event)))
         }).map(|_| ())
@@ -692,7 +713,7 @@ impl GuiClient {
         id: &str, edit: crate::ribbon::RibbonEdit,
     ) -> Result<u64, Code> {
         let id = id.to_owned();
-        self.ribbon_gesture(stamp, target, generation, revision, move |old| {
+        self.ribbon_gesture(stamp, target, generation, revision, Some(id.clone()), move |old| {
             Ok(old.editor_commit(&id, edit)?.map(|(new, event)| (Some(new), "ribbon_change", event)))
         })
     }
@@ -700,16 +721,16 @@ impl GuiClient {
     pub(crate) fn ribbon_compound(&self, stamp:ViewStamp, target:&str, generation:u64, revision:u64,
         id:&str, choice:crate::ribbon::CompoundChoice, phase:crate::ribbon::CompoundPhase) -> Result<u64,Code> {
         let id=id.to_owned();
-        self.ribbon_gesture(stamp,target,generation,revision,move|m|m.compound_input(&id,choice,phase))
+        self.ribbon_gesture(stamp,target,generation,revision,Some(id.clone()),move|m|m.compound_input(&id,choice,phase))
     }
     pub(crate) fn ribbon_chrome(&self, stamp:ViewStamp, target:&str, generation:u64, revision:u64,
         action:crate::ribbon::ChromeAction) -> Result<u64,Code> {
-        self.ribbon_gesture(stamp,target,generation,revision,move|m|m.chrome_input(action))
+        self.ribbon_gesture(stamp,target,generation,revision,None,move|m|m.chrome_input(action))
     }
 
     /// Revalidate the active tree, modal state and owner revision inside the FIFO.
     /// No Delphi callback is invoked while the worker holds that state.
-    fn ribbon_gesture<F>(&self, stamp: ViewStamp, target: &str, generation: u64, revision: u64, action: F) -> Result<u64, Code>
+    fn ribbon_gesture<F>(&self, stamp: ViewStamp, target: &str, generation: u64, revision: u64, route:Option<String>, action: F) -> Result<u64, Code>
     where F: FnOnce(&crate::ribbon::RibbonModel) -> Result<Option<(Option<crate::ribbon::RibbonModel>, &'static str, serde_json::Value)>, Code> + Send + 'static {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let target = target.to_owned();
@@ -735,6 +756,7 @@ impl GuiClient {
                 }
                 let old = s.ribbon_model(&worker_target, true)?;
                 if old.generation != generation || old.revision != revision { return Err(STALE); }
+                if let Some(id)=route.as_deref(){s.owner_menu_legacy_allowed(&worker_target,id)?;}
                 let Some((new, kind, event)) = action(&old)? else { return Ok(((old.revision, None), false)); };
                 let payload = serde_json::to_string(&event).map_err(|_| HOST_ERROR)?;
                 let changed = new.is_some();
@@ -743,7 +765,7 @@ impl GuiClient {
                     if control_host::open_file(&old) != control_host::open_file(&new) {
                         s.invalidate_control_scope();
                     }
-                    s.node(&worker_target, true)?.ribbon = Some(Arc::new(new));
+                    s.publish_ribbon_candidate(&worker_target,new)?;
                 }
                 Ok(((committed, Some((kind, payload))), changed))
             })
@@ -914,6 +936,7 @@ impl GuiClient {
             Ok(Some(ViewSnapshot {
                 stamp: s.stamp,
                 overlays: s.overlays.clone(),
+                owner_menu:s.owner_menu_view(),
                 tree: s.tree.as_ref().ok_or(UNKNOWN_CONTROL)?.clone(),
             }))
         })

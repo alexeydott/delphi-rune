@@ -24,11 +24,17 @@ mod chrome_tests;
 #[path = "gui_ribbon_layout.rs"]
 mod layout;
 use layout::*;
+#[path = "gui_ribbon_wrap.rs"]
+mod wrap;
+#[path = "gui_ribbon_checkbox.rs"]
+mod checkbox;
 #[path = "gui_ribbon_keys.rs"]
 mod keys;
 use keys::*;
 #[path = "gui_ribbon_menu.rs"]
 pub(super) mod menu;
+#[path="gui_ribbon_owner.rs"]
+pub(super) mod owner_menu;
 #[cfg(test)]
 #[path = "gui_ribbon_tests.rs"]
 mod tests;
@@ -120,6 +126,7 @@ struct Popup {
     path: Vec<String>,
     keytips: bool,
     prefix: String,
+    managed:Option<crate::ribbon::owner_menu::actor::Branch>,
 }
 impl Popup {
     fn renew_overlay_mark(&mut self) {
@@ -146,6 +153,7 @@ pub(super) struct Local {
     chrome: chrome::ChromeLocal,
     utilities: utilities::Local,
     editors: edit_widgets::Editors,
+    wrap_cache: std::cell::RefCell<wrap::Cache>,
     collections: collections::Local,
     draft: Option<widgets::Draft>,
     popup: Option<Popup>,
@@ -197,6 +205,7 @@ impl Local {
             self.tips = None;
         }
         if let Some(p) = &mut self.popup {
+            if p.managed.is_some(){return;}
             if let Some(m) = doc(&p.owner).filter(|m| {
                 m.can_activate(&p.id)
                     && m.controls
@@ -244,6 +253,7 @@ fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, re
 }
 fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
     if s.ribbon_ui.utilities.modal(){return;}
+    if owner_menu::toggle(s,o,id){return;}
     if !o.doc(s).is_some_and(|m| {
         o.revision == m.revision
             && m.can_activate(id)
@@ -270,6 +280,7 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
         path: Vec::new(),
         keytips: false,
         prefix: String::new(),
+        managed:None,
     });
     s.ribbon_ui.tips = None;
 }
@@ -336,6 +347,7 @@ struct Paint<'a> {
     window_height: f32,
     s: &'a WindowState,
     m: &'a Model,
+    large_metrics: &'a wrap::Metrics,
     o: Owner,
     enabled: bool,
     tips: Option<&'a Tips>,
@@ -353,6 +365,21 @@ impl Paint<'_> {
         enabled: bool,
     ) -> El {
         use rune_kit_core::glyphs as gl;
+        if checkbox::is_checkbox(c) {
+            let mut b = checkbox::face(self, c, key.to_owned(), w, h, enabled);
+            if self.tips.is_some_and(|mode| mode.scope == scope) {
+                if let Some(code) = self.badges.get(c.id.as_str()) {
+                    b = b.child(tip_badge(code, w, self.palette));
+                }
+            }
+            return b;
+        }
+        // Pack and paint share the actual primary height; if an independently
+        // clipped caller supplies insufficient space, remain a usable normal
+        // button rather than drawing a clipped two-line large face.
+        let face = if face == Face::Large && self.large_metrics.get(&c.id).is_some()
+            && wrap::geometry(h).is_none()
+        { Face::Normal } else { face };
         let t = self.palette;
         let checked = c.kind == Kind::ToggleButton && c.pressed;
         let active = c.kind == Kind::Tab && self.m.active_tab.as_deref() == Some(c.id.as_str());
@@ -484,19 +511,26 @@ impl Paint<'_> {
                 b = b.child(arrow(w / 2., h / 2.));
             }
             Face::Large | Face::Collapsed => {
-                let roomy = h >= 43.;
-                let label_h = 19.;
-                let icon_area = (h - label_h).max(0.);
+                // Only opted deck commands have a plan. A collapsed group,
+                // legacy large command or non-deck surface is unchanged.
+                let wrapped = if face == Face::Large {
+                    self.large_metrics.get(&c.id).zip(wrap::geometry(h))
+                } else {
+                    None
+                };
+                let roomy = wrapped.is_some() || h >= 43.;
+                let label_h = if wrapped.is_some() { wrap::CAPTION_HEIGHT } else { 19. };
+                let icon_area = wrapped.map_or((h - label_h).max(0.), |(_,g)|g.icon_area);
                 // The split arrow already has its own bounds. Size from the real
                 // space above this label, not a threshold for the entire button.
                 let free_icon_space = icon_area.min(w - 6.);
-                let sz = if free_icon_space >= 32. {
+                let sz = wrapped.map_or_else(|| if free_icon_space >= 32. {
                     32.
                 } else if free_icon_space >= 24. {
                     24.
                 } else {
                     16.
-                };
+                }, |(_,g)|g.symbol);
                 if roomy {
                     let source = symbol_source(self.m, c);
                     let symbol =
@@ -515,17 +549,25 @@ impl Paint<'_> {
                             .key(self.o.key("large-symbol", &c.id)),
                     );
                     let ar = if menu { 13. } else { 0. };
-                    b = b.child(text_box(
-                        display,
-                        3.,
-                        h - label_h,
-                        w - 6. - ar,
-                        label_h,
-                        center,
-                        12.,
-                        400.,
-                        fg,
-                    ));
+                    let label = if let Some((plan, geometry)) = wrapped {
+                        let mut label = text(display)
+                            .key("caption")
+                            .font(wrap::CAPTION_STYLE)
+                            .color(fg)
+                            .max_lines(2)
+                            .align(center)
+                            .align_y(rune::Align::Start)
+                            .absolute(3., geometry.caption_y)
+                            .size(wrap::caption_width(w, menu), wrap::CAPTION_HEIGHT);
+                        if plan.anywhere {
+                            label = label.wrap_anywhere();
+                        }
+                        label
+                    } else {
+                        text_box(display, 3., h - label_h, w - 6. - ar,
+                            label_h, center, 12., 400., fg)
+                    };
+                    b = b.child(label);
                     if menu {
                         b = b.child(arrow(w - 8., h - label_h / 2.));
                     }
@@ -680,7 +722,7 @@ impl Paint<'_> {
             let (mut pw, mut ph, mut ax, mut ay, mut aw, mut ah) = (w, h, 0., 0., w, h);
             if primary.is_some() && drop.is_some() {
                 if vertical {
-                    ah = h.min(22.);
+                    ah = h.min(wrap::SPLIT_DROP_HEIGHT);
                     ph = h - ah;
                     ay = ph;
                 } else {
@@ -761,8 +803,9 @@ pub(super) fn append_file_layer(s: &WindowState, window: (f32,f32), layers: &mut
     disambiguate(&mut hints);
     let badges = tips.map_or_else(Default::default, |v| hints.iter()
         .filter(|h|h.tip.starts_with(&v.prefix)).map(|h|(h.id.as_str(),h.tip.as_str())).collect());
+    let metrics = wrap::Metrics::default();
     let p=Paint {palette:t, normal_ink:t.authored(n.text_color.as_deref(),Color::srgb(t.ink)),
-        surface_width:window.0,window_width:window.0,window_height:window.1,s,m,o,enabled:true,tips,badges};
+        surface_width:window.0,window_width:window.0,window_height:window.1,s,m,large_metrics:&metrics,o,enabled:true,tips,badges};
     chrome::backstage(&p,strip,&hints,layers);
 }
 
@@ -805,11 +848,15 @@ pub(super) fn control(
     let tabs_h = band_h + header_hit + if header_scroll { strip } else { 0. };
     let body_h = (h - tabs_h - qat_h).max(0.);
     let tab = m.active_tab.as_ref().and_then(|id| m.controls.get(id));
+    let metrics = tab.map_or_else(
+        || Arc::new(wrap::Metrics::default()),
+        |tab| s.ribbon_ui.wrap_cache.borrow_mut().prepare(m, tab, s.geometry.viewport_scale().unwrap_or(1.)),
+    );
     let mut deck = Deck::from_body(body_h);
-    let mut groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck));
+    let mut groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck, &metrics));
     if extent(&groups) > w {
         deck = Deck::from_body((body_h - strip).max(0.));
-        groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck));
+        groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck, &metrics));
     }
     let body_span = extent(&groups);
     let body_hit = (body_h - if body_span > w { strip } else { 0. }).max(0.);
@@ -821,7 +868,7 @@ pub(super) fn control(
     let mut command_hints = Vec::new();
     if body_present {
         for (g, t, _) in &groups {
-            group_hints(&mut command_hints, m, g, *t);
+            group_hints_for(&mut command_hints, m, g, *t, Some(s));
         }
     }
     chrome::add_hints(m,qat_h>0.,&mut tab_hints);
@@ -843,6 +890,7 @@ pub(super) fn control(
         normal_ink: t.authored(n.model.text_color.as_deref(), Color::srgb(t.ink)),
         s,
         m,
+        large_metrics: &metrics,
         o: o.clone(),
         enabled,
         tips,
@@ -986,7 +1034,7 @@ pub(super) fn control(
                     .role("group")
                     .label(title(g));
                 // Consume exactly the measured plan, including separators and partially filled columns.
-                pack(m, g, tier, deck, |slot| {
+                pack(m, g, tier, deck, &metrics, |slot| {
                     group.push_child(
                         p.cmd(slot.c, slot.w, slot.h, slot.face, layers)
                             .absolute(slot.x, slot.y),

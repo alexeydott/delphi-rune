@@ -180,6 +180,7 @@ struct WindowState {
     pointer: pointer::InputState,
     overlay_input: overlays::Hints,
     ribbon_ui: ribbon::Local,
+    owner_menu_ui:ribbon::owner_menu::Ui,
     #[cfg(feature = "render-stress")]
     stress: Option<Rc<stress::Stress>>,
     #[cfg(feature = "render-stress")]
@@ -231,6 +232,7 @@ impl WindowState {
                 self.overlay_input.prune(&snapshot.tree);
                 self.ribbon_ui.prune(&snapshot.tree, reopen || ribbon::blocked_by_app_overlay(&snapshot));
                 self.snapshot = snapshot;
+                ribbon::owner_menu::sync(self);
                 self.update_fields(reopen);
                 true
             }
@@ -372,6 +374,7 @@ fn setup(state: &mut WindowState, waker: Waker) {
 
 fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
     let theme_changed = state.theme.poll(tx);
+    if state.snapshot.owner_menu.as_ref().is_some_and(|v|v.pending_effects){let _=state.client.owner_menu_poll();tx.wake_after(std::time::Duration::from_secs(5));}
     let changed = state.flush_edits() || theme_changed;
     #[cfg(feature = "render-stress")]
     if let Some(stress) = &state.stress {
@@ -445,6 +448,7 @@ impl WindowState {
             documents: Default::default(),
             studio: Default::default(),
             ribbon_ui: Default::default(),
+            owner_menu_ui:Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,
             #[cfg(feature = "render-stress")]
@@ -470,7 +474,7 @@ pub(crate) fn preview_widgets_themed(tree: &UiNode, w: u32, h: u32,dark:bool) ->
     let snap = ViewSnapshot {
         stamp: Default::default(),
         tree: tree.clone(),
-        overlays: Default::default(),
+        owner_menu:None, overlays: Default::default(),
     };
     // A snapshot already has its effective palette. Do not query the desktop or
     // construct two extra widget kits just to throw them away before this frame.

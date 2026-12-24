@@ -68,6 +68,20 @@ typedef struct RuneEmbedInputV1 {
     uint32_t text_len, reserved;
 } RuneEmbedInputV1;
 
+/* Native toolkit observation; V1 prefix size must be sizeof(RuneEmbedInputV2).
+ * The sequence is nonzero and strictly increasing for the current attachment.
+ * Do not promote synthetic or retried V1 input into this entry point.
+ * Origin: 1 pointer, 2 capture cancel, 3 key, 4 text, 5 IME, 6 lifecycle.
+ * pointer_id is 1 for mouse/capture cancel, otherwise zero. button is 1 on
+ * primary down/up, otherwise zero. flags bit 0 is verified native capture;
+ * other bits are reserved and zero. */
+typedef struct RuneEmbedInputV2 {
+    RuneEmbedInputV1 input;
+    uint32_t attachment_generation, origin;
+    uint64_t native_sequence, native_time_ms, pointer_id;
+    uint32_t button, flags;
+} RuneEmbedInputV2;
+
 /* Half-open physical client bounds. Only PRESENTED snapshots authorize
  * region expansion. A snapshot does not authorize replaying pointer input. */
 typedef struct RuneEmbedPopupRectV1 {
@@ -119,6 +133,15 @@ RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedInputV1) == 48 &&
     offsetof(RuneEmbedInputV1, dx) == 24 && offsetof(RuneEmbedInputV1, dy) == 28 &&
     offsetof(RuneEmbedInputV1, text) == 32 && offsetof(RuneEmbedInputV1, text_len) == 40 &&
     offsetof(RuneEmbedInputV1, reserved) == 44, "Invalid RuneEmbedInputV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedInputV2) == 88 &&
+    offsetof(RuneEmbedInputV2, input) == 0 &&
+    offsetof(RuneEmbedInputV2, attachment_generation) == 48 &&
+    offsetof(RuneEmbedInputV2, origin) == 52 &&
+    offsetof(RuneEmbedInputV2, native_sequence) == 56 &&
+    offsetof(RuneEmbedInputV2, native_time_ms) == 64 &&
+    offsetof(RuneEmbedInputV2, pointer_id) == 72 &&
+    offsetof(RuneEmbedInputV2, button) == 80 &&
+    offsetof(RuneEmbedInputV2, flags) == 84, "Invalid RuneEmbedInputV2 ABI");
 RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupRectV1) == 16 &&
     offsetof(RuneEmbedPopupRectV1, left) == 0 && offsetof(RuneEmbedPopupRectV1, top) == 4 &&
     offsetof(RuneEmbedPopupRectV1, right) == 8 && offsetof(RuneEmbedPopupRectV1, bottom) == 12,
@@ -183,7 +206,7 @@ enum { RUNE_EMBED_SHIFT = 1, RUNE_EMBED_CONTROL = 2, RUNE_EMBED_ALT = 4,
  * snapshots have no rectangles. Wrong out_size writes nothing. Dismiss is a
  * logical cancellation of the matching current gesture, never pointer replay. */
 
-/* Unless explicitly length-counted (RuneEmbedInputV1.text), input strings
+/* Unless explicitly length-counted (RuneEmbedInputV1.text or RuneEmbedInputV2.input.text), input strings
  * are readable, NUL-terminated UTF-8; lengths for binary
  * PNG/font input are size_t BYTES. All input spans are borrowed until the
  * function returns. Supply live aligned nonoverlapping output spans.

@@ -73,7 +73,7 @@ pub(super) fn test_app(
 ) {
     test_app_xml(w, 132., XML, test);
 }
-fn test_app_xml(
+pub(super) fn test_app_xml(
     w: f32,
     h: f32,
     xml: &str,
@@ -583,6 +583,127 @@ fn hidden_split_primary_yields_a_named_menu_and_preserves_choice_callbacks() {
     });
 }
 
+
+#[test]
+fn wrapped_large_commands_preserve_real_hit_targets_and_accessibility() {
+    let xml = r#"<customUI><ribbon><tabs><tab id="tools" label="Tools"><group id="g" label="Selection">
+      <button id="wrapped" size="large" largeLabelLayout="wrap" label="Prepare analysis packet for B" imageMso="FileSave" tooltip="Full command information" onAction="Prepare"/>
+      <splitButton id="split" size="large" largeLabelLayout="wrap">
+        <button id="primary" label="Apply selected collection" imageMso="FileOpen" onAction="Apply"/>
+        <menu id="more" label="More available options"><button id="option" label="Detail" onAction="Detail"/></menu>
+      </splitButton>
+      </group></tab></tabs></ribbon></customUI>"#;
+    test_app_xml(675., 132., xml, |rt, host, o, events| {
+        let key = o.key("command", "wrapped");
+        let [_,_,w,h] = rect(rt, &key);
+        let [_,_,iw,ih] = rect(rt, &o.key("large-symbol", "wrapped"));
+        assert!(w <= 116. && h >= 53.);
+        assert!(iw >= 24. && ih == iw);
+        let elem = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref()==Some(key.as_str())).unwrap();
+        assert_eq!(elem.label.as_deref(), Some("Prepare analysis packet for B"));
+        assert_eq!(elem.help.as_deref(), Some("Full command information"));
+        let [px,py,pw,ph] = rect(rt, &o.key("command", "primary"));
+        let [mx,my,mw,mh] = rect(rt, &o.key("command", "more"));
+        assert_eq!((px,pw,mh),(mx,mw,wrap::SPLIT_DROP_HEIGHT));
+        assert!(ph >= 53. && (py+ph-my).abs() < 0.1);
+        let [_,_,sw,sh] = rect(rt, &o.key("large-symbol", "primary"));
+        assert!(sw >= 24. && sh == sw);
+        click(rt, &key);
+        assert_eq!(events.borrow().last().unwrap().1["id"], "wrapped");
+        click(rt, &o.key("command", "primary"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "primary");
+        click(rt, &o.key("command", "more"));
+        click(rt, &o.key("entry", "option"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "option");
+        host.change(|s| s.patch_ribbon("MainRibbon",r#"{"controls":[{"id":"primary","visible":false}]}"#).map(|_|())).unwrap();
+        frames(rt);
+        assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref()!=Some(&o.key("large-symbol", "primary"))));
+        let more = o.key("command", "more");
+        let elem = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref()==Some(more.as_str())).unwrap();
+        assert_eq!(elem.label.as_deref(), Some("More available options"));
+        let [_,_,sw,sh] = rect(rt, &o.key("large-symbol", "more"));
+        assert!(sw >= 24. && sh == sw);
+        click(rt, &more);
+        click(rt, &o.key("entry", "option"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "option");
+    });
+    // A short deck must demote the opted-in command, never cover the caption
+    // or one split action with the other. The same identities still accept clicks.
+    test_app_xml(675., 106., xml, |rt, _, o, events| {
+        assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref()!=Some(&o.key("large-symbol", "wrapped"))));
+        let [px,py,pw,ph] = rect(rt, &o.key("command", "primary"));
+        let [mx,my,mw,mh] = rect(rt, &o.key("command", "more"));
+        assert!(pw > 0. && mw > 0. && ph > 0. && mh > 0.);
+        assert!(px+pw <= mx+0.1 && (py-my).abs() < 0.1);
+        click(rt, &o.key("command", "wrapped"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "wrapped");
+        click(rt, &o.key("command", "primary"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "primary");
+    });
+}
+
+
+#[test]
+fn wrapped_long_unicode_captions_keep_help_and_scope_across_viewport_changes() {
+    let word = "A\u{301}nalysis";
+    let long = [
+        word.repeat(36),
+        "إعداد حزمة التحليل المختارة ".repeat(12).trim_end().to_owned(),
+        "選択した資料をまとめる".repeat(12),
+        "Собрать выбранные материалы ".repeat(10).trim_end().to_owned(),
+    ];
+    let controls = long.iter().enumerate().map(|(i, caption)| format!(
+        r#"<button id="b{i}" size="large" largeLabelLayout="wrap" imageMso="FileSave" label="{caption}" onAction="Run" keytip="K{i}" enabled="{}"/>"#,
+        i != 3
+    )).collect::<String>();
+    let xml = format!(r#"<customUI><ribbon><tabs><tab id="t" label="Tools" keytip="T"><group id="g" label="Selection" keytip="G">{controls}</group></tab></tabs></ribbon></customUI>"#);
+    test_app_xml(675., 132., &xml, |rt, _, o, events| {
+        for scale in [1., 1.5, 2.] {
+            rt.set_viewport((700.,400.), scale);
+            frames(rt);
+            for (i, expected) in long.iter().enumerate() {
+                let id = format!("b{i}");
+                let key = o.key("command", &id);
+                let elems = rt.elements();
+                let e = elems.iter().find(|e| !e.exiting && e.key.as_deref()==Some(key.as_str())).unwrap();
+                assert_eq!(e.label.as_deref(), Some(expected.as_str()));
+                #[cfg(windows)]
+                assert_eq!(e.accessible_name.as_deref(), Some(expected.as_str()));
+                assert_eq!(e.help.as_deref(), Some(expected.as_str()), "clamped long caption must retain expansion help");
+                assert_eq!(e.disabled, i==3);
+                assert_eq!(e.focusable, i!=3);
+                let cap = elems.iter().find(|c| !c.exiting && c.path == format!("{}/caption", e.path)).unwrap();
+                assert!((cap.rect[3]-wrap::CAPTION_HEIGHT).abs()<0.1);
+                assert!(cap.rect[0]>=e.rect[0] && cap.rect[0]+cap.rect[2]<=e.rect[0]+e.rect[2]+0.1);
+                assert!(cap.rect[1]>=e.rect[1] && cap.rect[1]+cap.rect[3]<=e.rect[1]+e.rect[3]+0.1);
+                let details = rt.element_details(&cap.path).unwrap();
+                let shown = details.displayed_text().expect("real text after clamping");
+                assert!(!shown.is_empty() && shown != expected && shown.len() < expected.len());
+            }
+        }
+        let n = events.borrow().len();
+        click(rt, &o.key("command", "b3"));
+        assert_eq!(events.borrow().len(), n, "disabled wrapped command is inert");
+        key(rt, Key::Function(10));
+        key(rt, Key::Text("t".into()));
+        key(rt, Key::Text("k".into()));
+        key(rt, Key::Text("0".into()));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "b0", "wrapped keytip remains a single actual command");
+        rt.set_viewport((106.,400.), 1.5);
+        frames(rt);
+        let _ = rect(rt, &o.key("command","g"));
+        assert!(rt.elements().iter().all(|e| e.exiting || e.key.as_deref()!=Some(&o.key("large-symbol","b0"))));
+        rt.set_viewport((700.,400.), 1.5);
+        frames(rt);
+        let key = o.key("command","b0");
+        let elem = rt.elements().into_iter().find(|e|!e.exiting && e.key.as_deref()==Some(key.as_str())).unwrap();
+        assert_eq!(elem.label.as_deref(), Some(long[0].as_str()));
+        assert!(elem.rect[2]<=116. && elem.rect[3]>=53.);
+        click(rt, &key);
+        assert_eq!(events.borrow().last().unwrap().1["id"], "b0");
+    });
+}
+
 #[test]
 fn breakpoints_reclaim_available_space_and_unknown_symbols_never_hide_names() {
     let commands = (0..6)
@@ -591,7 +712,8 @@ fn breakpoints_reclaim_available_space_and_unknown_symbols_never_hide_names() {
     let doc=Model::parse(&format!(r#"<customUI><ribbon><tabs><tab id="t"><group id="g" label="Symbols">{commands}</group><group id="g2" label="Flags"><toggleButton id="b7" label="Show inspection readout"/><toggleButton id="b8" label="Lock chosen regions"/></group><group id="g3" label="Working area"><splitButton id="p" size="large"><button id="b9" label="Place sheet" imageMso="FileOpen"/><menu id="m"><button id="z"/></menu></splitButton></group></tab></tabs></ribbon></customUI>"#)).unwrap();
     let deck = Deck::from_body(104.);
     let tab = &doc.controls["t"];
-    pack(&doc, &doc.controls["g"], Tier::Icons, deck, |s| {
+    let metrics = wrap::Metrics::default();
+    pack(&doc, &doc.controls["g"], Tier::Icons, deck, &metrics, |s| {
         assert_ne!(
             s.face,
             Face::Icon,
@@ -599,8 +721,8 @@ fn breakpoints_reclaim_available_space_and_unknown_symbols_never_hide_names() {
         )
     });
     for w in [118., 240., 360., 420., 480., 520., 700.] {
-        let a = layout(&doc, tab, w, deck);
-        let b = layout(&doc, tab, w, deck);
+        let a = layout(&doc, tab, w, deck, &metrics);
+        let b = layout(&doc, tab, w, deck, &metrics);
         assert_eq!(
             a, b,
             "same width must yield identical tiers without UI history"
@@ -615,7 +737,7 @@ fn breakpoints_reclaim_available_space_and_unknown_symbols_never_hide_names() {
                     break;
                 }
                 assert!(
-                    sum + pack(&doc, g, better, deck, |_| {}) - span > w - 0.01,
+                    sum + pack(&doc, g, better, deck, &metrics, |_| {}) - span > w - 0.01,
                     "{w} DIP leaves spare width for restoring {} to {better:?} from {t:?}",
                     g.id
                 );

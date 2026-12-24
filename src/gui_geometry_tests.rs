@@ -300,7 +300,7 @@ fn editable_grid_header_uses_projected_narrow_split_size() {
         let snapshot = ViewSnapshot {
             stamp: ViewStamp::default(),
             tree: tree.clone(),
-            overlays: Default::default(),
+            owner_menu:None, overlays: Default::default(),
         };
         let state = WindowState::from_snapshot(GuiClient::render_only(), snapshot, None);
         let mut rt = rune::AppSpec::without_init("grid width oracle", size, view::view)

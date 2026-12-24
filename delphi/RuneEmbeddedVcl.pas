@@ -309,7 +309,7 @@ begin
   // actions. Do not forward the same physical keydown again to a second dispatcher.
   if (FWin <> nil) and Focused and (M.CharCode in [VK_TAB, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE]) and (GetKeyState(VK_CONTROL) >= 0) and (GetKeyState(VK_MENU) >= 0) then
   begin
-    if not FWin.ForwardDialogKey(M.CharCode) and not FInputRetired then
+    if not FWin.ForwardNativeDialogKey(M.CharCode, (M.KeyData and $40000000) <> 0, GetTickCount64) and not FInputRetired then
     begin
       Form := GetParentForm(Self);
       if Form <> nil then

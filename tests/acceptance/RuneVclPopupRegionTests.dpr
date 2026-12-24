@@ -599,7 +599,7 @@ begin
 end;
 
 procedure TRuneActualFixture.RunChecks(Sender: TObject);
-var S,N: TRuneEmbedPopupSnapshotV1; R: TRuneEmbedPopupRectV1;
+var S,N,Applied: TRuneEmbedPopupSnapshotV1; R: TRuneEmbedPopupRectV1;
   P: TPoint; M: TMsg; B: UInt64; W: HWND; X,Y: Integer;
 begin
   FRun.Enabled := False;
@@ -611,6 +611,8 @@ begin
     Check(FActions=0,'Disabled startup dispatched a command');
     Check(not FPresenter.InputAllowed,'Staging permission unexpectedly enabled');
     WaitDisarmedDraw;
+    Check(not FPresenter.TryGetAppliedPopupWitness(Applied) and (Applied.Size=0),
+      'Disarmed staging strip returned a presented popup witness');
     RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
     Pump;
     Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Disarmed drawn surface processed a click');
@@ -622,11 +624,18 @@ begin
     Check(not FPresenter.Surface.Enabled,'Owner permission bypassed the current draw/region gate');
     WaitReady;
     Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Disabled startup created a popup');
+    Check(not FPresenter.TryGetAppliedPopupWitness(Applied) and (Applied.Size=0),
+      'Closed strip returned an applied popup witness');
     OpenRoot;
     S := WaitPopup(1);
     R := S.Rects[0];
     Check(R.Bottom>Cardinal(FSlot.Height),'Actual root menu does not extend over native sibling');
     VerifyHit(R);
+    Check(FPresenter.TryGetAppliedPopupWitness(Applied) and
+      (Applied.Session=S.Session) and (Applied.Generation=S.Generation) and
+      (Applied.Viewport=S.Viewport) and (Applied.Popup=S.Popup) and
+      (Applied.Frame<=S.Frame) and (Applied.RectCount=1),
+      'Actual root region did not yield its exact applied popup witness');
     // The only submenu is the last row; point at the centre of its last
     // 26-DIP row, in the actual presented popup rectangle.
     X := (R.Left+R.Right) div 2;
@@ -636,11 +645,17 @@ begin
     Check(N.Popup=S.Popup,'Nested popup did not retain the same gesture token');
     Check(N.Frame>S.Frame,'Nested geometry is not a later actual draw');
     VerifyHit(N.Rects[1]);
+    Check(FPresenter.TryGetAppliedPopupWitness(Applied) and
+      (Applied.Popup=N.Popup) and (Applied.Viewport=N.Viewport) and
+      (Applied.Frame>S.Frame) and (Applied.Frame<=N.Frame) and (Applied.RectCount=2),
+      'Nested applied witness did not follow the actual nested region');
     R := N.Rects[1];
     RuneClick((R.Left+R.Right) div 2,(R.Top+R.Bottom) div 2);
     WaitPopup(0);
     Pump;
     Check((FActions=1) and (FLastAction='leaf'),'Nested command was not dispatched exactly once');
+    Check(not FPresenter.TryGetAppliedPopupWitness(Applied) and (Applied.Size=0),
+      'Closed leaf gesture retained a stale applied popup witness');
     OpenRoot;
     S := WaitPopup(1);
     P := Point(Integer((S.Rects[0].Left+S.Rects[0].Right) div 2),Integer(S.Rects[0].Bottom)-3);
@@ -648,6 +663,8 @@ begin
     Check(WindowFromPoint(P)=FPresenter.Surface.Handle,'Open menu did not own its native region');
     FPresenter.InputAllowed := False;
     Check(not FPresenter.Surface.Enabled,'Disarming open menu was not immediate');
+    Check(not FPresenter.TryGetAppliedPopupWitness(Applied) and (Applied.Size=0),
+      'Disarmed popup retained authority for an Opened acknowledgement');
     Check(WindowFromPoint(P)=FNative.Handle,'Disarmed open menu still intercepted native sibling');
     // Reallow immediately, before delivery of the deferred native cancel/frame.
     // Permission must not resurrect an old menu or let that surface receive input.

@@ -83,11 +83,19 @@ type
 
   /// <summary>Ribbon layout size of a button, toggle, menu or split button. Normal is the default.</summary>
   TRuneRibbonSize = (rrsNormal, rrsSmall, rrsLarge);
+  /// <summary>Optional caption presentation for authored large buttons, toggles, menus and split buttons. Smaller responsive faces are unchanged.</summary>
+  TRuneRibbonLargeLabelLayout = (rrllSingleLine, rrllWrap);
+  /// <summary>Presentation of an existing binary toggle command. The checkbox face keeps the same pressed state and owner action.</summary>
+  TRuneRibbonTogglePresentation = (rrtpButton, rrtpCheckbox);
 {$I RuneRibbon.SurfaceTypes.inc}
 
   /// <summary>Copy of one ribbon control and its static metadata and current resolved state.</summary>
   TRuneRibbonControl = record
     Id, Parent, Kind, LabelText, Tag, Keytip, ImageMso, Size: string;
+    /// <summary>Authored large-face caption preference; an omitted preference is single-line. Narrow or short surfaces may demote the face.</summary>
+    LargeLabelLayout: TRuneRibbonLargeLabelLayout;
+    /// <summary>Optional binary toggle presentation. An omitted property means the original toggle button.</summary>
+    TogglePresentation: TRuneRibbonTogglePresentation;
     /// <summary>Application-owned hyperlink target and help text. No URL or command is launched by the bridge.</summary>
     Href, Tooltip: string;
     /// <summary>Signed 32-bit properties. Consult the corresponding Has flag before reading; zero is a valid value.</summary>
@@ -222,7 +230,7 @@ type
 
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible, rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue, rrIndeterminate, rrZoomButtons, rrHref,
-    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent);
+    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent, rrLargeLabelLayout, rrTogglePresentation);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
 
@@ -242,6 +250,10 @@ type
     Indeterminate, ZoomButtons: Boolean;
     Icon: TRuneRibbonIcon;
     Size: TRuneRibbonSize;
+    /// <summary>Set rrLargeLabelLayout to update the authored large-face caption preference.</summary>
+    LargeLabelLayout: TRuneRibbonLargeLabelLayout;
+    /// <summary>Set rrTogglePresentation to select a binary toggle button or the checkbox face.</summary>
+    TogglePresentation: TRuneRibbonTogglePresentation;
     Visible, Enabled, Pressed: Boolean;
     Items: TRuneRibbonItems;
     /// <summary>Control-local collection changes, submitted only when rrCollection is selected.</summary>
@@ -346,6 +358,10 @@ type
     procedure ClearIcon(const Id: string);
     /// <summary>Set the size for an existing button, toggle, menu or split button without replacing its callbacks or state.</summary>
     procedure SetSize(const Id: string; Value: TRuneRibbonSize);
+    /// <summary>Set the optional two-line large-face caption presentation. Reset to rrllSingleLine for the default; command identity, full label and callbacks are unchanged.</summary>
+    procedure SetLargeLabelLayout(const Id: string; Value: TRuneRibbonLargeLabelLayout);
+    /// <summary>Set a binary toggle's checkbox or original button presentation. Checkbox requires normal size, no icon and default large caption layout. Use Update to change incompatible fields together.</summary>
+    procedure SetTogglePresentation(const Id: string; Value: TRuneRibbonTogglePresentation);
     /// <summary>Set committed edit/combobox text, or the font picker's available family name; no user event. A free-text assignment clears the combo item identity, even when labels match.</summary>
     procedure SetEditorText(const Id, NewText: string);
     /// <summary>Set an editor's width (24..2048 DIP) without modifying its committed value.</summary>
@@ -810,8 +826,9 @@ begin
 {$ENDIF}
 end;
 
-// Unlike a sparse event, every member of a current snapshot is emitted by serde.
-// Nullable metadata uses an explicit JSON null; a missing member is a protocol error.
+// Unlike a sparse event, required members of a current snapshot are emitted by serde.
+// Nullable required metadata uses an explicit JSON null; missing required members are protocol errors.
+// Documented opt-in metadata may be omitted at its default (e.g. large_label_layout).
 function SnapshotField(N: TNode; const Key: string): TNode;
 begin
   Result := Field(N, Key);
@@ -1067,6 +1084,7 @@ var
   A, Item: TNode;
   I: Integer;
   Editor: TRuneRibbonEditorKind;
+  LayoutName: string;
 begin
   Result := Default (TRuneRibbonControl);
   Result.Id := SnapshotStr(N, 'id');
@@ -1132,7 +1150,37 @@ begin
   Result.Keytip := SnapshotStr(N, 'keytip');
   Result.ImageMso := SnapshotStr(N, 'image_mso', True);
   Result.Size := SnapshotStr(N, 'size');
+  A := Field(N, 'large_label_layout');
+  if A <> nil then
+  begin
+    if not((Result.Kind = 'button') or (Result.Kind = 'toggleButton') or (Result.Kind = 'menu') or (Result.Kind = 'splitButton')) then
+      InvalidJson('large_label_layout');
+    LayoutName := StrNode(A, 'large_label_layout', False);
+    if LayoutName = 'wrap' then
+      Result.LargeLabelLayout := rrllWrap
+    else if LayoutName = 'single_line' then
+      Result.LargeLabelLayout := rrllSingleLine
+    else
+      InvalidJson('large_label_layout')
+  end;
   Result.Icon := SurfaceIcon(SnapshotField(N, 'icon'));
+  A := Field(N, 'toggle_presentation');
+  if A <> nil then
+  begin
+    if Result.Kind <> 'toggleButton' then
+      InvalidJson('toggle_presentation');
+    LayoutName := StrNode(A, 'toggle_presentation', False);
+    if LayoutName = 'checkbox' then
+      Result.TogglePresentation := rrtpCheckbox
+    else if LayoutName = 'button' then
+      Result.TogglePresentation := rrtpButton
+    else
+      InvalidJson('toggle_presentation');
+    if (Result.TogglePresentation = rrtpCheckbox) and
+      ((Result.Size <> 'normal') or (Result.ImageMso <> '') or (Result.Icon.Kind <> rikNone) or
+      (Result.LargeLabelLayout <> rrllSingleLine)) then
+      InvalidJson('toggle_presentation')
+  end;
   if (Result.Icon.Kind <> rikNone) and (Result.ImageMso <> '') then
     InvalidJson('icon and image_mso');
   Result.HasCollection := not IsNull(SnapshotField(N, 'collection'));
@@ -1284,6 +1332,24 @@ begin
           Add('size', '"large"');
       else
         Bad('ribbon size', 'Unknown command size')
+      end;
+    if rrLargeLabelLayout in D.Fields then
+      case D.LargeLabelLayout of
+        rrllSingleLine:
+          Add('large_label_layout', '"single_line"');
+        rrllWrap:
+          Add('large_label_layout', '"wrap"');
+      else
+        Bad('ribbon large label layout', 'Unknown caption layout')
+      end;
+    if rrTogglePresentation in D.Fields then
+      case D.TogglePresentation of
+        rrtpButton:
+          Add('toggle_presentation', '"button"');
+        rrtpCheckbox:
+          Add('toggle_presentation', '"checkbox"');
+      else
+        Bad('ribbon toggle presentation', 'Unknown toggle presentation')
       end;
     if rrImage in D.Fields then
       if D.ImageMso = '' then
@@ -1469,6 +1535,24 @@ var
 begin
   D.Fields := [rrSize];
   D.Size := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetLargeLabelLayout(const Id: string; Value: TRuneRibbonLargeLabelLayout);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrLargeLabelLayout];
+  D.LargeLabelLayout := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetTogglePresentation(const Id: string; Value: TRuneRibbonTogglePresentation);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrTogglePresentation];
+  D.TogglePresentation := Value;
   ApplyOne(Id, D)
 end;
 

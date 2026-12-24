@@ -28,6 +28,21 @@ pub struct RuneEmbedInputV1 {
     pub x:f32,pub y:f32,pub dx:f32,pub dy:f32,pub text:*const c_char,
     pub text_len:u32,pub reserved:u32,
 }
+/// Toolkit-origin input with attachment-specific monotone observation metadata.
+/// The V1 prefix is byte-identical, but its size field names this V2 record.
+/// The caller must not promote synthetic or retried legacy input into V2.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RuneEmbedInputV2 {
+    pub input: RuneEmbedInputV1,
+    pub attachment_generation: u32,
+    pub origin: u32,
+    pub native_sequence: u64,
+    pub native_time_ms: u64,
+    pub pointer_id: u64,
+    pub button: u32,
+    pub flags: u32,
+}
 pub type EmbedWakeCallback=extern "C" fn(*mut c_void,u64,u32);
 
 // Only the Pascal-owned, post-only wake bridge is shared with workers. No native
@@ -63,6 +78,8 @@ impl Drop for Slot{fn drop(&mut self){lock(&OWNERS).remove(&self.id);}}
 struct Session {
     gate:Arc<WakeGate>, ui: LayerHost<WindowState>, _scope:WindowScope,
     generation:u32, bound:bool, requested_visible:bool, nonzero:bool,
+    native_input: input::NativeInputState,
+    menu_viewport:u64,menu_geometry:Option<(u32,u32,f32)>,menu_focused:bool,
     popup_overlay: popup::PopupOverlay,
 }
 impl Drop for Session { fn drop(&mut self){self.gate.clear();} }
@@ -71,12 +88,42 @@ impl Session{
     fn draw_frame(&mut self)->rune::embed::EmbedFrame{
         let f=self.ui.frame();
         self.popup_overlay.after_frame(self.ui.runtime(),f.drew);
+        if f.drew{
+            let snap=self.popup_overlay.snapshot(self.ui.runtime(),self.live());
+            let native=(snap.status==popup::Status::Presented).then(||crate::host::NativeMenuFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
+            super::ribbon::owner_menu::after_drawn(self.ui.runtime_mut(),native);
+        }
         f
+    }
+    fn owner_menu_scope(&mut self,native:Option<bool>,viewport:Option<u64>)->Result<(),Code>{
+        if native==Some(false)||viewport.is_some(){self.ui.runtime_mut().state.owner_menu_ui.retire();}
+        let client=self.ui.runtime().state.client.clone();
+        if let Some(id)=client.owner_menu_gui_id(){client.owner_menu_native_scope(id,native,viewport)?;}
+        Ok(())
+    }
+    fn owner_menu_focus(&mut self,focused:bool)->Result<(),Code>{
+        self.menu_focused=focused;
+        self.owner_menu_scope(Some(focused&&self.live()),None)?;
+        if focused&&self.live(){self.ui.runtime_mut().invalidate();}
+        Ok(())
+    }
+    fn owner_menu_resize(&mut self,geometry:(u32,u32,f32),rebind:bool)->Result<(),Code>{
+        if rebind||self.menu_geometry!=Some(geometry){
+            self.menu_viewport=self.menu_viewport.checked_add(1).ok_or(OUT_OF_RANGE)?;
+            self.menu_geometry=Some(geometry);
+            self.owner_menu_scope(None,Some(self.menu_viewport))?;
+        }Ok(())
+    }
+    fn record_owner_menu_input(&mut self,tag:u64,e:&RuneEmbedInputV2)->Result<(),Code>{
+        if self.live(){let rt=self.ui.runtime_mut();super::ribbon::owner_menu::input(rt,tag,e.input.kind,[e.input.x,e.input.y],e.origin,e.button,e.flags&1!=0,e.input.modifiers&16!=0);}
+        Ok(())
     }
     fn transition(&mut self, before:bool){
         let now=self.live();if before==now{return}
         self.gate.enable(now);
         self.popup_overlay.visibility_changed();
+        if !now{self.menu_focused=false;}
+        let _=self.owner_menu_scope(Some(now&&self.menu_focused),None);
         let rt=self.ui.runtime_mut();
         if !now { self.popup_overlay.focus_lost(rt); }
         rt.set_live_visible(now);
@@ -203,6 +250,7 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
         // Desktop LayerHost does not apply the App focus handoff flag.
         ui.runtime_mut().core_mut().set_preserve_host_focus(true);
         let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true,
+            native_input:input::NativeInputState::default(),menu_viewport:1,menu_geometry:None,menu_focused:false,
             popup_overlay:popup::PopupOverlay::new(id,1,s.pixels,s.scale)};
         SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
         lock(&OWNERS).insert(id,thread::current().id());unsafe{session.write(id);generation.write(1)}
@@ -222,6 +270,7 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
             let gen=v.generation.checked_add(1).ok_or(OUT_OF_RANGE)?;
             unsafe{v.ui.attach_window_handle(s.display,s.window,s.viewport,s.scale)}.map_err(|e|{eprintln!("Rune embedded bind: {e}");UNSUPPORTED})?;
             v.bound=true;v.nonzero=true;v.generation=gen;v.popup_overlay.rebind(gen,s.pixels,s.scale);v.gate.install(cb,ctx,gen);
+            v.owner_menu_resize((s.pixels.0,s.pixels.1,s.scale),true)?;
             unsafe{generation.write(gen)}
             if v.requested_visible {v.transition(false)} else {v.gate.enable(false)}
             Ok(())
@@ -247,6 +296,7 @@ pub extern "C" fn rune_bridge_embed_resize_v1(id:u64,w:u32,h:u32,scale:f32)->Cod
         if !v.bound{return Err(STALE)}
         let vp=geometry(w,h,scale,true)?;let before=v.live();v.nonzero=w>0&&h>0;
         v.popup_overlay.resize((w,h),scale);
+        v.owner_menu_resize((w,h,scale),false)?;
         if v.nonzero{v.ui.resize(vp,scale);}
         v.transition(before);if v.live(){v.gate.notify()} Ok(())
     }))
@@ -382,7 +432,30 @@ pub unsafe extern "C" fn rune_bridge_embed_frame_v1(id:u64,out_flags:*mut u32,ou
 pub unsafe extern "C" fn rune_bridge_embed_input_v1(id:u64,e:*const RuneEmbedInputV1,out_handled:*mut u32)->Code{
     crate::call(||{if out_handled.is_null(){return Err(BAD_ARGUMENT)}unsafe{out_handled.write(0)}
         with_session(id,|v|{if !v.bound{return Err(STALE)}let e=unsafe{size_checked(e)?};
-            let t=unsafe{input::validate(&e)?};let h=input::dispatch(v,&e,t)?;
+            let t=unsafe{input::validate(&e)?};
+            let _scope=rune_host::input::time::owner_scope(None);
+            let h=input::dispatch(v,&e,t)?;
             unsafe{out_handled.write(u32::from(h))}Ok(())})
+    })
+}
+
+/// # Safety
+/// The input record and optional byte-counted UTF-8 text must remain readable
+/// until return. The output is writable and disjoint from both input buffers.
+/// This entry is for native toolkit observations only; V1 remains the manual
+/// input path. A stale/duplicate observation never falls through to V1.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_input_v2(id:u64,e:*const RuneEmbedInputV2,out_handled:*mut u32)->Code {
+    crate::call(|| {
+        if out_handled.is_null(){return Err(BAD_ARGUMENT)}
+        unsafe{out_handled.write_unaligned(0)}
+        with_session(id,|v| {
+            if !v.bound{return Err(STALE)}
+            let e=unsafe{size_checked(e)?};
+            let t=unsafe{input::validate_v2(&e)?};
+            let handled=input::dispatch_v2(v,&e,t)?;
+            unsafe{out_handled.write_unaligned(u32::from(handled))};
+            Ok(())
+        })
     })
 }

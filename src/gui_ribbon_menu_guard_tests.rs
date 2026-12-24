@@ -19,6 +19,7 @@ fn make_popup(root: &str) -> Popup {
         path: Vec::new(),
         keytips: true,
         prefix: String::new(),
+        managed:None,
     }
 }
 

@@ -38,6 +38,7 @@ FPC_MEMBERS_IN_SHARED_UNITS = {
 SOURCE_SYNONYMS = {
     "RuneControllerFmx": ("TRuneFmxControllerError", "TRuneBindingError"),
     "RuneControllerVcl": ("TRuneVclControllerError", "TRuneBindingError"),
+    "RuneManagedMenus": ("TRuneManagedMenuDeclarations", "array of TRuneManagedMenuDeclaration"),
 }
 INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
@@ -114,7 +115,7 @@ def audit_file(path, source):
         # RAD emits class members in a <members> wrapper, while some
         # structs use direct children. Exclude inherited RTL/FMX methodrefs.
         for m in list(n) + n.findall("members/*"):
-            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
+            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedInputV2", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
             if (m.tag in ROUTINE or documented_struct_field) and m.get("file") in known and m.get("visibility") in {"public","published"}:
                 visit(m, path.stem+"."+name)
     need(compiled>0, "no public summaries in " + path.name)

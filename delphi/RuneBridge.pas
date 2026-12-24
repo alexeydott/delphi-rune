@@ -91,6 +91,29 @@ type
 
   /// <summary>Borrowed pointer to a single toolkit input event.</summary>
   PRuneEmbedInputV1 = ^TRuneEmbedInputV1;
+
+  /// <summary>Native toolkit observation tied to one live attachment; never use for a synthetic or repeated V1 event.</summary>
+  TRuneEmbedInputV2 = record
+    /// <summary>V1 prefix. Input.Size must be SizeOf(TRuneEmbedInputV2).</summary>
+    Input: TRuneEmbedInputV1;
+    /// <summary>Nonzero current embedded surface attachment generation.</summary>
+    AttachmentGeneration: Cardinal;
+    /// <summary>Origin: pointer=1, capture cancellation=2, key=3, text=4, IME=5, lifecycle=6.</summary>
+    Origin: Cardinal;
+    /// <summary>Strictly increasing nonzero native observation sequence for this attachment.</summary>
+    NativeSequence: UInt64;
+    /// <summary>Nondecreasing native observation time in milliseconds, independent of wall-clock changes.</summary>
+    NativeTimeMs: UInt64;
+    /// <summary>Actual mouse pointer identity 1, or zero for a nonpointer origin.</summary>
+    PointerId: UInt64;
+    /// <summary>Primary button 1 on down/up, otherwise zero.</summary>
+    Button: Cardinal;
+    /// <summary>Bit 0 denotes verified native capture for an applicable pointer event; all other bits zero.</summary>
+    Flags: Cardinal;
+  end;
+
+  /// <summary>Borrowed native input observation, valid for this call only.</summary>
+  PRuneEmbedInputV2 = ^TRuneEmbedInputV2;
   /// <summary>One actual clipped popup rectangle in physical client pixels; right and bottom are exclusive.</summary>
   TRuneEmbedPopupRectV1 = record
     /// <summary>Inclusive left physical pixel boundary.</summary>
@@ -270,6 +293,8 @@ function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Card
 function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
 function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Dispatch one trusted native observation. Stale sequence or attachment is rejected without replay through V1.</summary>
+function rune_bridge_embed_input_v2(ASession: UInt64; AInput: PRuneEmbedInputV2; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Explicitly opt in or out of bounded Win64 popup geometry on the owner thread.</summary>
 function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read one atomic geometry witness. Wrong size writes nothing; presented rectangles alone may expand the client region.</summary>
@@ -305,6 +330,16 @@ function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): I
 function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
 /// <summary>Read the current ribbon snapshot as UTF-8 JSON; nil/zero queries the required size including the terminator.</summary>
 function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+/// <summary>Register owner-managed regular menu declarations on the exact current ribbon generation and revision.</summary>
+function rune_bridge_ribbon_menu_register_v1(AHost: PRuneHost; ATarget: PAnsiChar; AGeneration, ARevision: UInt64; ADeclarations: PAnsiChar): Integer; cdecl;
+/// <summary>Read the current bounded inert owner offer; nil/zero measures, required zero means no offer.</summary>
+function rune_bridge_ribbon_menu_next_v1(AHost: PRuneHost; ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+/// <summary>Accept or decline the exact offer on the owning UI thread outside the native event callback.</summary>
+function rune_bridge_ribbon_menu_claim_v1(AHost: PRuneHost; ATicket: UInt64; AAccept: Cardinal): Integer; cdecl;
+/// <summary>Stage a strict bounded XML reply and nested provider declarations for a claimed menu request.</summary>
+function rune_bridge_ribbon_menu_reply_v1(AHost: PRuneHost; ATicket: UInt64; AContents, ANestedDeclarations: PAnsiChar): Integer; cdecl;
+/// <summary>Finish the claimed owner callback; success commits only a valid current staged reply.</summary>
+function rune_bridge_ribbon_menu_finish_v1(AHost: PRuneHost; ATicket: UInt64; ASuccess: Cardinal): Integer; cdecl;
 /// <summary>Read an owned Unicode snapshot of the named ribbon, retrying boundedly if it grows between calls.</summary>
 function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
 
@@ -563,6 +598,10 @@ type
   TNativeThemeGet = function(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
   TNativeJsonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
   TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  TNativeRibbonMenuRegister = function(AHost: PRuneHost; ATarget: PAnsiChar; AGeneration, ARevision: UInt64; ADeclarations: PAnsiChar): Integer; cdecl;
+  TNativeRibbonMenuNext = function(AHost: PRuneHost; ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  TNativeRibbonMenuDecision = function(AHost: PRuneHost; ATicket: UInt64; AAccept: Cardinal): Integer; cdecl;
+  TNativeRibbonMenuReply = function(AHost: PRuneHost; ATicket: UInt64; AContents, ANestedDeclarations: PAnsiChar): Integer; cdecl;
   TNativeLayoutPatch = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TNativeFill = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TNativeAnimation = function(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
@@ -572,6 +611,11 @@ function NativeThemeGet(AHost: PRuneHost; Requested, Effective, Source: PCardina
 function NativeRibbonLoad(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_load_v1';
 function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_patch_v1';
 function NativeRibbonGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_get_v1';
+function NativeRibbonMenuRegister(AHost: PRuneHost; ATarget: PAnsiChar; AGeneration, ARevision: UInt64; ADeclarations: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_menu_register_v1';
+function NativeRibbonMenuNext(AHost: PRuneHost; ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_menu_next_v1';
+function NativeRibbonMenuClaim(AHost: PRuneHost; ATicket: UInt64; AAccept: Cardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_menu_claim_v1';
+function NativeRibbonMenuReply(AHost: PRuneHost; ATicket: UInt64; AContents, ANestedDeclarations: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_menu_reply_v1';
+function NativeRibbonMenuFinish(AHost: PRuneHost; ATicket: UInt64; ASuccess: Cardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_menu_finish_v1';
 function NativeControlPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_control_patch_v1';
 function NativeControlGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_control_get_v1';
 function NativeLayoutPatch(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_patch_layout_v1';
@@ -774,6 +818,66 @@ begin
 {$ELSE}
   Proc := TNativeJsonRead(RequireBridgeProc(rbRibbonGetV1));
   Result := Proc(AHost, AName, ABuffer, ACapacity, ARequired);
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_menu_register_v1(AHost: PRuneHost; ATarget: PAnsiChar; AGeneration, ARevision: UInt64; ADeclarations: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeRibbonMenuRegister; {$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonMenuRegister(AHost, ATarget, AGeneration, ARevision, ADeclarations);
+{$ELSE}
+  Proc := TNativeRibbonMenuRegister(RequireBridgeProc(rbRibbonMenuRegisterV1));
+  Result := Proc(AHost, ATarget, AGeneration, ARevision, ADeclarations);
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_menu_next_v1(AHost: PRuneHost; ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeRibbonMenuNext; {$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonMenuNext(AHost, ABuffer, ACapacity, ARequired);
+{$ELSE}
+  Proc := TNativeRibbonMenuNext(RequireBridgeProc(rbRibbonMenuNextV1));
+  Result := Proc(AHost, ABuffer, ACapacity, ARequired);
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_menu_claim_v1(AHost: PRuneHost; ATicket: UInt64; AAccept: Cardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeRibbonMenuDecision; {$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonMenuClaim(AHost, ATicket, AAccept);
+{$ELSE}
+  Proc := TNativeRibbonMenuDecision(RequireBridgeProc(rbRibbonMenuClaimV1));
+  Result := Proc(AHost, ATicket, AAccept);
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_menu_reply_v1(AHost: PRuneHost; ATicket: UInt64; AContents, ANestedDeclarations: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeRibbonMenuReply; {$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonMenuReply(AHost, ATicket, AContents, ANestedDeclarations);
+{$ELSE}
+  Proc := TNativeRibbonMenuReply(RequireBridgeProc(rbRibbonMenuReplyV1));
+  Result := Proc(AHost, ATicket, AContents, ANestedDeclarations);
+{$ENDIF}
+end;
+
+function rune_bridge_ribbon_menu_finish_v1(AHost: PRuneHost; ATicket: UInt64; ASuccess: Cardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeRibbonMenuDecision; {$ENDIF}
+begin
+{$IFDEF RUNE_BRIDGE_STATIC}
+  Result := NativeRibbonMenuFinish(AHost, ATicket, ASuccess);
+{$ELSE}
+  Proc := TNativeRibbonMenuDecision(RequireBridgeProc(rbRibbonMenuFinishV1));
+  Result := Proc(AHost, ATicket, ASuccess);
 {$ENDIF}
 end;
 

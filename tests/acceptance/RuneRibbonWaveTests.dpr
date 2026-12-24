@@ -579,6 +579,121 @@ begin
   Check(Failed and (R.ReadControl('name').Text = 'initial') and (Calls = InitialCalls), 'stale generation changed reloaded editor');
 end;
 
+procedure LargeCaptionLayout(R: TRuneRibbon; var Calls: Integer);
+const
+  CaptionMarkup = '<customUI><ribbon><tabs><tab id="t" label="Design"><group id="g" label="Selection">' +
+    '<button id="legacy" size="large" label="Prepare analysis packet for A"/>' +
+    '<button id="wrapped" size="large" label="Prepare analysis packet for B" largeLabelLayout="wrap"/>' +
+    '<label id="note" label="Information"/></group></tab></tabs></ribbon></customUI>';
+var
+  S: TRuneRibbonSnapshot;
+  Before: UInt64;
+  Fail: Boolean;
+  InitialCalls: Integer;
+begin
+  InitialCalls := Calls;
+  R.LoadXml(CaptionMarkup);
+  S := R.ReadState;
+  Check((S.Control('legacy').LargeLabelLayout = rrllSingleLine) and
+    (S.Control('wrapped').LargeLabelLayout = rrllWrap) and
+    (S.Control('wrapped').LabelText = 'Prepare analysis packet for B'), 'authored optional caption layout');
+  Before := S.Revision;
+  R.SetLargeLabelLayout('legacy', rrllWrap);
+  S := R.ReadState;
+  Check((S.Revision = Before + 1) and (S.Control('legacy').LargeLabelLayout = rrllWrap), 'typed opt-in update');
+  Before := S.Revision;
+  R.SetLargeLabelLayout('legacy', rrllWrap);
+  S := R.ReadState;
+  Check(S.Revision = Before, 'same caption layout is a no-op');
+  R.SetSize('legacy', rrsNormal);
+  S := R.ReadState;
+  Check(S.Control('legacy').LargeLabelLayout = rrllWrap, 'preference persists when normal size');
+  R.SetLargeLabelLayout('legacy', rrllSingleLine);
+  S := R.ReadState;
+  Check((S.Control('legacy').LargeLabelLayout = rrllSingleLine) and
+    (S.Control('legacy').ButtonSize = rrsNormal) and
+    (S.Control('legacy').LabelText = 'Prepare analysis packet for A'), 'reset caption preference only');
+  Before := S.Revision;
+  Fail := False;
+  try
+    R.SetLargeLabelLayout('note', rrllWrap)
+  except
+    on ERuneRibbonError do
+      Fail := True
+  end;
+  Check(Fail, 'passive control accepted command caption layout');
+  S := R.ReadState;
+  Check((S.Revision = Before) and (S.Control('wrapped').LargeLabelLayout = rrllWrap) and
+    (Calls = InitialCalls), 'invalid update rollback and no callback');
+end;
+
+procedure CheckboxPresentation(R: TRuneRibbon; var Calls: Integer);
+const
+  CheckMarkup = '<customUI><ribbon><tabs><tab id="t" label="Home"><group id="g" label="Settings">' +
+    '<checkBox id="check" label="Include details" pressed="true" onAction="Toggle"/>' +
+    '<toggleButton id="legacy" label="Legacy" size="large" imageMso="FileSave" largeLabelLayout="wrap"/>' +
+    '<button id="plain" label="Other"/></group></tab></tabs></ribbon></customUI>';
+var
+  S: TRuneRibbonSnapshot;
+  D: TRuneRibbonDelta;
+  Before: UInt64;
+  InitialCalls: Integer;
+  Failed: Boolean;
+begin
+  InitialCalls := Calls;
+  R.LoadXml(CheckMarkup);
+  S := R.ReadState;
+  Check((S.Control('check').Kind = 'toggleButton') and (S.Control('check').TogglePresentation = rrtpCheckbox) and
+    S.Control('check').Pressed and (S.Control('check').Callbacks.OnAction = 'Toggle') and
+    (S.Control('legacy').TogglePresentation = rrtpButton), 'typed checkbox alias and original toggle default');
+  Before := S.Revision;
+  R.SetPressed('check', False);
+  S := R.ReadState;
+  Check((S.Revision = Before + 1) and not S.Control('check').Pressed and
+    (S.Control('check').TogglePresentation = rrtpCheckbox), 'existing typed pressed update');
+  Before := S.Revision;
+  Failed := False;
+  try
+    R.SetTogglePresentation('legacy', rrtpCheckbox)
+  except
+    on ERuneRibbonError do
+      Failed := True
+  end;
+  Check(Failed, 'incompatible checkbox face accepted without explicit reset');
+  S := R.ReadState;
+  Check(S.Revision = Before, 'invalid presentation changes the document');
+  D := Default(TRuneRibbonDelta);
+  D.Fields := [rrTogglePresentation, rrSize, rrImage, rrLargeLabelLayout, rrPressed];
+  D.TogglePresentation := rrtpCheckbox;
+  D.Size := rrsNormal;
+  D.ImageMso := '';
+  D.LargeLabelLayout := rrllSingleLine;
+  D.Pressed := True;
+  R.Update('legacy', D);
+  S := R.ReadState;
+  Check((S.Revision = Before + 1) and (S.Control('legacy').TogglePresentation = rrtpCheckbox) and
+    (S.Control('legacy').ButtonSize = rrsNormal) and (S.Control('legacy').ImageMso = '') and S.Control('legacy').Pressed,
+    'atomic checkbox presentation and incompatible metadata reset');
+  Before := S.Revision;
+  R.SetTogglePresentation('legacy', rrtpCheckbox);
+  S := R.ReadState;
+  Check(S.Revision = Before, 'same checkbox presentation is a no-op');
+  Failed := False;
+  try
+    R.SetTogglePresentation('plain', rrtpCheckbox)
+  except
+    on ERuneRibbonError do
+      Failed := True
+  end;
+  Check(Failed, 'ordinary command accepted checkbox presentation');
+  S := R.ReadState;
+  Check(S.Revision = Before, 'invalid kind changed document');
+  R.SetTogglePresentation('legacy', rrtpButton);
+  S := R.ReadState;
+  Check((S.Revision = Before + 1) and (S.Control('legacy').TogglePresentation = rrtpButton) and
+    S.Control('legacy').Pressed and (Calls = InitialCalls), 'reset presentation only; no synthetic callbacks');
+end;
+
 procedure Main;
 var
   H: PRuneHost;
@@ -603,8 +718,14 @@ begin
           if ParamCount = 0 then
           begin
             Integration(R, O, Calls);
-            EditorIntegration(R, O, Calls)
+            EditorIntegration(R, O, Calls);
+            LargeCaptionLayout(R, Calls);
+            CheckboxPresentation(R, Calls)
           end
+          else if (ParamCount = 1) and (ParamStr(1) = '--checkbox-only') then
+            CheckboxPresentation(R, Calls)
+          else if (ParamCount = 1) and (ParamStr(1) = '--large-captions-only') then
+            LargeCaptionLayout(R, Calls)
           else if (ParamCount = 1) and (ParamStr(1) = '--legacy-only') then
             Integration(R, O, Calls)
           else

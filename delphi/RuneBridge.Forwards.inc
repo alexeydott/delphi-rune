@@ -37,6 +37,11 @@ begin
   Result := TEmbedInputV1(RequireBridgeProc(rbEmbedInputV1))(ASession, AInput, AHandled);
 end;
 
+function rune_bridge_embed_input_v2(ASession: UInt64; AInput: PRuneEmbedInputV2; AHandled: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedInputV2(RequireBridgeProc(rbEmbedInputV2))(ASession, AInput, AHandled);
+end;
+
 function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl;
 begin
   Result := TEmbedPopupModeV1(RequireBridgeProc(rbEmbedPopupModeV1))(ASession, AGeneration, AEnabled);

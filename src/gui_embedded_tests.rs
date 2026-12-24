@@ -157,3 +157,67 @@ fn popup_abi_checks_exact_output_size_and_zeroes_only_valid_extent() {
     assert_eq!(unsafe{rune_bridge_embed_popup_dismiss_v1(0,1,1,0,1,&mut changed)},STALE);
     assert_eq!(changed,0);
 }
+
+fn native_record()->RuneEmbedInputV2 {
+    let mut prefix=record();
+    prefix.size=size_of::<RuneEmbedInputV2>() as u32;
+    RuneEmbedInputV2{input:prefix,attachment_generation:2,origin:1,native_sequence:1,
+        native_time_ms:0,pointer_id:1,button:0,flags:0}
+}
+#[test]
+fn native_v2_layout_and_short_header_are_independent_from_v1() {
+    use std::mem::{align_of,offset_of};
+    assert_eq!(size_of::<RuneEmbedInputV1>(),48);
+    assert_eq!(size_of::<RuneEmbedInputV2>(),88);
+    assert_eq!(align_of::<RuneEmbedInputV2>(),8);
+    assert_eq!([offset_of!(RuneEmbedInputV2,input),offset_of!(RuneEmbedInputV2,attachment_generation),
+        offset_of!(RuneEmbedInputV2,origin),offset_of!(RuneEmbedInputV2,native_sequence),
+        offset_of!(RuneEmbedInputV2,native_time_ms),offset_of!(RuneEmbedInputV2,pointer_id),
+        offset_of!(RuneEmbedInputV2,button),offset_of!(RuneEmbedInputV2,flags)],
+        [0,48,52,56,64,72,80,84]);
+    let old=record();assert_eq!(unsafe{size_checked::<RuneEmbedInputV2>((&old as *const RuneEmbedInputV1).cast())}.err(),Some(BAD_ARGUMENT));
+    let v2=native_record();assert!(unsafe{size_checked(&v2)}.is_ok());
+    let mut handled=99;assert_eq!(unsafe{rune_bridge_embed_input_v2(0,&v2,&mut handled)},STALE);assert_eq!(handled,0);
+}
+#[test]
+fn native_v2_provenance_and_reserved_fields_are_strict() {
+    let mut e=native_record();assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.input.kind=2;e.button=1;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.flags=1;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.flags=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.flags=0;e.button=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.button=1;e.pointer_id=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.pointer_id=1;e.origin=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e=native_record();e.input.kind=5;e.origin=2;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.flags=1;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.flags=0;e.pointer_id=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e=native_record();e.input.kind=7;e.origin=3;e.pointer_id=0;e.input.text=b"Enter".as_ptr().cast();e.input.text_len=5;
+    assert_eq!(unsafe{input::validate_v2(&e)},Ok("Enter"));
+    e.input.modifiers=16;assert_eq!(unsafe{input::validate_v2(&e)},Ok("Enter"));
+    e.input.kind=8;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.input.modifiers=0;e.input.x=1.;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.input.x=0.;e.input.text=b"InvalidKey".as_ptr().cast();e.input.text_len=10;
+    assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.input.kind=9;e.origin=4;assert_eq!(unsafe{input::validate_v2(&e)},Ok("InvalidKey"));
+    e.origin=5;assert_eq!(unsafe{input::validate_v2(&e)},Ok("InvalidKey"));
+    e.input.kind=12;e.origin=6;e.input.text=ptr::null();e.input.text_len=0;e.input.code=1;
+    assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.pointer_id=1;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.pointer_id=0;e.native_sequence=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.native_sequence=1;e.attachment_generation=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+}
+#[test]
+fn native_v2_sequence_rejects_replay_out_of_order_and_attachment_aba() {
+    let mut state=input::NativeInputState::default();let mut e=native_record();
+    assert_eq!(state.accept(2,&e),Ok(()));
+    assert_eq!(state.accept(2,&e),Err(STALE));
+    e.native_sequence=3;e.native_time_ms=u64::MAX-1;assert_eq!(state.accept(2,&e),Ok(()));
+    e.native_sequence=4;e.native_time_ms=12;assert_eq!(state.accept(2,&e),Err(STALE));
+    e.native_time_ms=u64::MAX-1;assert_eq!(state.accept(2,&e),Ok(()),"rejected clock regression does not consume serial");
+    e.native_sequence=2;e.native_time_ms=u64::MAX;assert_eq!(state.accept(2,&e),Err(STALE));
+    assert_eq!(state.accept(3,&e),Err(STALE),"old attachment cannot reset current floor");
+    e.attachment_generation=3;e.native_sequence=1;e.native_time_ms=0;assert_eq!(state.accept(3,&e),Ok(()));
+    e.attachment_generation=2;e.native_sequence=u64::MAX;assert_eq!(state.accept(3,&e),Err(STALE));
+    e.attachment_generation=3;e.native_sequence=u64::MAX;assert_eq!(state.accept(3,&e),Ok(()));
+    assert_eq!(state.accept(3,&e),Err(STALE));e.native_sequence=0;assert_eq!(state.accept(3,&e),Err(BAD_ARGUMENT));
+}

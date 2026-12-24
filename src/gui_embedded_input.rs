@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Typed toolkit-neutral input. Physical/navigation keys are never used as text
 //! commits inside an editor: the toolkit's Unicode/IME commit is authoritative.
-use super::{RuneEmbedInputV1,Session};
-use crate::{Code,BAD_ARGUMENT,BAD_UTF8,OUT_OF_RANGE};
+use super::{RuneEmbedInputV1,RuneEmbedInputV2,Session};
+use crate::{Code,BAD_ARGUMENT,BAD_UTF8,OUT_OF_RANGE,STALE};
+use std::sync::atomic::{AtomicU64,Ordering};
 use rune::{Ime,Key,KeyEvent,Mods,Modifier};
 
 pub(super) unsafe fn validate<'a>(e:&'a RuneEmbedInputV1)->Result<&'a str,Code>{
@@ -21,6 +22,79 @@ pub(super) unsafe fn validate<'a>(e:&'a RuneEmbedInputV1)->Result<&'a str,Code>{
         _=>{if e.code!=0||!text.is_empty(){return Err(BAD_ARGUMENT)}}
     }
     Ok(text)
+}
+// Input origin values are deliberately disjoint from the legacy event kinds.
+const NATIVE_POINTER:u32=1;
+const NATIVE_CAPTURE_CANCEL:u32=2;
+const NATIVE_KEY:u32=3;
+const NATIVE_TEXT:u32=4;
+const NATIVE_IME:u32=5;
+const NATIVE_LIFECYCLE:u32=6;
+const NATIVE_CAPTURED:u32=1;
+const NATIVE_MOUSE:u64=1;
+const NATIVE_PRIMARY:u32=1;
+
+pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Code> {
+    let i=&e.input;
+    let text=unsafe{validate(i)?};
+    if e.attachment_generation==0||e.native_sequence==0||e.flags&!NATIVE_CAPTURED!=0{
+        return Err(BAD_ARGUMENT)
+    }
+    let pointer=matches!(i.kind,1..=4|6);
+    let cancel=i.kind==5;
+    let expected_origin=match i.kind {
+        1..=4|6=>NATIVE_POINTER,
+        5=>NATIVE_CAPTURE_CANCEL,
+        7|8=>NATIVE_KEY,
+        9 if e.origin==NATIVE_IME=>NATIVE_IME,
+        9=>NATIVE_TEXT,
+        10|11=>NATIVE_IME,
+        12..=14=>NATIVE_LIFECYCLE,
+        _=>return Err(BAD_ARGUMENT),
+    };
+    if e.origin!=expected_origin
+        ||e.pointer_id!=(if pointer||cancel{NATIVE_MOUSE}else{0})
+        ||e.button!=(if matches!(i.kind,2|3){NATIVE_PRIMARY}else{0})
+        ||(!matches!(i.kind,1..=3)&&e.flags!=0)
+        ||(i.kind!=7&&i.modifiers&16!=0)
+        ||(!matches!(i.kind,1..=3|6)&&(i.x!=0.||i.y!=0.))
+        ||(i.kind!=6&&(i.dx!=0.||i.dy!=0.))
+        ||(!matches!(i.kind,1..=3|6..=8)&&i.modifiers!=0) {
+        return Err(BAD_ARGUMENT)
+    }
+    if matches!(i.kind,7|8) { let _=logical(text,modifiers(i.modifiers),i.kind==7)?; }
+    Ok(text)
+}
+
+/// Consumes observations exactly once per live attachment. A renewed native
+/// surface has its own counter; an old generation can never reset the floor.
+#[derive(Default)]
+pub(super) struct NativeInputState { generation:u32, sequence:u64, time_ms:u64 }
+impl NativeInputState {
+    pub(super) fn accept(&mut self,generation:u32,e:&RuneEmbedInputV2)->Result<(),Code> {
+        if generation==0||e.attachment_generation!=generation {return Err(STALE)}
+        if e.native_sequence==0 {return Err(BAD_ARGUMENT)}
+        if self.generation==generation&&(e.native_sequence<=self.sequence||e.native_time_ms<self.time_ms) {
+            return Err(STALE)
+        }
+        self.generation=generation;
+        self.sequence=e.native_sequence;
+        self.time_ms=e.native_time_ms;
+        Ok(())
+    }
+}
+// Tags are process-global, even across sessions/attachments. Exhaustion is
+// terminal rather than reusing a tag which might remain in a deferred queue.
+static NEXT_NATIVE_TAG:AtomicU64=AtomicU64::new(1);
+fn next_native_tag()->Result<u64,Code>{
+    NEXT_NATIVE_TAG.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
+}
+pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<bool,Code> {
+    s.native_input.accept(s.generation,e)?;
+    let tag=next_native_tag()?;
+    let _scope=rune_host::input::time::owner_scope(Some(tag));
+    s.record_owner_menu_input(tag,e)?;
+    dispatch(s,&e.input,text)
 }
 fn modifiers(n:u32)->Mods{Mods{shift:n&1!=0,ctrl:n&2!=0,cmd:n&2!=0,alt:n&4!=0,logo:n&8!=0}}
 fn logical(t:&str,mods:Mods,down:bool)->Result<Key,Code>{
@@ -54,6 +128,8 @@ pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<boo
         _ if !s.live()=>return Ok(false),
         _=>{}
     }
+    let focus_gain=e.kind==12&&e.code!=0&&!s.menu_focused;
+    if e.kind==12 { s.owner_menu_focus(e.code!=0)?; }
     let rt=s.ui.runtime_mut();
     let mods=modifiers(e.modifiers);
     let modifiers_changed=(1..=6).contains(&e.kind)&&rt.held_mods()!=mods;
@@ -89,5 +165,8 @@ pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<boo
         12=>{rt.window_focus(e.code!=0);if e.code==0{rt.cancel_pointer();s.popup_overlay.focus_lost(rt)}true},
         _=>return Err(BAD_ARGUMENT),
     };
+    // A newly focused managed island must present its renewed scope before
+    // a following native press. Ordinary/unchanged-focus input remains unchanged.
+    if focus_gain&&s.ui.runtime().state.snapshot.owner_menu.is_some(){s.draw_frame();}
     s.gate.notify();Ok(handled)
 }

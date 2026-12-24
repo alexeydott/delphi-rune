@@ -78,6 +78,7 @@ try {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/mvvm/$test.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/RuneVclPopupRegionTests.dproj') $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/RuneVclManagedMenuTests.dproj') $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     foreach ($test in @('RuneProjectionTests','RuneProjectionLayoutTests')) {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/$test.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
@@ -96,6 +97,7 @@ $required = [ordered] @{
         'rune_bridge_control_get_v1', 'rune_bridge_control_patch_v1', 'ReadRuneControlJson',
         'rune_bridge_ribbon_load_v1',
         'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1', 'ReadRuneRibbonJson',
+        'rune_bridge_ribbon_menu_register_v1','rune_bridge_ribbon_menu_next_v1','rune_bridge_ribbon_menu_claim_v1','rune_bridge_ribbon_menu_reply_v1','rune_bridge_ribbon_menu_finish_v1',
         'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1',
         'RUNE_BRIDGE_DLL', 'RUNE_BRIDGE_FILE_NAME', 'RUNE_LOAD_UNSUPPORTED', 'RUNE_LOAD_NOT_FOUND',
         'RUNE_LOAD_OPEN_FAILED', 'RUNE_LOAD_MISSING_EXPORT', 'RUNE_LOAD_REENTRANT',
@@ -105,7 +107,7 @@ $required = [ordered] @{
         'RUNE_BAD_TARGET', 'RUNE_BAD_RANGE', 'RUNE_RUNTIME_ERROR', 'RUNE_BUFFER_TOO_SMALL',
         'RUNE_BUSY', 'RUNE_WRONG_THREAD', 'RUNE_UNSUPPORTED', 'TRuneEmbedSurfaceV1','TRuneEmbedInputV1','TRuneEmbedWakeV1',
         'rune_bridge_embed_open_v1','rune_bridge_embed_bind_v1','rune_bridge_embed_unbind_v1','rune_bridge_embed_close_v1',
-        'rune_bridge_embed_resize_v1','rune_bridge_embed_frame_v1','rune_bridge_embed_input_v1',
+        'rune_bridge_embed_resize_v1','rune_bridge_embed_frame_v1','rune_bridge_embed_input_v1','rune_bridge_embed_input_v2','TRuneEmbedInputV2','PRuneEmbedInputV2',
         'TRuneEmbedPopupRectV1','TRuneEmbedPopupSnapshotV1','PRuneEmbedPopupSnapshotV1','rune_bridge_embed_popup_mode_v1','rune_bridge_embed_popup_snapshot_v1','rune_bridge_embed_popup_dismiss_v1',
         'rune_bridge_table_get_v1','rune_bridge_table_patch_v1','ReadRuneTableJson',
         'rune_host_create', 'rune_host_destroy', 'rune_bridge_load_tree', 'rune_bridge_patch_visibility',
@@ -128,9 +130,11 @@ $required = [ordered] @{
     RuneTableModel = @('ERuneTableModelError','TRuneTableVersion','TRuneTableKey','TRuneTableColumn','TRuneTableRow','TRuneTableSelection','TRuneTableSort','TRuneTableSnapshot','TRuneTableState','TRuneTableProposal','Matches','Signed','Unsigned','Text','FromWire','TrySigned','TryUnsigned','TryText','Clone','RowIndex','ColumnIndex','Eligible','RuneTableInstallJson','RuneTableReplaceJson','ReadRuneTableState','ReadRuneTableProposal')
     RuneTableController = @('ERuneTableControllerError','ERuneTableStaleError','ERuneTableOwnerError','ERuneTableViewSyncError','TRuneTableReply','TRuneTableProposalHandler','TRuneTableReceipt','TRuneTableController','Attach','AttachExisting','Detach','Install','ReplaceAt','ReadState','CaptureEvent','DispatchReceipt','HandleEvent','MarkSourceCommitted','PublishSnapshot','InvalidateReceipts','InputAllowed','Proposal')
     RuneVclPopupRegion = @('ERunePopupRegionError','TRuneVclPopupExtent','TRuneVclPopupRegion','ReadExtent','IsCurrent','Apply','Conceal','ObserveOutsideDown','Installed','PopupOpen')
-    RuneVclRibbonOverlay = @('TRuneVclRibbonOverlay','RuneRibbonOverlayTree','InputAllowed','BeginLayoutChange','SyncLayout','ObserveMessage','NotifyDeactivate','CallbackActive','Surface','Failed','Failure','OnFallback')
+    RuneVclRibbonOverlay = @('TRuneVclRibbonOverlay','RuneRibbonOverlayTree','InputAllowed','BeginLayoutChange','SyncLayout','ObserveMessage','NotifyDeactivate','CallbackActive','Surface','Controller','Failed','Failure','OnFallback','OnFrameSettled','TryGetAppliedPopupWitness')
+    RuneManagedMenus = @('TRuneManagedMenuKind','TRuneManagedMenuCloseReason','TRuneManagedMenuDeclaration','TRuneManagedMenuOffer','TRuneManagedMenuReply','TRuneManagedMenuProvider','TRuneMenuDrainResult','TRuneManagedMenus','HasNativeWitness','AcceptOffer','Deliver','RegisterAt','Wake','DrainOne','Retire','Mount','Provider','Active','PresentationCheck','OnWake','DecodeRuneManagedMenuOffer','EncodeRuneManagedMenuDeclarations')
+    RuneVclManagedMenus = @('TRuneVclManagedMenuBinding','BindRuneVclManagedMenus','Menus')
     RuneApplication = @('TRuneApplication','NewDocument','Run','Count','Documents[Index]')
-    RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','ReadTableJson','PatchTableJson','SetImagePng','ClearImage','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
+    RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','ReadTableJson','PatchTableJson','SetImagePng','ClearImage','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','ManagedMenus','DeferManagedMenuWake','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
     RuneControllerQueue = @('IRuneQueuedDelivery','SignalHandler','Cancel','CreateRuneQueuedDelivery')
     RuneControllerBinding = @('TRuneBindingError','TRuneControllerBinding','CreateBinding','Close','WatchErrors','Active')
     RuneControllerVcl = @('TRuneVclBinding','BindRuneVcl')
@@ -153,7 +157,7 @@ $required = [ordered] @{
         'ApplyModelAt','UpdateCollection','SetNoColor','SetQuickAccessPinned','NavigateBackstage','SetContextVisible','TryControl','Png',
         'TRuneRibbonDelta', 'TRuneRibbonAction', 'TRuneRibbonProvider', 'TRuneRibbon', 'PrepareStandalone',
         'LoadXml', 'ReadState', 'ReadControl', 'ApplyJson', 'SetActiveTab', 'SetLabel', 'SetEnabled', 'SetVisible',
-        'SetPressed', 'SelectItem', 'SetItems', 'SetValue', 'SetSliderRange', 'SetProgressRange', 'SetIndeterminate', 'SetZoomButtons', 'SetHref', 'SetTooltip', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnPreview', 'OnChange', 'OnResolve'
+        'SetLargeLabelLayout','SetTogglePresentation','TRuneRibbonLargeLabelLayout','TRuneRibbonTogglePresentation','SetPressed', 'SelectItem', 'SetItems', 'SetValue', 'SetSliderRange', 'SetProgressRange', 'SetIndeterminate', 'SetZoomButtons', 'SetHref', 'SetTooltip', 'SetFontIcon', 'SetSvgIcon', 'ClearIcon', 'SetSize', 'Update', 'Refresh', 'HandleEvent', 'OnAction', 'OnPreview', 'OnChange', 'OnResolve'
     )
     RuneMfcRibbonImport = @('TMfcRibbonResult','EMfcRibbonError','ConvertMfcRibbonBytes','ConvertMfcRibbonText','ConvertMfcRibbonStream')
     RuneMfcRibbonAssets = @('TMfcRibbonAssetUse','TMfcRibbonAssetRequest','TMfcRibbonAsset','TMfcRibbonAssets','TMfcRibbonAssetResolver','TMfcRibbonAssetBudget','MfcResourceKeyValid','MfcTileKeyValid','MfcPngHex')

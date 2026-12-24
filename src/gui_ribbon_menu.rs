@@ -44,6 +44,7 @@ pub(super) struct Gate {
     session: Rc<()>,
     root: Rc<str>,
     parents: Rc<[String]>,
+    managed:Option<crate::ribbon::owner_menu::actor::Branch>,
 }
 impl Gate {
     pub(super) fn root_id(&self) -> &str { &self.root }
@@ -52,6 +53,7 @@ impl Gate {
             session: pop.session.clone(),
             root: pop.id.as_str().into(),
             parents: Rc::from([]),
+            managed:pop.managed.clone(),
         }
     }
     pub(super) fn current(&self, local: &Local) -> bool {
@@ -62,7 +64,7 @@ impl Gate {
     pub(super) fn same_scope(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.session, &other.session)
             && self.root == other.root
-            && self.parents == other.parents
+            && self.parents == other.parents && self.managed==other.managed
     }
     fn child(&self, id: &str) -> Self {
         let mut path = self.parents.to_vec();
@@ -71,12 +73,13 @@ impl Gate {
             session: self.session.clone(),
             root: self.root.clone(),
             parents: path.into(),
+            managed:self.managed.clone(),
         }
     }
     fn at(&self, pop: &Popup) -> bool {
         Rc::ptr_eq(&self.session, &pop.session)
             && pop.id == self.root.as_ref()
-            && pop.path.starts_with(&self.parents)
+            && pop.path.starts_with(&self.parents) && self.managed==pop.managed
     }
     fn change_path(&self, pop: &mut Popup, id: &str, open: bool) -> bool {
         if !self.at(pop) {
@@ -133,6 +136,7 @@ impl Gate {
             })
     }
     fn select(&self, s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>) -> bool {
+        if let Some(b)=&self.managed{return item.is_none()&&self.current(&s.ribbon_ui)&&super::owner_menu::select(s,b,o,id).unwrap_or(false);}
         // A stale row may not even flush a new editor. Check session, structural
         // parent and item eligibility before doing any work with the active draft.
         if blocked_by_app_overlay(&s.snapshot)
@@ -187,7 +191,7 @@ fn item(
     let owner = &p.o;
     let key = owner.key("entry", &c.id);
     let doc = p.m;
-    let en = doc.effectively_enabled(&c.id) && (!is_menu(c) || has_entries(doc, c));
+    let en = doc.effectively_enabled(&c.id) && (!is_menu(c) || super::owner_menu::has_entries(p.s,doc,c));
     let mut entry = MenuItem::new(title(c)).key(key).aria_disabled(!en);
     if c.kind == Kind::DropDown {
         if let Some(item) = c.selected_index.and_then(|i| c.items.get(i)) {
@@ -293,7 +297,7 @@ fn item(
                         doc.revision == owner.revision
                             && doc.can_activate(&id)
                             && doc.controls.get(&id).is_some_and(|c| {
-                                c.parent.as_deref() == Some(parent) && has_entries(doc, c)
+                                c.parent.as_deref() == Some(parent) && super::owner_menu::has_entries(s,doc,c)
                             })
                     }) {
                         return;
@@ -301,6 +305,10 @@ fn item(
                     let changes = s.ribbon_ui.popup.as_ref().is_some_and(|pop|guard.at(pop) && (pop.path.get(guard.parents.len()).map(String::as_str)==Some(&id)) != visible);
                     if changes {collections::cancel_level(s,&guard);}
                     if !owner.doc(s).is_some_and(|m|m.revision==owner.revision && m.can_activate(&id)){return;}
+                    if let Some(b)=&guard.managed {
+                        let mut path=vec![guard.root.to_string()];path.extend(guard.parents.iter().cloned());
+                        super::owner_menu::navigate(s,b,&path,&id,visible);return;
+                    }
                     if let Some(pop) = &mut s.ribbon_ui.popup {
                         guard.change_path(pop, &id, visible);
                     }
@@ -324,7 +332,7 @@ fn item(
     }
 }
 fn entries(p: &Paint<'_>, c: &Control, gate: &Gate, input_layers: &mut Vec<El>) -> Vec<MenuEntry> {
-    let hints = level_hints(p.m, c);
+    let hints = level_hints(p.m, c,Some(p.s));
     if c.kind != Kind::DropDown {
         let native_mnemonics = !contains_editor(p.m, c);
         let codes: std::collections::BTreeMap<_, _> = hints
@@ -395,9 +403,10 @@ pub(super) fn trigger(
     if !enabled {
         return button;
     }
-    if !has_entries(p.m, c) {
+    if !super::owner_menu::has_entries(p.s,p.m,c) {
         return button.disabled(true).focusable(false).inert().opacity(0.52);
     }
+    let button=super::owner_menu::mark_root(p,c,button);
     let id = c.id.clone();
     let owner = p.o.clone();
     let before = p.s.ribbon_ui.popup.as_ref();
@@ -423,7 +432,8 @@ pub(super) fn trigger(
         .on_close(move |s: &mut WindowState| {
             if let Some(g) = &on_close {
                 collections::cancel_level(s,g);
-                g.dismiss(&mut s.ribbon_ui);
+                if let Some(b)=&g.managed {super::owner_menu::dismiss(s,b);}
+                else{g.dismiss(&mut s.ribbon_ui);}
             }
         });
     let mut input_layers = Vec::new();
@@ -501,9 +511,10 @@ pub(super) fn trigger(
     // Build the parent menu before appending editable Combo/Font layers. They
     // are sibling portals in Rune: reversing the order lets the outer modal
     // shield eat clicks intended for the inner list.
+    super::owner_menu::mark_portals(p.s,&mut layers[at..]);
     layers.append(&mut input_layers);
     trigger.on_unmount(move |s: &mut WindowState, tx: &mut Tx| {
-        if let Some(g)=&gate { collections::cancel_level(s,g); }
+        if let Some(g)=&gate { collections::cancel_level(s,g);if let Some(b)=&g.managed{super::owner_menu::retire(s,b);return;} }
         if gate.as_ref().is_some_and(|g| g.dismiss(&mut s.ribbon_ui)) {
             if let Some(tab) = owner.doc(s).and_then(|m| m.active_tab.clone()) {
                 focus_tab(tx, &owner, &tab);
@@ -512,7 +523,7 @@ pub(super) fn trigger(
     })
 }
 
-fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
+fn level_hints(m: &Model, c: &Control, state:Option<&WindowState>) -> Vec<Hint> {
     let mut hints: Vec<Hint> = if c.kind == Kind::DropDown {
         c.items
             .iter()
@@ -531,7 +542,7 @@ fn level_hints(m: &Model, c: &Control) -> Vec<Hint> {
                     && !matches!(child.kind, Kind::Label | Kind::Progress)
                     && child.enabled
                     && (!child.kind.is_editor() || edit_widgets::focusable(child))
-                    && (!is_menu(child) || has_entries(m, child))
+                    && (!is_menu(child) || state.map_or_else(||has_entries(m,child),|s|super::owner_menu::has_entries(s,m,child)))
             })
             .map(|child| {
                 hint(
@@ -685,7 +696,7 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
     {
         return false;
     }
-    let h = level_hints(doc, c);
+    let h = level_hints(doc,c,Some(s));
     if ev.key == Key::Backspace && !pop.prefix.is_empty() {
         s.ribbon_ui.popup.as_mut().unwrap().prefix.pop();
         return true;
@@ -721,6 +732,7 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 tx.focus(key.clone(), true);
                 tx.scroll_into_view(key);
             } else if chosen.route == Route::Menu {
+                if let Some(b)=&gate.managed{let mut path=vec![pop.id.clone()];path.extend(pop.path.iter().cloned());super::owner_menu::navigate(s,b,&path,&id,true);return true;}
                 let into_grid = doc.controls.get(&id).is_some_and(|c| collections::is_kind(c.kind) && c.collection.as_ref().is_some_and(|v|v.entries.iter().any(|e|e.visible) || v.automatic_label.is_some() || v.none_label.is_some() || v.other_label.is_some()));
                 if into_grid { tx.focus_when_shown(o.key("collection-view", &id), true); }
                 if let Some(p) = s.ribbon_ui.popup.as_mut() {

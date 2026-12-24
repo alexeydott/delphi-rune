@@ -23,6 +23,9 @@ impl Strip {
     }
 }
 fn item_width(c: &Control) -> f32 {
+    if checkbox::is_checkbox(c) {
+        return (chrome::measured(title(c)) + checkbox::LABEL_EXTRA).clamp(43.,190.);
+    }
     (chrome::measured(title(c))
         + 17.
         + if c.icon.is_some() || glyph(c).is_some() {
@@ -499,48 +502,53 @@ pub(super) fn render(
             let bw = item_width(c);
             let en = p.m.target_available(&i.command_id) && p.enabled;
             let name = title(c);
-            let mut b = chrome::button(
-                p,
-                p.o.key("utility", &i.id),
-                name,
-                "",
-                bw,
-                hh,
-                en,
-                c.pressed,
-                "button",
-            )
-            .keeps_text_selection()
-            .help_when_descendant_truncated("caption", name, None);
-            if c.kind == Kind::ToggleButton {
-                b = b.checked(c.pressed);
-            }
-            let mut dx = 6.;
-            if let Some(pic) =
-                command_symbol(c, 15., Color::srgb(if en { t.icon } else { t.muted }))
-            {
-                b = b.child(pic.absolute(dx, (hh - 15.) / 2.).inert().a11y_hidden());
-                dx += 18.;
-            }
-            b = b.child(
-                chrome::txt(
+            let mut b = if checkbox::is_checkbox(c) {
+                checkbox::face(p, c, p.o.key("utility", &i.id), bw, hh, en).keeps_text_selection()
+            } else {
+                let mut b = chrome::button(
+                    p,
+                    p.o.key("utility", &i.id),
                     name,
-                    12.,
-                    if c.pressed { 600. } else { 400. },
-                    if !en {
-                        t.muted
-                    } else if c.pressed {
-                        t.selected_ink
-                    } else {
-                        t.ink
-                    },
+                    "",
+                    bw,
+                    hh,
+                    en,
+                    c.pressed,
+                    "button",
                 )
-                .key("caption")
-                .absolute(dx, 0.)
-                .size((bw - dx - 5.).max(1.), hh)
-                .inert()
-                .a11y_hidden(),
-            );
+                .keeps_text_selection()
+                .help_when_descendant_truncated("caption", name, None);
+                if c.kind == Kind::ToggleButton {
+                    b = b.checked(c.pressed);
+                }
+                let mut dx = 6.;
+                if let Some(pic) =
+                    command_symbol(c, 15., Color::srgb(if en { t.icon } else { t.muted }))
+                {
+                    b = b.child(pic.absolute(dx, (hh - 15.) / 2.).inert().a11y_hidden());
+                    dx += 18.;
+                }
+                b = b.child(
+                    chrome::txt(
+                        name,
+                        12.,
+                        if c.pressed { 600. } else { 400. },
+                        if !en {
+                            t.muted
+                        } else if c.pressed {
+                            t.selected_ink
+                        } else {
+                            t.ink
+                        },
+                    )
+                    .key("caption")
+                    .absolute(dx, 0.)
+                    .size((bw - dx - 5.).max(1.), hh)
+                    .inert()
+                    .a11y_hidden(),
+                );
+                b
+            };
             if let Some(help) = &c.tooltip {
                 b = b.help(help);
             }

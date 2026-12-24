@@ -169,5 +169,5 @@ pub(in crate::gui) fn dismiss_geometry(s: &mut WindowState, expected_token: u64)
     let Some(p) = &s.ribbon_ui.popup else {
         return false;
     };
-    Gate::new(p).dismiss(&mut s.ribbon_ui)
+    if let Some(b)=p.managed.clone(){super::super::owner_menu::retire(s,&b);true}else{Gate::new(p).dismiss(&mut s.ribbon_ui)}
 }

@@ -39,7 +39,7 @@ var
   WakeCount, ReentryFlags: Cardinal;
   WakeId: UInt64;
   WakeGen: Cardinal;
-  Checks: Integer;
+  Checks, EventCount: Integer;
 
 procedure Need(Condition: Boolean; const Msg: string);
 begin
@@ -65,6 +65,7 @@ begin
   try
     if Ctx <> @ReentryFlags then
       Exit;
+    Inc(EventCount);
     try
       S.Close
     except
@@ -104,6 +105,9 @@ procedure Exercise;
 var
   A, B, Bad: TRuneEmbedSurfaceV1;
   Raw: TRuneEmbedInputV1;
+  RawV2: TRuneEmbedInputV2;
+  Stamp, OldStamp: TRuneNativeInputStamp;
+  Handled: Cardinal;
   Res: TRuneEmbedFrameResult;
   T: TWrongThread;
   Rejected: Boolean;
@@ -120,6 +124,14 @@ begin
   Need((NativeUInt(@A.Display) - NativeUInt(@A) = 8) and (NativeUInt(@A.Window) - NativeUInt(@A) = 16) and (NativeUInt(@A.WidthPx) - NativeUInt(@A) = 24) and
     (NativeUInt(@A.Scale) - NativeUInt(@A) = 32), 'surface layout offsets');
   Need((SizeOf(Raw) = 48) and (NativeUInt(@Raw.Text) - NativeUInt(@Raw) = 32) and (NativeUInt(@Raw.TextLen) - NativeUInt(@Raw) = 40), 'input layout');
+  Need((SizeOf(RawV2) = 88) and (NativeUInt(@RawV2.Input) - NativeUInt(@RawV2) = 0) and
+    (NativeUInt(@RawV2.AttachmentGeneration) - NativeUInt(@RawV2) = 48) and
+    (NativeUInt(@RawV2.Origin) - NativeUInt(@RawV2) = 52) and
+    (NativeUInt(@RawV2.NativeSequence) - NativeUInt(@RawV2) = 56) and
+    (NativeUInt(@RawV2.NativeTimeMs) - NativeUInt(@RawV2) = 64) and
+    (NativeUInt(@RawV2.PointerId) - NativeUInt(@RawV2) = 72) and
+    (NativeUInt(@RawV2.Button) - NativeUInt(@RawV2) = 80) and
+    (NativeUInt(@RawV2.Flags) - NativeUInt(@RawV2) = 84), 'native V2 prefix and layout');
 {$IFDEF RUNE_BRIDGE_STATIC}
   LoadBridgeLib;
 {$ELSE}
@@ -200,6 +212,52 @@ begin
       Rejected := E.Status = RUNE_BAD_RANGE
   end;
   Need(Rejected, 'caret inside a continuation byte rejected');
+  Need(EventCount = 1, 'legacy manual input still delivers its one press');
+  Stamp := S.CaptureNativeInput(100);
+  Need(S.NativePointerEvent(Stamp, 1, 1.5, 2.5, 0, 0, 3, False), 'native motion metadata');
+  Stamp := S.CaptureNativeInput(100);
+  Need(S.NativePointerEvent(Stamp, 2, 1.5, 2.5, 0, 0, 3, False) and (EventCount = 2), 'native press once, even with same time');
+  Rejected := False;
+  try
+    S.NativePointerEvent(Stamp, 2, 1.5, 2.5, 0, 0, 3, False);
+  except
+    on E: ERuneBridgeError do Rejected := E.Status = RUNE_STALE
+  end;
+  Need(Rejected and (EventCount = 2), 'duplicate native stamp never dispatches or falls back');
+  OldStamp := S.CaptureNativeInput(101);
+  Need(S.NativePointerEvent(OldStamp, 3, 1.5, 2.5, 0, 0, 3, True), 'native captured release metadata');
+  Stamp := S.CaptureNativeInput(101);
+  Need(S.NativePointerEvent(Stamp, 5, 0, 0, 0, 0, 0, False), 'native explicit capture cancellation');
+  Stamp := S.CaptureNativeInput(101);
+  Need(not S.NativeKeyEvent(Stamp, True, 'Tab', RUNE_EMBED_SHIFT or RUNE_EMBED_REPEAT), 'unhandled observed repeat keydown');
+  Stamp := S.CaptureNativeInput(101);
+  Need(not S.NativeKeyEvent(Stamp, False, 'Tab', RUNE_EMBED_SHIFT), 'unhandled observed keyup');
+  Stamp := S.CaptureNativeInput(101);
+  Need(S.NativeCommitText(Stamp, Text, True), 'native IME text commit with same UTF-8 filtering');
+  Stamp := S.CaptureNativeInput(101);
+  Need(S.NativeIMEPreedit(Stamp, #$03B1, 2), 'native IME byte caret');
+  Stamp := S.CaptureNativeInput(101);
+  Need(S.NativeFlagEvent(Stamp, 11, 0), 'native IME cancellation');
+  RawV2 := Default(TRuneEmbedInputV2);
+  RawV2.Input.Size := SizeOf(RawV2);
+  RawV2.Input.Kind := 2;
+  RawV2.Input.Modifiers := 3;
+  RawV2.Input.X := 1.5;
+  RawV2.Input.Y := 2.5;
+  RawV2.AttachmentGeneration := OldGen + 1;
+  RawV2.Origin := 1;
+  RawV2.NativeSequence := High(UInt64);
+  RawV2.NativeTimeMs := 101;
+  RawV2.PointerId := 1;
+  RawV2.Button := 1;
+  Handled := 99;
+  Need((rune_bridge_embed_input_v2(S.SessionId, @RawV2, @Handled) = RUNE_STALE) and (Handled = 0) and (EventCount = 2), 'foreign attachment rejected');
+  RawV2.AttachmentGeneration := OldGen;
+  RawV2.Flags := 2;
+  Handled := 99;
+  Need((rune_bridge_embed_input_v2(S.SessionId, @RawV2, @Handled) = RUNE_BAD_ARGUMENT) and (Handled = 0), 'reserved capture bits rejected');
+  Stamp := S.CaptureNativeInput(102);
+  Need(S.NativeFlagEvent(Stamp, 12, 1), 'rejected foreign/malformed sequence did not consume live sequence');
   S.SetFocused(True);
   S.SetFocused(False);
   S.SystemThemeChanged(False);
@@ -221,6 +279,15 @@ begin
   Need(Rejected, 'no frame on detached session');
   S.Bind(B, Wake, @WakeCount);
   Need((S.SessionId = FixtureSession) and (S.Generation <> OldGen) and (S.Generation = WakeGen) and (WakeCount = 2), 'rebind uses new generation and original session');
+  Rejected := False;
+  try
+    S.NativePointerEvent(OldStamp, 3, 1.5, 2.5, 0, 0, 3, True);
+  except
+    on E: ERuneBridgeError do Rejected := E.Status = RUNE_STALE
+  end;
+  Need(Rejected and (EventCount = 2), 'old Pascal stamp cannot affect new attachment');
+  Stamp := S.CaptureNativeInput(0);
+  Need(S.NativePointerEvent(Stamp, 1, 1.5, 2.5, 0, 0, 3, False), 'new native attachment resets sequence and clock');
   Rejected := False;
   try
     S.Close
@@ -417,6 +484,8 @@ begin
     Need((rune_bridge_embed_frame_v1(0, @Flags, @Next) = RUNE_STALE) and (Flags = 0) and (Next = RUNE_EMBED_IDLE), 'stale native frame cannot arm timer');
     Handled := 99;
     Need((rune_bridge_embed_input_v1(0, nil, @Handled) = RUNE_STALE) and (Handled = 0), 'stale native input cannot consume a toolkit event');
+    Handled := 99;
+    Need((rune_bridge_embed_input_v2(0, nil, @Handled) = RUNE_STALE) and (Handled = 0), 'stale V2 observation cannot consume a toolkit event');
   finally
     rune_host_destroy(Host);
     Host := nil

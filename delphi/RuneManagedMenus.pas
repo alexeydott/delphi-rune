@@ -1,0 +1,584 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+unit RuneManagedMenus;
+
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$ENDIF}
+{$B-}
+
+interface
+{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
+
+uses
+{$IFDEF FPC}Classes, SysUtils, {$ELSE}System.Classes, System.SysUtils, {$ENDIF}
+  RuneBridge, RuneErrors;
+
+type
+  /// <summary>The exact lifecycle or source action offered to a managed menu provider.</summary>
+  TRuneManagedMenuKind = (rmmRequested, rmmOpened, rmmClosed, rmmAction);
+  /// <summary>Logical close reason; a close without a presented witness is not a native CloseUp.</summary>
+  TRuneManagedMenuCloseReason = (rmcNone, rmcDismissed, rmcReplaced, rmcBranchChanged,
+    rmcInvalidated, rmcRejected, rmcDeactivated);
+
+  /// <summary>Stable menu identity and nonzero application-owned provider incarnation.</summary>
+  TRuneManagedMenuDeclaration = record
+    /// <summary>Exact ID of an empty regular menu in the current RibbonX document.</summary>
+    Id: string;
+    /// <summary>Nonzero provider token. Do not recycle it for a different source incarnation.</summary>
+    Provider: UInt64;
+  end;
+  /// <summary>Bounded owner declarations, including nested menus from a requested reply.</summary>
+  TRuneManagedMenuDeclarations = array of TRuneManagedMenuDeclaration;
+  /// <summary>One copied, exact offer. Receipt values are protocol identities, not native object pointers.</summary>
+  TRuneManagedMenuOffer = record
+    /// <summary>One-use native offer ticket and exact Ribbon model generation/revision.</summary>
+    Ticket, Generation, Revision: UInt64;
+    /// <summary>Continuous GUI scope and exact native gesture/branch identity.</summary>
+    GuiScope, Gesture, Branch: UInt64;
+    /// <summary>Provider request, non-reused source token and owner epoch.</summary>
+    Request, Provider, Epoch: UInt64;
+    /// <summary>Requested, Opened, Closed, or Action.</summary>
+    Kind: TRuneManagedMenuKind;
+    /// <summary>Exact mount and nullable action leaf ID.</summary>
+    Mount, Leaf: string;
+    /// <summary>Exact ordered nonempty menu path.</summary>
+    Path: array of string;
+    /// <summary>Whether the provider's presented lifecycle is acknowledged, not merely logically open.</summary>
+    Presented: Boolean;
+    /// <summary>Logical close reason for Closed, None otherwise.</summary>
+    Reason: TRuneManagedMenuCloseReason;
+    /// <summary>Optional desired checked state of an Action.</summary>
+    HasPressed, Pressed: Boolean;
+    /// <summary>Zero denotes an absent presentation frame.</summary>
+    DrawnFrame: UInt64;
+    /// <summary>All fields zero for full embedded mode; otherwise the native bounded-region fence.</summary>
+    NativeSession, NativeViewport, NativeFrame, NativePopup: UInt64;
+    /// <summary>Current native binding generation for a bounded-region offer.</summary>
+    NativeBinding: Cardinal;
+    /// <summary>True when all native region witness fields are present.</summary>
+    function HasNativeWitness: Boolean;
+  end;
+  /// <summary>A requested reply contains complete menuContents XML and nested declared provider tokens.</summary>
+  /// <remarks>For other offer kinds, leave these fields empty. Returning False rejects the callback.</remarks>
+  TRuneManagedMenuReply = record
+    /// <summary>Complete menuContents fragment for a Requested offer.</summary>
+    ContentsXml: string;
+    /// <summary>Exact explicit provider declarations for nested dynamic menus.</summary>
+    Nested: TRuneManagedMenuDeclarations;
+  end;
+  /// <summary>Application supplies original live source behavior, never from inside a Rune C callback.</summary>
+  /// <remarks>Use weak source identities and exact provider tokens. AcceptOffer validates the source incarnation
+  /// and current permission without invoking business actions. Deliver runs after an exact native claim;
+  /// it may update the owner or show a modal form, but must not destroy the borrowing controller while active.</remarks>
+  TRuneManagedMenuProvider = class abstract(TComponent)
+  public
+    /// <summary>Check that this exact offer still belongs to the intended source and is eligible.</summary>
+    function AcceptOffer(const Offer: TRuneManagedMenuOffer): Boolean; virtual; abstract;
+    /// <summary>Run the original owner behavior once. Requested must return a complete bounded reply.</summary>
+    /// <remarks>Opened is called only after an actual presentation acknowledgement. For Closed inspect Presented
+    /// before invoking a source CloseUp. Action is an already-consumed real gesture, not a replayable command.</remarks>
+    function Deliver(const Offer: TRuneManagedMenuOffer; out Reply: TRuneManagedMenuReply): Boolean; virtual; abstract;
+  end;
+  /// <summary>Read-only toolkit attestation of the exact physically applied offer witness.</summary>
+  TRuneMenuPresentationCheck = function(const Offer: TRuneManagedMenuOffer): Boolean of object;
+  /// <summary>True while an existing native callback or guarded toolkit transition is active.</summary>
+  TRuneMenuCallbackCheck = function: Boolean of object;
+  /// <summary>Outcome of processing at most one owner offer.</summary>
+  TRuneMenuDrainResult = (rmdIdle, rmdProcessed, rmdAwaitingPresentation, rmdBusy);
+
+  /// <summary>Owner-thread dispatcher for one explicitly managed Ribbon mount; created by the host controller.</summary>
+  /// <remarks>Dispatch one offer at a time on a deferred toolkit turn. Wake is transport only. No polling,
+  /// native callback reentry, implicit source invocation, or automatic business retry. The controller owns the
+  /// native host and this dispatcher. Reimport requires registering the new exact Ribbon generation; retain
+  /// the same provider receiver for outstanding cleanup, and never recycle source provider tokens.</remarks>
+  TRuneManagedMenus = class(TComponent)
+  private
+    FHost: PRuneHost;
+    FMount: string;
+    FProvider: TRuneManagedMenuProvider;
+    FThread: NativeUInt;
+    FActive: Boolean;
+    FCallbackCheck: TRuneMenuCallbackCheck;
+    FPresentationCheck: TRuneMenuPresentationCheck;
+    FPresentationReceiver, FWakeReceiver, FCallbackReceiver: TComponent;
+    FOnWake: TNotifyEvent;
+    procedure OwnerOnly;
+    function ReadOffer(out Offer: TRuneManagedMenuOffer): Boolean;
+    procedure SetPresentationCheck(const Value: TRuneMenuPresentationCheck);
+    procedure SetOnWake(const Value: TNotifyEvent);
+    procedure Decline(Ticket: UInt64);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    /// <summary>Internal controller constructor. The borrowed host outlives this dispatcher.</summary>
+    constructor Create(AOwner: TComponent; AHost: PRuneHost; const AMount: string;
+      AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck); reintroduce;
+    /// <summary>Prevent destruction while a claimed owner callback is executing.</summary>
+    procedure BeforeDestruction; override;
+    /// <summary>Release only borrowed references. Never destroys the host or invokes source handlers.</summary>
+    destructor Destroy; override;
+    /// <summary>Atomically opt the supplied empty menus into owner-managed dispatch at the exact native revision.</summary>
+    procedure RegisterAt(Generation, Revision: UInt64; const Declarations: TRuneManagedMenuDeclarations);
+    /// <summary>Schedule an owner turn through the installed transport. The transport must only post.</summary>
+    procedure Wake;
+    /// <summary>Read, validate, claim, deliver and finish at most one exact offer; call outside all native callbacks.</summary>
+    /// <remarks>Busy or awaiting a real applied presentation does not discard the offer; the toolkit must
+    /// rearm on a later safe turn or applied frame. Declined/stale work never calls the business provider.</remarks>
+    function DrainOne: TRuneMenuDrainResult;
+    /// <summary>Retire the borrowed handle after successful native host destruction.</summary>
+    procedure Retire;
+    /// <summary>Exact managed Ribbon mount ID.</summary>
+    property Mount: string read FMount;
+    /// <summary>Weak provider receiver; nil when its component retires.</summary>
+    property Provider: TRuneManagedMenuProvider read FProvider;
+    /// <summary>True while validation, claim or delivery is in progress.</summary>
+    property Active: Boolean read FActive;
+    /// <summary>Must be set to a live toolkit component method that verifies actual presentation.</summary>
+    property PresentationCheck: TRuneMenuPresentationCheck read FPresentationCheck write SetPresentationCheck;
+    /// <summary>Nonblocking post-only callback. Unregister before releasing a noncomponent delivery ticket.</summary>
+    property OnWake: TNotifyEvent read FOnWake write SetOnWake;
+  end;
+
+/// <summary>Decode one strict native offer, rejecting duplicate fields, invalid identities and wire types.</summary>
+function DecodeRuneManagedMenuOffer(const Json: string): TRuneManagedMenuOffer;
+/// <summary>Serialize exact bounded provider declarations without floating-point or locale conversion.</summary>
+function EncodeRuneManagedMenuDeclarations(const Declarations: TRuneManagedMenuDeclarations): UTF8String;
+
+implementation
+
+uses RuneBindingJson, RuneWireUtf8
+{$IF DEFINED(MSWINDOWS)}, {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}{$ENDIF};
+
+const
+  MaxOfferBytes = 16384;
+  MaxXmlBytes = 1048576;
+
+function ThreadNow: NativeUInt;
+begin
+{$IF DEFINED(MSWINDOWS)}
+  Result := GetCurrentThreadId;
+{$ELSEIF DEFINED(FPC)}
+  Result := System.GetCurrentThreadID;
+{$ELSE}
+  Result := TThread.CurrentThread.ThreadID;
+{$ENDIF}
+end;
+
+procedure Invalid(const Field: string);
+begin
+  raise ERuneProtocolError.Create('Invalid managed menu offer/declaration: ' + Field);
+end;
+
+function RequiredField(R: TRuneJsonValue; const Field: string): TRuneJsonValue;
+begin
+  Result := R.Field(Field);
+  if Result = nil then Invalid(Field);
+end;
+
+function UIntField(R: TRuneJsonValue; const Field: string; Nullable: Boolean = False): UInt64;
+var V: TRuneJsonValue;
+begin
+  V := RequiredField(R, Field);
+  if Nullable and (V.Kind = jkNull) then Exit(0);
+  Result := RuneBindingUInt(V);
+  if Nullable and (Result = 0) then Invalid(Field);
+end;
+
+function StrField(R: TRuneJsonValue; const Field: string; Nullable: Boolean = False): string;
+var V: TRuneJsonValue;
+begin
+  V := RequiredField(R, Field);
+  if Nullable and (V.Kind = jkNull) then Exit('');
+  if V.Kind <> jkString then Invalid(Field);
+  Result := V.Text;
+  if (Result = '') or (Length(WireEncode(Result)) > 256) then Invalid(Field);
+end;
+
+function BoolField(R: TRuneJsonValue; const Field: string): Boolean;
+var V: TRuneJsonValue;
+begin
+  V := RequiredField(R, Field);
+  if V.Kind <> jkBoolean then Invalid(Field);
+  Result := V.Text = 'true';
+end;
+
+function TRuneManagedMenuOffer.HasNativeWitness: Boolean;
+begin
+  Result := NativeSession <> 0;
+end;
+
+function DecodeRuneManagedMenuOffer(const Json: string): TRuneManagedMenuOffer;
+var D: TRuneBindingJson; R,V,C: TRuneJsonValue; S: string; I: Integer; N: UInt64;
+begin
+  Result := Default(TRuneManagedMenuOffer);
+  if (Json = '') or (Length(WireEncode(Json)) >= MaxOfferBytes) then Invalid('size');
+  D := TRuneBindingJson.Create(Json);
+  try
+    R := D.Root;
+    if (R.Kind <> jkObject) or (R.Count <> 22) then Invalid('fields');
+    Result.Ticket := UIntField(R,'ticket');
+    Result.Generation := UIntField(R,'generation');
+    Result.Revision := UIntField(R,'revision');
+    Result.GuiScope := UIntField(R,'gui_scope');
+    Result.Gesture := UIntField(R,'gesture');
+    Result.Branch := UIntField(R,'branch');
+    Result.Request := UIntField(R,'request');
+    Result.Provider := UIntField(R,'provider');
+    Result.Epoch := UIntField(R,'epoch');
+    if (Result.Ticket=0) or (Result.Generation=0) or (Result.GuiScope=0) or
+      (Result.Gesture=0) or (Result.Branch=0) or (Result.Request=0) or (Result.Provider=0) then Invalid('identity');
+    S := StrField(R,'kind');
+    if S='requested' then Result.Kind := rmmRequested
+    else if S='opened' then Result.Kind := rmmOpened
+    else if S='closed' then Result.Kind := rmmClosed
+    else if S='action' then Result.Kind := rmmAction
+    else Invalid('kind');
+    Result.Mount := StrField(R,'mount');
+    Result.Leaf := StrField(R,'leaf',True);
+    Result.Presented := BoolField(R,'presented');
+    S := StrField(R,'reason',True);
+    if S='' then Result.Reason := rmcNone
+    else if S='dismissed' then Result.Reason := rmcDismissed
+    else if S='replaced' then Result.Reason := rmcReplaced
+    else if S='branch_changed' then Result.Reason := rmcBranchChanged
+    else if S='invalidated' then Result.Reason := rmcInvalidated
+    else if S='rejected' then Result.Reason := rmcRejected
+    else if S='deactivated' then Result.Reason := rmcDeactivated
+    else Invalid('reason');
+    V := RequiredField(R,'path');
+    if (V.Kind<>jkArray) or (V.Count<1) or (V.Count>32) then Invalid('path');
+    SetLength(Result.Path,V.Count);
+    for I := 0 to V.Count-1 do
+    begin
+      C := V.Child(I);
+      if (C.Kind<>jkString) or (C.Text='') or (Length(WireEncode(C.Text))>256) then Invalid('path');
+      Result.Path[I] := C.Text;
+    end;
+    V := RequiredField(R,'pressed');
+    Result.HasPressed := V.Kind<>jkNull;
+    if Result.HasPressed then
+    begin
+      if V.Kind<>jkBoolean then Invalid('pressed');
+      Result.Pressed := V.Text='true';
+    end;
+    Result.DrawnFrame := UIntField(R,'drawn_frame',True);
+    Result.NativeSession := UIntField(R,'native_session',True);
+    N := UIntField(R,'native_binding',True);
+    if N>High(Cardinal) then Invalid('native_binding');
+    Result.NativeBinding := Cardinal(N);
+    Result.NativeViewport := UIntField(R,'native_viewport',True);
+    Result.NativeFrame := UIntField(R,'native_frame',True);
+    Result.NativePopup := UIntField(R,'native_popup',True);
+    if Result.HasNativeWitness then
+    begin
+      if (Result.NativeBinding=0) or (Result.NativeViewport=0) or
+        (Result.NativeFrame=0) or (Result.NativePopup=0) or (Result.DrawnFrame=0) then Invalid('native witness');
+    end
+    else if (Result.NativeBinding<>0) or (Result.NativeViewport<>0) or
+      (Result.NativeFrame<>0) or (Result.NativePopup<>0) then Invalid('partial native witness');
+    if (Result.Kind=rmmClosed) <> (Result.Reason<>rmcNone) then Invalid('close reason');
+    if (Result.Kind=rmmAction) <> (Result.Leaf<>'') then Invalid('action leaf');
+    if Result.HasPressed and (Result.Kind<>rmmAction) then Invalid('pressed scope');
+    if (Result.Kind=rmmAction) and (not Result.Presented or (Result.DrawnFrame=0)) then Invalid('action presentation');
+    if (Result.Kind=rmmOpened) and (Result.DrawnFrame=0) then Invalid('opened frame');
+  finally
+    D.Free
+  end;
+end;
+
+function EncodeRuneManagedMenuDeclarations(const Declarations: TRuneManagedMenuDeclarations): UTF8String;
+var B: TRuneJsonBuilder; I: Integer; S: string;
+begin
+  if Length(Declarations)>4096 then Invalid('provider count');
+  B := TRuneJsonBuilder.Create;
+  try
+    B.Append('{"providers":[');
+    for I := 0 to High(Declarations) do
+    begin
+      if (Declarations[I].Id='') or (Length(WireEncode(Declarations[I].Id))>256) or
+        (Declarations[I].Provider=0) then Invalid('provider identity');
+      if I<>0 then B.Append(',');
+      S := '{"id":'+RuneBindingQuote(Declarations[I].Id)+',"provider":'+UnicodeString(UIntToStr(Declarations[I].Provider))+'}';
+      B.Append(S);
+    end;
+    B.Append(']}');
+    Result := WireEncode(B.Value);
+    if Length(Result)>MaxXmlBytes then Invalid('provider bytes');
+  finally
+    B.Free
+  end;
+end;
+
+constructor TRuneManagedMenus.Create(AOwner: TComponent; AHost: PRuneHost; const AMount: string;
+  AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck);
+var O: TObject;
+begin
+  inherited Create(AOwner);
+  FThread := ThreadNow;
+  if (AHost=nil) or (AMount='') or (Length(WireEncode(AMount))>256) or
+    (AProvider=nil) or (csDestroying in AProvider.ComponentState) or not Assigned(ACallbackCheck) then
+    raise ERuneProtocolError.Create('A live host, mount, provider and callback guard are required');
+  O:=TObject(TMethod(ACallbackCheck).Data);
+  if not(O is TComponent) or (csDestroying in TComponent(O).ComponentState) then
+    raise ERuneProtocolError.Create('Callback guard must belong to a live component');
+  FCallbackReceiver:=TComponent(O);
+  FCallbackReceiver.FreeNotification(Self);
+  FHost := AHost;
+  FMount := AMount;
+  FProvider := AProvider;
+  FCallbackCheck := ACallbackCheck;
+  FProvider.FreeNotification(Self);
+end;
+
+procedure TRuneManagedMenus.OwnerOnly;
+begin
+  if FThread<>ThreadNow then
+    raise ERuneBridgeThreadError.CreateStatus('managed menu', RUNE_WRONG_THREAD);
+end;
+
+procedure TRuneManagedMenus.BeforeDestruction;
+begin
+  OwnerOnly;
+  if FActive then raise ERuneBridgeBusyError.CreateStatus('managed menu destruction',RUNE_BUSY);
+  inherited;
+end;
+
+destructor TRuneManagedMenus.Destroy;
+begin
+  if FProvider<>nil then FProvider.RemoveFreeNotification(Self);
+  if (FPresentationReceiver<>nil) and (FPresentationReceiver<>FProvider) then
+    FPresentationReceiver.RemoveFreeNotification(Self);
+  if (FWakeReceiver<>nil) and (FWakeReceiver<>FProvider) and (FWakeReceiver<>FPresentationReceiver) then
+    FWakeReceiver.RemoveFreeNotification(Self);
+  if (FCallbackReceiver<>nil) and (FCallbackReceiver<>FProvider) and
+    (FCallbackReceiver<>FPresentationReceiver) and (FCallbackReceiver<>FWakeReceiver) then
+    FCallbackReceiver.RemoveFreeNotification(Self);
+  FHost := nil;
+  FProvider := nil;
+  FPresentationReceiver := nil;
+  FWakeReceiver := nil;
+  FCallbackReceiver := nil;
+  FCallbackCheck := nil;
+  FPresentationCheck := nil;
+  FOnWake := nil;
+  inherited;
+end;
+
+procedure TRuneManagedMenus.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if Operation<>opRemove then Exit;
+  if AComponent=FProvider then FProvider:=nil;
+  if AComponent=FPresentationReceiver then
+  begin
+    FPresentationReceiver:=nil;
+    FPresentationCheck:=nil;
+  end;
+  if AComponent=FWakeReceiver then
+  begin
+    FWakeReceiver:=nil;
+    FOnWake:=nil;
+  end;
+  if AComponent=FCallbackReceiver then
+  begin
+    FCallbackReceiver:=nil;
+    FCallbackCheck:=nil;
+  end;
+end;
+
+procedure TRuneManagedMenus.SetPresentationCheck(const Value: TRuneMenuPresentationCheck);
+var Receiver, Previous: TComponent; O: TObject;
+begin
+  OwnerOnly;
+  if FActive then raise ERuneBridgeBusyError.CreateStatus('change managed menu witness',RUNE_BUSY);
+  Receiver := nil;
+  if Assigned(Value) then
+  begin
+    O := TObject(TMethod(Value).Data);
+    if not(O is TComponent) or (csDestroying in TComponent(O).ComponentState) then
+      raise ERuneProtocolError.Create('Presentation witness must belong to a live component');
+    Receiver := TComponent(O);
+  end;
+  Previous:=FPresentationReceiver;
+  FPresentationReceiver:=Receiver;
+  if (Receiver<>nil) and (Receiver<>Previous) then Receiver.FreeNotification(Self);
+  FPresentationCheck:=Value;
+  // TComponent deduplicates notifications. Keep the single weak watch while
+  // any other role still references that same component.
+  if (Previous<>nil) and (Previous<>Receiver) and (Previous<>FProvider) and
+    (Previous<>FWakeReceiver) and (Previous<>FCallbackReceiver) then Previous.RemoveFreeNotification(Self);
+end;
+
+procedure TRuneManagedMenus.SetOnWake(const Value: TNotifyEvent);
+var O: TObject; Receiver, Previous: TComponent;
+begin
+  OwnerOnly;
+  if FActive then raise ERuneBridgeBusyError.CreateStatus('change managed menu transport', RUNE_BUSY);
+  Receiver:=nil;
+  if Assigned(Value) then
+  begin
+    O:=TObject(TMethod(Value).Data);
+    if O is TComponent then
+    begin
+      if csDestroying in TComponent(O).ComponentState then
+        raise ERuneProtocolError.Create('Wake receiver is being destroyed');
+      Receiver:=TComponent(O);
+    end;
+  end;
+  Previous:=FWakeReceiver;
+  FWakeReceiver:=Receiver;
+  if (Receiver<>nil) and (Receiver<>Previous) then Receiver.FreeNotification(Self);
+  FOnWake:=Value;
+  if (Previous<>nil) and (Previous<>Receiver) and (Previous<>FProvider) and
+    (Previous<>FPresentationReceiver) and (Previous<>FCallbackReceiver) then Previous.RemoveFreeNotification(Self);
+end;
+
+procedure TRuneManagedMenus.RegisterAt(Generation, Revision: UInt64; const Declarations: TRuneManagedMenuDeclarations);
+var M,U: UTF8String;
+begin
+  OwnerOnly;
+  if not Assigned(FCallbackCheck) then Invalid('retired callback guard');
+  if FActive or FCallbackCheck() then raise ERuneBridgeBusyError.CreateStatus('register managed menus',RUNE_BUSY);
+  if (FHost=nil) or (FProvider=nil) or (Generation=0) then Invalid('live provider/generation');
+  M := WireEncode(FMount);
+  U := EncodeRuneManagedMenuDeclarations(Declarations);
+  CheckRune('register managed menus',rune_bridge_ribbon_menu_register_v1(FHost,PAnsiChar(M),Generation,Revision,PAnsiChar(U)));
+end;
+
+procedure TRuneManagedMenus.Wake;
+var Signal: TNotifyEvent;
+begin
+  OwnerOnly;
+  if (FHost=nil) or not Assigned(FCallbackCheck) then Exit;
+  Signal := FOnWake;
+  if Assigned(Signal) then Signal(Self);
+end;
+
+function TRuneManagedMenus.ReadOffer(out Offer: TRuneManagedMenuOffer): Boolean;
+var U,Roundtrip: UTF8String; N: Cardinal; S: string;
+begin
+  Offer := Default(TRuneManagedMenuOffer);
+  SetLength(U,MaxOfferBytes);
+  N:=0;
+  CheckRune('read managed menu offer',rune_bridge_ribbon_menu_next_v1(FHost,PAnsiChar(U),MaxOfferBytes,@N));
+  if N=0 then Exit(False);
+  if (N<2) or (N>MaxOfferBytes) or (U[N]<>#0) then Invalid('offer buffer');
+  SetLength(U,N-1);
+  if Pos(AnsiChar(#0),U)<>0 then Invalid('offer NUL');
+{$IFDEF FPC}
+  S:=UTF8Decode(U);
+{$ELSE}
+  S:=UTF8ToString(U);
+{$ENDIF}
+  Roundtrip:=WireEncode(S);
+  if Roundtrip<>U then Invalid('offer UTF-8');
+  Offer:=DecodeRuneManagedMenuOffer(S);
+  Result:=True;
+end;
+
+procedure TRuneManagedMenus.Decline(Ticket: UInt64);
+var Code: Integer;
+begin
+  Code:=rune_bridge_ribbon_menu_claim_v1(FHost,Ticket,0);
+  if Code<>RUNE_STALE then CheckRune('decline managed menu',Code);
+end;
+
+function TRuneManagedMenus.DrainOne: TRuneMenuDrainResult;
+var O: TRuneManagedMenuOffer; Reply: TRuneManagedMenuReply; P: TRuneManagedMenuProvider;
+  Code: Integer; Success: Boolean; X,J: UTF8String;
+begin
+  OwnerOnly;
+  if (FHost=nil) or not Assigned(FCallbackCheck) then Exit(rmdIdle);
+  if FActive or FCallbackCheck() then Exit(rmdBusy);
+  FActive:=True;
+  try
+    if not ReadOffer(O) then Exit(rmdIdle);
+    Result:=rmdProcessed;
+    P:=FProvider;
+    if (O.Mount<>FMount) or (P=nil) then
+    begin
+      Decline(O.Ticket);
+      Exit;
+    end;
+    if O.Kind=rmmOpened then
+    begin
+      if not Assigned(FPresentationCheck) then
+      begin
+        Decline(O.Ticket);
+        Exit;
+      end;
+      if not FPresentationCheck(O) then Exit(rmdAwaitingPresentation);
+    end;
+    if (FProvider<>P) or (csDestroying in P.ComponentState) then
+    begin
+      Decline(O.Ticket);
+      Exit;
+    end;
+    try
+      Success:=P.AcceptOffer(O);
+    except
+      try Decline(O.Ticket) except end;
+      raise; // do not repeat a failed owner validation when the same offer is read again
+    end;
+    if not Success or (FProvider<>P) then
+    begin
+      Decline(O.Ticket);
+      Exit;
+    end;
+    // The provider validation may have pumped the toolkit. Recheck the exact
+    // physical witness immediately before the claim; never mint current tokens.
+    if O.Kind=rmmOpened then
+      if not Assigned(FPresentationCheck) or not FPresentationCheck(O) or
+        not Assigned(FPresentationCheck) then Exit(rmdAwaitingPresentation);
+    // The second toolkit attestation is also foreign owner code. Never claim
+    // a ticket if it retired the original weak provider meanwhile.
+    if not Assigned(FCallbackCheck) then Exit(rmdIdle);
+    if (FProvider<>P) or (csDestroying in P.ComponentState) then
+    begin
+      Decline(O.Ticket);
+      Exit;
+    end;
+    Code:=rune_bridge_ribbon_menu_claim_v1(FHost,O.Ticket,1);
+    if Code=RUNE_STALE then Exit;
+    CheckRune('claim managed menu',Code);
+    Success:=False;
+    try
+      if O.Kind=rmmOpened then O.Presented:=True;
+      if FProvider=P then
+        Success:=P.Deliver(O,Reply) and (FProvider=P);
+      if Success and (O.Kind=rmmRequested) then
+      begin
+        X:=WireEncode(Reply.ContentsXml);
+        if (Length(X)=0) or (Length(X)>MaxXmlBytes) then Invalid('reply contents');
+        J:=EncodeRuneManagedMenuDeclarations(Reply.Nested);
+        Code:=rune_bridge_ribbon_menu_reply_v1(FHost,O.Ticket,PAnsiChar(X),PAnsiChar(J));
+        // A legitimate owner callback may retire/reimport the branch. This is
+        // cancellation, never permission to call the original source again.
+        if Code=RUNE_STALE then Success:=False
+        else CheckRune('stage managed menu reply',Code);
+      end;
+    except
+      try
+        rune_bridge_ribbon_menu_finish_v1(FHost,O.Ticket,0);
+      except
+        // Preserve the original provider exception. The native ticket cannot
+        // be replayed; the owner may diagnose a separate transport failure.
+      end;
+      raise;
+    end;
+    Code:=rune_bridge_ribbon_menu_finish_v1(FHost,O.Ticket,Ord(Success));
+    if Code<>RUNE_STALE then CheckRune('finish managed menu',Code);
+  finally
+    FActive:=False;
+  end;
+end;
+
+procedure TRuneManagedMenus.Retire;
+begin
+  OwnerOnly;
+  if FActive then raise ERuneBridgeBusyError.CreateStatus('retire managed menu',RUNE_BUSY);
+  FHost:=nil;
+  FOnWake:=nil;
+  FPresentationCheck:=nil;
+end;
+
+end.

@@ -20,6 +20,7 @@ C_TYPES = {
     "close_query": "RuneCloseQuery",
     "u64": "uint64_t", "uintptr": "uintptr_t",
     "embed_surface": "const RuneEmbedSurfaceV1 *", "embed_input": "const RuneEmbedInputV1 *",
+    "embed_input_v2": "const RuneEmbedInputV2 *", "embed_input_v1_value": "RuneEmbedInputV1",
     "embed_wake": "RuneEmbedWakeV1",
     "embed_popup_snapshot": "RuneEmbedPopupSnapshotV1 *",
 }
@@ -33,6 +34,7 @@ RUST_TYPES = {
     "close_query": 'Option<extern "C" fn(*mut std::ffi::c_void) -> i32>',
     "u64": "u64", "uintptr": "usize",
     "embed_surface": "*const crate::RuneEmbedSurfaceV1", "embed_input": "*const crate::RuneEmbedInputV1",
+    "embed_input_v2": "*const crate::RuneEmbedInputV2", "embed_input_v1_value": "crate::RuneEmbedInputV1",
     "embed_wake": "Option<crate::EmbedWakeCallback>",
     "embed_popup_snapshot": "*mut crate::RuneEmbedPopupSnapshotV1",
     "popup_rects33": "[crate::RuneEmbedPopupRectV1; 33]",

@@ -5,6 +5,8 @@ use crate::{Code, UiNode, INVALID_SCHEMA, OUT_OF_RANGE, UNKNOWN_CONTROL};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+#[path = "data_nav_owner_tree.rs"]
+pub(crate) mod owner_tree;
 #[derive(Clone, Debug)]
 pub(crate) struct Nav(pub(crate) Arc<Spec>);
 impl<'de> Deserialize<'de> for Nav {
@@ -48,6 +50,9 @@ pub(crate) struct Spec {
     /// revision and not writable through the authored tree or owner CAS.
     #[serde(skip)]
     pub(crate) owner_scope: Option<owner::Scope>,
+    /// Internal immutable owner-tree payload; not an authored JSON field.
+    #[serde(skip)]
+    pub(crate) owner_tree: Option<Arc<owner_tree::Resolved>>,
 }
 fn half() -> f32 {
     0.5

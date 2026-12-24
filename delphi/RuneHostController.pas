@@ -14,7 +14,7 @@ uses
 {$ELSE}
   System.Classes, System.SysUtils, System.SyncObjs,
 {$ENDIF}
-  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme;
+  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus;
 
 type
   /// <summary>Copied event fields from one host callback; identifiers and kind are case-sensitive wire strings.</summary>
@@ -121,6 +121,8 @@ type
       FProjection, FRetiredProjection: TProjectionSlot;
       FProjectionComponentBusy: Boolean;
       FRibbons: array of TRibbonBinding;
+      FManagedMenus: TRuneManagedMenus;
+      FManagedWakeDeferred: Boolean;
       FGuard: TCriticalSection;
       FPending: ERuneDispatchError;
       FFatalPending: Boolean;
@@ -158,6 +160,7 @@ type
         const Claims: array of TRuneRouteKey);
       procedure ReleaseRetiredProjection(Strict: Boolean);
       function GetAttached: Boolean;
+      function ManagedMenuCallbackBlocked: Boolean;
     protected
       /// <summary>Remove routes targeting destroyed components; non-component method targets must unregister before destruction.</summary>
       procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -219,6 +222,13 @@ type
       /// Fetch Ribbon again before using it. Cache Generation only if external code must retain a reference.
       /// Install Ribbon handlers on this object. A matching installed Ribbon handler takes precedence over exact/fallback dispatch.</remarks>
       function Ribbon(const NodeName: string): TRuneRibbon;
+      /// <summary>Return the controller-owned dispatcher for one opted-in managed Ribbon mount.</summary>
+      /// <remarks>Install a toolkit deferred delivery and actual presentation check before registering
+      /// declarations. Keep the same weak provider receiver for outstanding cleanup; never free the
+      /// returned object. Reimport requires registration at the new native generation and revision.</remarks>
+      function ManagedMenus(const NodeName: string; Provider: TRuneManagedMenuProvider): TRuneManagedMenus;
+      /// <summary>Rearm the exact managed transport when a queued delivery finds a nested native callback.</summary>
+      procedure DeferManagedMenuWake(Dispatcher: TRuneManagedMenus);
       /// <summary>Install a Ribbon handler whose component receiver is weakly observed. Nil clears the selected handler.</summary>
       /// <remarks>Prefer this over directly assigning a raw TRuneRibbon event. Raw method targets must otherwise outlive the wrapper or unregister in their own teardown.</remarks>
       procedure SetRibbonHandler(const NodeName: string; Kind: TRuneHostRibbonHandlerKind; Handler: TRuneRibbonAction);
@@ -440,7 +450,8 @@ var
   I: Integer;
 begin
   OwnerOnly(Op);
-  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FTransition or FRunning then
+  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FTransition or FRunning or
+    ((FManagedMenus <> nil) and FManagedMenus.Active) then
     Busy(Op, 'defer until the current callback, refresh, transition or window run has returned');
   for I := 0 to High(FRibbons) do
     if FRibbons[I].Instance.OperationActive then
@@ -455,7 +466,15 @@ end;
 function TRuneHostController.CallbackActive: Boolean;
 begin
   OwnerOnly('callback state');
-  Result := RuneHostCallbackActive
+  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active)
+end;
+
+function TRuneHostController.ManagedMenuCallbackBlocked: Boolean;
+begin
+  OwnerOnly('managed menu callback state');
+  // The dispatcher's own Active guard is separate; validation/claim may read
+  // the applied toolkit witness, but native callback and transition reentry is forbidden.
+  Result := RuneHostCallbackActive or FTransition or FRunning
 end;
 
 procedure TRuneHostController.ClearRibbons;
@@ -685,6 +704,12 @@ begin
     FHost := nil;
     FHasTree := False;
     Inc(FGeneration);
+  end;
+  FManagedWakeDeferred:=False;
+  if FManagedMenus<>nil then
+  begin
+    FManagedMenus.Retire;
+    FreeAndNil(FManagedMenus);
   end;
   UnlinkDeferred;
   ClearRibbons;
@@ -1031,6 +1056,7 @@ begin
   inherited Notification(AComponent, Operation);
   if Operation <> opRemove then
     Exit;
+  if AComponent=FManagedMenus then FManagedMenus:=nil;
   for I := High(FRoutes) downto 0 do
     if FRoutes[I].Target.Data = Pointer(AComponent) then
       RemoveAt(I);
@@ -1161,6 +1187,13 @@ var
   E: TRuneRichEvent;
 begin
   OwnerOnly('dispatch event');
+  if (Event.Kind='ribbon_menu_wake') and (FManagedMenus<>nil) then
+  begin
+    if Event.ControlId<>FManagedMenus.Mount then
+      raise ERuneProtocolError.Create('Managed menu wake for a different mount');
+    FManagedMenus.Wake; // transport only; never claims or delivers from the native event callback
+    Exit;
+  end;
   for I := 0 to High(FRibbons) do
     if FRibbons[I].Id = Event.ControlId then
     begin
@@ -1297,6 +1330,15 @@ begin
       Next := C.FDeferredNext;
       C.FDeferredNext := nil;
       C.FQueuedDeferred := False;
+      if C.FManagedWakeDeferred then
+      begin
+        C.FManagedWakeDeferred:=False;
+        try
+          if C.FManagedMenus<>nil then C.FManagedMenus.Wake;
+        except
+          // Ordinary error delivery below remains independent of a failed post.
+        end
+      end;
       try
         S := nil;
         C.FGuard.Acquire;
@@ -1484,6 +1526,31 @@ begin
     R := nil
   finally
     R.Free
+  end;
+end;
+
+function TRuneHostController.ManagedMenus(const NodeName: string; Provider: TRuneManagedMenuProvider): TRuneManagedMenus;
+begin
+  RequireTree;
+  Lifecycle('create managed menu dispatcher');
+  WireName(NodeName);
+  if FManagedMenus=nil then
+    FManagedMenus:=TRuneManagedMenus.Create(Self,FHost,NodeName,Provider,ManagedMenuCallbackBlocked)
+  else if (FManagedMenus.Mount<>NodeName) or (FManagedMenus.Provider<>Provider) then
+    raise ERuneProtocolError.Create('One managed menu mount and provider per live controller; close the host before changing either');
+  Result:=FManagedMenus;
+end;
+
+procedure TRuneHostController.DeferManagedMenuWake(Dispatcher: TRuneManagedMenus);
+begin
+  OwnerOnly('defer managed menu wake');
+  if (Dispatcher=nil) or (Dispatcher<>FManagedMenus) or not RuneHostCallbackActive then Exit;
+  FManagedWakeDeferred:=True;
+  if not FQueuedDeferred then
+  begin
+    FDeferredNext:=DeferredHead;
+    DeferredHead:=Self;
+    FQueuedDeferred:=True;
   end;
 end;
 

@@ -530,7 +530,7 @@ fn reentrant_edit_callback_reimports_and_retires_old_collapsed_popup_and_gated_s
 fn collapsed_keytips_do_not_offer_an_empty_readonly_combobox() {
     let xml=DOCUMENT.replace("<spinBox", r#"<comboBox id="ro" editable="false" label="Read only" keytip="R"/><comboBox id="free" editable="true" label="Free" keytip="Z"/><spinBox"#);
     let doc = Model::parse(&xml).unwrap();
-    let hints = level_hints(&doc, &doc.controls["g"]);
+    let hints = level_hints(&doc, &doc.controls["g"], None);
     assert!(!hints.iter().any(|h| h.id == "ro"));
     assert!(hints.iter().any(|h| h.id == "free" && h.tip == "Z"));
 }

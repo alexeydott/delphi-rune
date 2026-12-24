@@ -13,6 +13,8 @@ use rune_kit_core::{Cell, Collapsible, SortDir, Table, TableColumn, TableState, 
 use std::borrow::Cow;
 #[path = "gui_editable_grid.rs"]
 mod editable_grid;
+#[path = "gui_owner_tree.rs"]
+mod owner_tree;
 use rune_kit_core::GridEditState;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -65,6 +67,7 @@ impl GridView {
 
 pub(super) struct Cache {
     trees: BTreeMap<String, TreeView>,
+    owner_trees: BTreeMap<String, owner_tree::TreeView>,
     tables: BTreeMap<String, GridView>,
     dead_tree: TreeModel<String>,
     dead_table: TableState,
@@ -74,6 +77,7 @@ impl Default for Cache {
     fn default() -> Self {
         Self {
             trees: BTreeMap::new(),
+            owner_trees: BTreeMap::new(),
             tables: BTreeMap::new(),
             dead_tree: TreeModel::new(),
             dead_table: TableState::new(),
@@ -85,6 +89,7 @@ impl Cache {
     pub(super) fn sync(&mut self, root: &UiNode, stamp: ViewStamp, reset: bool) {
         if reset {
             self.trees.clear();
+            self.owner_trees.clear();
             self.tables.clear();
         }
         self.visit(root, stamp, true);
@@ -94,6 +99,11 @@ impl Cache {
         if let Some(data) = &n.data_nav {
             let s = &data.0;
             match &*n.kind {
+                "tree" if s.owner_tree.is_some() => {
+                    self.trees.remove(&n.name);
+                    owner_tree::sync(&mut self.owner_trees, &n.name, stamp, s);
+                    return;
+                }
                 "tree" => {
                     let t = self.trees.entry(n.name.clone()).or_insert_with(|| {
                         let mut model = TreeModel::new().key(view::node_key(stamp, &n.name));
@@ -359,6 +369,7 @@ pub(super) fn control(
                 header
             }
         }
+        "tree" if spec.owner_tree.is_some() => owner_tree::draw(s, name, spec, stamp),
         "tree" => {
             let expand = name.clone();
             Tree::new(

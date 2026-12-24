@@ -95,6 +95,8 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     if((Get-FileHash -LiteralPath $hidePatch).Hash -ne '7719B94A2BE52358E3A9122608B49D608AFABAF3D7761615F8BA730ACD3B13A8'){throw 'Rune Win32 visibility patch hash mismatch.'}
     $mediaPatch=Join-Path $Root 'benchmarks\rune-compare\rune-gst-appsrc-pull.patch'
     if((Get-FileHash -LiteralPath $mediaPatch).Hash -ne '5C98C88D30D61374F56E6ECEAC0B69CF4345106764D13A86163A81B4E3E53C17'){throw 'Rune GStreamer range patch hash mismatch.'}
+    $inputTagPatch=Join-Path $Root 'benchmarks\rune-compare\rune-native-input-owner-tag.patch'
+    if((Get-FileHash -LiteralPath $inputTagPatch).Hash -ne '15A4268A408868F2DC2A45B0696A5E1B9C34F3A1A746D46A6B9C6B3E9FF20622'){throw 'Rune native input owner tag patch hash mismatch.'}
     $source=Join-Path $targetDir 'rune-patched-d2cf2fd'
     $marker=Join-Path $targetDir 'rune-patched-d2cf2fd.diff.sha256'
     function Get-RuneDiffHash {
@@ -158,6 +160,18 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     }
     & git -C $source -c core.autocrlf=false apply --reverse --check $mediaPatch
     if($LASTEXITCODE -ne 0){throw 'GStreamer range correction missing or changed.'}
+    # Native input observations retain their exact owner tag across the Rune queue.
+    # Upgrade the verified shared checkout once; leave the immutable Cargo cache alone.
+    & git -C $source -c core.autocrlf=false apply --reverse --check $inputTagPatch 2>$null
+    if($LASTEXITCODE -ne 0){
+        & git -C $source -c core.autocrlf=false apply --check --whitespace=error $inputTagPatch
+        if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction does not apply.'}
+        & git -C $source -c core.autocrlf=false apply --whitespace=error $inputTagPatch
+        if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction failed.'}
+        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
+    }
+    & git -C $source -c core.autocrlf=false apply --reverse --check $inputTagPatch
+    if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction missing or changed.'}
     $untracked=@(& git -C $source ls-files --others --exclude-standard)
     if($LASTEXITCODE -ne 0 -or $untracked.Count -ne 0){throw 'Unexpected untracked files in patched Rune source.'}
     return $source

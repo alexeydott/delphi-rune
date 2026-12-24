@@ -1,0 +1,238 @@
+diff --git a/crates/rune-core/src/input_scope.rs b/crates/rune-core/src/input_scope.rs
+--- a/crates/rune-core/src/input_scope.rs
++++ b/crates/rune-core/src/input_scope.rs
+@@ -15,6 +15,8 @@
+     crate::tls::thread_local! {
+         static CURRENT: Cell<Option<Instant>> = const { Cell::new(None) };
+         static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
++        // Opaque optional owner input provenance, independent of wall-clock time.
++        static OWNER_TAG: Cell<Option<u64>> = const { Cell::new(None) };
+     }
+ 
+     /// When this thread's windows last took an input event (a key, the pointer, a wheel, a touch,
+@@ -56,6 +58,33 @@
+     #[inline]
+     pub fn scope(at: Option<Instant>) -> Scope {
+         Scope(CURRENT.with(|c| c.replace(at)))
++    }
++
++    /// Opaque native owner event tag of the exact queued action being dispatched.
++    /// Ordinary Rune platform input has no tag; callers must not infer one from time.
++    #[doc(hidden)] #[inline] pub fn owner_tag() -> Option<u64> { OWNER_TAG.with(Cell::get) }
++
++    #[must_use] #[doc(hidden)] pub struct OwnerScope(Option<u64>);
++
++    /// Capture an owner-generated, nonreused event identity through runtime queues.
++    /// Nested scopes restore the original tag rather than adopting the latest event.
++    #[doc(hidden)] #[inline] pub fn owner_scope(tag: Option<u64>) -> OwnerScope {
++        OwnerScope(OWNER_TAG.with(|c| c.replace(tag)))
++    }
++    impl Drop for OwnerScope {
++        fn drop(&mut self) { OWNER_TAG.with(|c| c.set(self.0)); }
++    }
++
++    #[cfg(test)] mod owner_tag_tests {
++        use super::*;
++        #[test] fn nested_owner_tags_restore_without_timestamp_alias() {
++            assert_eq!(owner_tag(),None);
++            let _a=owner_scope(Some(1)); assert_eq!(owner_tag(),Some(1));
++            { let _b=owner_scope(Some(2)); assert_eq!(owner_tag(),Some(2));
++              { let _none=owner_scope(None); assert_eq!(owner_tag(),None); }
++              assert_eq!(owner_tag(),Some(2)); }
++            assert_eq!(owner_tag(),Some(1));
++        }
+     }
+ 
+     impl Drop for Scope {
+diff --git a/crates/rune-host/src/input/time.rs b/crates/rune-host/src/input/time.rs
+--- a/crates/rune-host/src/input/time.rs
++++ b/crates/rune-host/src/input/time.rs
+@@ -5,6 +5,7 @@
+ use crate::time::Instant;
+ 
+ pub use rune_core::input_scope::time::last_input;
++#[doc(hidden)] pub use rune_core::input_scope::time::{owner_scope,owner_tag,OwnerScope};
+ #[doc(hidden)] pub use rune_core::input_scope::time::{current, scope};
+ #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(unused_imports))]
+ #[doc(hidden)] pub use rune_core::input_scope::time::{Scope, arrived_now, record_last};
+diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
+--- a/crates/rune-runtime/src/runtime/input/action/queue.rs
++++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
+@@ -133,6 +133,7 @@
+ #[doc(hidden)] pub struct Queued {
+     #[doc(hidden)] pub action: Action,
+     #[doc(hidden)] pub at: Option<Instant>,
++    #[doc(hidden)] pub owner_tag: Option<u64>,
+     #[doc(hidden)] pub input: bool,
+     #[doc(hidden)] pub space_suppressed: bool,
+     #[doc(hidden)] pub press_activation: Option<crate::PressActivation>,
+@@ -148,6 +149,7 @@
+         Self {
+             action,
+             at,
++            owner_tag: crate::input::time::owner_tag(),
+             input,
+             space_suppressed: false,
+             press_activation: None,
+@@ -277,6 +279,7 @@
+         self.items.push(Queued {
+             action,
+             at,
++            owner_tag: crate::input::time::owner_tag(),
+             input,
+             space_suppressed: false,
+             press_activation,
+@@ -295,6 +298,7 @@
+         self.items.push(Queued {
+             action,
+             at,
++            owner_tag: None,
+             input,
+             space_suppressed: false,
+             press_activation: None,
+@@ -762,6 +766,7 @@
+     let mut ended = ended.into_iter().map(|(path, outcome)| Queued {
+         action: Action::DragEnd(path.into(), outcome),
+         at: None,
++        owner_tag: None,
+         input: true,
+         space_suppressed: false,
+         press_activation: None,
+diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
+--- a/crates/rune-runtime/src/runtime/frame/drain.rs
++++ b/crates/rune-runtime/src/runtime/frame/drain.rs
+@@ -225,7 +225,7 @@
+                 continue;
+             }
+             let Queued {
+-                mut action, at, input, space_suppressed, press_activation, a11y_fence, mods_snapshot,
++                mut action, at, owner_tag, input, space_suppressed, press_activation, a11y_fence, mods_snapshot,
+             } = queued;
+             if let Some(gesture) = scroll_x::wheel_action_gesture(&action) {
+                 self.scroll.take_draining_wheel(gesture);
+@@ -298,6 +298,7 @@
+                 _ => {}
+             }
+             let _input = crate::input::time::scope(at);
++            let _owner_input=crate::input::time::owner_scope(owner_tag);
+             if matches!(action, Action::Key { .. } | Action::Physical(..))
+                 && ctx.tx.cold().is_some_and(|cold| cold.select.is_some())
+             {
+diff --git a/crates/rune-runtime/src/runtime/frame.rs b/crates/rune-runtime/src/runtime/frame.rs
+--- a/crates/rune-runtime/src/runtime/frame.rs
++++ b/crates/rune-runtime/src/runtime/frame.rs
+@@ -700,6 +700,7 @@
+         let queued = self.frame.queue.split_off(start);
+         for q in queued {
+             let _input = crate::input::time::scope(q.at);
++            let _owner_input=crate::input::time::owner_scope(q.owner_tag);
+             #[cfg(debug_assertions)]
+             let checks = self.frame.live_checks();
+             let res = self.run_action(app, q.action, q.press_activation, q.mods_snapshot, tx);
+diff --git a/crates/rune-runtime/src/runtime/input/app_drag/handoff.rs b/crates/rune-runtime/src/runtime/input/app_drag/handoff.rs
+--- a/crates/rune-runtime/src/runtime/input/app_drag/handoff.rs
++++ b/crates/rune-runtime/src/runtime/input/app_drag/handoff.rs
+@@ -279,6 +279,7 @@
+                 continue;
+             }
+             let _input = crate::input::time::scope(q.at);
++            let _owner_input=crate::input::time::owner_scope(q.owner_tag);
+             #[cfg(debug_assertions)]
+             let checks = self.frame.live_checks();
+             let res = self.run_action(app, q.action, q.press_activation, q.mods_snapshot, tx);
+diff --git a/crates/rune-runtime/src/runtime/input/touch/raw.rs b/crates/rune-runtime/src/runtime/input/touch/raw.rs
+--- a/crates/rune-runtime/src/runtime/input/touch/raw.rs
++++ b/crates/rune-runtime/src/runtime/input/touch/raw.rs
+@@ -529,6 +529,7 @@
+                 }
+             }
+             let _input = crate::input::time::scope(q.at);
++            let _owner_input=crate::input::time::owner_scope(q.owner_tag);
+             #[cfg(debug_assertions)]
+             let checks = self.frame.live_checks();
+             let res = self.run_action(app, q.action, q.press_activation, q.mods_snapshot, tx);
+diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
+--- a/crates/rune-runtime/src/runtime/frame/step.rs
++++ b/crates/rune-runtime/src/runtime/frame/step.rs
+@@ -36,6 +36,7 @@
+     ) -> bool {
+         // Each queued action runs with its own input's arrival time; nothing else has one.
+         let _input = crate::input::time::scope(None);
++        let _owner_input=crate::input::time::owner_scope(None);
+         self.frame.frame_seq = self.frame.frame_seq.wrapping_add(1);
+         self.commit.panic.clear_caught_in_frame();
+         self.interaction_frame_begins();
+diff --git a/crates/rune-runtime/src/runtime/frame/step/cold.rs b/crates/rune-runtime/src/runtime/frame/step/cold.rs
+--- a/crates/rune-runtime/src/runtime/frame/step/cold.rs
++++ b/crates/rune-runtime/src/runtime/frame/step/cold.rs
+@@ -203,6 +203,7 @@
+                 }
+                 #[cfg(debug_assertions)]
+                 let checks = self.frame.live_checks();
++                let _owner_input=crate::input::time::owner_scope(queued.owner_tag);
+                 let res = self.run_action(
+                     app,
+                     queued.action,
+diff --git a/crates/rune-runtime/src/runtime/input/action/burst.rs b/crates/rune-runtime/src/runtime/input/action/burst.rs
+--- a/crates/rune-runtime/src/runtime/input/action/burst.rs
++++ b/crates/rune-runtime/src/runtime/input/action/burst.rs
+@@ -38,6 +38,7 @@
+     input: bool,
+     space_suppressed: bool,
+     mods_snapshot: Option<ModifiersSnapshot>,
++    owner_tag: Option<u64>,
+ }
+ 
+ fn is_plain_burst_key(ev: &KeyEvent, key_platform: crate::KeyPlatform) -> bool {
+@@ -87,6 +88,7 @@
+         pending.push_front(queue::Queued {
+             action: entry.action,
+             at: entry.at,
++            owner_tag:entry.owner_tag,
+             input: entry.input,
+             space_suppressed: entry.space_suppressed,
+             press_activation: None,
+@@ -195,6 +197,7 @@
+         entries.push(BurstEntry {
+             action: first,
+             at: first_at,
++            owner_tag:crate::input::time::owner_tag(),
+             input: first_input,
+             space_suppressed: first_space_suppressed,
+             mods_snapshot: first_mods,
+@@ -204,6 +207,7 @@
+             entries.push(BurstEntry {
+                 action: q.action,
+                 at: q.at,
++                owner_tag:q.owner_tag,
+                 input: q.input,
+                 space_suppressed: q.space_suppressed,
+                 mods_snapshot: q.mods_snapshot,
+@@ -244,6 +248,7 @@
+             let mut last_out = crate::edit::EditOutcome::default();
+             for entry in &entries {
+                 let _input = crate::input::time::scope(entry.at);
++                let _owner_input=crate::input::time::owner_scope(entry.owner_tag);
+                 let out = match &entry.action {
+                     Action::Key { ev, ime_commit, .. } => {
+                         let cause = if *ime_commit {
+@@ -324,6 +329,7 @@
+                     pending.push_front(queue::Queued {
+                         action: entry.action,
+                         at: entry.at,
++                        owner_tag:entry.owner_tag,
+                         input: entry.input,
+                         space_suppressed: entry.space_suppressed,
+                         press_activation: None,
+diff --git a/crates/rune/src/runtime/input/drop_hold_tests.rs b/crates/rune/src/runtime/input/drop_hold_tests.rs
+--- a/crates/rune/src/runtime/input/drop_hold_tests.rs
++++ b/crates/rune/src/runtime/input/drop_hold_tests.rs
+@@ -43,7 +43,7 @@
+         Q::LeaveFocus => vec![Action::Files(FileEvent::Leave), Action::WindowFocus(false)],
+         Q::FocusMoveLeave => vec![Action::WindowFocus(true), Action::Files(FileEvent::Move), Action::Files(FileEvent::Leave)],
+     };
+-    actions.into_iter().map(|action| Queued { action, at: None, input: true, space_suppressed: false, press_activation: None, a11y_fence: None, mods_snapshot: None }).collect()
++    actions.into_iter().map(|action| Queued { action, at: None, owner_tag: None, input: true, space_suppressed: false, press_activation: None, a11y_fence: None, mods_snapshot: None }).collect()
+ }
+ 
+ fn tags(queued: impl IntoIterator<Item = Queued>) -> Vec<&'static str> {

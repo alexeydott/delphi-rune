@@ -16,6 +16,9 @@ use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE, STALE, UNKNOWN_CONTROL};
 mod icon;
 pub(crate) use icon::RibbonIcon;
 use icon::{IconAssets, IconInput};
+#[path = "ribbon_toggle.rs"]
+mod toggle;
+pub(crate) use toggle::TogglePresentation;
 #[path = "ribbon_values.rs"]
 mod values;
 pub(crate) use values::Values;
@@ -32,6 +35,8 @@ pub(crate) use utilities::RibbonUtilities;
 #[path = "ribbon_chrome.rs"]
 mod chrome;
 pub(crate) use chrome::{ChromeAction, QatPosition, RibbonQat, RibbonBackstage};
+#[path="ribbon_menu_subtree.rs"]
+pub(crate) mod owner_menu;
 
 
 pub(crate) const MAX_XML_BYTES: usize = 1024 * 1024;
@@ -75,7 +80,7 @@ impl RibbonKind {
             "tab" => Tab,
             "group" => Group,
             "button" => Button,
-            "toggleButton" => ToggleButton,
+            "toggleButton" | "checkBox" => ToggleButton,
             "dropDown" => DropDown,
             "menu" => Menu,
             "splitButton" => SplitButton,
@@ -138,6 +143,26 @@ pub(crate) struct RibbonItem {
     pub(crate) visible: bool,
 }
 
+/// Optional large-command caption preference. The default keeps the
+/// legacy single-line renderer and is omitted from readback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LargeLabelLayout {
+    #[default]
+    SingleLine,
+    Wrap,
+}
+impl LargeLabelLayout {
+    fn is_single_line(&self) -> bool { *self == Self::SingleLine }
+    fn from_xml(value: Option<&str>) -> Result<Self, Code> {
+        match value {
+            None | Some("singleLine") => Ok(Self::SingleLine),
+            Some("wrap") => Ok(Self::Wrap),
+            _ => Err(INVALID_SCHEMA),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct RibbonControl {
     pub(crate) collection: Option<Collection>,
@@ -157,6 +182,10 @@ pub(crate) struct RibbonControl {
     pub(crate) image_mso: Option<String>,
     pub(crate) icon: Option<RibbonIcon>,
     pub(crate) size: String,
+    #[serde(skip_serializing_if = "LargeLabelLayout::is_single_line")]
+    pub(crate) large_label_layout: LargeLabelLayout,
+    #[serde(skip_serializing_if = "TogglePresentation::is_button")]
+    pub(crate) toggle_presentation: TogglePresentation,
     pub(crate) visible: bool,
     pub(crate) enabled: bool,
     pub(crate) pressed: bool,
@@ -334,6 +363,8 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
             matches!(kind, Button | ToggleButton | Menu | SplitButton | DropDown | ColorPalette | Gallery | UndoList)
         }
         "size" => matches!(kind, Button | ToggleButton | Menu | SplitButton | ColorPalette | Gallery | UndoList),
+        "largeLabelLayout" => matches!(kind, Button | ToggleButton | Menu | SplitButton),
+        "togglePresentation" => kind == ToggleButton,
         "onAction" => kind.is_action() || kind == Tab,
         "pressed" | "getPressed" => kind == ToggleButton,
         "getItemCount" | "getItemLabel" | "getSelectedItemIndex" => matches!(kind, DropDown | ComboBox),
@@ -413,6 +444,8 @@ impl Builder<'_> {
         let custom = IconInput::xml(node)?;
         checked(image.is_none() || custom.is_none(), INVALID_SCHEMA)?;
         let size = node.attribute("size").unwrap_or("normal");
+        let large_label_layout = LargeLabelLayout::from_xml(node.attribute("largeLabelLayout"))?;
+        let toggle_presentation = TogglePresentation::from_xml(node.tag_name().name(),node.attribute("togglePresentation"))?;
         let keytip = match node.attribute("keytip") {
             Some(k) => {
                 let key = k.to_uppercase();
@@ -451,6 +484,8 @@ impl Builder<'_> {
                 .map(|icon| self.assets.prepare(icon, None))
                 .transpose()?,
             size: size.into(),
+            large_label_layout,
+            toggle_presentation,
             visible: parse_bool(node.attribute("visible"), kind != RibbonKind::ContextGroup)?,
             enabled: parse_bool(node.attribute("enabled"), true)?,
             pressed: parse_bool(node.attribute("pressed"), false)?,
@@ -501,6 +536,7 @@ impl Builder<'_> {
                 c.set_combo_choice(Some(idx))?;
             }
         }
+        c.toggle_presentation.validate(&c, parent_kind)?;
         self.controls.insert(id.clone(), Arc::new(c));
         Ok(id)
     }
@@ -579,6 +615,10 @@ struct ControlPatch {
     icon: Option<Option<IconInput>>,
     #[serde(default, deserialize_with = "present")]
     size: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    large_label_layout: Option<LargeLabelLayout>,
+    #[serde(default, deserialize_with = "present")]
+    toggle_presentation: Option<TogglePresentation>,
     #[serde(default, deserialize_with = "present")]
     pressed: Option<bool>,
     #[serde(default, deserialize_with = "present")]
@@ -662,6 +702,14 @@ impl ControlPatch {
                 INVALID_SCHEMA,
             )?;
             c.size = size;
+        }
+        if let Some(v) = self.large_label_layout {
+            checked(allowed_attr(c.kind, "largeLabelLayout"), INVALID_SCHEMA)?;
+            c.large_label_layout = v;
+        }
+        if let Some(v) = self.toggle_presentation {
+            checked(c.kind == RibbonKind::ToggleButton, INVALID_SCHEMA)?;
+            c.toggle_presentation = v;
         }
         if let Some(v) = self.pressed {
             checked(c.kind == RibbonKind::ToggleButton, INVALID_SCHEMA)?;
@@ -858,6 +906,8 @@ impl RibbonModel {
             let mut c = (**before).clone();
             let items = update.items.is_some() || update.collection.as_ref().is_some_and(|p|p.changes_membership());
             update.apply(&mut c, &mut assets, &self.fonts)?;
+            let parent_kind = c.parent.as_deref().and_then(|id| self.controls.get(id)).map(|p|p.kind);
+            c.toggle_presentation.validate(&c, parent_kind)?;
             if **before != c {
                 next.text_bytes = next.text_bytes - before.text.as_ref().map_or(0, String::len) + c.text.as_ref().map_or(0, String::len);
                 Arc::make_mut(&mut next.controls).insert(id, Arc::new(c));

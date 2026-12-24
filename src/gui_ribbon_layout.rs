@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Ribbon layout in DIPs. Measure the same column packing that is painted, so
 //! a breakpoint never hides a command solely because of an estimate of rows.
-use super::collections;
+use super::{checkbox, collections, wrap};
 use super::{
     has_icon, identifiable, separator, symbol_source, title, visible, Control, Kind, Model, Tier,
 };
@@ -86,14 +86,20 @@ pub(super) fn current_label(c: &Control) -> &str {
         title(c)
     }
 }
-fn main_control<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
+pub(super) fn main_control<'a>(m: &'a Model, c: &'a Control) -> &'a Control {
     if c.kind == Kind::SplitButton {
         visible(m, &c.children).next().unwrap_or(c)
     } else {
         c
     }
 }
-fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
+fn face(m: &Model, c: &Control, t: Tier, d: Deck, metrics: &wrap::Metrics) -> Face {
+    // Unlike an icon toggle, a checkbox must keep its indicator and caption.
+    // When the deck cannot fit even this row, the existing group-collapse
+    // planner exposes it through a native checkable menu item.
+    if checkbox::is_checkbox(c) {
+        return Face::Normal;
+    }
     if collections::is_kind(c.kind) {
         return if (c.size == "large" || matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v| v.inline)) && t == Tier::Full && d.rows >= 2 { Face::Large } else { Face::Normal };
     }
@@ -109,9 +115,20 @@ fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
     if (c.size == "small" || main.size == "small") && identifiable(src) && !lone_menu {
         return Face::Icon;
     }
+    let wrapped_fits = metrics.get(&c.id).is_none_or(|_| {
+        let primary_height = d.height - if c.kind == Kind::SplitButton
+            && visible(m, &c.children).count() == 2
+        {
+            wrap::SPLIT_DROP_HEIGHT
+        } else {
+            0.
+        };
+        wrap::geometry(primary_height).is_some()
+    });
     if t == Tier::Full
         && d.rows >= if c.kind == Kind::SplitButton { 3 } else { 2 }
         && (c.size == "large" || main.size == "large")
+        && wrapped_fits
     {
         Face::Large
     } else if t == Tier::Icons
@@ -123,7 +140,7 @@ fn face(m: &Model, c: &Control, t: Tier, d: Deck) -> Face {
         Face::Normal
     }
 }
-fn command_width(m: &Model, c: &Control, t: Tier, face: Face) -> f32 {
+fn command_width(m: &Model, c: &Control, t: Tier, face: Face, metrics: &wrap::Metrics) -> f32 {
     let pick = |full: f32, compact: f32, small: f32| match t {
         Tier::Full => full,
         Tier::Compact => compact,
@@ -161,13 +178,13 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face) -> f32 {
         label
     };
     match face {
-        Face::Large => (label
+        Face::Large => metrics.get(&c.id).map_or_else(|| (label
             + if matches!(kind, Kind::Menu | Kind::DropDown) {
                 27.
             } else {
                 14.
             })
-        .clamp(62., 145.),
+        .clamp(62., 145.), |plan| plan.width),
         Face::Icon => {
             if kind == Kind::SplitButton {
                 53.
@@ -216,6 +233,7 @@ pub(super) fn pack<'a>(
     g: &'a Control,
     t: Tier,
     d: Deck,
+    metrics: &wrap::Metrics,
     mut emit: impl FnMut(Slot<'a>),
 ) -> f32 {
     if t == Tier::Collapsed || d.rows == 0 {
@@ -225,8 +243,8 @@ pub(super) fn pack<'a>(
     let mut col = 0f32;
     let mut row = 0;
     for c in visible(m, &g.children) {
-        let f = face(m, c, t, d);
-        let cw = command_width(m, c, t, f);
+        let f = face(m, c, t, d, metrics);
+        let cw = command_width(m, c, t, f, metrics);
         let whole = f == Face::Large || separator(c);
         // Large commands and separators interrupt a partially populated small column.
         if row == d.rows || (whole && row != 0) {
@@ -261,6 +279,7 @@ pub(super) fn layout<'a>(
     tab: &'a Control,
     w: f32,
     d: Deck,
+    metrics: &wrap::Metrics,
 ) -> Vec<(&'a Control, Tier, f32)> {
     let initial = if d.rows == 0 || w < 96. {
         Tier::Collapsed
@@ -268,7 +287,7 @@ pub(super) fn layout<'a>(
         Tier::Full
     };
     let mut groups = visible(m, &tab.children)
-        .map(|g| (g, initial, pack(m, g, initial, d, |_| {})))
+        .map(|g| (g, initial, pack(m, g, initial, d, metrics, |_| {})))
         .collect::<Vec<_>>();
     let mut total = extent(&groups);
     for _ in 0..3 {
@@ -280,10 +299,10 @@ pub(super) fn layout<'a>(
                 continue;
             }
             let mut next = t.next();
-            let mut v = pack(m, g, next, d, |_| {});
+            let mut v = pack(m, g, next, d, metrics, |_| {});
             while v >= *span && next != Tier::Collapsed {
                 next = next.next();
-                v = pack(m, g, next, d, |_| {});
+                v = pack(m, g, next, d, metrics, |_| {});
             }
             if v < *span {
                 total -= *span - v;
@@ -302,7 +321,7 @@ pub(super) fn layout<'a>(
                 if next == *t {
                     break;
                 }
-                let candidate = pack(m, g, next, d, |_| {});
+                let candidate = pack(m, g, next, d, metrics, |_| {});
                 let after = total + candidate - *span;
                 if after <= w {
                     total = after;

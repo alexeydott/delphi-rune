@@ -114,7 +114,7 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
         }
         Route::Chrome => {
             exit_tips(s, tx);
-            chrome::tip_action(s,o,&h.id,tx);
+            chrome::tip_action(s, o, &h.id, tx);
         }
         Route::Focus => {
             exit_tips(s, tx);
@@ -128,6 +128,7 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
         }
         Route::Menu => {
             toggle_menu(s, o, &h.id);
+            super::owner_menu::keytip_requested(s, o, &h.id);
             if let Some(p) = s
                 .ribbon_ui
                 .popup
@@ -192,8 +193,24 @@ fn try_tip(
         }
     }
 }
+#[cfg(test)]
 pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
-    if !m.effectively_enabled(&c.id) || !menu::has_entries(m, c) {
+    group_hints_for(p, m, c, t, None)
+}
+pub(super) fn group_hints_for(
+    p: &mut Vec<Hint>,
+    m: &Model,
+    c: &Control,
+    t: Tier,
+    state: Option<&WindowState>,
+) {
+    let has_entries = |c: &Control| {
+        state.map_or_else(
+            || menu::has_entries(m, c),
+            |s| super::owner_menu::has_entries(s, m, c),
+        )
+    };
+    if !m.effectively_enabled(&c.id) || !has_entries(c) {
         return;
     }
     if t == Tier::Collapsed {
@@ -206,11 +223,11 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
                 p.push(hint(cmd, Route::Command))
             }
             Kind::Slider => p.push(hint(cmd, Route::Focus)),
-            k if collections::is_kind(k) && collections::presentable(m,cmd) => p.push(hint(cmd, Route::Menu)),
-            k if k.is_editor() && edit_widgets::focusable(cmd) => p.push(hint(cmd, Route::Focus)),
-            Kind::Menu | Kind::DropDown if menu::has_entries(m, cmd) => {
+            k if collections::is_kind(k) && collections::presentable(m, cmd) => {
                 p.push(hint(cmd, Route::Menu))
             }
+            k if k.is_editor() && edit_widgets::focusable(cmd) => p.push(hint(cmd, Route::Focus)),
+            Kind::Menu | Kind::DropDown if has_entries(cmd) => p.push(hint(cmd, Route::Menu)),
             Kind::SplitButton => {
                 for part in visible(m, &cmd.children).filter(|n| n.enabled) {
                     let route = if part.kind == Kind::Menu {
@@ -218,7 +235,7 @@ pub(super) fn group_hints(p: &mut Vec<Hint>, m: &Model, c: &Control, t: Tier) {
                     } else {
                         Route::Command
                     };
-                    if route == Route::Menu && !menu::has_entries(m, part) {
+                    if route == Route::Menu && !has_entries(part) {
                         continue;
                     }
                     let mut h = hint(part, route);
@@ -242,7 +259,11 @@ pub(super) fn bind_keys(
 ) -> El {
     // Build tab keys once for this view. In particular ordinary editor input must
     // not allocate one encoded widget key per tab before discovering it is irrelevant.
-    let actual_tabs: Vec<_> = tabs.iter().filter(|h|h.route==Route::Tab).map(|h|h.id.clone()).collect();
+    let actual_tabs: Vec<_> = tabs
+        .iter()
+        .filter(|h| h.route == Route::Tab)
+        .map(|h| h.id.clone())
+        .collect();
     let tab_position: std::collections::HashMap<String, usize> = actual_tabs
         .iter()
         .enumerate()
@@ -267,7 +288,12 @@ pub(super) fn bind_keys(
             }
         })
         .on_menu_bar_key(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
-            if tabs.is_empty() || s.ribbon_ui.utilities.modal() || edit_widgets::has_composition(s) || owner.doc(s).is_none() || blocked_by_app_overlay(&s.snapshot) {
+            if tabs.is_empty()
+                || s.ribbon_ui.utilities.modal()
+                || edit_widgets::has_composition(s)
+                || owner.doc(s).is_none()
+                || blocked_by_app_overlay(&s.snapshot)
+            {
                 return false;
             }
             let already = s
@@ -297,10 +323,22 @@ pub(super) fn bind_keys(
                 .as_ref()
                 .and_then(|sel| tabs.iter().find(|t| &t.id == sel))
                 .unwrap_or(&tabs[0]);
-            if tgt.route==Route::Tab {focus_tab(tx,&owner,&tgt.id);}
-            else {
-                let part=if owner.doc(s).and_then(|m|m.backstage.as_ref()).is_some_and(|b|b.id==tgt.id){"open"}else{"command"};
-                let key=utilities::initial_key(s,&owner,&tgt.id).unwrap_or_else(||owner.key(part,&tgt.id));tx.focus(key.clone(),true);tx.scroll_into_view(key);
+            if tgt.route == Route::Tab {
+                focus_tab(tx, &owner, &tgt.id);
+            } else {
+                let part = if owner
+                    .doc(s)
+                    .and_then(|m| m.backstage.as_ref())
+                    .is_some_and(|b| b.id == tgt.id)
+                {
+                    "open"
+                } else {
+                    "command"
+                };
+                let key = utilities::initial_key(s, &owner, &tgt.id)
+                    .unwrap_or_else(|| owner.key(part, &tgt.id));
+                tx.focus(key.clone(), true);
+                tx.scroll_into_view(key);
             }
             if matches!(ev.key, Key::Text(_)) {
                 let _ = try_tip(s, &owner, &tabs, ev, tx, body_present);

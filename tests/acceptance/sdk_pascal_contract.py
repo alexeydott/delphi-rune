@@ -16,6 +16,7 @@ NATIVE = {
     "size": "nativeuint", "animation_info": "pointer",
     "u64": "uint64", "u64_out": "pruneembedsessionid", "uintptr": "nativeuint",
     "embed_surface": "pruneembedsurfacev1", "embed_input": "pruneembedinputv1", "embed_wake": "truneembedwakev1",
+    "embed_input_v2": "pruneembedinputv2", "embed_input_v1_value": "truneembedinputv1",
     "embed_popup_snapshot": "pruneembedpopupsnapshotv1", "popup_rects33": "array[0..32] of truneembedpopuprectv1",
 }
 STATUS = {"OK":"OK", "NO_CALLBACK":"NO_CALLBACK", "STALE":"STALE", "BAD_ARGUMENT":"BAD_ARGUMENT",
@@ -115,6 +116,7 @@ def check(src, manifest):
     for native, pascal in (("RuneAnimationInfo", "TNativeAnimationInfo"),
                            ("RuneEmbedSurfaceV1", "TRuneEmbedSurfaceV1"),
                            ("RuneEmbedInputV1", "TRuneEmbedInputV1"),
+                           ("RuneEmbedInputV2", "TRuneEmbedInputV2"),
                            ("RuneEmbedPopupRectV1", "TRuneEmbedPopupRectV1"),
                            ("RuneEmbedPopupSnapshotV1", "TRuneEmbedPopupSnapshotV1")):
         info = re.search(pascal+r"\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)

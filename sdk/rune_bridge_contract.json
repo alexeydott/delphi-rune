@@ -316,6 +316,53 @@
           64
         ]
       ]
+    },
+    "RuneEmbedInputV2": {
+      "repr": "C",
+      "size": 88,
+      "alignment": 8,
+      "fields": [
+        [
+          "input",
+          "embed_input_v1_value",
+          0
+        ],
+        [
+          "attachment_generation",
+          "u32",
+          48
+        ],
+        [
+          "origin",
+          "u32",
+          52
+        ],
+        [
+          "native_sequence",
+          "u64",
+          56
+        ],
+        [
+          "native_time_ms",
+          "u64",
+          64
+        ],
+        [
+          "pointer_id",
+          "u64",
+          72
+        ],
+        [
+          "button",
+          "u32",
+          80
+        ],
+        [
+          "flags",
+          "u32",
+          84
+        ]
+      ]
     }
   },
   "status": {
@@ -1398,6 +1445,136 @@
           "u32_out"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_ribbon_menu_register_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "target_utf8",
+          "utf8"
+        ],
+        [
+          "generation",
+          "u64"
+        ],
+        [
+          "revision",
+          "u64"
+        ],
+        [
+          "declarations_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_menu_next_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_menu_claim_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "ticket",
+          "u64"
+        ],
+        [
+          "accept",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_menu_reply_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "ticket",
+          "u64"
+        ],
+        [
+          "contents_xml_utf8",
+          "utf8"
+        ],
+        [
+          "nested_declarations_utf8",
+          "utf8"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_ribbon_menu_finish_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "ticket",
+          "u64"
+        ],
+        [
+          "success",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_embed_input_v2",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "input",
+          "embed_input_v2"
+        ],
+        [
+          "out_handled",
+          "u32_out"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -1563,7 +1740,8 @@
         "ribbon_select_tab",
         "ribbon_change",
         "ribbon_preview",
-        "ribbon_navigation"
+        "ribbon_navigation",
+        "ribbon_menu_wake"
       ],
       "editor": "Draft+IME local. Valid close/Enter commits once; cancel/stale/unchanged does not commit. Editable text may clear selected item identity. Spin uses strict signed i32 decimal.",
       "collections": "Stable IDs; previews/cancels not commits. Gallery entries are real assets. Undo selects ordered prefix, owner applies document changes. Automatic/no-color/explicit white are distinct.",
@@ -1601,7 +1779,86 @@
         "label_utf8": 2048,
         "id_utf8": 256
       },
-      "xml_label_alias": "labelControl imports as label"
+      "xml_label_alias": "labelControl imports as label",
+      "large_label_layout": {
+        "xml_attribute": "largeLabelLayout",
+        "xml_values": [
+          "singleLine",
+          "wrap"
+        ],
+        "patch_field": "large_label_layout",
+        "patch_values": [
+          "single_line",
+          "wrap"
+        ],
+        "controls": [
+          "button",
+          "toggleButton",
+          "menu",
+          "splitButton"
+        ],
+        "snapshot": "Omitted when single_line; wrap is explicit. Null, unknown values and unsupported control kinds are rejected; patches are atomic.",
+        "presentation": "Preference applies to effective large deck faces; smaller responsive tiers retain their ordinary presentation."
+      },
+      "toggle_presentation": {
+        "xml_attribute": "togglePresentation",
+        "xml_values": [
+          "button",
+          "checkbox"
+        ],
+        "xml_alias": "checkBox imports as toggleButton with checkbox presentation",
+        "patch_field": "toggle_presentation",
+        "patch_values": [
+          "button",
+          "checkbox"
+        ],
+        "default": "button is omitted from snapshots; checked state and ribbon_action pressed event remain the existing binary toggle contract.",
+        "constraints": "checkbox requires normal size, no icon or image_mso, single_line large_label_layout, and no split-primary or gallery placement. Validate the final state atomically; null/unknown/incompatible values reject.",
+        "presentation": "Expanded deck and compact QAT/utility display actual check state and full accessible label; collapsed group/menu presents a native checkable item. Not an unlabeled icon-only toggle."
+      },
+      "managed_menu": {
+        "registration": "Explicit owner opt-in for a regular empty menu in one managed mount per host, fenced by exact current generation and revision. Provider declarations have unique exact IDs, nonzero application-owned provider incarnations. Reimport retires registration.",
+        "declarations": {
+          "object": "providers",
+          "row": [
+            "id",
+            "provider"
+          ],
+          "max_providers": 4096,
+          "max_utf8_bytes": 1048576
+        },
+        "reply": "Complete strict menuContents XML fragment for a claimed Requested offer, plus explicit nested provider declarations. XML and declaration payloads bounded separately, validated against whole document graph before publication. No partial changes.",
+        "offer_fields": {
+          "ticket": "u64",
+          "kind": "requested|opened|closed|action",
+          "mount": "string",
+          "generation": "u64",
+          "revision": "u64",
+          "gui_scope": "u64",
+          "gesture": "u64",
+          "branch": "u64",
+          "request": "u64",
+          "provider": "u64",
+          "path": "string[]",
+          "presented": "bool",
+          "reason": "null|dismissed|replaced|branch_changed|invalidated|rejected|deactivated",
+          "leaf": "null|string",
+          "pressed": "null|bool",
+          "epoch": "u64",
+          "drawn_frame": "null|u64",
+          "native_session": "null|u64",
+          "native_binding": "null|u32",
+          "native_viewport": "null|u64",
+          "native_frame": "null|u64",
+          "native_popup": "null|u64"
+        },
+        "max_offer_bytes_including_nul": 16384,
+        "read": "Owner thread only. next NULL/0 reserves/measures the same inert offer, BUFFER_SHORT leaves output untouched. required=0 means no currently available offer.",
+        "claim_finish": "Exact one-use ticket; claim accept=0 declines without source callback, accept=1 authorizes only the current exact offer; stale does not replay. Reply only for requested; finish success=0/1 completes the exact claim. A claimed owner turn is not retried. Host destruction while a source turn is claimed returns BUSY.",
+        "events": "ribbon_menu_wake is a post-only deferred transport signal. Never execute a source provider inside native bridge callbacks; owner checks live weak source and current permissions immediately before claim.",
+        "presentation": "Opened is offered after a genuine presented menu. For bounded embedded mode the owner must attest the actual applied native region using exact session/binding/viewport/popup with frame at least the offered frame for the same live branch. Only acknowledged Opened marks Closed.presented=true. Pending or canceled unpresented branches do not claim a native CloseUp. Transient leaf actions require exact current presented and acknowledged ancestor chain and never fall through to legacy action routing.",
+        "expiry": "Pending Requested and unacknowledged Opened work expire after five seconds per phase. Unclaimed Action expires five seconds after the exact leaf is consumed, even if no offer is read. Owed Closed cleanup does not expire: it remains bounded by 32 reserved lifecycle credits until exact claim, explicit decline or receiver detachment. Reverse branch order is retained. Stale offers cannot execute a source action. A new actual presentation fence can supersede an unclaimed Opened ticket, but not replay a consumed action."
+      }
     },
     "control": {
       "protocol": 1,
@@ -2109,6 +2366,25 @@
         "mode": "Opt-in Win64 only, exact live session and binding generation; default disabled. No changes to normal popup styling when disabled.",
         "snapshot": "Atomic fixed-size 592-byte output, no writes on invalid size or nil; zero output before checking valid size request. Rectangles only for Presented, up to 33 half-open physical client rectangles; unused rects and reserved zero. Never route input by inferred or stale geometry. Pending and unsupported have no popup hit region. Scope is bounded to native client viewport, not the monitor.",
         "dismiss": "Owner-thread cancellation of whole current plain-menu root gesture only; same live generation, viewport and token, with frame not newer than last drawn. Closed or reopened token is idempotent false; never replays input. Geometry, bind, visibility, focus and reimport invalidate old witnesses."
+      },
+      "input_v2": {
+        "purpose": "Trusted toolkit-origin observation with explicit current attachment, not synthetic or retried V1 input; V1 retains its ordinary untrusted path.",
+        "prefix": "Input.size is sizeof(RuneEmbedInputV2), 88 bytes on x64. Other input prefix fields retain V1 semantics and canonical zero unused fields.",
+        "origins": {
+          "pointer": 1,
+          "capture_cancel": 2,
+          "key": 3,
+          "text": 4,
+          "ime": 5,
+          "lifecycle": 6
+        },
+        "pointer_id": "1 for mouse pointer or capture cancel; 0 for other origins.",
+        "button": "1 for primary down/up; 0 otherwise.",
+        "flags": {
+          "captured": 1
+        },
+        "sequence": "Nonzero strictly increasing sequence for current attachment; native_time_ms is nondecreasing observed monotone time. Duplicate/old/wrong attachment returns STALE and never falls through to V1.",
+        "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Reserved flags and inapplicable metadata rejected."
       }
     }
   }

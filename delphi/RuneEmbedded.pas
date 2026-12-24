@@ -54,6 +54,16 @@ const
   RUNE_EMBED_REPEAT = 16;
 
 type
+  /// <summary>One observed toolkit input event, tied to its exact session and attachment.</summary>
+  /// <remarks>Obtain once at actual native input ingestion and pass the same value
+  /// to any attempted delivery. Do not promote manual input or mint a new stamp
+  /// for a retry. A copied stamp cannot be delivered twice.</remarks>
+  TRuneNativeInputStamp = record
+  private
+    FSessionId, FSequence, FObservedTimeMs: UInt64;
+    FGeneration: Cardinal;
+  end;
+
   /// <summary>UI-thread owner of an embedded Rune GPU layer. The host and toolkit drawable are borrowed.</summary>
   /// <remarks>Use one real native child drawable per binding. Call Unbind before its destruction and
   /// Close before destroying the host. The callback only posts a tagged wake; on the UI thread discard
@@ -65,6 +75,7 @@ type
   private
     FSessionId: UInt64;
     FGeneration: Cardinal;
+    FNativeSequence: UInt64;
     FOwnerThread: NativeUInt;
     FInCall: Boolean;
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
@@ -77,9 +88,16 @@ type
     procedure RequireSession(const Op: string; Bound: Boolean);
     procedure ValidatePopupSnapshot(const Snapshot: TRuneEmbedPopupSnapshotV1);
     function DispatchInput(var E: TRuneEmbedInputV1): Boolean;
+    function DispatchNativeInput(var E: TRuneEmbedInputV1; const Stamp: TRuneNativeInputStamp;
+      Origin, Button, Flags: Cardinal; PointerId: UInt64): Boolean;
+    function CommitTextCore(const AText: UnicodeString; const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+    function PreeditCore(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer;
+      const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
     function PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
     function FlagEvent(Kind, Code: Cardinal): Boolean;
     function TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
+    function TextEventCore(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String;
+      const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
   public
     /// <summary>Borrow the loaded host and the current drawable; open the layer without running another message loop.</summary>
     constructor Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
@@ -110,6 +128,27 @@ type
     /// replaced popup token is an idempotent false result. An older drawn-frame
     /// serial of the same still-open root is allowed for outside dismissal only.</remarks>
     function DismissPopup(const Witness: TRuneEmbedPopupSnapshotV1): Boolean;
+    /// <summary>Capture one toolkit-observed input identity before delivering it.</summary>
+    /// <param name="AObservedTimeMs">Monotonic native ingress time in milliseconds, not a wall clock.</param>
+    /// <remarks>Toolkit adapters only; do not call for synthesized legacy input or reuse for another event.
+    /// Sequence exhaustion is an error. A rebind starts a new generation and sequence.</remarks>
+    function CaptureNativeInput(AObservedTimeMs: UInt64): TRuneNativeInputStamp;
+    /// <summary>Deliver one actual toolkit mouse event (kinds 1 through 6).</summary>
+    /// <remarks>Coordinates are logical DIPs. ACaptured is an observed native capture fact, not a request.
+    /// A failed or stale call must never be delivered through the manual V1 path.</remarks>
+    function NativePointerEvent(const AStamp: TRuneNativeInputStamp; AKind: Cardinal;
+      AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean): Boolean;
+    /// <summary>Deliver one physical logical key edge. This does not commit text.</summary>
+    function NativeKeyEvent(const AStamp: TRuneNativeInputStamp; ADown: Boolean;
+      const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Deliver one observed OS text or IME commit, distinct from physical key input.</summary>
+    function NativeCommitText(const AStamp: TRuneNativeInputStamp; const AText: UnicodeString;
+      AFromIme: Boolean = False): Boolean;
+    /// <summary>Deliver observed IME preedit, with a UTF-8 caret byte boundary or -1.</summary>
+    function NativeIMEPreedit(const AStamp: TRuneNativeInputStamp; const AText: UnicodeString;
+      ACaretUtf8ByteOffset: Integer = -1): Boolean;
+    /// <summary>Deliver observed IME cancellation or native focus/visibility/appearance (kinds 11 through 14).</summary>
+    function NativeFlagEvent(const AStamp: TRuneNativeInputStamp; AKind, ACode: Cardinal): Boolean;
     /// <summary>Send a pointer move. All coordinates and wheel deltas are local logical DIPs.</summary>
     function PointerMove(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
     /// <summary>Send a primary-button press at a local DIP position.</summary>
@@ -280,6 +319,7 @@ begin
     Gen := 0;
     CheckRune('embed bind', rune_bridge_embed_bind_v1(FSessionId, @ASurface, AWake, ACtx, @Gen));
     FGeneration := Gen;
+    FNativeSequence := 0;
   finally
     LeaveCall;
   end;
@@ -447,6 +487,102 @@ begin
   end;
 end;
 
+function TRuneEmbeddedSession.CaptureNativeInput(AObservedTimeMs: UInt64): TRuneNativeInputStamp;
+begin
+  CheckAvailable('embed native observation');
+  RequireSession('embed native observation', True);
+  if FNativeSequence = High(UInt64) then
+    raise ERuneBridgeInputError.CreateStatus('embed native observation', RUNE_BAD_RANGE, 'native input sequence exhausted');
+  Inc(FNativeSequence);
+  Result.FSessionId := FSessionId;
+  Result.FGeneration := FGeneration;
+  Result.FSequence := FNativeSequence;
+  Result.FObservedTimeMs := AObservedTimeMs;
+end;
+
+function TRuneEmbeddedSession.DispatchNativeInput(var E: TRuneEmbedInputV1;
+  const Stamp: TRuneNativeInputStamp; Origin, Button, Flags: Cardinal; PointerId: UInt64): Boolean;
+var
+  Event: TRuneEmbedInputV2;
+  Handled: Cardinal;
+begin
+  EnterCall('embed native input');
+  try
+    RequireSession('embed native input', True);
+    if (Stamp.FSessionId <> FSessionId) or (Stamp.FGeneration <> FGeneration) or
+      (Stamp.FSequence = 0) or (Stamp.FSequence > FNativeSequence) then
+      raise ERuneBridgeError.CreateStatus('embed native input', RUNE_STALE, 'stale or foreign native observation');
+    Event := Default(TRuneEmbedInputV2);
+    Event.Input := E;
+    Event.Input.Size := SizeOf(Event);
+    Event.AttachmentGeneration := Stamp.FGeneration;
+    Event.Origin := Origin;
+    Event.NativeSequence := Stamp.FSequence;
+    Event.NativeTimeMs := Stamp.FObservedTimeMs;
+    Event.PointerId := PointerId;
+    Event.Button := Button;
+    Event.Flags := Flags;
+    Handled := 0;
+    CheckRune('embed native input', rune_bridge_embed_input_v2(FSessionId, @Event, @Handled));
+    if Handled > 1 then
+      raise ERuneProtocolError.Create('embed native input returned a non-Boolean handled flag');
+    Result := Handled <> 0;
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.NativePointerEvent(const AStamp: TRuneNativeInputStamp; AKind: Cardinal;
+  AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean): Boolean;
+var
+  E: TRuneEmbedInputV1;
+  Origin, Button, Flags: Cardinal;
+begin
+  E := Default(TRuneEmbedInputV1);
+  E.Kind := AKind;
+  E.Modifiers := AModifiers;
+  E.X := AX;
+  E.Y := AY;
+  E.DX := ADX;
+  E.DY := ADY;
+  Origin := 1;
+  if AKind = 5 then Origin := 2;
+  Button := Ord((AKind = 2) or (AKind = 3));
+  Flags := Ord(ACaptured);
+  Result := DispatchNativeInput(E, AStamp, Origin, Button, Flags, 1);
+end;
+
+function TRuneEmbeddedSession.NativeKeyEvent(const AStamp: TRuneNativeInputStamp; ADown: Boolean;
+  const AKey: UnicodeString; AModifiers: Cardinal): Boolean;
+begin
+  CheckTextInput;
+  Result := TextEventCore(8 - Ord(ADown), 0, AModifiers, WireEncode(AKey), AStamp, 3);
+end;
+
+function TRuneEmbeddedSession.NativeCommitText(const AStamp: TRuneNativeInputStamp;
+  const AText: UnicodeString; AFromIme: Boolean): Boolean;
+begin
+  Result := CommitTextCore(AText, AStamp, 4 + Ord(AFromIme));
+end;
+
+function TRuneEmbeddedSession.NativeIMEPreedit(const AStamp: TRuneNativeInputStamp;
+  const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
+begin
+  Result := PreeditCore(AText, ACaretUtf8ByteOffset, AStamp, 5);
+end;
+
+function TRuneEmbeddedSession.NativeFlagEvent(const AStamp: TRuneNativeInputStamp; AKind, ACode: Cardinal): Boolean;
+var E: TRuneEmbedInputV1;
+begin
+  E := Default(TRuneEmbedInputV1);
+  E.Kind := AKind;
+  E.Code := ACode;
+  if AKind = 11 then
+    Result := DispatchNativeInput(E, AStamp, 5, 0, 0, 0)
+  else
+    Result := DispatchNativeInput(E, AStamp, 6, 0, 0, 0);
+end;
+
 function TRuneEmbeddedSession.PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
 var
   E: TRuneEmbedInputV1;
@@ -472,6 +608,12 @@ begin
 end;
 
 function TRuneEmbeddedSession.TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
+begin
+  Result := TextEventCore(Kind, Code, Modifiers, Bytes, Default(TRuneNativeInputStamp), 0);
+end;
+
+function TRuneEmbeddedSession.TextEventCore(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
 var
   E: TRuneEmbedInputV1;
 begin
@@ -484,7 +626,10 @@ begin
   E.TextLen := Cardinal(Length(Bytes));
   if E.TextLen <> 0 then
     E.Text := PAnsiChar(Bytes);
-  Result := DispatchInput(E);
+  if Origin = 0 then
+    Result := DispatchInput(E)
+  else
+    Result := DispatchNativeInput(E, Stamp, Origin, 0, 0, 0);
 end;
 
 function TRuneEmbeddedSession.PointerMove(AX, AY: Single; AModifiers: Cardinal): Boolean;
@@ -530,6 +675,12 @@ begin
 end;
 
 function TRuneEmbeddedSession.CommitText(const AText: UnicodeString): Boolean;
+begin
+  Result := CommitTextCore(AText, Default(TRuneNativeInputStamp), 0);
+end;
+
+function TRuneEmbeddedSession.CommitTextCore(const AText: UnicodeString;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
 var
   I, J: NativeInt;
   Text: UnicodeString;
@@ -561,10 +712,16 @@ begin
   if J <> Length(Text) then
     SetLength(Text, J);
   Bytes := UTF8Encode(Text);
-  Result := TextEvent(9, 0, 0, Bytes);
+  Result := TextEventCore(9, 0, 0, Bytes, Stamp, Origin);
 end;
 
 function TRuneEmbeddedSession.IMEPreedit(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
+begin
+  Result := PreeditCore(AText, ACaretUtf8ByteOffset, Default(TRuneNativeInputStamp), 0);
+end;
+
+function TRuneEmbeddedSession.PreeditCore(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
 var
   Bytes: UTF8String;
   Code: Cardinal;
@@ -578,7 +735,7 @@ begin
     Code := 0
   else
     Code := Cardinal(ACaretUtf8ByteOffset) + 1;
-  Result := TextEvent(10, Code, 0, Bytes);
+  Result := TextEventCore(10, Code, 0, Bytes, Stamp, Origin);
 end;
 
 function TRuneEmbeddedSession.IMECancel: Boolean;

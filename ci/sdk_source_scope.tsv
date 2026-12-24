@@ -40,6 +40,7 @@ pascal-unit	delphi/RuneHostController.pas
 pascal-unit	delphi/RuneIdentity.pas
 pascal-unit	delphi/RuneInputs.pas
 pascal-unit	delphi/RuneLclDispatchQueue.pas
+pascal-unit	delphi/RuneManagedMenus.pas
 pascal-unit	delphi/RuneMfcDigest.pas
 pascal-unit	delphi/RuneMfcRibbonAssets.pas
 pascal-unit	delphi/RuneMfcRibbonFiles.pas
@@ -68,6 +69,7 @@ pascal-fragment	delphi/RuneSdkContract.inc
 pascal-unit	delphi/RuneTableController.pas
 pascal-unit	delphi/RuneTableModel.pas
 pascal-unit	delphi/RuneTheme.pas
+pascal-unit	delphi/RuneVclManagedMenus.pas
 pascal-unit	delphi/RuneVclPopupRegion.pas
 pascal-unit	delphi/RuneVclRibbonOverlay.pas
 pascal-unit	delphi/RuneViewModel.pas
@@ -167,6 +169,8 @@ rust	src/control_host.rs
 rust	src/control_tests.rs
 rust	src/controls.rs
 rust	src/data_nav.rs
+rust	src/data_nav_owner_tree.rs
+rust	src/data_nav_owner_tree_tests.rs
 rust	src/data_nav_tests.rs
 rust	src/destruction_tests.rs
 rust	src/event_graphics.rs
@@ -206,8 +210,12 @@ rust	src/gui_integration_review_tests.rs
 rust	src/gui_live_render.rs
 rust	src/gui_overlays.rs
 rust	src/gui_owner_table_tests.rs
+rust	src/gui_owner_tree.rs
+rust	src/gui_owner_tree_tests.rs
 rust	src/gui_pointer.rs
 rust	src/gui_ribbon.rs
+rust	src/gui_ribbon_checkbox.rs
+rust	src/gui_ribbon_checkbox_tests.rs
 rust	src/gui_ribbon_chrome.rs
 rust	src/gui_ribbon_chrome_tests.rs
 rust	src/gui_ribbon_collection_plan.rs
@@ -223,12 +231,16 @@ rust	src/gui_ribbon_layout.rs
 rust	src/gui_ribbon_menu.rs
 rust	src/gui_ribbon_menu_geometry.rs
 rust	src/gui_ribbon_menu_guard_tests.rs
+rust	src/gui_ribbon_owner.rs
+rust	src/gui_ribbon_owner_tests.rs
 rust	src/gui_ribbon_tests.rs
 rust	src/gui_ribbon_theme_tests.rs
 rust	src/gui_ribbon_utilities.rs
 rust	src/gui_ribbon_utility_tests.rs
 rust	src/gui_ribbon_widget_tests.rs
 rust	src/gui_ribbon_widgets.rs
+rust	src/gui_ribbon_wrap.rs
+rust	src/gui_ribbon_wrap_tests.rs
 rust	src/gui_stress.rs
 rust	src/gui_studio.rs
 rust	src/gui_studio_graph.rs
@@ -246,6 +258,7 @@ rust	src/layout_patch_tests.rs
 rust	src/lib.rs
 rust	src/model.rs
 rust	src/overlay_model.rs
+rust	src/owner_tree_host.rs
 rust	src/receipt_generation_tests.rs
 rust	src/ribbon.rs
 rust	src/ribbon_bridge_tests.rs
@@ -256,8 +269,18 @@ rust	src/ribbon_editors_fifo_tests.rs
 rust	src/ribbon_editors_tests.rs
 rust	src/ribbon_ffi.rs
 rust	src/ribbon_icon.rs
+rust	src/ribbon_menu_actor.rs
+rust	src/ribbon_menu_actor_tests.rs
+rust	src/ribbon_menu_ffi.rs
+rust	src/ribbon_menu_host.rs
+rust	src/ribbon_menu_host_tests.rs
+rust	src/ribbon_menu_owner.rs
+rust	src/ribbon_menu_owner_tests.rs
+rust	src/ribbon_menu_subtree.rs
+rust	src/ribbon_menu_subtree_tests.rs
 rust	src/ribbon_surface_fifo_tests.rs
 rust	src/ribbon_surface_tests.rs
+rust	src/ribbon_toggle.rs
 rust	src/ribbon_utilities.rs
 rust	src/ribbon_values.rs
 rust	src/rich_control_tests.rs
@@ -291,6 +314,7 @@ pascal-unit	tests/acceptance/RuneGridEditFixture.pas
 pascal-project	tests/acceptance/RuneGuiBlueprintProbe.dpr
 pascal-project	tests/acceptance/RuneHybridLclInput.lpr
 pascal-project	tests/acceptance/RuneHybridLclVisibility.lpr
+pascal-project	tests/acceptance/RuneManagedMenuWireTests.dpr
 pascal-project	tests/acceptance/RuneMfcAssetBridgeProbe.dpr
 pascal-unit	tests/acceptance/RuneMfcCollectionChecks.pas
 pascal-project	tests/acceptance/RuneMfcParserContract.dpr
@@ -309,6 +333,7 @@ pascal-project	tests/acceptance/RuneRichControlsTests.dpr
 pascal-project	tests/acceptance/RuneRichInteractionProbe.dpr
 pascal-project	tests/acceptance/RuneRobustnessTests.dpr
 pascal-project	tests/acceptance/RuneSdkIdentityInputs.dpr
+pascal-project	tests/acceptance/RuneVclManagedMenuTests.dpr
 pascal-project	tests/acceptance/RuneVclPopupRegionTests.dpr
 pascal-unit	tests/acceptance/RuneVisibilityFixture.pas
 pascal-project	tests/acceptance/animation/AnimationProbe.dpr

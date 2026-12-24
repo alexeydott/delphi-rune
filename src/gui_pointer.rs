@@ -397,6 +397,7 @@ mod tests {
                 documents: Default::default(),
                 studio: Default::default(),
                 ribbon_ui: Default::default(),
+                owner_menu_ui: Default::default(),
                 close_query: None,
                 client,
                 snapshot,

@@ -199,6 +199,9 @@ fn action_button(
         selected,
         role,
     );
+    bind_action(b, p, id, en, action)
+}
+fn bind_action(b: El, p: &Paint<'_>, id: &str, en: bool, action: ChromeAction) -> El {
     if !p.enabled || !en {
         return b;
     }
@@ -367,7 +370,9 @@ pub(super) fn qat(p: &Paint<'_>, w: f32, y: f32, h: f32) -> El {
             let c = p.m.controls.get(&pin.command_id)?;
             let en = p.m.target_available(&pin.command_id);
             let sym = command_symbol(c, 15., Color::srgb(if en { t.icon } else { t.muted }));
-            let bw = if sym.is_some() {
+            let bw = if checkbox::is_checkbox(c) {
+                (measured(title(c)) + checkbox::LABEL_EXTRA).clamp(43., 122.)
+            } else if sym.is_some() {
                 28.
             } else {
                 (measured(title(c)) + 12.).clamp(43., 122.)
@@ -383,27 +388,33 @@ pub(super) fn qat(p: &Paint<'_>, w: f32, y: f32, h: f32) -> El {
     let mut row = el();
     let mut x = 1.;
     for (pin, c, en, sym, bw) in plans {
-        let mut b = action_button(
-            p,
-            "command",
-            &pin.id,
-            title(c),
-            if sym.is_some() { "" } else { title(c) },
-            bw,
-            h - 4.,
-            en,
-            c.pressed,
-            "button",
-            ChromeAction::QatInvoke {
-                item_id: pin.id.clone(),
-            },
-        );
+        let action = ChromeAction::QatInvoke { item_id: pin.id.clone() };
+        let mut b = if checkbox::is_checkbox(c) {
+            bind_action(
+                checkbox::face(p, c, p.o.key("command", &pin.id), bw, h-4., en),
+                p, &pin.id, en, action,
+            )
+        } else {
+            action_button(
+                p,
+                "command",
+                &pin.id,
+                title(c),
+                if sym.is_some() { "" } else { title(c) },
+                bw,
+                h - 4.,
+                en,
+                c.pressed,
+                "button",
+                action,
+            )
+        };
         if let Some(pic) = sym {
             b = b
                 .child(pic.absolute((bw - 15.) / 2., (h - 4. - 15.) / 2.))
                 .help(title(c));
         }
-        if c.kind == Kind::ToggleButton {
+        if c.kind == Kind::ToggleButton && !checkbox::is_checkbox(c) {
             b = b.checked(c.pressed);
         }
         row = row.child(with_tip(b, p, &pin.id, bw).absolute(x, 2.));

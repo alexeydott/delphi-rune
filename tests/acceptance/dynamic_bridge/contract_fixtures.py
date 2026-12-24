@@ -6,6 +6,7 @@ ever invoked. Never ship these fixtures.
 """
 from pathlib import Path
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -64,8 +65,13 @@ def build(core, out, msvc=None, *, manifest=None, only=None):
                      "  if(!dst) { return -1; }","  if(capacity<32) { return -8; }",
                      "  return -8; }" if case == "bad-marker-status" else
                      "  { unsigned i; for(i=0;i<32;++i) { dst[i]=bytes[i]; } } return 0; }"]
+        # Only these exact symbols are implemented in embed_session.c. Other
+        # embedded/optional exports are loader-only stubs, not missing symbols.
+        embed_implemented = {"rune_bridge_embed_" + name + "_v1" for name in
+                             ("open", "bind", "unbind", "close", "resize", "frame", "input")}
+        embed_implemented.add("rune_bridge_embed_input_v2")
         for symbol in symbols[1:]:
-            if symbol in {"rune_host_create","rune_host_destroy"} or (case == "embed-session" and symbol.startswith("rune_bridge_embed_")):
+            if symbol in {"rune_host_create","rune_host_destroy"} or (case == "embed-session" and symbol in embed_implemented):
                 continue
             if case == "missing-required" and symbol == "rune_bridge_control_get_v1":
                 continue
@@ -82,7 +88,9 @@ def build(core, out, msvc=None, *, manifest=None, only=None):
                 body.append("FN int rune_bridge_get_theme_v1(void *h,unsigned *r,unsigned *e,unsigned *s) "
                             "{if(!h||!r||!e||!s)return -1;*r=1;*e=2;*s=0;return 0;}")
             else:
-                body.append("FN void " + symbol + "(void) {}")  # resolved, never called
+                # Loader-only symbols are resolved but never invoked. Return an
+                # explicit unsupported result if a status-returning mock is misused.
+                body.append("FN int " + symbol + "(void) { return -11; }")
         src.write_text("\n".join(body)+"\n", encoding="ascii")
         if windows:
             obj=directory/"fixture.obj"
@@ -92,8 +100,19 @@ def build(core, out, msvc=None, *, manifest=None, only=None):
                             "/out:"+str(lib),"/implib:"+str(directory/"fixture.lib"),str(obj)],cwd=directory,check=True)
         else:
             subprocess.run(["cc","-Wall","-fPIC","-shared","-fvisibility=hidden","-o",str(lib),str(src)],cwd=directory,check=True)
+        # Check exported names, not fixture behavior, without calling any
+        # untyped stub. The two intentionally broken loader cases must omit
+        # exactly their designated mandatory symbol and no other symbol.
+        loaded = ctypes.CDLL(str(lib))
+        missing = {name for name in expected_symbols if not hasattr(loaded, name)}
+        expected_missing = ({"rune_bridge_sdk_contract_v1"} if case == "missing-marker" else
+                            {"rune_bridge_control_get_v1"} if case == "missing-required" else set())
+        if missing != expected_missing:
+            raise ValueError(f"Fixture {case} has unexpected missing exports: {sorted(missing)}")
+        del loaded
         receipt[case]={"path":str(lib),"sha256":hashlib.sha256(lib.read_bytes()).hexdigest(),
-                       "calls_symbol":"qa_host_create_calls"}
+                       "calls_symbol":"qa_host_create_calls", "resolved_application_exports":len(expected_symbols)-len(missing),
+                       "intentionally_missing_exports":sorted(missing)}
     (out/"fixtures.json").write_text(json.dumps({"contract":expected.hex(),"fixtures":receipt},indent=2)+"\n",encoding="utf-8")
     return {k:Path(v["path"]) for k,v in receipt.items()}
 

@@ -28,6 +28,7 @@ type
     FBinding: TRuneVclBinding;
     FBindingObserver: TComponent;
     FStripHeight: Cardinal;
+    FOwnerThread: Cardinal;
     FModeSession: UInt64;
     FModeGeneration: Cardinal;
     FWitness: TRuneEmbedPopupSnapshotV1;
@@ -35,6 +36,7 @@ type
     FFailure: string;
     FBindingRequired, FResourcesRetired: Boolean;
     FOnFallback: TNotifyEvent;
+    FOnFrameSettled: TNotifyEvent;
     procedure ClearWitness;
     procedure SetInputAllowed(Value: Boolean);
     function GetCallbackActive: Boolean;
@@ -91,9 +93,17 @@ type
     /// this state; schedule the owner transition after the current call returns. A false result is
     /// a preflight, not a disposal lease across message pumping or later callbacks.</remarks>
     property CallbackActive: Boolean read GetCallbackActive;
+    /// <summary>Return the last fully applied popup region only while that exact physical witness is still current.</summary>
+    /// <remarks>On the owner GUI thread outside a native callback, this rechecks the live HWND, region,
+    /// attachment, viewport, token and identical presented rectangles. It never expands a region, enters
+    /// the event loop, or treats a pending/hidden popup as presented. A False result must not authorize
+    /// a managed menu's Opened acknowledgement.</remarks>
+    function TryGetAppliedPopupWitness(out Witness: TRuneEmbedPopupSnapshotV1): Boolean;
     /// <summary>Borrowed native Rune surface; nil if its native parent has destroyed it.</summary>
     /// <remarks>Do not reparent, free or attach another host. Observe Failure if an endpoint retires.</remarks>
     property Surface: TRuneVclHost read FSurface;
+    /// <summary>Borrowed document controller for this exact overlay; nil after retirement.</summary>
+    property Controller: TRuneHostController read FController;
     /// <summary>True after an unsupported or unsafe presentation; the child is concealed.</summary>
     property Failed: Boolean read FFailed;
     /// <summary>Diagnostic for the explicit fallback policy.</summary>
@@ -103,6 +113,10 @@ type
     /// The owner must inspect Failed after endpoint teardown. Do not destroy the presenter, controller or form from this callback.
     /// Defer the alternate UI transition and teardown to a later owner message.</remarks>
     property OnFallback: TNotifyEvent read FOnFallback write FOnFallback;
+    /// <summary>Optional post-only transport after a native frame/region update unwinds.</summary>
+    /// <remarks>Use to retry deferred managed-menu presentation checks. Do not claim an offer,
+    /// enter Rune, destroy controls, or pump messages from this notification.</remarks>
+    property OnFrameSettled: TNotifyEvent read FOnFrameSettled write FOnFrameSettled;
   end;
 
 /// <summary>Create a client-sized Rune root with a top-aligned Ribbon of a fixed logical DIP height.</summary>
@@ -230,6 +244,7 @@ constructor TRuneVclRibbonOverlay.Create(AOwner: TComponent; ASlot: TWinControl;
   AController: TRuneHostController; AStripHeightDips: Cardinal; AInputAllowed: Boolean);
 begin
   inherited Create(AOwner);
+  FOwnerThread := GetCurrentThreadId;
   FInputAllowed := AInputAllowed;
   FDisarmPending := not AInputAllowed;
   if (ASlot = nil) or (ASlot.Parent = nil) or (AController = nil) or
@@ -688,7 +703,64 @@ begin
     end;
   finally
     FBusy := False;
+    if Assigned(FOnFrameSettled) and not FClosing and not FFailed and ResourcesCurrent then
+      FOnFrameSettled(Self); // transport only; still inside native frame notification
   end;
+end;
+
+function TRuneVclRibbonOverlay.TryGetAppliedPopupWitness(
+  out Witness: TRuneEmbedPopupSnapshotV1): Boolean;
+var
+  S: TRuneEmbeddedSession;
+  Live: TRuneEmbedPopupSnapshotV1;
+  E: TRuneVclPopupExtent;
+  I: Integer;
+begin
+  Witness := Default(TRuneEmbedPopupSnapshotV1);
+  Result := False;
+  if GetCurrentThreadId <> FOwnerThread then
+    raise ERunePopupRegionError.Create('Popup witness is owned by its native GUI thread');
+  if FClosing or FFailed or FDisarmPending or not FInputAllowed or
+    FBusy or RuneHostCallbackActive or not ResourcesCurrent then Exit;
+  if FSurface.CallbackActive then Exit;
+  if (FWitness.Status <> RUNE_EMBED_POPUP_PRESENTED) or
+    (FWitness.Size <> SizeOf(FWitness)) or (FWitness.Popup = 0) or
+    (FWitness.RectCount = 0) or (FWitness.RectCount > 33) then Exit;
+  if not FSurface.HandleAllocated or not FSurface.Enabled or
+    not FSurface.Showing or not IsWindowVisible(FSurface.Handle) or
+    not IsWindowEnabled(FSurface.Handle) or not FSurface.HasDrawnCurrentSurface then Exit;
+  S := FSurface.Session;
+  if (S = nil) or (S.SessionId <> FModeSession) or
+    (S.Generation <> FModeGeneration) or
+    (FWitness.Session <> S.SessionId) or (FWitness.Generation <> S.Generation) then Exit;
+  if not FRegion.IsCurrent or not FRegion.PopupOpen or
+    not FRegion.ReadExtent(E) or (E.Window <> FSurface.Handle) or
+    (FWitness.WidthPx <> Cardinal(E.Width)) or
+    (FWitness.HeightPx <> Cardinal(E.Height)) or
+    (Abs(FWitness.Scale - E.Dpi / 96.0) > 0.0001) then Exit;
+  // This is a read-only native query. The application must not infer an
+  // applied mask from the result when FrameReady has not installed it yet.
+  try
+    Live := S.ReadPopupGeometry;
+  except
+    on X: ERuneBridgeError do
+      if (X.Status = RUNE_STALE) or (X.Status = RUNE_BUSY) then Exit
+      else raise;
+  end;
+  if (Live.Status <> RUNE_EMBED_POPUP_PRESENTED) or
+    (Live.Size <> SizeOf(Live)) or
+    (Live.Generation <> FWitness.Generation) or (Live.Session <> FWitness.Session) or
+    (Live.Viewport <> FWitness.Viewport) or (Live.Popup <> FWitness.Popup) or
+    (Live.Frame < FWitness.Frame) or (Live.RectCount <> FWitness.RectCount) or
+    (Live.WidthPx <> FWitness.WidthPx) or (Live.HeightPx <> FWitness.HeightPx) or
+    (Live.Scale <> FWitness.Scale) then Exit;
+  for I := 0 to Integer(FWitness.RectCount) - 1 do
+    if not CompareMem(@Live.Rects[I], @FWitness.Rects[I], SizeOf(Live.Rects[I])) then Exit;
+  // Return only the frame actually applied to the native region. The live
+  // renderer may have advanced, but identical rectangles alone don't certify
+  // that an unapplied newer frame is visible.
+  Witness := FWitness;
+  Result := True;
 end;
 
 procedure TRuneVclRibbonOverlay.CloseCurrentPopup;
