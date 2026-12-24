@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{8F89CE83-0D4C-46CD-9C9C-9F1D2CFD6D54}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>None</FrameworkType><MainSource>RuneTableControllerTests.dpr</MainSource>
+    <ProjectName>RuneTableControllerTests</ProjectName><AppType>Console</AppType><Config>Release</Config><Platform>Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <RuneTableControllerOut Condition="'$(RuneTableControllerOut)'==''">..\..\..\.tmp\owner-table-controller\win64</RuneTableControllerOut>
+    <DCC_ExeOutput>$(RuneTableControllerOut)</DCC_ExeOutput><DCC_DcuOutput>$(RuneTableControllerOut)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

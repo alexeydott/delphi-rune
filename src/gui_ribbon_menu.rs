@@ -7,6 +7,10 @@ use super::*;
 use rune_kit_core::{Menu, MenuEntry, MenuItem};
 
 use std::rc::Rc;
+#[path = "gui_ribbon_menu_geometry.rs"]
+mod geometry;
+pub(in crate::gui) use geometry::{MenuPlan, configure_geometry, dismiss_geometry, inspect_plan};
+pub(super) use geometry::next_overlay_mark;
 
 #[cfg(test)]
 #[path = "gui_ribbon_edit_menu_tests.rs"]
@@ -83,6 +87,7 @@ impl Gate {
             return false;
         }
         pop.level_session = Rc::new(());
+        pop.renew_overlay_mark();
         pop.path.truncate(depth);
         if open {
             pop.path.push(id.to_owned());
@@ -433,7 +438,22 @@ pub(super) fn trigger(
         }
     }
     let at = layers.len();
-    let trigger = menu.build(p.s.theme.kit(), layers).size(w, h);
+    let trigger = if gate.is_some() && p.s.ribbon_ui.popup_geometry
+        && matches!(inspect_plan(p.s), MenuPlan::Open {..}) {
+        // The Win32 rectangular region cannot represent blurred or rounded
+        // transparent corners. Use an opaque square Kit only for these opt-in
+        // popup surfaces, leaving the ordinary native Rune menu untouched.
+        let mut kit=p.s.theme.kit().clone();
+        kit.radius=rune_kit_core::Radius::square();
+        kit.elevation.md.clear();
+        kit.elevation.floating.clear();
+        menu=menu.backdrop_blur(0.).surface_fill(kit.c.surface_raised.alpha(1.0));
+        let t=menu.build(&kit,layers).size(w,h);
+        geometry::mark_surfaces(p.s,&mut layers[at..]);
+        t
+    } else {
+        menu.build(p.s.theme.kit(), layers).size(w,h)
+    };
     if let Some(g) = gate.as_ref().filter(|_| {
         before.is_some_and(|pop| {
             pop.keytips
@@ -706,6 +726,7 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 if let Some(p) = s.ribbon_ui.popup.as_mut() {
                     p.prefix.clear();
                     p.level_session = Rc::new(());
+                    p.renew_overlay_mark();
                     p.path.push(id);
                 }
             } else {

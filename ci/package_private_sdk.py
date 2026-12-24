@@ -30,6 +30,9 @@ P_EXAMPLES = {
     "examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr",
     "examples/pascal/RuneMvvmExample/RuneMvvmExample.dproj",
     "examples/pascal/RuneMvvmExample/README.md",
+    "examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr",
+    "examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dproj",
+    "examples/pascal/RuneOwnerTableExample/README.md",
     "examples/pascal/RuneProjectionLcl/README.md",
     "examples/pascal/RuneProjectionVcl/README.md",
     "examples/pascal/RuneControllerLclExample/README.md",
@@ -53,14 +56,14 @@ P_EXAMPLES = {
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx RuneControllerFmx""".split())
-WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl"}
+WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl", "RuneVclPopupRegion", "RuneVclRibbonOverlay"}
 LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE""".split()
 WIN = "bin/win64/rune_bridge.dll"
 ELF = "bin/linux-x64/librune_bridge.so"
 FORMATS = {"win64":WIN,"linux-x64":ELF}

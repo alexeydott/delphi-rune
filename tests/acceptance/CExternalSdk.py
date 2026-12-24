@@ -132,7 +132,7 @@ def check_header_source(manifest):
                  u32_out="uint32_t *", u64_out="uint64_t *", size="size_t", f32="float",
                  animation_info="RuneAnimationInfo *", code="int32_t", void="void",
                  u64="uint64_t", uintptr="uintptr_t", embed_surface="const RuneEmbedSurfaceV1 *",
-                 embed_input="const RuneEmbedInputV1 *", embed_wake="RuneEmbedWakeV1")
+                 embed_input="const RuneEmbedInputV1 *", embed_wake="RuneEmbedWakeV1", embed_popup_snapshot="RuneEmbedPopupSnapshotV1 *")
     doc = json.loads(manifest.read_text(encoding="utf-8"))
     lines = ['#define RUNE_BRIDGE_ENABLE_DIAGNOSTICS 1', '#include "rune_bridge.h"',
              '#include "rune_bridge.h"', '_Static_assert(sizeof(void*) == 8 && sizeof(size_t) == 8, "SDK x64");']
@@ -141,6 +141,11 @@ def check_header_source(manifest):
     for struct, spec in doc["structs"].items():
         lines.append(f'_Static_assert(sizeof({struct}) == {spec["size"]} && _Alignof({struct}) == {spec["alignment"]}, "{struct}");')
         for field, t, offset in spec["fields"]:
+            if t == "popup_rects33":
+                lines.append(f'_Static_assert(offsetof({struct}, {field}) == {offset} && '
+                             f'sizeof((({struct}*)0)->{field}) == 33 * sizeof(RuneEmbedPopupRectV1) && '
+                             f'_Generic(&((({struct}*)0)->{field}[0]), RuneEmbedPopupRectV1*:1, default:0), "{field}");')
+                continue
             lines.append(f'_Static_assert(offsetof({struct}, {field}) == {offset} && '
                          f'_Generic((({struct}*)0)->{field}, {ctype[t]}:1, default:0), "{field}");')
     def assert_sig(expr, label, sig):

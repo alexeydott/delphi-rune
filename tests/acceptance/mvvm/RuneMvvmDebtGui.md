@@ -44,6 +44,12 @@ artifacts as part of the SDK.
   business behavior once. Hidden and disabled actions cannot fire. A candidate
   containing an unregistered derived class may not replace the old generation.
   A released registry must not invalidate an installed projection.
+  The button is a compound leaf with an explicitly recognized, terminal
+  protected implementation child. The getter read counter stays zero
+  throughout. Replacing that child by an otherwise identical new native
+  component while keeping the old Rune action visible and enabled must
+  consume a real click without giving it to the source or fallback.
+  The old document generation remains unchanged.
 - **Keyed searchable combo**: two combo boxes share a model collection. Choose
   the second identical label by its position and identity, reject one-way and
   vetoed changes, update the options while the popup is still open, preserve

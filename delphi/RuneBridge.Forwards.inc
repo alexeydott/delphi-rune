@@ -37,6 +37,31 @@ begin
   Result := TEmbedInputV1(RequireBridgeProc(rbEmbedInputV1))(ASession, AInput, AHandled);
 end;
 
+function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl;
+begin
+  Result := TEmbedPopupModeV1(RequireBridgeProc(rbEmbedPopupModeV1))(ASession, AGeneration, AEnabled);
+end;
+
+function rune_bridge_embed_popup_snapshot_v1(ASession: UInt64; AGeneration: Cardinal; AOut: PRuneEmbedPopupSnapshotV1; ASize: Cardinal): Integer; cdecl;
+begin
+  Result := TEmbedPopupSnapshotV1(RequireBridgeProc(rbEmbedPopupSnapshotV1))(ASession, AGeneration, AOut, ASize);
+end;
+
+function rune_bridge_embed_popup_dismiss_v1(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; AChanged: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedPopupDismissV1(RequireBridgeProc(rbEmbedPopupDismissV1))(ASession, AGeneration, AViewport, AFrame, AToken, AChanged);
+end;
+
+function rune_bridge_table_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TTableGetV1(RequireBridgeProc(rbTableGetV1))(AHost, AName, ABuffer, ACapacity, ARequired);
+end;
+
+function rune_bridge_table_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl;
+begin
+  Result := TTablePatchV1(RequireBridgeProc(rbTablePatchV1))(AHost, AName, APatch, AGeneration, ARevision);
+end;
+
 function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
 begin
   Result := THostCreate(RequireBridgeProc(rbHostCreate))(ACallback, AUserData);

@@ -23,10 +23,13 @@ type
       TabBranch, HoverEnter, HoverLeave: Boolean;
       Custom: Boolean;
       CustomState: TRuneProjectionLeafState;
+      InternalChildren: TRuneProjectionLeafChildren;
     end;
   private
     FForm: TForm;
     FAdapters: TRuneProjectionAdapters;
+    FInternalCount: Integer;
+    FInternalLedgers: Contnrs.TObjectList;
     FDoc: TRuneProjectionDocument;
     FWeakNodes: TFPHashList;
     FNodes: array of TSourceNode;
@@ -52,7 +55,7 @@ type
     procedure TrackNode(Control: TControl; Node, ParentNode, Ordinal: Integer; Kind: TRuneProjectionKind);
     function LiveNode(Control: TControl): Integer;
     function UnsupportedInteraction(Control: TControl; CustomKind: TRuneProjectionKind = rpkForm): UnicodeString;
-    function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; out State: TRuneProjectionLeafState; out Prop, Reason: UnicodeString): Boolean;
+    function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: UnicodeString): Boolean;
     function UnsupportedLinkedActionUpdate(Control: TControl; out Reason: UnicodeString): UnicodeString;
     function HasLiveLinkedActionUpdate: Boolean;
     function FindActionShortcut(out Path, SourceClass, Prop, Reason: UnicodeString): Boolean;
@@ -314,6 +317,7 @@ begin
   FScope := AScope;
   FMode := AMode;
   FDoc := TRuneProjectionDocument.Create;
+  FInternalLedgers := Contnrs.TObjectList.Create(True);
   if Adapters <> nil then
     FAdapters := Adapters.Clone;
   if FMode = rpmResponsive then
@@ -737,7 +741,73 @@ begin
   end;
 end;
 
-function TLclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; out State: TRuneProjectionLeafState; out Prop, Reason: UnicodeString): Boolean;
+// Inspect identities only. No Name, Caption, Text, handles or child input state are read.
+function GatherInternalChildren(Source: TControl; out Children: TRuneProjectionInternalChildArray): Boolean;
+var
+  W: TWinControl;
+  C: TControl;
+  I: Integer;
+begin
+  Result := False;
+  Children := nil;
+  if (Source = nil) or (Source.ComponentState * [csLoading, csReading, csDestroying] <> []) then
+    Exit;
+  if not(Source is TWinControl) then
+    Exit(True);
+  W := TWinControl(Source);
+  if W.ControlCount > RuneProjectionMaxInternalChildrenPerLeaf then
+    Exit;
+  SetLength(Children, W.ControlCount);
+  for I := 0 to High(Children) do
+  begin
+    C := W.Controls[I];
+    if (C = nil) or (C = Source) or (C.Parent <> W) or (C.ComponentState * [csLoading, csReading, csDestroying] <> []) or
+      ((C is TWinControl) and (TWinControl(C).ControlCount <> 0)) then
+      Exit;
+    Children[I] := C
+  end;
+  Result := True
+end;
+
+function CheckInternalChildren(Source: TControl; Ledger: TRuneProjectionLeafChildren; const Adapter: IRuneProjectionLeafAdapter; CheckPolicy: Boolean = True): Boolean;
+var
+  Actual: TRuneProjectionInternalChildArray;
+  Allowed: Boolean;
+  I: Integer;
+begin
+  Result := False;
+  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+    Exit;
+  if not GatherInternalChildren(Source, Actual) then
+  begin
+    Ledger.Invalidate;
+    Exit
+  end;
+  if not Ledger.Matches(Source, Actual) then
+    Exit;
+  if not CheckPolicy then
+    Exit(True);
+  for I := 0 to High(Actual) do
+  begin
+    Allowed := Ledger.AllowsChild(Adapter, I);
+    // A trusted predicate must be pure. Still recheck all identities after
+    // each invocation, before another child, state capture or source event.
+    if not Ledger.SourceAlive(Source) then
+      Exit;
+    if not GatherInternalChildren(Source, Actual) then
+    begin
+      Ledger.Invalidate;
+      Exit
+    end;
+    if not Ledger.Matches(Source, Actual) or not Allowed then
+      Exit
+  end;
+  Result := True
+end;
+
+function TLclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: UnicodeString): Boolean;
+var
+  Captured: Boolean;
   function Reject(const P, R: UnicodeString): Boolean;
   begin
     Prop := P;
@@ -746,6 +816,8 @@ function TLclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProje
   end;
 
 begin
+  if not CheckInternalChildren(C, Children, Adapter, False) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity rejected'));
   if C is TEdit then
   begin
     if ProtectedEdit(TEdit(C)) then
@@ -755,8 +827,6 @@ begin
   end
   else if C is TCustomEdit then
     Exit(Reject('ClassType', 'Only ordinary TEdit descendants have an inspectable native input contract'));
-  if (C is TWinControl) and (TWinControl(C).ControlCount <> 0) then
-    Exit(Reject('Controls', 'Custom adapters describe a single leaf, not a native subtree'));
   if C is TPanel then
     Exit(Reject('ClassType', 'Native container subclasses need a separate layout contract'));
   if C is TButton then
@@ -768,7 +838,12 @@ begin
   if C is TLabel then
     if TLabel(C).FocusControl <> nil then
       Exit(Reject('FocusControl', 'Native focus association is not projected'));
-  if not CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason) then
+  if not CheckInternalChildren(C, Children, Adapter) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy rejected'));
+  Captured := CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason);
+  if not CheckInternalChildren(C, Children, Adapter) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy changed'));
+  if not Captured then
     Exit(False);
   if C is TEdit then
   begin
@@ -804,6 +879,8 @@ var
   Seen: set of TAlign;
   Adapter: IRuneProjectionLeafAdapter;
   State: TRuneProjectionLeafState;
+  ActualChildren: TRuneProjectionInternalChildArray;
+  Children: TRuneProjectionLeafChildren;
   Prop, Reason: UnicodeString;
   procedure Reject(const Code, Prop, Reason: UnicodeString);
   begin
@@ -884,8 +961,24 @@ begin
           Reject('unsupported-class', '', 'Register an exact Rune leaf adapter or use a native hybrid for this LCL class');
           Continue
         end;
-        if not CaptureCustom(C, Adapter, State, Prop, Reason) then
+        if not GatherInternalChildren(C, ActualChildren) or (Length(ActualChildren) > RuneProjectionMaxNodes - FInternalCount) then
         begin
+          Reject('unsupported-adapter', 'Controls', 'Invalid or excessive custom leaf implementation children');
+          Continue
+        end;
+        Inc(FInternalCount, Length(ActualChildren));
+        Children := TRuneProjectionLeafChildren.Create(nil, C, ActualChildren);
+        try
+          FInternalLedgers.Add(Children)
+        except
+          Children.Free;
+          raise
+        end;
+        if not CaptureCustom(C, Adapter, Children, State, Prop, Reason) then
+        begin
+          if not Children.SourceAlive(C) then
+            raise ERuneSerializationError.Create('Custom leaf source retired during capture');
+          FInternalLedgers.Delete(FInternalLedgers.Count - 1);
           Reject('unsupported-adapter', Prop, Reason);
           Continue
         end;
@@ -904,6 +997,7 @@ begin
         TrackNode(C, N, AParentNode, I, State.Kind);
         FNodes[N].Custom := True;
         FNodes[N].CustomState := State;
+        FNodes[N].InternalChildren := Children;
         FDoc.SetSource(N, U(C.Name), P);
         if FMode = rpmResponsive then
           ApplyLayout(C, N, P);
@@ -1082,6 +1176,12 @@ var
     Source := FDoc.SourceInfo(Node);
     if Source.SourceName <> U(C.Name) then
       raise ERuneSerializationError.Create('Projected source name changed; reload the blueprint');
+    if FNodes[Node].Custom then
+    begin
+      if not CheckInternalChildren(C, FNodes[Node].InternalChildren, FAdapters.Find(C.ClassType), False) then
+        raise ERuneSerializationError.Create('Custom leaf implementation children changed; reload the blueprint');
+      Exit
+    end;
     if C is TWinControl then
     begin
       W := TWinControl(C);
@@ -1476,7 +1576,8 @@ begin
     end;
     if FNodes[Node].Custom then
     begin
-      if UnsupportedInteraction(C, FNodes[Node].CustomState.Kind) <> '' then
+      if not CheckInternalChildren(C, FNodes[Node].InternalChildren, FAdapters.Find(C.ClassType), False) or
+        (UnsupportedInteraction(C, FNodes[Node].CustomState.Kind) <> '') then
         Exit
     end
     else if UnsupportedInteraction(C) <> '' then
@@ -1526,9 +1627,9 @@ begin
   if FNodes[I].Custom then
   begin
     Adapter := FAdapters.Find(C.ClassType);
-    if not CaptureCustom(C, Adapter, Actual, Prop, Reason) or not SameRuneProjectionLeafShape(FNodes[I].CustomState, Actual) then
+    if not CaptureCustom(C, Adapter, FNodes[I].InternalChildren, Actual, Prop, Reason) or not SameRuneProjectionLeafShape(FNodes[I].CustomState, Actual) then
       Exit;
-    if not CanDispatch(I) then
+    if not FNodes[I].InternalChildren.SourceAlive(C) or not CanDispatch(I) then
       Exit;
     Exit(DispatchRuneProjectionLeaf(Adapter, C, Actual, AKind, APayload))
   end;
@@ -1664,6 +1765,7 @@ end;
 
 destructor TLclRuneProjection.Destroy;
 begin
+  FreeAndNil(FInternalLedgers);
   FreeAndNil(FAdapters);
   FreeAndNil(FWeakNodes);
   FreeAndNil(FDoc);

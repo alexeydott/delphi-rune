@@ -50,7 +50,7 @@ uses {$IFDEF FPC}FPJSON, JSONParser{$ELSE}Winapi.Windows, System.JSON{$ENDIF};
 
 constructor TRuneMvvmDebtForm.Create(AOwner: TComponent);
 const
-  Names: array [0 .. 6] of string = ('Schedule', 'Remove', 'Veto', 'Unknown', 'FocusSurface', 'Quit', 'ResizeSurface');
+  Names: array [0 .. 7] of string = ('Schedule', 'Remove', 'Veto', 'Unknown', 'FocusSurface', 'Quit', 'ResizeSurface', 'ReplaceChild');
 var
   B: TButton;
   I: Integer;
@@ -207,6 +207,9 @@ begin
         Close;
       6:
         Arrange(600, 330);
+      7:
+        if Mode = '--custom' then
+          Source.ReplaceImplementationChild;
     end;
   except
     on E: Exception do
@@ -283,7 +286,9 @@ begin
         Str('title', Source.Editor.Value);
         Str('action_caption', Source.Action.Display);
         Flag('action_enabled', Source.Action.Enabled);
-        Flag('action_visible', Source.Action.Visible)
+        Flag('action_visible', Source.Action.Visible);
+        Num('child_replacements', Source.ChildReplacements);
+        Num('internal_text_reads', Source.ProtectedTextReads)
       end
       else
       begin

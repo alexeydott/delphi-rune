@@ -12,6 +12,10 @@ uses
 {$IFDEF FPC}Classes, SysUtils, Generics.Collections, {$ELSE}System.Classes, System.SysUtils, System.Generics.Collections, {$ENDIF}
   RuneProjection, RuneErrors;
 
+const
+  /// <summary>Maximum declared implementation children of one custom leaf.</summary>
+  RuneProjectionMaxInternalChildrenPerLeaf = 64;
+
 type
   /// <summary>Typed custom leaf snapshot. Geometry and visibility remain owned by the toolkit projection.</summary>
   /// <remarks>Only label, button, edit and checkbox are valid. Supply text in Rune display form,
@@ -61,6 +65,53 @@ type
     function ChangeText(Source: TComponent; const Text: UnicodeString): Boolean; virtual;
     /// <summary>Default rejects checkbox changes. Override for a checkbox.</summary>
     function ChangeChecked(Source: TComponent; Checked: Boolean): Boolean; virtual;
+  end;
+
+  /// <summary>Optional opt-in for a trusted compound leaf with explicitly recognized implementation children.</summary>
+  /// <remarks>This does not change IRuneProjectionLeafAdapter. Accept only current exact component
+  /// identities known to the registered class as implementation details, never independent authored
+  /// controls. Called on the GUI thread before state capture. The predicate must be pure: no text,
+  /// RTTI reads, state/layout mutations, message pumping, handle creation or component destruction.
+  /// Terminal direct children are checked independently; they receive no Rune node or event route.</remarks>
+  IRuneProjectionCompoundLeafAdapter = interface
+    ['{9CC6F9B0-E224-4445-B643-9F285ACDBDD8}']
+    /// <summary>Allow this exact direct implementation child of Source; default policy is to reject.</summary>
+    function AcceptInternalChild(Source, Child: TComponent): Boolean;
+  end;
+
+  /// <summary>Convenience base for a compound adapter that explicitly proves its internal child identities.</summary>
+  TRuneProjectionCompoundLeafAdapter = class(TRuneProjectionLeafAdapter, IRuneProjectionCompoundLeafAdapter)
+  public
+    /// <summary>Implement the pure exact-identity predicate for a known terminal direct child.</summary>
+    function AcceptInternalChild(Source, Child: TComponent): Boolean; virtual; abstract;
+  end;
+
+  /// <summary>Toolkit-owned identity list, without any component ownership transfer.</summary>
+  TRuneProjectionInternalChildArray = array of TComponent;
+
+  /// <summary>Internal projection ledger for immutable direct implementation-child identities.</summary>
+  /// <remarks>Toolkit adapters supply verified parent/ordinal/terminal-child lists. The ledger uses
+  /// weak component notifications and permanently retires observed topology mismatches.
+  /// It does not inspect child state, expose new event routes or create native windows.</remarks>
+  TRuneProjectionLeafChildren = class(TComponent)
+  private
+    FSource: TComponent;
+    FChildren, FChildOwners: TRuneProjectionInternalChildArray;
+    FInvalid: Boolean;
+  protected
+    /// <summary>Retire all routes for this leaf after removal of its source or an internal child.</summary>
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    /// <summary>Capture an already validated ordered identity list, including an empty list.</summary>
+    constructor Create(AOwner, Source: TComponent; const Children: TRuneProjectionInternalChildArray); reintroduce;
+    /// <summary>True only while the originally recorded source has not retired.</summary>
+    function SourceAlive(Source: TComponent): Boolean;
+    /// <summary>Invalidate this identity set until the projection is reloaded.</summary>
+    procedure Invalidate;
+    /// <summary>Compare the current verified identity list without calling adapter code.</summary>
+    function Matches(Source: TComponent; const Children: TRuneProjectionInternalChildArray): Boolean;
+    /// <summary>Query policy for one captured live child; toolkit checks topology before and after each query.</summary>
+    function AllowsChild(const Adapter: IRuneProjectionLeafAdapter; Index: Integer): Boolean;
   end;
 
   /// <summary>Explicit exact-class registrations copied into each projection generation.</summary>
@@ -127,6 +178,108 @@ end;
 function TRuneProjectionLeafAdapter.ChangeChecked(Source: TComponent; Checked: Boolean): Boolean;
 begin
   Result := False
+end;
+
+constructor TRuneProjectionLeafChildren.Create(AOwner, Source: TComponent; const Children: TRuneProjectionInternalChildArray);
+var
+  I, J: Integer;
+begin
+  inherited Create(AOwner);
+  if (Source = nil) or (Length(Children) > RuneProjectionMaxInternalChildrenPerLeaf) then
+    raise ERuneSerializationError.Create('Invalid implementation-child identity set');
+  FSource := Source;
+  FSource.FreeNotification(Self);
+  FChildren := Copy(Children, 0, Length(Children));
+  SetLength(FChildOwners, Length(FChildren));
+  for I := 0 to High(FChildren) do
+  begin
+    if (FChildren[I] = nil) or (FChildren[I] = Source) then
+      raise ERuneSerializationError.Create('Invalid implementation-child identity');
+    for J := 0 to I - 1 do
+      if FChildren[J] = FChildren[I] then
+        raise ERuneSerializationError.Create('Duplicate implementation-child identity');
+    FChildOwners[I] := FChildren[I].Owner;
+    if (FChildOwners[I] <> nil) and (FChildOwners[I] <> FSource) then
+      FChildOwners[I].FreeNotification(Self);
+    FChildren[I].FreeNotification(Self)
+  end
+end;
+
+procedure TRuneProjectionLeafChildren.Notification(AComponent: TComponent; Operation: TOperation);
+var
+  I: Integer;
+begin
+  inherited;
+  if Operation <> opRemove then
+    Exit;
+  if AComponent = FSource then
+  begin
+    FSource := nil;
+    FInvalid := True
+  end;
+  for I := 0 to High(FChildren) do
+  begin
+    if FChildren[I] = AComponent then
+    begin
+      FChildren[I] := nil;
+      FInvalid := True
+    end;
+    if FChildOwners[I] = AComponent then
+    begin
+      FChildOwners[I] := nil;
+      FInvalid := True
+    end
+  end
+end;
+
+function TRuneProjectionLeafChildren.SourceAlive(Source: TComponent): Boolean;
+begin
+  Result := (Source <> nil) and (FSource = Source) and not(csDestroying in Source.ComponentState)
+end;
+
+procedure TRuneProjectionLeafChildren.Invalidate;
+begin
+  FInvalid := True
+end;
+
+function TRuneProjectionLeafChildren.Matches(Source: TComponent; const Children: TRuneProjectionInternalChildArray): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if FInvalid then
+    Exit;
+  if not SourceAlive(Source) or (Length(Children) <> Length(FChildren)) then
+  begin
+    Invalidate;
+    Exit
+  end;
+  for I := 0 to High(FChildren) do
+    if (FChildren[I] = nil) or (FChildren[I] <> Children[I]) or (csDestroying in Children[I].ComponentState) or (Children[I].Owner <> FChildOwners[I]) then
+    begin
+      Invalidate;
+      Exit
+    end;
+  Result := True
+end;
+
+function TRuneProjectionLeafChildren.AllowsChild(const Adapter: IRuneProjectionLeafAdapter; Index: Integer): Boolean;
+var
+  Policy: IRuneProjectionCompoundLeafAdapter;
+begin
+  Result := False;
+  if FInvalid or not SourceAlive(FSource) or (Index < 0) or (Index >= Length(FChildren)) or (FChildren[Index] = nil) then
+    Exit;
+  try
+    if not Supports(Adapter, IRuneProjectionCompoundLeafAdapter, Policy) then
+      Exit;
+    if FInvalid or not SourceAlive(FSource) or (FChildren[Index] = nil) then
+      Exit;
+    Result := Policy.AcceptInternalChild(FSource, FChildren[Index]) and not FInvalid and SourceAlive(FSource)
+  except
+    on E: Exception do
+      Result := False
+  end
 end;
 
 constructor TRuneProjectionAdapters.Create;

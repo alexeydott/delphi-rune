@@ -13,6 +13,8 @@ fn make_popup(root: &str) -> Popup {
         },
         session: Rc::new(()),
         level_session: Rc::new(()),
+        overlay_token: 0,
+        overlay_mark: 0,
         id: root.into(),
         path: Vec::new(),
         keytips: true,

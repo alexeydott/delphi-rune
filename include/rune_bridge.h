@@ -68,6 +68,20 @@ typedef struct RuneEmbedInputV1 {
     uint32_t text_len, reserved;
 } RuneEmbedInputV1;
 
+/* Half-open physical client bounds. Only PRESENTED snapshots authorize
+ * region expansion. A snapshot does not authorize replaying pointer input. */
+typedef struct RuneEmbedPopupRectV1 {
+    uint32_t left, top, right, bottom;
+} RuneEmbedPopupRectV1;
+typedef struct RuneEmbedPopupSnapshotV1 {
+    uint32_t size, status, generation, rect_count;
+    uint64_t session, viewport, frame, popup;
+    uint32_t width_px, height_px;
+    float scale;
+    uint32_t reserved;
+    RuneEmbedPopupRectV1 rects[33];
+} RuneEmbedPopupSnapshotV1;
+
 /* May execute on a worker. Only post/coalesce a wake to the owner UI thread.
  * Ignore obsolete session/generation. Do not access GUI widgets, reenter the
  * embedding API or destroy a host here. Keep ctx valid until successful
@@ -105,6 +119,18 @@ RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedInputV1) == 48 &&
     offsetof(RuneEmbedInputV1, dx) == 24 && offsetof(RuneEmbedInputV1, dy) == 28 &&
     offsetof(RuneEmbedInputV1, text) == 32 && offsetof(RuneEmbedInputV1, text_len) == 40 &&
     offsetof(RuneEmbedInputV1, reserved) == 44, "Invalid RuneEmbedInputV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupRectV1) == 16 &&
+    offsetof(RuneEmbedPopupRectV1, left) == 0 && offsetof(RuneEmbedPopupRectV1, top) == 4 &&
+    offsetof(RuneEmbedPopupRectV1, right) == 8 && offsetof(RuneEmbedPopupRectV1, bottom) == 12,
+    "Invalid RuneEmbedPopupRectV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupSnapshotV1) == 592 &&
+    offsetof(RuneEmbedPopupSnapshotV1, size) == 0 && offsetof(RuneEmbedPopupSnapshotV1, status) == 4 &&
+    offsetof(RuneEmbedPopupSnapshotV1, generation) == 8 && offsetof(RuneEmbedPopupSnapshotV1, rect_count) == 12 &&
+    offsetof(RuneEmbedPopupSnapshotV1, session) == 16 && offsetof(RuneEmbedPopupSnapshotV1, viewport) == 24 &&
+    offsetof(RuneEmbedPopupSnapshotV1, frame) == 32 && offsetof(RuneEmbedPopupSnapshotV1, popup) == 40 &&
+    offsetof(RuneEmbedPopupSnapshotV1, width_px) == 48 && offsetof(RuneEmbedPopupSnapshotV1, height_px) == 52 &&
+    offsetof(RuneEmbedPopupSnapshotV1, scale) == 56 && offsetof(RuneEmbedPopupSnapshotV1, reserved) == 60 &&
+    offsetof(RuneEmbedPopupSnapshotV1, rects) == 64, "Invalid RuneEmbedPopupSnapshotV1 ABI");
 #undef RUNE_BRIDGE_ASSERT
 
 /* Exports return int32_t, not an enum. Nonzero is not uniformly an error:
@@ -128,6 +154,8 @@ enum { RUNE_EMBED_WIN32 = 1, RUNE_EMBED_XLIB = 2, RUNE_EMBED_WAYLAND_RESERVED = 
 enum { RUNE_EMBED_FRAME_DRAWN = 1, RUNE_EMBED_FRAME_ANIMATING = 2,
        RUNE_EMBED_FRAME_HOST_CLOSE_REQUESTED = 4 };
 #define RUNE_EMBED_IDLE UINT32_MAX
+enum { RUNE_EMBED_POPUP_CLOSED = 0, RUNE_EMBED_POPUP_PENDING = 1,
+       RUNE_EMBED_POPUP_PRESENTED = 2, RUNE_EMBED_POPUP_UNSUPPORTED = 3 };
 enum { RUNE_EMBED_POINTER_MOVE = 1, RUNE_EMBED_LEFT_DOWN = 2,
        RUNE_EMBED_LEFT_UP = 3, RUNE_EMBED_POINTER_LEAVE = 4,
        RUNE_EMBED_LOST_CAPTURE = 5, RUNE_EMBED_WHEEL = 6,
@@ -149,13 +177,17 @@ enum { RUNE_EMBED_SHIFT = 1, RUNE_EMBED_CONTROL = 2, RUNE_EMBED_ALT = 4,
  * Focus/visibility/system_dark use code=0 or 1. An input result handled=0
  * leaves normal native routing to the application (e.g. Tab). Embedded
  * LayerHost needs a GPU-capable compositor and cannot promise CpuPainter
- * fallback. Host owns popup/close policy and theme of native siblings. */
+ * fallback. Host owns popup/close policy and theme of native siblings.
+ * Opt-in popup mode is Win64 only and uses a fixed 592-byte snapshot. Explicitly
+ * validate generation, viewport, frame and status; closed/pending/unsupported
+ * snapshots have no rectangles. Wrong out_size writes nothing. Dismiss is a
+ * logical cancellation of the matching current gesture, never pointer replay. */
 
 /* Unless explicitly length-counted (RuneEmbedInputV1.text), input strings
  * are readable, NUL-terminated UTF-8; lengths for binary
  * PNG/font input are size_t BYTES. All input spans are borrowed until the
  * function returns. Supply live aligned nonoverlapping output spans.
- * get_edit, ribbon_get_v1 and control_get_v1 use a uint32_t byte capacity
+ * get_edit, ribbon_get_v1, control_get_v1 and table_get_v1 use a uint32_t byte capacity
  * and required count INCLUDING the terminator. Query with NULL,0; a short
  * output is untouched and returns BUFFER_SHORT with the latest required
  * count. Between calls the state can change: retry growth, allow shrink.

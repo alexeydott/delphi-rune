@@ -28,7 +28,7 @@ use layout::*;
 mod keys;
 use keys::*;
 #[path = "gui_ribbon_menu.rs"]
-mod menu;
+pub(super) mod menu;
 #[cfg(test)]
 #[path = "gui_ribbon_tests.rs"]
 mod tests;
@@ -112,11 +112,21 @@ struct Popup {
     pub(super) session: std::rc::Rc<()>,
     // Also distinguish reopening a subcollection under a still-open parent menu.
     level_session: std::rc::Rc<()>,
+    // Numeric presentation identity exists only for the embedded geometry opt-in.
+    overlay_token: u64,
+    overlay_mark: u64,
     owner: Owner,
     id: String,
     path: Vec<String>,
     keytips: bool,
     prefix: String,
+}
+impl Popup {
+    fn renew_overlay_mark(&mut self) {
+        if self.overlay_token != 0 {
+            self.overlay_mark = menu::next_overlay_mark();
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -139,6 +149,8 @@ pub(super) struct Local {
     collections: collections::Local,
     draft: Option<widgets::Draft>,
     popup: Option<Popup>,
+    // Preserved across tree replacement; ordinary hosts leave this false.
+    popup_geometry: bool,
     tips: Option<Tips>,
 }
 impl Local {
@@ -162,7 +174,9 @@ impl Local {
     }
     pub(super) fn prune(&mut self, root: &UiNode, reset: bool) {
         if reset {
+            let geometry = self.popup_geometry;
             *self = Self::default();
+            self.popup_geometry = geometry;
             return;
         }
         self.editors.prune(root);
@@ -189,6 +203,7 @@ impl Local {
                         .get(&p.id)
                         .is_some_and(|c| menu::has_entries(m, c))
             }) {
+                let depth = p.path.len();
                 p.path.truncate(
                     p.path
                         .iter()
@@ -198,6 +213,7 @@ impl Local {
                         })
                         .count(),
                 );
+                if p.path.len() != depth { p.renew_overlay_mark(); }
             } else {
                 self.popup = None;
             }
@@ -243,9 +259,12 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
     collections::cancel_current(s);
     // A user handler may load different markup while ending the old preview.
     if !o.doc(s).is_some_and(|m| m.revision == o.revision && m.can_activate(id)) { return; }
+    let mark = if s.ribbon_ui.popup_geometry && !same { menu::next_overlay_mark() } else { 0 };
     s.ribbon_ui.popup = (!same).then(|| Popup {
         session: std::rc::Rc::new(()),
         level_session: std::rc::Rc::new(()),
+        overlay_token: mark,
+        overlay_mark: mark,
         owner: o.clone(),
         id: id.to_owned(),
         path: Vec::new(),
@@ -512,17 +531,28 @@ impl Paint<'_> {
                     }
                 } else {
                     let ar = if menu { 13. } else { 0. };
-                    b = b.child(text_box(
-                        display,
-                        3.,
-                        0.,
-                        w - 6. - ar,
-                        h,
-                        center,
-                        12.,
-                        400.,
-                        fg,
-                    ));
+                    if c.kind == Kind::Group && display.is_empty() {
+                        // Keep an unnamed collapsed group visibly operable
+                        // on a short deck without leaking its machine ID.
+                        let sz = (h - 4.).min(w - ar - 6.).clamp(0., 16.);
+                        if sz >= 8. {
+                            let symbol = command_symbol(symbol_source(self.m, c), sz, Color::srgb(t.icon))
+                                .unwrap_or_else(|| icon(&gl::FOLDER, sz).color(Color::srgb(t.icon)));
+                            b = b.child(symbol.absolute((w - ar - sz).max(0.) / 2., (h - sz).max(0.) / 2.));
+                        }
+                    } else {
+                        b = b.child(text_box(
+                            display,
+                            3.,
+                            0.,
+                            w - 6. - ar,
+                            h,
+                            center,
+                            12.,
+                            400.,
+                            fg,
+                        ));
+                    }
                     if menu {
                         b = b.child(arrow(w - 8., h / 2.));
                     }
@@ -964,7 +994,7 @@ pub(super) fn control(
                 });
                 let caption_h = (gh - cap_y).clamp(0., CAPTION);
                 group = group.child(
-                    text(title(g))
+                    text(g.label.as_str())
                         .key(o.key("caption", &g.id))
                         .font(rune::TextStyle::new(11., 400.))
                         .color(Color::srgb(t.muted))

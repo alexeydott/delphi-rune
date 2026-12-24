@@ -90,7 +90,7 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(42, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(47, sum(r["group"] == "app" for r in rows))
         self.assertEqual({"rune_bridge_stress_protocol_version", "rune_bridge_run_stress",
                           "rune_bridge_run_stress_with_trace", "rune_bridge_animation_bench_stats_v1"},
                          {r["name"] for r in rows if r["group"] == "diagnostic"})

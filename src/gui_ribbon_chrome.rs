@@ -265,7 +265,7 @@ pub(super) fn group_band(p: &Paint<'_>, g: &Control, x: f32, w: f32, h: f32) -> 
         .label(title(g))
         .fill(Color::srgb(t.panel))
         .child(
-            txt(title(g), 11., 600., t.ink)
+            txt(&g.label, 11., 600., t.ink)
                 .absolute(5., 1.)
                 .size((w - 10.).max(0.), (h - 2.).max(0.)),
         )
@@ -919,7 +919,7 @@ pub(super) fn backstage(p: &Paint<'_>,strip:utilities::Strip,file_hints:&[Hint],
             for (c, is_group) in rows {
                 if is_group || c.kind == Kind::Label {
                     contents = contents.child(
-                        txt(title(c), 13., 600., t.muted)
+                        txt(if is_group { &c.label } else { title(c) }, 13., 600., t.muted)
                             .absolute(8., yy)
                             .size(lane, 23.),
                     );

@@ -32,17 +32,18 @@ type
     FDrawnGeneration: Cardinal;
     FTimerArmed: Boolean;
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
-    FPublicClosePosted, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
+    FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
-    FOnCloseRequested: TNotifyEvent;
+    FOnCloseRequested, FOnFrameReady: TNotifyEvent;
     procedure CheckThread;
     procedure QueueSync;
     procedure UpdateAncestorHooks;
     procedure StopTimer;
     procedure Synchronize;
     procedure PaintFrame;
+    procedure QueueFrameReady;
     function GetHasDrawnCurrentSurface: Boolean;
     procedure CancelInput;
     procedure Fault(const AMessage: string);
@@ -91,6 +92,12 @@ type
     property TimerArmed: Boolean read FTimerArmed;
     /// <summary>Deferred close request; the host decides whether to close its document or form.</summary>
     property OnCloseRequested: TNotifyEvent read FOnCloseRequested write FOnCloseRequested;
+    /// <summary>Optional coalesced owner-thread notification after frame scheduling completes.</summary>
+    /// <remarks>Posted with session and binding generation, including a successful no-draw
+    /// call (an earlier immediate keyboard frame may have drawn). The callback may read
+    /// the session's popup witness and HasDrawnCurrentSurface, but must not destroy/rebind the native adapter or pump
+    /// messages. Ordinary hosts leave this nil and post no additional messages.</remarks>
+    property OnFrameReady: TNotifyEvent read FOnFrameReady write FOnFrameReady;
     /// <summary>Deferred diagnostic notification on the UI thread. Exceptions never cross a Win32 callback boundary.</summary>
     property OnError: TRuneEmbeddedWinError read FOnError write FOnError;
   end;
@@ -100,7 +107,7 @@ implementation
 uses System.Math, System.Types, System.Win.Registry, Winapi.CommCtrl, Winapi.Imm, RuneErrors;
 
 var
-  MsgWake, MsgSync, MsgFault, MsgClose: UINT;
+  MsgWake, MsgSync, MsgFault, MsgClose, MsgFrameReady: UINT;
 
 procedure Wake(AContext: Pointer; ASession: UInt64; AGeneration: Cardinal); cdecl;
 begin
@@ -382,6 +389,7 @@ begin
   FTracking := False;
   FPosted := False;
   FPublicClosePosted := False;
+  FFramePosted := False;
   FThemeKnown := False;
   FPendingCancel := False;
 end;
@@ -551,6 +559,18 @@ begin
   FFocused := False;
 end;
 
+procedure TRuneEmbeddedWin.QueueFrameReady;
+begin
+  if Assigned(FOnFrameReady) and not FFramePosted and FBound and FVisible
+    and not FFaulted and (FChild <> 0) then
+  begin
+    FFramePosted := PostMessage(FChild, MsgFrameReady, WPARAM(FSession.SessionId),
+      LPARAM(FSession.Generation));
+    if not FFramePosted then
+      raise ERuneError.Create('Cannot queue embedded frame notification');
+  end;
+end;
+
 procedure TRuneEmbeddedWin.PaintFrame;
 var
   R: TRuneEmbedFrameResult;
@@ -585,12 +605,14 @@ begin
     Exit;
   end;
   Delay := R.NextMs;
-  if Delay = RUNE_EMBED_IDLE then
-    Exit;
-  // 0 means another animation frame is already due. A timer yields to input and coalesces wakeups.
-  FTimerArmed := SetTimer(FChild, UINT_PTR(Self), Max(Cardinal(1), Delay), nil) <> 0;
-  if not FTimerArmed then
-    raise ERuneError.Create('Cannot schedule the next Rune frame');
+  if Delay <> RUNE_EMBED_IDLE then
+  begin
+    // 0 means another animation frame is already due. A timer yields to input and coalesces wakeups.
+    FTimerArmed := SetTimer(FChild, UINT_PTR(Self), Max(Cardinal(1), Delay), nil) <> 0;
+    if not FTimerArmed then
+      raise ERuneError.Create('Cannot schedule the next Rune frame');
+  end;
+  QueueFrameReady;
 end;
 
 function TRuneEmbeddedWin.GetHasDrawnCurrentSurface: Boolean;
@@ -601,7 +623,7 @@ var
 begin
   CheckThread;
   Result := False;
-  if not FBound or not FVisible or FFaulted or FInRust or (FChild = 0) or
+  if not FBound or not FVisible or FFaulted or (FInRust and not FFrameObserver) or (FChild = 0) or
     (FDrawnGeneration = 0) or (FSession = nil) then
     Exit;
   if (FSession.SessionId <> FDrawnSessionId) or (FSession.Generation <> FDrawnGeneration) then
@@ -871,6 +893,29 @@ begin
       RequestFrame;
     Exit(True);
   end;
+  if Msg = MsgFrameReady then
+  begin
+    if FBound and (FSession.SessionId = UInt64(W)) and (FSession.Generation = Cardinal(L)) then
+    begin
+      FFramePosted := False;
+      Cb := FOnFrameReady;
+      if FVisible and not FFaulted and not FInRust and Assigned(Cb) then
+      begin
+        // Native code is no longer on the stack, so a read-only session call
+        // is safe. Keep the adapter lifecycle busy across synchronous HWND
+        // updates made by the observer.
+        FInRust := True;
+        FFrameObserver := True;
+        try
+          Cb(Self);
+        finally
+          FFrameObserver := False;
+          FInRust := False;
+        end;
+      end;
+    end;
+    Exit(True);
+  end;
   if Msg = MsgFault then
   begin
     Eb := FOnError;
@@ -1022,7 +1067,8 @@ MsgWake := RegisterWindowMessage('delphi-rune.embed.wake.v1');
 MsgSync := RegisterWindowMessage('delphi-rune.embed.sync.v1');
 MsgFault := RegisterWindowMessage('delphi-rune.embed.fault.v1');
 MsgClose := RegisterWindowMessage('delphi-rune.embed.close.v1');
-if (MsgWake = 0) or (MsgSync = 0) or (MsgFault = 0) or (MsgClose = 0) then
+MsgFrameReady := RegisterWindowMessage('delphi-rune.embed.frame-ready.v1');
+if (MsgWake = 0) or (MsgSync = 0) or (MsgFault = 0) or (MsgClose = 0) or (MsgFrameReady = 0) then
   RaiseLastOSError;
 
 end.

@@ -91,6 +91,51 @@ type
 
   /// <summary>Borrowed pointer to a single toolkit input event.</summary>
   PRuneEmbedInputV1 = ^TRuneEmbedInputV1;
+  /// <summary>One actual clipped popup rectangle in physical client pixels; right and bottom are exclusive.</summary>
+  TRuneEmbedPopupRectV1 = record
+    /// <summary>Inclusive left physical pixel boundary.</summary>
+    Left: Cardinal;
+    /// <summary>Inclusive top physical pixel boundary.</summary>
+    Top: Cardinal;
+    /// <summary>Exclusive right physical pixel boundary.</summary>
+    Right: Cardinal;
+    /// <summary>Exclusive bottom physical pixel boundary.</summary>
+    Bottom: Cardinal;
+  end;
+
+  /// <summary>Atomic bounded popup geometry witness for an opt-in embedded Win64 menu presenter.</summary>
+  /// <remarks>Exactly 592 bytes. Rectangles are meaningful only with RUNE_EMBED_POPUP_PRESENTED.
+  /// No arbitrary monitor popup or pointer replay is implied.</remarks>
+  TRuneEmbedPopupSnapshotV1 = record
+    /// <summary>Returned structure size; zero when cleared after failure.</summary>
+    Size: Cardinal;
+    /// <summary>Closed, pending, presented or unsupported.</summary>
+    Status: Cardinal;
+    /// <summary>Binding generation of the current native surface.</summary>
+    Generation: Cardinal;
+    /// <summary>At most 33 actual popup rectangles.</summary>
+    RectCount: Cardinal;
+    /// <summary>Owner session identity.</summary>
+    Session: UInt64;
+    /// <summary>Current viewport identity, invalidated by surface changes.</summary>
+    Viewport: UInt64;
+    /// <summary>Last witnessed frame sequence.</summary>
+    Frame: UInt64;
+    /// <summary>Nonzero logical root popup gesture token when open.</summary>
+    Popup: UInt64;
+    /// <summary>Physical client width in pixels.</summary>
+    WidthPx: Cardinal;
+    /// <summary>Physical client height in pixels.</summary>
+    HeightPx: Cardinal;
+    /// <summary>Physical pixels per logical unit.</summary>
+    Scale: Single;
+    /// <summary>Reserved; always zero.</summary>
+    Reserved: Cardinal;
+    /// <summary>Physical popup rectangles; unused slots are zero.</summary>
+    Rects: array[0..32] of TRuneEmbedPopupRectV1;
+  end;
+  /// <summary>Writable atomic snapshot buffer dedicated to this call.</summary>
+  PRuneEmbedPopupSnapshotV1 = ^TRuneEmbedPopupSnapshotV1;
   /// <summary>Writable session identifier for a successful open.</summary>
   PRuneEmbedSessionId = ^UInt64;
   /// <summary>Post one wake to the toolkit loop. May run on a worker; never call into Rune here.</summary>
@@ -201,6 +246,14 @@ const
   RUNE_WRONG_THREAD = -10;
   /// <summary>The requested embedding kind/backend is unavailable on this platform.</summary>
   RUNE_UNSUPPORTED = -11;
+  /// <summary>No current bounded popup.</summary>
+  RUNE_EMBED_POPUP_CLOSED = 0;
+  /// <summary>Popup has not yet been witnessed in a presented frame.</summary>
+  RUNE_EMBED_POPUP_PENDING = 1;
+  /// <summary>Snapshot contains current actual popup rectangles.</summary>
+  RUNE_EMBED_POPUP_PRESENTED = 2;
+  /// <summary>Active popup is outside the bounded plain-menu contract.</summary>
+  RUNE_EMBED_POPUP_UNSUPPORTED = 3;
   /// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
 function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
@@ -217,6 +270,16 @@ function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Card
 function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
 function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Explicitly opt in or out of bounded Win64 popup geometry on the owner thread.</summary>
+function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read one atomic geometry witness. Wrong size writes nothing; presented rectangles alone may expand the client region.</summary>
+function rune_bridge_embed_popup_snapshot_v1(ASession: UInt64; AGeneration: Cardinal; AOut: PRuneEmbedPopupSnapshotV1; ASize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Cancel a matching logical plain-menu gesture without replaying input.</summary>
+function rune_bridge_embed_popup_dismiss_v1(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; AChanged: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read the owner table state. Required bytes include the final NUL; short buffers are not written.</summary>
+function rune_bridge_table_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Install or compare-and-swap the owner table snapshot, returning the committed generation and revision without a callback.</summary>
+function rune_bridge_table_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
 /// <remarks>The alpha loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
 function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
@@ -226,6 +289,8 @@ function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
 function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
 /// <summary>Copy a native control snapshot into owned Unicode text, validating length, UTF-8 and retryable sizing.</summary>
 function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
+/// <summary>Read an owned Unicode owner-table snapshot with strict UTF-8 and bounded size retries.</summary>
+function ReadRuneTableJson(AHost: PRuneHost; const AName: UTF8String): string;
 
 /// <summary>Request System=0, Light=1, or Dark=2 for this live host; emits no event and does not reload the UI.</summary>
 /// <remarks>May be used before loading a tree and while the window is running. An unrecognised mode returns RUNE_BAD_RANGE.</remarks>
@@ -850,12 +915,9 @@ begin
   end;
 end;
 
-function ReadRuneJson(ARead: TNativeJsonRead; AHost: PRuneHost; const AName: UTF8String; const Op: string): string;
+function ReadRuneJson(ARead: TNativeJsonRead; AHost: PRuneHost; const AName: UTF8String; const Op: string; MaxReadJsonBytes: Cardinal = 128 * 1024 * 1024): string;
 const
   MaxReadAttempts = 8;
-  // The host accepts 16 MiB text. JSON may expand each input byte to 6
-  // characters (e.g. escaped ASCII control codes); reserve extra headroom.
-  MaxReadJsonBytes = 128 * 1024 * 1024;
 var
   Required, Size: Cardinal;
   Data: TBytes;
@@ -921,6 +983,11 @@ end;
 function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
 begin
   Result := ReadRuneJson(rune_bridge_ribbon_get_v1, AHost, AName, 'get_ribbon');
+end;
+
+function ReadRuneTableJson(AHost: PRuneHost; const AName: UTF8String): string;
+begin
+  Result := ReadRuneJson(rune_bridge_table_get_v1, AHost, AName, 'get_owner_table', 16 * 1024 * 1024);
 end;
 
 initialization

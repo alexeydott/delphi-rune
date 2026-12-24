@@ -219,6 +219,7 @@ impl Address {
             if let Some(p) = s.ribbon_ui.popup.as_mut() {
                 p.path.pop();
                 p.level_session = Rc::new(());
+                p.renew_overlay_mark();
                 p.prefix.clear();
             }
             tx.focus(self.o.key("entry", &self.id), true);

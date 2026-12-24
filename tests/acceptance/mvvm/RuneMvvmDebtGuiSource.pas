@@ -11,11 +11,22 @@ uses {$IFDEF FPC}Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls{$ELSE}
   RuneProjection, RuneProjectionAdapters, RuneHostController;
 
 type
+  // An implementation-only native child; its intentionally instrumented
+  // protected getter must never be reached by the projection.
+  TDomainProtectedChild = class(TEdit)
+  private
+    function ReadProtectedText: TCaption;
+  published
+    property Text: TCaption read ReadProtectedText;
+  end;
+
   // Deliberately unrelated to stock edit/button classes. Application owns business actions.
   TDomainAction = class(TCustomControl)
   public
     Display: UnicodeString;
     OnInvoke: TNotifyEvent;
+    Internal: TDomainProtectedChild;
+    procedure MakeInternal;
     procedure Invoke;
   end;
 
@@ -28,8 +39,9 @@ type
 
   TUnexpectedAction = class(TDomainAction);
 
-  TActionAdapter = class(TRuneProjectionLeafAdapter)
+  TActionAdapter = class(TRuneProjectionCompoundLeafAdapter)
   public
+    function AcceptInternalChild(Source, Child: TComponent): Boolean; override;
     function Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean; override;
     function Press(Source: TComponent): Boolean; override;
   end;
@@ -56,17 +68,39 @@ type
     Summary: TLabel;
     Dock, Body: TPanel;
     Edit: TEdit;
-    Calls, Changes, WrongSenders, Rejected: Integer;
+    Calls, Changes, WrongSenders, Rejected, ChildReplacements: Integer;
     constructor Create(Custom: Boolean; InitiallyHidden: Boolean = False);
     destructor Destroy; override;
     procedure Load(Doc: TRuneHostController);
     procedure TryUnknown(Doc: TRuneHostController);
     procedure HideOrShowDock(Doc: TRuneHostController);
+    procedure ReplaceImplementationChild;
+    function ProtectedTextReads: Integer;
   end;
 
 implementation
 
 uses RuneErrors, {$IFDEF FPC}LclToRuneJson{$ELSE}VclToRuneJson{$ENDIF};
+
+var
+  ImplementationTextReads: Integer;
+
+function TDomainProtectedChild.ReadProtectedText: TCaption;
+begin
+  Inc(ImplementationTextReads);
+  Result := TEdit(Self).Text
+end;
+
+procedure TDomainAction.MakeInternal;
+begin
+  Internal := TDomainProtectedChild.Create(Self);
+  Internal.Parent := Self;
+  Internal.Name := 'ImplementationSecret';
+  Internal.PasswordChar := '*';
+  Internal.TabStop := False;
+  TEdit(Internal).Text := 'NATIVE PRIVATE CHILD';
+  Internal.SetBounds(0, 0, 24, 24)
+end;
 
 procedure TDomainAction.Invoke;
 begin
@@ -93,6 +127,11 @@ begin
   Value := WideUpperCase(Clean);
   if Assigned(OnValue) then
     OnValue(Self);
+end;
+
+function TActionAdapter.AcceptInternalChild(Source, Child: TComponent): Boolean;
+begin
+  Result := (Child = TDomainAction(Source).Internal) and (Child.ClassType = TDomainProtectedChild)
 end;
 
 function TActionAdapter.Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean;
@@ -173,6 +212,7 @@ begin
   Action.Display := 'Invoke';
   Action.Enabled := False;
   Action.OnInvoke := Invoke;
+  Action.MakeInternal;
   Summary := TLabel.Create(Blueprint);
   Summary.Name := 'Summary';
   Summary.Parent := Blueprint;
@@ -306,6 +346,20 @@ begin
   end;
   if (Rejected <> 1) or (Before <> Doc.Generation) then
     raise Exception.Create('Unregistered derived class replaced the existing projection');
+end;
+
+function TDebtSource.ProtectedTextReads: Integer;
+begin
+  Result := ImplementationTextReads
+end;
+
+procedure TDebtSource.ReplaceImplementationChild;
+begin
+  if not FCustom then
+    raise Exception.Create('Compound source required');
+  Action.Internal.Free;
+  Action.MakeInternal;
+  Inc(ChildReplacements)
 end;
 
 procedure TDebtSource.HideOrShowDock(Doc: TRuneHostController);

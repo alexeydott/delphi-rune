@@ -167,6 +167,59 @@ The caller owns the hidden, normally constructed blueprint. For this sample, its
 - The toolkit checks native interaction and geometry restrictions. Registered ordinary `TEdit` descendants can use the edit kind only with their actual native ReadOnly and MaxLength and without native character filters. Password/hidden echo is rejected before calling a custom capture getter. Other `TCustomEdit` subclasses are not inspectable by this path. Use explicit native size for responsive adapted edits; the stock VCL prepared AutoSize exception is not a custom measurement API. Custom leaf native mouse, hover, keyboard, focus and docking handlers are not replayed. Non-label interactive leaves must be tab stops.
 - `Capture` is a pure read of trusted application objects, never a GUI mutation or method invocation by string. The supplied `Press`, `ChangeText`, and `ChangeChecked` hooks are typed; return True on accepted or identical input, False on rejection (no fallback dispatch). Override only the hooks appropriate for the leaf. Don't destroy or reparent controls or their owner from a callback. With `psAfterSourceEvent` supported captured values synchronize from the source. Changing static fields such as kind, read-only mode, max length or placeholder requires a new validated snapshot.
 
+### Opt in to implementation children of a compound leaf
+
+A trusted exact-class adapter may map a **compound leaf** to one ordinary Rune
+control even when its native implementation contains terminal child controls.
+Ordinary adapters still reject all children. Opt in explicitly with the optional
+`IRuneProjectionCompoundLeafAdapter` interface, or inherit
+`TRuneProjectionCompoundLeafAdapter` instead of `TRuneProjectionLeafAdapter`.
+The existing `Capture` and typed event methods are unchanged. For example, if a
+hypothetical `TOrderAction` now exposes its own `InternalIndicator` field of the
+exact class `TIndicator`, its adapter can implement:
+
+```pascal
+function TOrderActionAdapter.AcceptInternalChild(Source, Child: TComponent): Boolean;
+begin
+  Result := (Child = TOrderAction(Source).InternalIndicator) and
+    (Child.ClassType = TIndicator);
+end;
+```
+
+Override this method in the adapter's declaration and register the same exact
+source class as before. Do not accept a child merely because it has a familiar
+name or matching class. Only the source class knows which current object is an
+implementation detail. The predicate must be a pure identity/class check:
+never read child text (including protected edit text), invoke RTTI, create
+handles, pump messages, change focus, mutate properties or modify topology.
+The parent adapter still validates and captures its own ordinary supported
+state, and is responsible for ensuring that none of its children requires an
+independent input, command, focus or presentation contract.
+
+- Every direct child must be explicitly accepted, live, have that source as
+  its actual parent, and be terminal (no nested visual controls). A nested
+  subtree, an unknown authored child, a native container subclass, and an
+  independently interactive child are not a single portable leaf.
+- The projection records exact ordered weak identities for the source and
+  its implementation children, including an empty set. It verifies live
+  ancestry, component ownership and child policy before reading custom
+  state and rechecks after capture. A child never becomes a Rune node,
+  independent event route or layout measurement. No internal HWND is created
+  by the serializer.
+- Refresh preflights the entire recorded identity topology before recapturing
+  source values. Dispatch revalidates the addressed compound leaf, including
+  the predicate and source state, before calling its typed event hook.
+  An observed insertion, removal, reorder, retirement, reparent, ownership
+  change or same-name replacement invalidates the old identity set until a
+  fresh successful projection load. Rejected claimed events do not fall
+  through. A policy that merely declines otherwise unchanged identities
+  can later accept again. These checks run at capture, refresh and dispatch
+  boundaries; they are not a native topology observer.
+- At most 64 implementation children per custom leaf and
+  `RuneProjectionMaxNodes` implementation children per projection are tracked.
+  Keep them separate from authored controls; this is not arbitrary native GUI
+  translation or a substitute for a hybrid component.
+
 ### Which native input handlers survive projection?
 
 In both fixed and responsive DFM/LFM projection, a button press calls the source `TButton.OnClick`, an accepted edit change calls `TEdit.OnChange`, and a changed two-state checkbox uses the native setter. This preserves `TCheckBox.OnClick` and, on GTK2/LCL, the checkbox's `OnChange` as well. A native form's `OnCloseQuery` is a separate close policy; it is not a click.

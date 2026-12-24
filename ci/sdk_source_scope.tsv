@@ -61,7 +61,11 @@ pascal-fragment	delphi/RuneRichControls.Read.inc
 pascal-fragment	delphi/RuneRichControls.Write.inc
 pascal-unit	delphi/RuneRichControls.pas
 pascal-fragment	delphi/RuneSdkContract.inc
+pascal-unit	delphi/RuneTableController.pas
+pascal-unit	delphi/RuneTableModel.pas
 pascal-unit	delphi/RuneTheme.pas
+pascal-unit	delphi/RuneVclPopupRegion.pas
+pascal-unit	delphi/RuneVclRibbonOverlay.pas
 pascal-unit	delphi/RuneViewModel.pas
 pascal-unit	delphi/RuneWireUtf8.pas
 pascal-unit	delphi/VclToRuneJson.pas
@@ -108,6 +112,7 @@ pascal-project	examples/pascal/RuneHybridLcl/RuneHybridLcl.lpr
 pascal-project	examples/pascal/RuneHybridVcl/RuneHybridVcl.dpr
 pascal-unit	examples/pascal/RuneHybridVcl/RuneHybridVclForm.pas
 pascal-project	examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr
+pascal-project	examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr
 pascal-unit	examples/pascal/RuneProjectionLcl/ProjectionLclFixture.pas
 pascal-fragment	examples/pascal/RuneProjectionLcl/ProjectionLclSelfTest.inc
 pascal-project	examples/pascal/RuneProjectionLcl/RuneProjectionLcl.lpr
@@ -179,6 +184,8 @@ rust	src/gui_documents.rs
 rust	src/gui_editable_grid.rs
 rust	src/gui_embedded.rs
 rust	src/gui_embedded_input.rs
+rust	src/gui_embedded_popup.rs
+rust	src/gui_embedded_popup_tests.rs
 rust	src/gui_embedded_tests.rs
 rust	src/gui_event_graphics.rs
 rust	src/gui_event_graphics_tests.rs
@@ -194,6 +201,7 @@ rust	src/gui_inputs.rs
 rust	src/gui_integration_review_tests.rs
 rust	src/gui_live_render.rs
 rust	src/gui_overlays.rs
+rust	src/gui_owner_table_tests.rs
 rust	src/gui_pointer.rs
 rust	src/gui_ribbon.rs
 rust	src/gui_ribbon_chrome.rs
@@ -209,6 +217,7 @@ rust	src/gui_ribbon_icons.rs
 rust	src/gui_ribbon_keys.rs
 rust	src/gui_ribbon_layout.rs
 rust	src/gui_ribbon_menu.rs
+rust	src/gui_ribbon_menu_geometry.rs
 rust	src/gui_ribbon_menu_guard_tests.rs
 rust	src/gui_ribbon_tests.rs
 rust	src/gui_ribbon_theme_tests.rs
@@ -296,6 +305,7 @@ pascal-project	tests/acceptance/RuneRichControlsTests.dpr
 pascal-project	tests/acceptance/RuneRichInteractionProbe.dpr
 pascal-project	tests/acceptance/RuneRobustnessTests.dpr
 pascal-project	tests/acceptance/RuneSdkIdentityInputs.dpr
+pascal-project	tests/acceptance/RuneVclPopupRegionTests.dpr
 pascal-unit	tests/acceptance/RuneVisibilityFixture.pas
 pascal-project	tests/acceptance/animation/AnimationProbe.dpr
 pascal-project	tests/acceptance/animation/AnimationX11.lpr
@@ -333,6 +343,8 @@ pascal-project	tests/acceptance/mvvm/RuneProjectionAdapterTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionDockTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionSyncTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneTableControllerTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneTableModelTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneViewModelTests.dpr
 pascal-project	tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
 pascal-unit	tests/acceptance/projection/lcl/ProjectionHoverFixture.pas

@@ -71,15 +71,23 @@ pub(super) fn test_app(
     w: f32,
     test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Owner, &Events),
 ) {
+    test_app_xml(w, 132., XML, test);
+}
+fn test_app_xml(
+    w: f32,
+    h: f32,
+    xml: &str,
+    test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Owner, &Events),
+) {
     let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut events = Events::default();
     let host = RuneHost::start(Some(record), (&mut events as *mut Events).cast()).unwrap();
     let mut tree:UiNode=serde_json::from_value(json!({"name":"Root","kind":"form","w":700,"h":400,"fmx_layout":true,"children":[
-        {"name":"Area","kind":"layout","x":11,"y":14,"w":w,"h":140,"anchors":{"right":true,"bottom":true},"children":[{"name":"MainRibbon","kind":"ribbon","x":3,"y":4,"w":w-4.,"h":132,"anchors":{"right":true,"bottom":true}}]},
+        {"name":"Area","kind":"layout","x":11,"y":14,"w":w,"h":140,"anchors":{"right":true,"bottom":true},"children":[{"name":"MainRibbon","kind":"ribbon","x":3,"y":4,"w":w-4.,"h":h,"anchors":{"right":true,"bottom":true}}]},
         {"name":"Body","kind":"edit","x":11,"y":179,"w":190,"h":38,"text":"Existing page"}
     ]})).unwrap();
     tree.prepare(&mut Default::default()).unwrap();
-    let m = Model::parse(XML).unwrap();
+    let m = Model::parse(xml).unwrap();
     host.change(move |s| {
         s.replace_tree(tree);
         s.install_ribbon("MainRibbon", m)
@@ -103,6 +111,95 @@ pub(super) fn test_app(
     frames(&mut rt);
     test(&mut rt, &host, &owner, &events);
 }
+const GROUP_CAPTIONS: &str = r#"<customUI><ribbon><tabs>
+<tab id="home" label="Home"><group id="blank_group_internal_key" label="" keytip="G">
+<button id="go" label="Go" onAction="Go"/></group>
+<group id="missing_group_internal_key"><button id="other" label="Go" onAction="Other"/></group></tab>
+<contextGroup id="blank_context_internal_key" label="" visible="true"><tab id="tools" label="Tools">
+<group id="tools_group" label="Tools"><button id="tool" label="Tool" onAction="Tool"/></group>
+</tab></contextGroup></tabs><backstage id="file" label="File"><page id="info" label="Info">
+<group id="blank_page_internal_key" label=""><button id="about" label="About" onAction="About"/></group>
+</page></backstage></ribbon></customUI>"#;
+
+fn shown_text(rt: &mut rune::Runtime<WindowState>, k: &str) -> String {
+    rt.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(k))
+        .unwrap_or_else(|| panic!("missing text element {k}")).text.clone().unwrap_or_default()
+}
+fn no_shown_text(rt: &mut rune::Runtime<WindowState>, text: &str) -> bool {
+    !rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(text))
+}
+
+#[test]
+fn blank_group_caption_is_literal_in_import_and_patch_without_id_sized_band() {
+    test_app_xml(675., 132., GROUP_CAPTIONS, |rt, host, o, events| {
+        let blank = "blank_group_internal_key";
+        let missing = "missing_group_internal_key";
+        let model = o.doc(&rt.state).unwrap();
+        assert_eq!(model.controls[blank].label, "");
+        assert_eq!(model.controls[missing].label, missing);
+        assert_eq!(shown_text(rt, &o.key("caption", blank)), "");
+        assert_eq!(shown_text(rt, &o.key("caption", missing)), missing);
+        let group_key = o.key("group", blank);
+        let original = rect(rt, &group_key);
+        let other = rect(rt, &o.key("group", missing));
+        assert!(original[2] < other[2], "blank caption still reserves the ID width");
+        let row = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(&group_key)).unwrap();
+        assert_eq!(row.label.as_deref(), Some(blank));
+        click(rt, &o.key("command", "go"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "go");
+
+        host.change(|s| s.patch_ribbon("MainRibbon", r#"{"controls":[{"id":"blank_group_internal_key","label":"Owner caption"}]}"#).map(|_|())).unwrap();
+        frames(rt);
+        assert_eq!(shown_text(rt, &o.key("caption", blank)), "Owner caption");
+        host.change(|s| s.patch_ribbon("MainRibbon", r#"{"controls":[{"id":"blank_group_internal_key","label":""}]}"#).map(|_|())).unwrap();
+        frames(rt);
+        assert_eq!(shown_text(rt, &o.key("caption", blank)), "");
+        assert_eq!(rect(rt, &group_key), original);
+        click(rt, &o.key("command", "go"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "go");
+    });
+}
+
+#[test]
+fn unnamed_collapsed_group_remains_reachable_at_full_and_short_deck_heights() {
+    // The short fixture deliberately has no extra context band or File/QAT
+    // header. That leaves a real 26+ DIP body instead of exercising the
+    // intentional microscopic-height "no body" breakpoint.
+    let compact = r#"<customUI><ribbon><tabs><tab id="home" label="Home"><group id="blank_group_internal_key" label=""><button id="go" label="Go" onAction="Go"/></group></tab></tabs></ribbon></customUI>"#;
+    for (h, xml, short) in [(132., GROUP_CAPTIONS, false), (70., compact, true)] {
+        test_app_xml(80., h, xml, |rt, _, o, events| {
+            let id = "blank_group_internal_key";
+            let key = o.key("command", id);
+            let button = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(&key))
+                .unwrap_or_else(|| panic!("no collapsed group at {h} DIP height"));
+            assert!(button.focusable && !button.disabled && button.rect[2] > 20. && button.rect[3] > 4.);
+            assert_eq!(button.rect[3] < 43., short, "must exercise both collapsed render branches: {:?}", button.rect);
+            assert_eq!(button.label.as_deref(), Some(id));
+            assert!(no_shown_text(rt, id));
+            click(rt, &key);
+            click(rt, &o.key("entry", "go"));
+            assert_eq!(events.borrow().last().unwrap().1["id"], "go");
+        });
+    }
+}
+
+#[test]
+fn context_and_backstage_groups_keep_explicit_empty_visual_headings() {
+    test_app_xml(675., 132., GROUP_CAPTIONS, |rt, _, o, events| {
+        let name = "blank_context_internal_key";
+        let band_key = o.key("context", name);
+        let band = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(&band_key)).unwrap();
+        assert_eq!(band.label.as_deref(), Some(name));
+        assert!(no_shown_text(rt, name));
+        click(rt, &o.key("open", "file"));
+        let pane = o.key("backstage", "file");
+        assert!(rect(rt, &pane)[3] > 0.);
+        assert!(no_shown_text(rt, "blank_page_internal_key"));
+        click(rt, &o.key("command", "about"));
+        assert_eq!(events.borrow().last().unwrap().1["id"], "about");
+    });
+}
+
 #[test]
 fn actual_input_commits_toggle_dropdown_split_and_nested_action_and_preserves_page() {
     test_app(675., |rt, _host, o, events| {

@@ -7,7 +7,7 @@ interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 uses
-  System.Classes, System.Generics.Collections, Vcl.Controls, Vcl.Forms, RuneProjection, RuneHostController, RuneProjectionAdapters;
+  System.Classes, System.Contnrs, System.Generics.Collections, Vcl.Controls, Vcl.Forms, RuneProjection, RuneHostController, RuneProjectionAdapters;
 
 type
   /// <summary>Fixed or opt-in responsive snapshot of an existing, trusted VCL form. Keeps weak targets for typed Rune events.</summary>
@@ -21,7 +21,8 @@ type
       Node, ParentNode: Integer;
       HoverMask: Byte;
       Custom: Boolean;
-      CustomState: TRuneProjectionLeafState end;
+      CustomState: TRuneProjectionLeafState;
+      InternalChildren: TRuneProjectionLeafChildren end;
       TMeasuredEdit = record Height, PPI, FontHeight: Integer;
       Font, WindowFont: NativeUInt;
       Face: string;
@@ -30,6 +31,8 @@ type
     private
       FForm: TForm;
       FAdapters: TRuneProjectionAdapters;
+      FInternalCount: Integer;
+      FInternalLedgers: System.Contnrs.TObjectList;
       FDoc: TRuneProjectionDocument;
       FMode: TRuneProjectionMode;
       FController: TRuneHostController; // owned by this controller after successful LoadProjectedTree
@@ -54,7 +57,7 @@ type
       procedure RefreshSource(Sender: TObject);
       function DispatchEventInternal(const Event: TRuneHostEvent): TRuneProjectionDecision;
       procedure Remember(C: TControl; Node, ParentNode: Integer);
-      function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
+      function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
       function CheckFocusOrder(W: TWinControl; const Path: string; Depth: Integer): Boolean;
       procedure QueryClose(Sender: TObject; var AllowClose: Boolean);
       procedure RejectSource(C: TComponent; const Code, Path, Prop, Reason: string);
@@ -150,6 +153,70 @@ begin
   finally
     Projection.Free
   end;
+end;
+
+// Inspect identities only. No Name, Caption, Text, handles or child input state are read.
+function GatherInternalChildren(Source: TControl; out Children: TRuneProjectionInternalChildArray): Boolean;
+var
+  W: TWinControl;
+  C: TControl;
+  I: Integer;
+begin
+  Result := False;
+  Children := nil;
+  if (Source = nil) or (Source.ComponentState * [csLoading, csReading, csDestroying] <> []) then
+    Exit;
+  if not(Source is TWinControl) then
+    Exit(True);
+  W := TWinControl(Source);
+  if W.ControlCount > RuneProjectionMaxInternalChildrenPerLeaf then
+    Exit;
+  SetLength(Children, W.ControlCount);
+  for I := 0 to High(Children) do
+  begin
+    C := W.Controls[I];
+    if (C = nil) or (C = Source) or (C.Parent <> W) or (C.ComponentState * [csLoading, csReading, csDestroying] <> []) or
+      ((C is TWinControl) and (TWinControl(C).ControlCount <> 0)) then
+      Exit;
+    Children[I] := C
+  end;
+  Result := True
+end;
+
+function CheckInternalChildren(Source: TControl; Ledger: TRuneProjectionLeafChildren; const Adapter: IRuneProjectionLeafAdapter; CheckPolicy: Boolean = True): Boolean;
+var
+  Actual: TRuneProjectionInternalChildArray;
+  Allowed: Boolean;
+  I: Integer;
+begin
+  Result := False;
+  if (Ledger = nil) or not Ledger.SourceAlive(Source) then
+    Exit;
+  if not GatherInternalChildren(Source, Actual) then
+  begin
+    Ledger.Invalidate;
+    Exit
+  end;
+  if not Ledger.Matches(Source, Actual) then
+    Exit;
+  if not CheckPolicy then
+    Exit(True);
+  for I := 0 to High(Actual) do
+  begin
+    Allowed := Ledger.AllowsChild(Adapter, I);
+    // A trusted predicate must be pure. Still recheck all identities after
+    // each invocation, before another child, state capture or source event.
+    if not Ledger.SourceAlive(Source) then
+      Exit;
+    if not GatherInternalChildren(Source, Actual) then
+    begin
+      Ledger.Invalidate;
+      Exit
+    end;
+    if not Ledger.Matches(Source, Actual) or not Allowed then
+      Exit
+  end;
+  Result := True
 end;
 
 function AutoEditShape(E: Vcl.StdCtrls.TEdit): Boolean;
@@ -870,7 +937,9 @@ begin
   Result := (B.Style = TCustomButton.TButtonStyle.bsPushButton) and not B.Default and not B.Cancel and (B.ModalResult = 0) and (B.DropDownMenu = nil);
 end;
 
-function TVclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
+function TVclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
+var
+  Captured: Boolean;
   function Reject(const P, R: string): Boolean;
   begin
     Prop := P;
@@ -879,6 +948,8 @@ function TVclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProje
   end;
 
 begin
+  if not CheckInternalChildren(C, Children, Adapter, False) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity rejected'));
   // Reuse the existing native password/mask probe before any registered subclass getter runs.
   if C is TEdit then
   begin
@@ -889,8 +960,6 @@ begin
   end
   else if C is TCustomEdit then
     Exit(Reject('ClassType', 'Only ordinary TEdit descendants have an inspectable native input contract'));
-  if (C is TWinControl) and (TWinControl(C).ControlCount <> 0) then
-    Exit(Reject('Controls', 'Custom adapters describe a single leaf, not a native subtree'));
   if C is TPanel then
     Exit(Reject('ClassType', 'Native container subclasses require a separate layout contract'));
   if C is TButton then
@@ -902,7 +971,12 @@ begin
   if C is TLabel then
     if TLabel(C).FocusControl <> nil then
       Exit(Reject('FocusControl', 'Native focus association is not projected'));
-  if not CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason) then
+  if not CheckInternalChildren(C, Children, Adapter) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy rejected'));
+  Captured := CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason);
+  if not CheckInternalChildren(C, Children, Adapter) then
+    Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy changed'));
+  if not Captured then
     Exit(False);
   if C is TEdit then
   begin
@@ -933,6 +1007,7 @@ begin
   if Adapters <> nil then
     FAdapters := Adapters.Clone;
   FDoc := TRuneProjectionDocument.Create;
+  FInternalLedgers := System.Contnrs.TObjectList.Create(True);
   if FMode = rpmResponsive then
     FDoc.EnableResponsiveLayout;
   FTargets := TDictionary<string, TControl>.Create;
@@ -1004,6 +1079,8 @@ var
   Mask: Byte;
   Adapter: IRuneProjectionLeafAdapter;
   State: TRuneProjectionLeafState;
+  ActualChildren: TRuneProjectionInternalChildArray;
+  Children: TRuneProjectionLeafChildren;
   Edge: TSourceEdge;
 begin
   if Depth >= 60 then
@@ -1043,8 +1120,24 @@ begin
         RejectSource(C, 'unsupported-class', P, '', 'Register an exact Rune leaf adapter or use a native hybrid for this VCL class');
         Continue
       end;
-      if not CaptureCustom(C, Adapter, State, Prop, Reason) then
+      if not GatherInternalChildren(C, ActualChildren) or (Length(ActualChildren) > RuneProjectionMaxNodes - FInternalCount) then
       begin
+        RejectSource(C, 'unsupported-adapter', P, 'Controls', 'Invalid or excessive custom leaf implementation children');
+        Continue
+      end;
+      Inc(FInternalCount, Length(ActualChildren));
+      Children := TRuneProjectionLeafChildren.Create(nil, C, ActualChildren);
+      try
+        FInternalLedgers.Add(Children)
+      except
+        Children.Free;
+        raise
+      end;
+      if not CaptureCustom(C, Adapter, Children, State, Prop, Reason) then
+      begin
+        if not Children.SourceAlive(C) then
+          raise ERuneSerializationError.Create('Custom leaf source retired during capture');
+        FInternalLedgers.Delete(FInternalLedgers.Count - 1);
         RejectSource(C, 'unsupported-adapter', P, Prop, Reason);
         Continue
       end;
@@ -1061,6 +1154,7 @@ begin
       Edge := FEdges[C];
       Edge.Custom := True;
       Edge.CustomState := State;
+      Edge.InternalChildren := Children;
       FEdges.AddOrSetValue(C, Edge);
       if State.Kind = rpkButton then
         FClaims.Add(Id, 'press')
@@ -1270,7 +1364,8 @@ begin
       Exit(False);
     if Edge.Custom then
     begin
-      if UnsupportedBehavior(C, Prop, Reason, Edge.CustomState.Kind) then
+      if not CheckInternalChildren(C, Edge.InternalChildren, FAdapters.Find(C.ClassType), False) or
+        UnsupportedBehavior(C, Prop, Reason, Edge.CustomState.Kind) then
         Exit(False)
     end
     else if UnsupportedBehavior(C, Prop, Reason) then
@@ -1378,9 +1473,9 @@ begin
   if FEdges.TryGetValue(C, Edge) and Edge.Custom then
   begin
     Adapter := FAdapters.Find(C.ClassType);
-    if not CaptureCustom(C, Adapter, Actual, Prop, Reason) or not SameRuneProjectionLeafShape(Edge.CustomState, Actual) then
+    if not CaptureCustom(C, Adapter, Edge.InternalChildren, Actual, Prop, Reason) or not SameRuneProjectionLeafShape(Edge.CustomState, Actual) then
       Exit;
-    if not MatchesIdentity(C, AId) then
+    if not Edge.InternalChildren.SourceAlive(C) or not MatchesIdentity(C, AId) then
       Exit;
     Exit(DispatchRuneProjectionLeaf(Adapter, C, Actual, AKind, APayload))
   end;
@@ -1506,6 +1601,12 @@ var
       raise ERuneSerializationError.Create('Projected source name changed; reload the blueprint');
     if not MeasuredEditCurrent(C) then
       raise ERuneSerializationError.Create('Projected intrinsic edit layout changed; reload the blueprint');
+    if Edge.Custom then
+    begin
+      if not CheckInternalChildren(C, Edge.InternalChildren, FAdapters.Find(C.ClassType), False) then
+        raise ERuneSerializationError.Create('Custom leaf implementation children changed; reload the blueprint');
+      Exit
+    end;
     if C is TWinControl then
     begin
       W := TWinControl(C);
@@ -1692,6 +1793,7 @@ end;
 
 destructor TVclRuneProjection.Destroy;
 begin
+  FreeAndNil(FInternalLedgers);
   FreeAndNil(FAdapters);
   FreeAndNil(FMeasuredEdits);
   FreeAndNil(FHoverClaims);

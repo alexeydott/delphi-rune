@@ -56,6 +56,24 @@ fn write_spec<S: serde::Serializer>(value: &Arc<Spec>, s: S) -> Result<S::Ok, S:
 }
 
 impl State {
+    /// Owner tables also require the continuously eligible interval for a
+    /// legacy-mounted control. Enable the same scope tracking on demand only
+    /// after a successful owner installation, never for plain legacy trees.
+    pub(super) fn activate_owner_table_scope(&mut self) {
+        if !self.widget_scopes.any {
+            fn has_ribbon(n: &UiNode) -> bool {
+                n.kind == "ribbon" || n.children.iter().any(has_ribbon)
+            }
+            self.widget_scopes.has_ribbon = self.tree.as_ref().is_some_and(has_ribbon);
+            self.widget_scopes.any = true;
+        }
+        self.invalidate_control_scope();
+    }
+
+    pub(super) fn owner_table_scope(&self, name: &str) -> Result<(bool, u64), Code> {
+        self.widget_scopes.legacy_intervals.get(name).copied().ok_or(crate::HOST_ERROR)
+    }
+
     pub(crate) fn invalidate_control_scope(&mut self) {
         if self.widget_scopes.any {
             self.stamp.control_scope = self.stamp.control_scope.wrapping_add(1);
@@ -206,13 +224,28 @@ impl State {
                     .is_some_and(|e| e.file_drop || !e.shortcuts.is_empty());
             if has_events {
                 let allowed = eligible && legacy.is_none_or(|id| id == n.name);
-                if let Some((was, since)) = origins.get_mut(&n.name) {
+                let since = if let Some((was, since)) = origins.get_mut(&n.name) {
                     if *was != allowed {
                         *was = allowed;
                         *since = token;
                     }
+                    *since
                 } else {
                     origins.insert(n.name.clone(), (allowed, token));
+                    token
+                };
+                // Owner data versions are independent of interaction scope.
+                // Publish an exact retirement token for the mounted widget,
+                // including hide/show that happened between rendered frames.
+                // Copy the bounded table only on its own eligibility transition,
+                // never on unrelated commands or every frame.
+                if let Some(nav) = n.data_nav.as_mut() {
+                    if nav.0.owner_version.is_some() {
+                        let scope = crate::data_nav::owner::Scope { interactive: allowed, token: since };
+                        if nav.0.owner_scope != Some(scope) {
+                            Arc::make_mut(&mut nav.0).owner_scope = Some(scope);
+                        }
+                    }
                 }
             }
             let r = n.interactive_range();

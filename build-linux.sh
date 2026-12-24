@@ -118,11 +118,14 @@ test -s "$abi_run/controller.png"
 fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-mvvm-example "$root/examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr"
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-mvvm-example" --selftest
-for probe in RuneViewModelTests RuneClaimedHostTests RuneBindingsTests RuneRibbonCommandBindingsTests; do
+for probe in RuneViewModelTests RuneClaimedHostTests RuneBindingsTests RuneRibbonCommandBindingsTests RuneTableModelTests RuneTableControllerTests; do
     fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-Fi$root/delphi" "-FU$stage/units" "-FE$stage" \
         "$root/tests/acceptance/mvvm/$probe.dpr"
     env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/$probe"
 done
+fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-owner-table-example "$root/examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-owner-table-example" --selftest
 fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-projection-tests "$root/tests/acceptance/RuneProjectionTests.dpr"
 "$stage/rune-projection-tests"

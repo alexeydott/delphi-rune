@@ -76,7 +76,7 @@ pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<boo
                 // Rune queues logical input until a frame. Resolve it here, before
                 // returning to the toolkit's normal key/focus traversal. This draw
                 // is an actual surface presentation, not a second headless tree.
-                s.ui.frame();let rt=s.ui.runtime_mut();
+                s.draw_frame();let rt=s.ui.runtime_mut();
                 let consumed=rt.core_mut().take_key_consumed();
                 consumed&&rt.core_mut().take_tab_exit().is_none()
             }
@@ -86,7 +86,7 @@ pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<boo
                 _=>Ime::Preedit(String::new(),None,Vec::new())};
             rt.ime(action);true
         },
-        12=>{rt.window_focus(e.code!=0);if e.code==0{rt.cancel_pointer()}true},
+        12=>{rt.window_focus(e.code!=0);if e.code==0{rt.cancel_pointer();s.popup_overlay.focus_lost(rt)}true},
         _=>return Err(BAD_ARGUMENT),
     };
     s.gate.notify();Ok(handled)

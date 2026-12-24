@@ -15,7 +15,7 @@ $old = $env:RUNE_BRIDGE_LIB_PATH
 $finished = $false
 try {
     $env:RUNE_BRIDGE_LIB_PATH = $dll
-    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests')) {
+    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests')) {
         $out = Join-Path $stage $name
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $PSScriptRoot "$name.dproj") $out (Join-Path $out 'dcu')
         & (Join-Path $out "$name.exe")
@@ -25,6 +25,10 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "$name large visibility batch failed: $LASTEXITCODE" }
         }
     }
+    $example = Join-Path $stage 'RuneOwnerTableExample'
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dproj') $example (Join-Path $example 'dcu')
+    & (Join-Path $example 'RuneOwnerTableExample.exe') --selftest
+    if ($LASTEXITCODE -ne 0) { throw "RuneOwnerTableExample failed: $LASTEXITCODE" }
     $finished = $true
 } finally {
     $env:RUNE_BRIDGE_LIB_PATH = $old

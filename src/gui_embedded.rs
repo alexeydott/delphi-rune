@@ -11,6 +11,8 @@ use rune::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use std::{cell::RefCell, collections::HashMap, ffi::{c_char,c_void},
           rc::Rc, sync::{Arc, LazyLock, Mutex, MutexGuard, atomic::{AtomicU64,Ordering}}, thread::{self,ThreadId}};
 #[path="gui_embedded_input.rs"] mod input;
+// Bounded opt-in menu presenter; ordinary embedded sessions keep it disabled.
+#[path="gui_embedded_popup.rs"] mod popup;
 #[cfg(test)] #[path="gui_embedded_tests.rs"] mod tests;
 
 #[repr(C)]
@@ -61,14 +63,23 @@ impl Drop for Slot{fn drop(&mut self){lock(&OWNERS).remove(&self.id);}}
 struct Session {
     gate:Arc<WakeGate>, ui: LayerHost<WindowState>, _scope:WindowScope,
     generation:u32, bound:bool, requested_visible:bool, nonzero:bool,
+    popup_overlay: popup::PopupOverlay,
 }
 impl Drop for Session { fn drop(&mut self){self.gate.clear();} }
 impl Session{
     fn live(&self)->bool{self.bound&&self.nonzero&&self.requested_visible}
+    fn draw_frame(&mut self)->rune::embed::EmbedFrame{
+        let f=self.ui.frame();
+        self.popup_overlay.after_frame(self.ui.runtime(),f.drew);
+        f
+    }
     fn transition(&mut self, before:bool){
         let now=self.live();if before==now{return}
         self.gate.enable(now);
-        let rt=self.ui.runtime_mut();rt.set_live_visible(now);
+        self.popup_overlay.visibility_changed();
+        let rt=self.ui.runtime_mut();
+        if !now { self.popup_overlay.focus_lost(rt); }
+        rt.set_live_visible(now);
         if now{rt.invalidate();self.gate.notify()}else{rt.cancel_pointer();rt.window_focus(false)}
     }
 }
@@ -108,12 +119,12 @@ fn geometry(w:u32,h:u32,scale:f32,zero_ok:bool)->Result<(f32,f32),Code>{
     if w>32768||h>32768{return Err(OUT_OF_RANGE)}
     let vp=(w as f32/scale,h as f32/scale); if !vp.0.is_finite()||!vp.1.is_finite(){return Err(OUT_OF_RANGE)} Ok(vp)
 }
-struct Surface {display:RawDisplayHandle,window:RawWindowHandle,viewport:(f32,f32),scale:f32}
+struct Surface {display:RawDisplayHandle,window:RawWindowHandle,viewport:(f32,f32),scale:f32,pixels:(u32,u32)}
 fn surface(s:RuneEmbedSurfaceV1)->Result<Surface,Code>{
     if s.reserved!=0{return Err(BAD_ARGUMENT)}
     let viewport=geometry(s.width_px,s.height_px,s.scale,false)?;
     let (display,window)=platform_handles(s.kind,s.display,s.window)?;
-    Ok(Surface{display,window,viewport,scale:s.scale})
+    Ok(Surface{display,window,viewport,scale:s.scale,pixels:(s.width_px,s.height_px)})
 }
 #[cfg(windows)]
 fn platform_handles(kind:u32,display:usize,window:usize)->Result<(RawDisplayHandle,RawWindowHandle),Code>{
@@ -191,7 +202,8 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
                   .map_err(|e|{eprintln!("Rune embedded GPU surface: {e}");UNSUPPORTED})?.with_system_clipboard();
         // Desktop LayerHost does not apply the App focus handoff flag.
         ui.runtime_mut().core_mut().set_preserve_host_focus(true);
-        let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true};
+        let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true,
+            popup_overlay:popup::PopupOverlay::new(id,1,s.pixels,s.scale)};
         SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
         lock(&OWNERS).insert(id,thread::current().id());unsafe{session.write(id);generation.write(1)}
         gate.install(wake,ctx,1);gate.notify();Ok(())
@@ -209,7 +221,7 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
             let cb=wake.ok_or(BAD_ARGUMENT)?;let s=surface(unsafe{size_checked(s)?})?;
             let gen=v.generation.checked_add(1).ok_or(OUT_OF_RANGE)?;
             unsafe{v.ui.attach_window_handle(s.display,s.window,s.viewport,s.scale)}.map_err(|e|{eprintln!("Rune embedded bind: {e}");UNSUPPORTED})?;
-            v.bound=true;v.nonzero=true;v.generation=gen;v.gate.install(cb,ctx,gen);
+            v.bound=true;v.nonzero=true;v.generation=gen;v.popup_overlay.rebind(gen,s.pixels,s.scale);v.gate.install(cb,ctx,gen);
             unsafe{generation.write(gen)}
             if v.requested_visible {v.transition(false)} else {v.gate.enable(false)}
             Ok(())
@@ -234,10 +246,118 @@ pub extern "C" fn rune_bridge_embed_resize_v1(id:u64,w:u32,h:u32,scale:f32)->Cod
     crate::call(||with_session(id,|v|{
         if !v.bound{return Err(STALE)}
         let vp=geometry(w,h,scale,true)?;let before=v.live();v.nonzero=w>0&&h>0;
+        v.popup_overlay.resize((w,h),scale);
         if v.nonzero{v.ui.resize(vp,scale);}
         v.transition(before);if v.live(){v.gate.notify()} Ok(())
     }))
 }
+/// Bounded client-relative physical popup rectangle, half-open right/bottom.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RuneEmbedPopupRectV1 {
+    pub left:u32,pub top:u32,pub right:u32,pub bottom:u32,
+}
+
+/// One atomic bounded popup geometry witness. Closed/pending/unsupported
+/// records have no rectangles. The fixed array avoids two-read races and
+/// contains at most the root plus the schema's maximum nested menu depth.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RuneEmbedPopupSnapshotV1 {
+    pub size:u32,pub status:u32,pub generation:u32,pub rect_count:u32,
+    pub session:u64,pub viewport:u64,pub frame:u64,pub popup:u64,
+    pub width_px:u32,pub height_px:u32,pub scale:f32,pub reserved:u32,
+    pub rects:[RuneEmbedPopupRectV1;33],
+}
+impl Default for RuneEmbedPopupSnapshotV1 {
+    fn default()->Self {
+        Self{size:0,status:0,generation:0,rect_count:0,session:0,viewport:0,frame:0,popup:0,
+            width_px:0,height_px:0,scale:0.,reserved:0,rects:[RuneEmbedPopupRectV1::default();33]}
+    }
+}
+const _: () = {
+    assert!(std::mem::size_of::<RuneEmbedPopupRectV1>()==16);
+    assert!(std::mem::size_of::<RuneEmbedPopupSnapshotV1>()==592);
+    assert!(std::mem::offset_of!(RuneEmbedPopupSnapshotV1, session)==16);
+    assert!(std::mem::offset_of!(RuneEmbedPopupSnapshotV1, width_px)==48);
+    assert!(std::mem::offset_of!(RuneEmbedPopupSnapshotV1, rects)==64);
+};
+
+/// Explicit, owner-thread-only opt-in for a bounded Windows client presenter.
+#[no_mangle]
+pub extern "C" fn rune_bridge_embed_popup_mode_v1(id:u64,generation:u32,enabled:u32)->Code {
+    crate::call(|| {
+        if enabled>1{return Err(BAD_ARGUMENT)}
+        with_session(id,|v| {
+            if !v.bound||v.generation!=generation{return Err(STALE)}
+            if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
+            if v.popup_overlay.is_enabled()!=(enabled!=0){
+                v.popup_overlay.set_enabled(v.ui.runtime_mut(),enabled!=0);
+                if v.live(){v.gate.notify()}
+            }
+            Ok(())
+        })
+    })
+}
+
+/// # Safety
+/// The caller provides a writable record of exactly out_size bytes. A wrong
+/// size or null pointer performs no write. Otherwise all fields are zeroed
+/// before session validation; reserved and unused rectangles remain zero.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_popup_snapshot_v1(id:u64,generation:u32,out:*mut RuneEmbedPopupSnapshotV1,out_size:u32)->Code {
+    crate::call(|| {
+        if out.is_null()||out_size as usize!=std::mem::size_of::<RuneEmbedPopupSnapshotV1>(){return Err(BAD_ARGUMENT)}
+        unsafe { out.write_unaligned(RuneEmbedPopupSnapshotV1::default()); }
+        with_session(id,|v| {
+            if !v.bound||v.generation!=generation{return Err(STALE)}
+            if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
+            let snapshot=v.popup_overlay.snapshot(v.ui.runtime(),v.live());
+            let (pixels,scale)=v.popup_overlay.geometry();
+            let mut result=RuneEmbedPopupSnapshotV1{
+                size:std::mem::size_of::<RuneEmbedPopupSnapshotV1>() as u32,
+                status:match snapshot.status {popup::Status::Closed=>0,popup::Status::Pending=>1,
+                    popup::Status::Presented=>2,popup::Status::Unsupported=>3},
+                generation:snapshot.fence.binding,session:snapshot.fence.session,
+                viewport:snapshot.fence.viewport,frame:snapshot.fence.frame,popup:snapshot.fence.popup,
+                width_px:pixels.0,height_px:pixels.1,scale,..Default::default()
+            };
+            if snapshot.rects.len()>result.rects.len(){return Err(OUT_OF_RANGE)}
+            result.rect_count=snapshot.rects.len() as u32;
+            for (dst,src) in result.rects.iter_mut().zip(snapshot.rects){
+                *dst=RuneEmbedPopupRectV1{left:src.left,top:src.top,right:src.right,bottom:src.bottom};
+            }
+            unsafe { out.write_unaligned(result); }
+            Ok(())
+        })
+    })
+}
+
+/// # Safety
+/// out_changed is writable. Dismisses the whole current supported menu,
+/// never a row or replayed pointer. Old root tokens are idempotent no-ops;
+/// a binding/viewport mismatch or impossible future frame is STALE.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_popup_dismiss_v1(id:u64,generation:u32,viewport:u64,frame:u64,token:u64,out_changed:*mut u32)->Code {
+    crate::call(|| {
+        if out_changed.is_null(){return Err(BAD_ARGUMENT)}
+        unsafe {out_changed.write_unaligned(0);}
+        if token==0{return Err(BAD_ARGUMENT)}
+        with_session(id,|v| {
+            if !v.bound||v.generation!=generation{return Err(STALE)}
+            if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
+            let live=v.live();
+            let current=v.popup_overlay.snapshot(v.ui.runtime(),live).fence;
+            if current.viewport!=viewport||frame>current.frame{return Err(STALE)}
+            let expected=popup::Fence{session:id,binding:generation,viewport,frame,popup:token};
+            let changed=v.popup_overlay.dismiss(v.ui.runtime_mut(),live,expected);
+            if changed&&live{v.gate.notify()}
+            unsafe {out_changed.write_unaligned(u32::from(changed));}
+            Ok(())
+        })
+    })
+}
+
 fn frame_policy(drew:bool,animating:bool,close:bool,wake:Option<f64>)->(u32,u32){
     let flags=u32::from(drew)|(u32::from(animating)<<1)|(u32::from(close)<<2);
     let ms=wake.filter(|x|x.is_finite()&&*x>=0.0).map(|x|(1000.*x).ceil().clamp(1.,(u32::MAX-1) as f64) as u32).unwrap_or(u32::MAX);
@@ -250,7 +370,7 @@ pub unsafe extern "C" fn rune_bridge_embed_frame_v1(id:u64,out_flags:*mut u32,ou
     crate::call(||{if out_flags.is_null()||out_next_ms.is_null(){return Err(BAD_ARGUMENT)}
         unsafe{out_flags.write(0);out_next_ms.write(u32::MAX)}
         with_session(id,|v|{if !v.bound{return Err(STALE)}v.gate.acknowledge();
-            if v.live(){let f=v.ui.frame();let (flags,next)=frame_policy(f.drew,f.animating,v.ui.runtime().state.shutdown.get().is_some(),f.wake_after_secs);
+            if v.live(){let f=v.draw_frame();let (flags,next)=frame_policy(f.drew,f.animating,v.ui.runtime().state.shutdown.get().is_some(),f.wake_after_secs);
                 unsafe{out_flags.write(flags);out_next_ms.write(next);}}
             Ok(())
         })

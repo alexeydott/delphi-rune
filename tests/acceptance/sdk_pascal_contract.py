@@ -16,6 +16,7 @@ NATIVE = {
     "size": "nativeuint", "animation_info": "pointer",
     "u64": "uint64", "u64_out": "pruneembedsessionid", "uintptr": "nativeuint",
     "embed_surface": "pruneembedsurfacev1", "embed_input": "pruneembedinputv1", "embed_wake": "truneembedwakev1",
+    "embed_popup_snapshot": "pruneembedpopupsnapshotv1", "popup_rects33": "array[0..32] of truneembedpopuprectv1",
 }
 STATUS = {"OK":"OK", "NO_CALLBACK":"NO_CALLBACK", "STALE":"STALE", "BAD_ARGUMENT":"BAD_ARGUMENT",
           "BAD_UTF8":"BAD_UTF8", "INVALID_SCHEMA":"BAD_DATA", "IO_ERROR":"IO_ERROR",
@@ -113,7 +114,9 @@ def check(src, manifest):
         raise ValueError("PRuneHost is not an opaque pointer")
     for native, pascal in (("RuneAnimationInfo", "TNativeAnimationInfo"),
                            ("RuneEmbedSurfaceV1", "TRuneEmbedSurfaceV1"),
-                           ("RuneEmbedInputV1", "TRuneEmbedInputV1")):
+                           ("RuneEmbedInputV1", "TRuneEmbedInputV1"),
+                           ("RuneEmbedPopupRectV1", "TRuneEmbedPopupRectV1"),
+                           ("RuneEmbedPopupSnapshotV1", "TRuneEmbedPopupSnapshotV1")):
         info = re.search(pascal+r"\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)
         if not info:
             raise ValueError("missing Pascal native layout: "+pascal)

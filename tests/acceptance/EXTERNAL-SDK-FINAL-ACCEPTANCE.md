@@ -3,7 +3,7 @@
 The release version/filename alone does not establish compatibility. Verify the
 exact immutable DLL/SO, the generated C headers/prototypes, the Pascal include
 and the 32-byte canonical manifest digest together. The platform build owner
-checks the 46 physical exports (42 application including the mandatory bootstrap,
+checks the 51 physical exports (47 application including the mandatory bootstrap,
 4 separate diagnostics). These tests use no older bridge builds.
 
 - Run verify_external_sdk_final.py with distinct archive files made twice from the

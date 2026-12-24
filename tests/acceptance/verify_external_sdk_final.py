@@ -356,9 +356,9 @@ def read_contract(archive, paths):
     digest=hashlib.sha256(wire).hexdigest()
     rows=obj["exports"]
     declared={r["name"]:r["group"] for r in rows}
-    required_embed = {"rune_bridge_embed_" + op + "_v1" for op in ("open","bind","unbind","close","resize","frame","input")}
+    required_embed = {"rune_bridge_embed_" + op + "_v1" for op in ("open","bind","unbind","close","resize","frame","input","popup_mode","popup_snapshot","popup_dismiss")}
     require(len(rows)==len(declared) and set(declared.values())=={"app","diagnostic"}
-            and all(declared.get(n)=="app" for n in required_embed | {MARKER}),
+            and all(declared.get(n)=="app" for n in required_embed | {MARKER,"rune_bridge_table_get_v1","rune_bridge_table_patch_v1"}),
             "missing, duplicate or unclassified ABI exports")
     inc=archive.read(HEADERS[2]).decode("utf-8-sig")
     parsed=re.findall(r"^\s*RUNE_SDK_(APP|DIAGNOSTIC)\s*\(\s*(\w+)\s*,\s*"
@@ -374,7 +374,7 @@ def read_contract(archive, paths):
            "animation_info":"RuneAnimationInfo *","close_query":"RuneCloseQuery",
            "event_callback":"RuneEventCallback","u64":"uint64_t","uintptr":"uintptr_t",
            "embed_surface":"const RuneEmbedSurfaceV1 *","embed_input":"const RuneEmbedInputV1 *",
-           "embed_wake":"RuneEmbedWakeV1"}
+           "embed_wake":"RuneEmbedWakeV1","embed_popup_snapshot":"RuneEmbedPopupSnapshotV1 *"}
     prototypes={n:(ret,args) for _,n,ret,args in parsed}
     sig=lambda text: re.sub(r"\s*([*,])\s*",r"\1"," ".join(text.split()))
     for r in rows:

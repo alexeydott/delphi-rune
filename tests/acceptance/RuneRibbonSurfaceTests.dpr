@@ -509,6 +509,35 @@ begin
     (C.Icon.Kind = rikPng) and (C.Icon.PngBytes[32] = Pixel[32]) and (Calls = Start), 'malformed repeated PNG cannot bypass validation or partially commit');
 end;
 
+procedure BlankGroupCaptions(R: TRuneRibbon; var Calls: Integer);
+var
+  S, After: TRuneRibbonSnapshot;
+  D: TRuneRibbonDelta;
+  Start: Integer;
+begin
+  R.LoadXml('<customUI><ribbon><tabs><tab id="t"><group id="blank" label=""><button id="a"/></group>' +
+    '<group id="missing"><button id="b"/></group></tab><contextGroup id="context" visible="true" label=""><tab id="u"><group id="ug"><button id="c"/></group></tab></contextGroup></tabs>' +
+    '<backstage id="file"><page id="p"><group id="pg" label=""><button id="d"/></group></page></backstage></ribbon></customUI>');
+  S := R.ReadState;
+  Start := Calls;
+  Check((S.Control('blank').LabelText = '') and (S.Control('missing').LabelText = 'missing') and
+    (S.Control('context').LabelText = '') and (S.Control('pg').LabelText = ''), 'explicit blank group captions differ from missing label');
+  D := Default (TRuneRibbonDelta);
+  D.Fields := [rrLabel];
+  D.LabelText := 'Owner caption';
+  R.UpdateAt('blank', D, S.Version);
+  After := R.ReadState;
+  Check((After.Control('blank').LabelText = 'Owner caption') and (After.Revision = S.Revision + 1) and
+    (After.Generation = S.Generation), 'owner can set a caption without changing group identity');
+  D.LabelText := '';
+  R.UpdateAt('blank', D, After.Version);
+  After := R.ReadState;
+  Check((After.Control('blank').LabelText = '') and (After.Control('a').Id = 'a') and
+    (After.Revision = S.Revision + 2) and (After.Generation = S.Generation), 'owner can remove caption without losing command');
+  R.UpdateAt('blank', D, After.Version);
+  Check((R.ReadState.Revision = After.Revision) and (Calls = Start), 'blank-caption no-op does not commit or echo');
+end;
+
 procedure Main;
 var
   H: PRuneHost;
@@ -538,16 +567,18 @@ begin
           Arg := 'tests/acceptance/RibbonSurfaceConsumer.xml'
         else
         begin
-          Check(ParamCount = 1, 'usage: RuneRibbonSurfaceTests [fixture.xml|--routes-only|--repeated-only]');
+          Check(ParamCount = 1, 'usage: RuneRibbonSurfaceTests [fixture.xml|--routes-only|--repeated-only|--blank-groups-only]');
           Arg := string(ParamStr(1))
         end;
         if Arg = '--repeated-only' then
           RepeatedRasterIcons(R, Calls)
-        else
-        if Arg <> '--routes-only' then
+        else if Arg = '--blank-groups-only' then
+          BlankGroupCaptions(R, Calls)
+        else if Arg <> '--routes-only' then
         begin
           Actual(R, Arg, Calls);
-          RepeatedRasterIcons(R, Calls)
+          RepeatedRasterIcons(R, Calls);
+          BlankGroupCaptions(R, Calls)
         end;
       finally
         R.Free

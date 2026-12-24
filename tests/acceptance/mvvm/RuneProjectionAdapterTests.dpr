@@ -21,6 +21,47 @@ type
 
   TUnregisteredDescendant = class(TCustomDraft);
   TSecretEdit = class(TEdit);
+  TCompoundNativeEdit = class(TEdit)
+{$IFDEF FPC}
+  protected
+    function ChildClassAllowed(ChildClass: TClass): Boolean; override;
+{$ENDIF}
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+  TProtectedImplChild = class(TEdit)
+  private
+    function ReadProtectedText: TCaption;
+{$IFDEF FPC}
+  protected
+    function ChildClassAllowed(ChildClass: TClass): Boolean; override;
+{$ENDIF}
+  public
+    constructor Create(AOwner: TComponent); override;
+  published
+    property Text: TCaption read ReadProtectedText;
+  end;
+
+{$IFDEF FPC}
+  TTestProjection = TLclRuneProjection;
+{$ELSE}
+  TTestProjection = TVclRuneProjection;
+{$ENDIF}
+
+  TCompoundDraft = class(TCustomDraft)
+  public
+    Internal: TProtectedImplChild;
+    DenyChild, RetireOnCapture, RetireOnPolicy: Boolean;
+    procedure MakeInternal;
+  end;
+
+  TCompoundAdapter = class(TRuneProjectionCompoundLeafAdapter)
+  public
+    function AcceptInternalChild(Source, Child: TComponent): Boolean; override;
+    function Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean; override;
+    function Press(Source: TComponent): Boolean; override;
+  end;
 
   TNativeEditAdapter = class(TRuneProjectionLeafAdapter)
   public
@@ -51,7 +92,7 @@ type
   end;
 
 var
-  Checks, Destroyed, Captures, EditCaptures: Integer;
+  Checks, Destroyed, Captures, EditCaptures, CompoundCaptures, PolicyCalls, ProtectedReads: Integer;
 
 procedure Need(Passed: Boolean; const MessageText: UnicodeString);
 begin
@@ -135,6 +176,91 @@ end;
 function TNativeEditAdapter.ChangeText(Source: TComponent; const Text: UnicodeString): Boolean;
 begin
   TSecretEdit(Source).Text := {$IFDEF FPC}UTF8Encode(Text){$ELSE}Text{$ENDIF};
+  Result := True
+end;
+
+constructor TCompoundNativeEdit.Create(AOwner: TComponent);
+begin
+  inherited;
+  // LCL protects ordinary native edits from programmatic visual children.
+  // This synthetic subclass explicitly permits them, to test the SDK's
+  // independent fail-closed policy without changing any real native widget.
+  ControlStyle := ControlStyle + [csAcceptsControls]
+end;
+
+constructor TProtectedImplChild.Create(AOwner: TComponent);
+begin
+  inherited;
+  ControlStyle := ControlStyle + [csAcceptsControls]
+end;
+
+{$IFDEF FPC}
+function TCompoundNativeEdit.ChildClassAllowed(ChildClass: TClass): Boolean;
+begin
+  Result := ChildClass.InheritsFrom(TControl)
+end;
+
+function TProtectedImplChild.ChildClassAllowed(ChildClass: TClass): Boolean;
+begin
+  Result := ChildClass.InheritsFrom(TControl)
+end;
+{$ENDIF}
+
+function TProtectedImplChild.ReadProtectedText: TCaption;
+begin
+  Inc(ProtectedReads);
+  Result := TEdit(Self).Text
+end;
+
+procedure TCompoundDraft.MakeInternal;
+begin
+  Internal := TProtectedImplChild.Create(Self);
+  Internal.Parent := Self;
+  Internal.Name := 'InternalSecret';
+  Internal.PasswordChar := '*';
+  TEdit(Internal).Text := 'PRIVATE_CHILD_ONLY';
+  Internal.TabStop := False;
+  Internal.SetBounds(0, 0, 20, 20);
+end;
+
+function TCompoundAdapter.AcceptInternalChild(Source, Child: TComponent): Boolean;
+var
+  C: TCompoundDraft;
+begin
+  Inc(PolicyCalls);
+  C := Source as TCompoundDraft;
+  Result := (Child = C.Internal) and (Child.ClassType = TProtectedImplChild) and not C.DenyChild;
+  // Deliberately violate the pure adapter contract in a regression fixture:
+  // the post-predicate identity check must still fail before Capture.
+  if C.RetireOnPolicy then
+  begin
+    C.RetireOnPolicy := False;
+    C.Internal.Parent := nil
+  end
+end;
+
+function TCompoundAdapter.Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean;
+var
+  C: TCompoundDraft;
+begin
+  Inc(CompoundCaptures);
+  C := Source as TCompoundDraft;
+  State := Default(TRuneProjectionLeafState);
+  State.Kind := rpkButton;
+  State.Text := C.Value;
+  UnsupportedProperty := '';
+  Reason := '';
+  if C.RetireOnCapture then
+  begin
+    C.RetireOnCapture := False;
+    C.Internal.Parent := nil
+  end;
+  Result := True
+end;
+
+function TCompoundAdapter.Press(Source: TComponent): Boolean;
+begin
+  TCompoundDraft(Source).Apply;
   Result := True
 end;
 
@@ -374,10 +500,273 @@ begin
   end
 end;
 
+// Independent toolkit test path: no Rust library, calls the real projection
+// validator/dispatcher directly. Useful when a native ABI candidate is still building.
+procedure RunCompoundDirect;
+var
+  F: TForm;
+  C: TCompoundDraft;
+  R: TRuneProjectionAdapters;
+  P: TTestProjection;
+  S: TCompoundNativeEdit;
+  Internal: TProtectedImplChild;
+  Before, AtPolicy: Integer;
+  Failed: Boolean;
+  J: UnicodeString;
+begin
+  F := TForm.CreateNew(nil);
+  R := TRuneProjectionAdapters.Create;
+  P := nil;
+  try
+    F.Name := 'DirectBlueprint';
+    F.ClientWidth := 300;
+    F.ClientHeight := 180;
+    C := TCompoundDraft.Create(F);
+    C.Parent := F;
+    C.Name := 'DirectAction';
+    C.Kind := rpkButton;
+    C.TabStop := True;
+    C.Value := 'Direct action';
+    C.SetBounds(10, 12, 180, 36);
+    C.MakeInternal;
+    ProtectedReads := 0;
+    R.RegisterAdapter(TCompoundDraft, TCompoundAdapter.Create);
+    P := TTestProjection.CreateProjection(F, '', rpmFixed, R);
+    J := P.ToJson;
+    Need((Pos('Direct action', J) > 0) and (Pos('PRIVATE_CHILD_ONLY', J) = 0), 'pure toolkit serializes only declared compound source state');
+    Need(P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 1), 'pure toolkit valid compound event once');
+    Before := CompoundCaptures;
+    C.Internal.Free;
+    C.MakeInternal;
+    Need(not P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 1) and (CompoundCaptures = Before), 'pure toolkit weak same-name replacement rejected before capture');
+    FreeAndNil(P);
+    P := TTestProjection.CreateProjection(F, '', rpmFixed, R);
+    Need(P.DispatchRuneEvent('DirectAction', 'press', '{}') and (C.Calls = 2), 'fresh pure projection uses the new current child');
+    FreeAndNil(P);
+    C.Free;
+    S := TCompoundNativeEdit.Create(F);
+    S.Parent := F;
+    S.Name := 'ProtectedCompoundRoot';
+    S.PasswordChar := '*';
+    S.AutoSize := False;
+    S.SetBounds(10, 12, 180, 36);
+    Internal := TProtectedImplChild.Create(S);
+    Internal.Parent := S;
+    Internal.PasswordChar := '*';
+    TEdit(Internal).Text := 'PRIVATE_CHILD_ONLY';
+    // Deliberately use an incompatible adapter: even its child predicate must
+    // never run for a known protected native source.
+    R.RegisterAdapter(TCompoundNativeEdit, TCompoundAdapter.Create);
+    Before := CompoundCaptures;
+    AtPolicy := PolicyCalls;
+    Failed := False;
+    try
+      Serialize(F, R)
+    except
+      on Ex: ERuneSerializationError do
+        Failed := Pos('protected native edit', Ex.Message) > 0
+    end;
+    Need(Failed and (CompoundCaptures = Before) and (PolicyCalls = AtPolicy), 'native protected compound parent denied before optional policy or Capture');
+    Need(ProtectedReads = 0, 'pure toolkit never reads protected implementation child');
+  finally
+    P.Free;
+    R.Free;
+    F.Free
+  end
+end;
+
+procedure RunCompound;
+var
+  F: TForm;
+  C: TCompoundDraft;
+  R, Legacy: TRuneProjectionAdapters;
+  D: TRuneHostController;
+  E: TEvents;
+  Stranger: TLabel;
+  Nested: TLabel;
+  J: UnicodeString;
+  G: UInt64;
+  Before, Calls, I: Integer;
+  Extra: array[0..RuneProjectionMaxInternalChildrenPerLeaf] of TLabel;
+  procedure NeedBadSnapshot(Recipe: TRuneProjectionAdapters; const Description: UnicodeString; CaptureForbidden: Boolean = True);
+  var
+    AtStart: Integer;
+    Bad: Boolean;
+  begin
+    AtStart := CompoundCaptures;
+    Bad := False;
+    try
+      Serialize(F, Recipe)
+    except
+      on ERuneSerializationError do
+        Bad := True
+    end;
+    Need(Bad and ((not CaptureForbidden) or (CompoundCaptures = AtStart)) and (ProtectedReads = 0), Description)
+  end;
+  procedure NeedRejected(const Description: UnicodeString; CaptureForbidden: Boolean = True);
+  var
+    AtStart, AtCalls, AtFallback: Integer;
+  begin
+    AtStart := CompoundCaptures;
+    AtCalls := C.Calls;
+    AtFallback := E.Count;
+    Inject(D, 'Compound', 'press', '{}');
+    Need((C.Calls = AtCalls) and (E.Count = AtFallback) and ((not CaptureForbidden) or (CompoundCaptures = AtStart)), Description)
+  end;
+  procedure NeedRefreshRejected;
+  var
+    AtStart: Integer;
+    Bad: Boolean;
+  begin
+    AtStart := CompoundCaptures;
+    Bad := False;
+    try
+      D.RefreshProjection
+    except
+      on ERuneSerializationError do
+        Bad := True
+    end;
+    Need(Bad and (D.Generation = G) and (CompoundCaptures = AtStart), 'invalid topology rejects refresh before any custom state capture')
+  end;
+begin
+  F := TForm.CreateNew(nil);
+  R := TRuneProjectionAdapters.Create;
+  Legacy := TRuneProjectionAdapters.Create;
+  D := TRuneHostController.Create(nil);
+  E := TEvents.Create(nil);
+  try
+    F.Name := 'CompoundBlueprint';
+    F.ClientWidth := 320;
+    F.ClientHeight := 180;
+    C := TCompoundDraft.Create(F);
+    C.Parent := F;
+    C.Name := 'Compound';
+    C.Kind := rpkButton;
+    C.TabStop := True;
+    C.Value := 'Activate';
+    C.SetBounds(10, 12, 180, 36);
+    C.MakeInternal;
+    ProtectedReads := 0;
+    R.RegisterAdapter(TCompoundDraft, TCompoundAdapter.Create);
+    Legacy.RegisterAdapter(TCompoundDraft, TDraftAdapter.Create);
+    Before := Captures;
+    NeedBadSnapshot(Legacy, 'legacy adapter without opt-in rejects compound');
+    Need(Captures = Before, 'no legacy state capture before topology policy');
+    Stranger := TLabel.Create(C);
+    Stranger.Parent := C;
+    Stranger.Name := 'IndependentChild';
+    NeedBadSnapshot(R, 'unknown authored child rejects compound');
+    Stranger.Free;
+    Before := PolicyCalls;
+    for I := Low(Extra) to High(Extra) do
+    begin
+      Extra[I] := TLabel.Create(C);
+      Extra[I].Parent := C
+    end;
+    NeedBadSnapshot(R, 'per-leaf implementation-child limit enforced');
+    Need(PolicyCalls = Before, 'excessive child count rejected before invoking policy');
+    for I := Low(Extra) to High(Extra) do
+      Extra[I].Free;
+    C.DenyChild := True;
+    NeedBadSnapshot(R, 'explicit policy denial rejects child');
+    C.DenyChild := False;
+    Nested := TLabel.Create(C.Internal);
+    Nested.Parent := C.Internal;
+    NeedBadSnapshot(R, 'nested children cannot be silently omitted');
+    Nested.Free;
+    C.RetireOnPolicy := True;
+    NeedBadSnapshot(R, 'topology changed during pure policy rejected before Capture');
+    C.Internal.Parent := C;
+    C.RetireOnCapture := True;
+    NeedBadSnapshot(R, 'topology changed during Capture rejected', False);
+    C.Internal.Parent := C;
+    J := Serialize(F, R);
+    Need((Pos('Compound', J) > 0) and (Pos('Activate', J) > 0) and (Pos('InternalSecret', J) = 0) and (Pos('PRIVATE_CHILD_ONLY', J) = 0), 'exactly the compound leaf state is serialized');
+    Need((ProtectedReads = 0) and (PolicyCalls > 0), 'protected implementation child never read');
+    D.OnControlEvent := E.Fallback;
+    Load(D, F, R);
+    G := D.Generation;
+    D.Press('Compound');
+    Need((C.Calls = 1) and (C.Value = 'Applied'), 'actual compound press reaches source once');
+    C.Value := 'Refresh';
+    D.RefreshProjection;
+    Need(D.Generation = G, 'valid compound refresh retains generation');
+    Stranger := TLabel.Create(C);
+    Stranger.Parent := C;
+    NeedRejected('late unknown control consumed without fallback or state capture');
+    NeedRefreshRejected;
+    Stranger.Free;
+    NeedRejected('observed topology change tombstoned until reload');
+    Load(D, F, R);
+    G := D.Generation;
+    C.Internal.Parent := F;
+    NeedRejected('reparented internal child cannot be routed');
+    NeedRefreshRejected;
+    C.Internal.Parent := C;
+    Load(D, F, R);
+    G := D.Generation;
+    C.RemoveComponent(C.Internal);
+    F.InsertComponent(C.Internal);
+    NeedRejected('changed component owner cannot inherit the old internal identity');
+    NeedRefreshRejected;
+    F.RemoveComponent(C.Internal);
+    C.InsertComponent(C.Internal);
+    Load(D, F, R);
+    G := D.Generation;
+    C.Internal.Free; // allocator may reuse the same address, but the weak ledger is retired
+    C.MakeInternal;
+    NeedRejected('same-name replacement does not inherit stale compound routes');
+    NeedRefreshRejected;
+    Load(D, F, R);
+    G := D.Generation;
+    C.DenyChild := True;
+    NeedRejected('late policy denial consumes event');
+    C.DenyChild := False;
+    D.Press('Compound');
+    Need(C.Calls = 2, 'nonstructural policy restored without replay');
+    C.RetireOnCapture := True;
+    NeedRejected('mutation during Capture cannot dispatch', False);
+    C.Internal.Parent := C;
+    Load(D, F, R);
+    G := D.Generation;
+    C.Internal.Free;
+    C.Internal := nil;
+    NeedRejected('retired child cannot dispatch');
+    NeedRefreshRejected;
+    Load(D, F, R); // empty set also receives a ledger
+    G := D.Generation;
+    C.MakeInternal;
+    NeedRejected('late implementation child after empty capture rejected');
+    NeedRefreshRejected;
+    Load(D, F, R);
+    Calls := C.Calls;
+    D.Press('Compound');
+    Need(C.Calls = Calls + 1, 'new valid generation can use current child');
+    Before := CompoundCaptures;
+    FreeAndNil(C);
+    Inject(D, 'Compound', 'press', '{}');
+    Need((CompoundCaptures = Before) and (E.Count = 0), 'retired compound source weak claim consumed');
+    Need(ProtectedReads = 0, 'protected implementation child getter never called by projection')
+  finally
+    D.Free;
+    E.Free;
+    Legacy.Free;
+    R.Free;
+    F.Free
+  end
+end;
+
 begin
   try
     Application.Initialize;
-    Run;
+    if (ParamCount = 1) and (ParamStr(1) = '--projection-only') then
+      RunCompoundDirect
+    else
+    begin
+      Run;
+      RunCompoundDirect;
+      RunCompound
+    end;
     Writeln('PASS custom projection adapters: ', Checks, ' checks')
   except
     on E: Exception do

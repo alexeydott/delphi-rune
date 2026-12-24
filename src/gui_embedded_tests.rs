@@ -135,3 +135,25 @@ fn native_wake_callback_may_not_destroy_an_unrelated_idle_host() {
     assert_eq!(unsafe{crate::rune_bridge_load_tree(other,c"{\"name\":\"F\",\"kind\":\"form\"}".as_ptr())},crate::OK);
     assert_eq!(unsafe{crate::rune_host_destroy(other)},crate::OK);
 }
+
+#[test]
+fn popup_abi_checks_exact_output_size_and_zeroes_only_valid_extent() {
+    let mut bytes=[0xa5u8;600];
+    let out=unsafe{bytes.as_mut_ptr().add(4).cast::<RuneEmbedPopupSnapshotV1>()};
+    let size=std::mem::size_of::<RuneEmbedPopupSnapshotV1>() as u32;
+    for cap in [0,size-1,size+1] {
+        assert_eq!(unsafe{rune_bridge_embed_popup_snapshot_v1(0,1,out,cap)},BAD_ARGUMENT);
+        assert!(bytes.iter().all(|v|*v==0xa5));
+    }
+    assert_eq!(unsafe{rune_bridge_embed_popup_snapshot_v1(0,1,std::ptr::null_mut(),size)},BAD_ARGUMENT);
+    assert_eq!(unsafe{rune_bridge_embed_popup_snapshot_v1(0,1,out,size)},STALE);
+    assert_eq!(&bytes[..4],&[0xa5;4]);
+    assert!(bytes[4..596].iter().all(|v|*v==0));
+    assert_eq!(&bytes[596..],&[0xa5;4]);
+    assert_eq!(rune_bridge_embed_popup_mode_v1(0,1,2),BAD_ARGUMENT);
+    let mut changed=7;
+    assert_eq!(unsafe{rune_bridge_embed_popup_dismiss_v1(0,1,1,0,0,&mut changed)},BAD_ARGUMENT);
+    assert_eq!(changed,0);
+    assert_eq!(unsafe{rune_bridge_embed_popup_dismiss_v1(0,1,1,0,1,&mut changed)},STALE);
+    assert_eq!(changed,0);
+}

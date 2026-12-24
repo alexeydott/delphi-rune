@@ -5,13 +5,11 @@ use super::{
     geometry::{split_sizes, Placed, Rect},
     view, WindowState,
 };
-use crate::data_nav::{Action, Spec};
+use crate::data_nav::{owner::Version, Action, Spec};
 use crate::{host::ViewStamp, UiNode};
 use rune::{el, El};
 use rune_kit_core::shell::{SplitAxis, SplitPane, TabItem, TabOrientation, TabStrip};
-use rune_kit_core::{
-    Cell, Collapsible, SortDir, Table, TableColumn, TableState, Tree, TreeModel,
-};
+use rune_kit_core::{Cell, Collapsible, SortDir, Table, TableColumn, TableState, Tree, TreeModel};
 use std::borrow::Cow;
 #[path = "gui_editable_grid.rs"]
 mod editable_grid;
@@ -29,6 +27,42 @@ struct GridView {
     editor: GridEditState,
     revision: u64,
 }
+impl GridView {
+    // Reassert authored state even when a callback was rejected or ignored
+    // and the host consequently has no new snapshot to refresh.
+    fn restore_owner(&mut self, next: &Spec) {
+        for old in &self.source.columns {
+            if !next.columns.iter().any(|c| c.key == old.key) {
+                self.model.reset_column_width(&old.key);
+            }
+        }
+        for col in &next.columns {
+            self.model.set_column_width(&col.key, col.width);
+        }
+        if next.sort.is_empty() {
+            self.model.clear_sort();
+        } else {
+            self.model.set_sort(
+                &next.sort,
+                if next.descending {
+                    SortDir::Descending
+                } else {
+                    SortDir::Ascending
+                },
+            );
+        }
+        if next.active.is_empty() {
+            self.model.reset_selection();
+        } else if self.model.selected_len() != 1
+            || self.model.cursor() != Some(next.active.as_str())
+            || !self.model.is_selected(&next.active)
+        {
+            self.model.select(&next.active);
+        }
+        editable_grid::restore_owner(self, next);
+    }
+}
+
 pub(super) struct Cache {
     trees: BTreeMap<String, TreeView>,
     tables: BTreeMap<String, GridView>,
@@ -136,8 +170,20 @@ impl Cache {
                         t.editor.cancel_edit(false, None);
                     }
                     if !Arc::ptr_eq(&t.source, s) {
-                        editable_grid::reconcile(t, s);
                         t.revision = t.revision.wrapping_add(1);
+                        if s.owner_version.is_some() {
+                            // A fresh source version invalidates pending resize/reorder gestures
+                            // and cell drags. Reuse the same widget key for focus/viewport identity.
+                            if t.source.owner_version != s.owner_version
+                                || t.source.owner_scope != s.owner_scope
+                            {
+                                t.model = TableState::new().key(view::node_key(stamp, &n.name));
+                            }
+                            t.restore_owner(s);
+                            t.source = s.clone();
+                            return; // a validated table is a leaf
+                        }
+                        editable_grid::reconcile(t, s);
                         for (a, b) in t.source.columns.iter().zip(&s.columns) {
                             if a.width != b.width {
                                 t.model.set_column_width(&b.key, b.width)
@@ -164,15 +210,35 @@ impl Cache {
         }
         let mounted = n.interactive_range();
         for (i, c) in n.children.iter().enumerate() {
-            self.visit(c, stamp, active && mounted.contains(&i) && n.permits_child(i,true))
+            self.visit(
+                c,
+                stamp,
+                active && mounted.contains(&i) && n.permits_child(i, true),
+            )
         }
     }
 }
 fn apply(s: &mut WindowState, stamp: ViewStamp, id: &str, a: Action) {
+    apply_at(s, stamp, id, None, a);
+}
+fn apply_at(s: &mut WindowState, stamp: ViewStamp, id: &str, version: Option<Version>, a: Action) {
     s.flush_edits();
     if s.shutdown.get().is_none() {
-        let _ = s.client.data_nav(stamp, id, a);
+        if version.is_some() {
+            let _ = s.client.data_nav_at(stamp, id, version, a);
+        } else {
+            let _ = s.client.data_nav(stamp, id, a);
+        }
         s.refresh();
+        // Kit state moves before on_select/on_sort/resize_end. Without this
+        // reconciliation a veto would falsely appear accepted until a later
+        // host update. Never echo another event from this state restoration.
+        if let Some(grid) = s.nav.tables.get_mut(id) {
+            if grid.source.owner_version.is_some() {
+                let source = grid.source.clone();
+                grid.restore_owner(&source);
+            }
+        }
     }
 }
 type ChildView = fn(&WindowState, Placed<'_>, bool, &mut Vec<El>) -> Option<El>;
@@ -257,8 +323,11 @@ pub(super) fn control(
                     let page = placed.child(i);
                     if page.rect.w > 0.0 && page.rect.h > 0.0 {
                         let page_allowed = !n.interactive_range().is_empty();
-                        if let Some(page_view) = child_view(s, page, enabled && page_allowed, layers) {
-                            let page_frame = el().absolute(page.rect.x, page.rect.y)
+                        if let Some(page_view) =
+                            child_view(s, page, enabled && page_allowed, layers)
+                        {
+                            let page_frame = el()
+                                .absolute(page.rect.x, page.rect.y)
                                 .size(page.rect.w, page.rect.h)
                                 .clip_rounded(0.0)
                                 .child(page_view.absolute(0.0, 0.0));
@@ -266,7 +335,9 @@ pub(super) fn control(
                             // Dim its presented page once, without disabling the other headers.
                             container = container.child(if enabled && !page_allowed {
                                 page_frame.inert().disabled(true).opacity(0.55)
-                            } else { page_frame });
+                            } else {
+                                page_frame
+                            });
                         }
                     }
                 }
@@ -324,6 +395,7 @@ pub(super) fn control(
             .build(s, kit)
         }
         "table" => {
+            let version = spec.owner_version;
             let editable = spec.columns.iter().any(|c| c.editable);
             let len = name.clone();
             let key_at = name.clone();
@@ -394,13 +466,20 @@ pub(super) fn control(
                     )
                 })
                 .on_select(move |s, id, _| {
-                    apply(s, stamp, &select, Action::Select { key: id.into() })
+                    apply_at(
+                        s,
+                        stamp,
+                        &select,
+                        version,
+                        Action::Select { key: id.into() },
+                    )
                 })
                 .on_sort(move |s, id, dir, _| {
-                    apply(
+                    apply_at(
                         s,
                         stamp,
                         &sort,
+                        version,
                         Action::Sort {
                             key: id.into(),
                             descending: dir == SortDir::Descending,
@@ -409,10 +488,11 @@ pub(super) fn control(
                 })
                 .on_column_resize_end(move |s, cols, _| {
                     if !cols.is_empty() {
-                        apply(
+                        apply_at(
                             s,
                             stamp,
                             &widths,
+                            version,
                             Action::Columns {
                                 widths: cols.iter().map(|(k, w)| (k.to_string(), *w)).collect(),
                             },
@@ -482,3 +562,7 @@ pub(super) fn control(
         view.inert().disabled(true)
     })
 }
+
+#[cfg(test)]
+#[path = "gui_owner_table_tests.rs"]
+mod owner_tests;

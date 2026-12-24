@@ -173,6 +173,38 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn owner_table_state(
+        &mut self, name: &str,
+    ) -> Result<(Arc<crate::data_nav::Spec>, bool, u64), Code> {
+        let n = self.node(name, false)?;
+        if n.kind != "table" {
+            return Err(UNKNOWN_CONTROL);
+        }
+        let spec = &n.data_nav.as_ref().ok_or(UNKNOWN_CONTROL)?.0;
+        if spec.owner_version.is_none() {
+            return Err(UNKNOWN_CONTROL);
+        }
+        let spec = spec.clone();
+        let (interactive, scope) = self.owner_table_scope(name)?;
+        debug_assert_eq!(spec.owner_scope, Some(crate::data_nav::owner::Scope { interactive, token: scope }));
+        Ok((spec, interactive, scope))
+    }
+
+    pub(crate) fn owner_table_patch(
+        &mut self, name: &str, patch: crate::data_nav::owner::Patch,
+    ) -> Result<crate::data_nav::owner::Version, Code> {
+        use crate::data_nav::owner::Patch;
+        let n = self.node(name, false)?;
+        match patch {
+            Patch::Install { snapshot } => {
+                let version = snapshot.install(n, reserve_generation(&DOCUMENT_GENERATIONS)?)?;
+                self.activate_owner_table_scope();
+                Ok(version)
+            }
+            Patch::Replace { expected, snapshot } => snapshot.replace(n, expected),
+        }
+    }
+
     fn mutate<T>(
         &mut self,
         geometry_may_change: bool,
@@ -730,22 +762,46 @@ impl GuiClient {
         name: &str,
         action: crate::data_nav::Action,
     ) -> Result<(), Code> {
+        self.data_nav_at(stamp, name, None, action)
+    }
+
+    pub(crate) fn data_nav_at(
+        &self,
+        stamp: ViewStamp,
+        name: &str,
+        owner_version: Option<crate::data_nav::owner::Version>,
+        action: crate::data_nav::Action,
+    ) -> Result<(), Code> {
         let endpoint = self.0.upgrade().ok_or(HOST_ERROR)?;
         let name = name.to_owned();
         let target = name.clone();
-        let event = action.event();
-        let payload = serde_json::to_string(&action).map_err(|_| HOST_ERROR)?;
-        endpoint.queue.run(move |s| {
+        let (kind, payload) = endpoint.queue.run(move |s| {
             s.check_origin(stamp, &target)?;
+            if let Some(version) = owner_version {
+                let (eligible, scope) = s.owner_table_scope(&target)?;
+                if !eligible {
+                    return Err(STALE);
+                }
+                let n = s.node(&target, true)?;
+                let proposal = crate::data_nav::owner::Proposal::from_action(n, version, scope, action)?;
+                let payload = serde_json::to_string(&proposal).map_err(|_| HOST_ERROR)?;
+                return Ok(("table_proposal", payload));
+            }
+            let event = action.event();
+            let payload = serde_json::to_string(&action).map_err(|_| HOST_ERROR)?;
             if matches!(action, crate::data_nav::Action::EditCells { .. }) {
                 // A void C callback cannot report acceptance. Never publish optimistic data:
                 // the application must explicitly acknowledge via rune_bridge_data_nav.
-                action.check_proposal(s.node(&target, true)?)
+                action.check_proposal(s.node(&target, true)?)?;
             } else {
-                s.mutate(false, |s| s.apply_nav(&target, true, &action))
+                s.mutate(false, |s| s.apply_nav(&target, true, &action))?;
             }
+            Ok((event, payload))
         })?;
-        endpoint.events.emit(&name, event, &payload)
+        // Never hold the worker while invoking external owner code. A receiver
+        // must recheck the exact Version before acting: another source update
+        // may occur between receipt creation and callback delivery.
+        endpoint.events.emit(&name, kind, &payload)
     }
     pub(crate) fn show_user_overlay(
         &self,

@@ -87,6 +87,16 @@ ribbon node, with `ribbon_action`, `ribbon_select_tab`, `ribbon_preview` or `rib
 containing the actual XML control ID, callback metadata and relevant committed
 state. Programmatic updates are not user commands.
 
+Group captions distinguish an omitted label from an explicit empty string.
+For a RibbonX group (including a context group or a Backstage group),
+`label=""` or an owner update with an empty label intentionally draws no
+caption. The stable control ID still identifies events, readback and the
+accessibility fallback name; it is not substituted into the visible caption.
+If the label attribute is omitted at import, the ID remains the default label.
+A blank group keeps its normal command layout and caption band, and its
+collapsed disclosure remains operable. The MFC converter may author an
+explicit fallback such as `Panel 1`; that nonempty caption is preserved.
+
 ## Value controls and event ownership
 
 These controls extend the supported subset; they do not depend on Office, FMX presentation or platform launch services. For editable text, numeric spin controls, editable or list-only combos and local font pickers, see the [Ribbon editor contract](RIBBON-EDITORS.md) and [Delphi/FPC editor API](RIBBON-EDITORS-PASCAL.md).

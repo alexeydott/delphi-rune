@@ -20,6 +20,10 @@ type
   TRuneEmbedSurfaceV1 = RuneBridge.TRuneEmbedSurfaceV1;
   /// <summary>Generation-tagged wake notification; post to the UI loop even if called on the UI thread.</summary>
   TRuneEmbedWakeV1 = RuneBridge.TRuneEmbedWakeV1;
+  /// <summary>One clipped popup rectangle in physical child pixels, right and bottom exclusive.</summary>
+  TRuneEmbedPopupRectV1 = RuneBridge.TRuneEmbedPopupRectV1;
+  /// <summary>Atomic bounded menu geometry and a logical whole-popup dismissal fence.</summary>
+  TRuneEmbedPopupSnapshotV1 = RuneBridge.TRuneEmbedPopupSnapshotV1;
 
   /// <summary>Outcome of one on-demand frame. It is not a measurement of monitor scanout.</summary>
   TRuneEmbedFrameResult = record
@@ -71,6 +75,7 @@ type
     procedure EnterCall(const Op: string);
     procedure LeaveCall;
     procedure RequireSession(const Op: string; Bound: Boolean);
+    procedure ValidatePopupSnapshot(const Snapshot: TRuneEmbedPopupSnapshotV1);
     function DispatchInput(var E: TRuneEmbedInputV1): Boolean;
     function PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
     function FlagEvent(Kind, Code: Cardinal): Boolean;
@@ -90,6 +95,21 @@ type
     procedure Resize(AWidthPx, AHeightPx: Cardinal; AScale: Single);
     /// <summary>Process one frame. Respect visibility, result flags and the one-shot deadline; never continuously poll.</summary>
     function Frame: TRuneEmbedFrameResult;
+    /// <summary>Explicitly enable or disable bounded popup geometry on a Win64 embedded session.</summary>
+    /// <remarks>Disabled by default. This is not a second window or second model.
+    /// Other platforms report ERuneBridgeUnsupportedError. The native owner is
+    /// responsible for clipping and input policy; ordinary hosts must leave it disabled.</remarks>
+    procedure EnablePopupGeometry(AEnabled: Boolean);
+    /// <summary>Copy current actual frame geometry and logical popup identity atomically.</summary>
+    /// <remarks>Only Presented carries rectangles; Pending is not permission to
+    /// expose a larger native region. Coordinates are physical child pixels, not DIPs.
+    /// Do not use this witness to synthesize clicks or authorize row actions.</remarks>
+    function ReadPopupGeometry: TRuneEmbedPopupSnapshotV1;
+    /// <summary>Dismiss the expected whole plain-menu gesture once without replaying a click.</summary>
+    /// <remarks>Session, attachment and viewport must still match. A closed or
+    /// replaced popup token is an idempotent false result. An older drawn-frame
+    /// serial of the same still-open root is allowed for outside dismissal only.</remarks>
+    function DismissPopup(const Witness: TRuneEmbedPopupSnapshotV1): Boolean;
     /// <summary>Send a pointer move. All coordinates and wheel deltas are local logical DIPs.</summary>
     function PointerMove(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
     /// <summary>Send a primary-button press at a local DIP position.</summary>
@@ -312,6 +332,98 @@ begin
     Result.Flags := 0;
     Result.NextMs := RUNE_EMBED_IDLE;
     CheckRune('embed frame', rune_bridge_embed_frame_v1(FSessionId, @Result.Flags, @Result.NextMs));
+  finally
+    LeaveCall;
+  end;
+end;
+
+procedure TRuneEmbeddedSession.ValidatePopupSnapshot(const Snapshot: TRuneEmbedPopupSnapshotV1);
+var
+  I: Integer;
+  Bits: Cardinal;
+  R: TRuneEmbedPopupRectV1;
+begin
+  Move(Snapshot.Scale, Bits, SizeOf(Bits));
+  if (SizeOf(Snapshot) <> 592) or (Snapshot.Size <> SizeOf(Snapshot)) or
+    (Snapshot.Reserved <> 0) or (Snapshot.Session <> FSessionId) or
+    (Snapshot.Generation <> FGeneration) or (Snapshot.Viewport = 0) or
+    (Snapshot.Status > RUNE_EMBED_POPUP_UNSUPPORTED) or (Snapshot.RectCount > 33) or
+    (Snapshot.WidthPx > 32768) or (Snapshot.HeightPx > 32768) or
+    ((Bits and $7F800000) = $7F800000) or (Snapshot.Scale < 1.0) then
+    raise ERuneProtocolError.Create('Invalid embedded popup geometry envelope');
+  case Snapshot.Status of
+    RUNE_EMBED_POPUP_CLOSED, RUNE_EMBED_POPUP_UNSUPPORTED:
+      if (Snapshot.RectCount <> 0) or (Snapshot.Popup <> 0) then
+        raise ERuneProtocolError.Create('Inactive embedded popup has rectangles or a token');
+    RUNE_EMBED_POPUP_PENDING:
+      if (Snapshot.RectCount <> 0) or (Snapshot.Popup = 0) then
+        raise ERuneProtocolError.Create('Pending embedded popup has invalid geometry');
+    RUNE_EMBED_POPUP_PRESENTED:
+      if (Snapshot.RectCount = 0) or (Snapshot.Popup = 0) or (Snapshot.Frame = 0) then
+        raise ERuneProtocolError.Create('Presented embedded popup lacks a frame or identity');
+  end;
+  for I := Low(Snapshot.Rects) to High(Snapshot.Rects) do
+  begin
+    R := Snapshot.Rects[I];
+    if Cardinal(I) < Snapshot.RectCount then
+    begin
+      if (R.Left >= R.Right) or (R.Top >= R.Bottom) or
+        (R.Right > Snapshot.WidthPx) or (R.Bottom > Snapshot.HeightPx) then
+        raise ERuneProtocolError.Create('Embedded popup rectangle exceeds the physical client');
+    end
+    else
+      if (R.Left <> 0) or (R.Top <> 0) or (R.Right <> 0) or (R.Bottom <> 0) then
+        raise ERuneProtocolError.Create('Unused embedded popup rectangle is not zero');
+  end;
+end;
+
+procedure TRuneEmbeddedSession.EnablePopupGeometry(AEnabled: Boolean);
+begin
+  EnterCall('embed popup mode');
+  try
+    RequireSession('embed popup mode', True);
+    CheckRune('embed popup mode', rune_bridge_embed_popup_mode_v1(FSessionId,
+      FGeneration, Ord(AEnabled)));
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.ReadPopupGeometry: TRuneEmbedPopupSnapshotV1;
+begin
+  EnterCall('embed popup snapshot');
+  try
+    RequireSession('embed popup snapshot', True);
+    Result := Default(TRuneEmbedPopupSnapshotV1);
+    if SizeOf(Result) <> 592 then
+      raise ERuneProtocolError.Create('Incompatible embedded popup snapshot size');
+    CheckRune('embed popup snapshot', rune_bridge_embed_popup_snapshot_v1(FSessionId,
+      FGeneration, @Result, SizeOf(Result)));
+    ValidatePopupSnapshot(Result);
+  finally
+    LeaveCall;
+  end;
+end;
+
+function TRuneEmbeddedSession.DismissPopup(const Witness: TRuneEmbedPopupSnapshotV1): Boolean;
+var
+  Changed: Cardinal;
+begin
+  EnterCall('embed popup dismiss');
+  try
+    RequireSession('embed popup dismiss', True);
+    if (Witness.Session <> FSessionId) or (Witness.Generation <> FGeneration) then
+      raise ERuneBridgeInputError.CreateStatus('embed popup dismiss', RUNE_STALE,
+        'the popup belongs to a different attachment');
+    ValidatePopupSnapshot(Witness);
+    if Witness.Popup = 0 then
+      Exit(False);
+    Changed := 0;
+    CheckRune('embed popup dismiss', rune_bridge_embed_popup_dismiss_v1(FSessionId,
+      FGeneration, Witness.Viewport, Witness.Frame, Witness.Popup, @Changed));
+    if Changed > 1 then
+      raise ERuneProtocolError.Create('Embedded popup dismissal returned a non-Boolean flag');
+    Result := Changed <> 0;
   finally
     LeaveCall;
   end;

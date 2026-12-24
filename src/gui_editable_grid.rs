@@ -3,7 +3,7 @@
 //! An opt-in grid uses the stock Rune inline editor, not a separate Delphi dialog.
 //! Keep the rich Table header (including column-resize callbacks/keyboard handles)
 //! and place it above the editable body in ONE horizontal scrolling coordinate space.
-use super::{apply, GridView, WindowState};
+use super::{apply_at, GridView, WindowState};
 use crate::{
     data_nav::{Action, CellWrite, Spec},
     UiNode,
@@ -16,13 +16,7 @@ pub(super) fn reconcile(t: &mut GridView, next: &Spec) {
     // The pinned widget addresses cells by visible coordinates. A programmatic sort,
     // data replacement, or external edit must not rebind a draft to another source cell.
     if let Some(at) = t.editor.editing_cell() {
-        let old = t.source.rows.get(at.row);
-        let new = next.rows.get(at.row);
-        if !matches!((old,new),(Some(a),Some(b)) if a.key==b.key
-            && a.cells.get(at.col)==b.cells.get(at.col)
-            && next.columns.get(at.col).is_some_and(|c|c.editable)
-            && next.active==t.source.active)
-        {
+        if !crate::data_nav::same_draft_cell(&t.source, next, at.row, at.col) {
             t.editor.cancel_edit(false, None);
         }
     }
@@ -40,6 +34,37 @@ pub(super) fn reconcile(t: &mut GridView, next: &Spec) {
     }
 }
 
+pub(super) fn restore_owner(t: &mut GridView, next: &Spec) {
+    let active = t.editor.active_cell();
+    // Preserve the local column cursor by key, not by the old ordinal.
+    let col = active
+        .and_then(|c| t.source.columns.get(c.col))
+        .and_then(|c| next.columns.iter().position(|v| v.key == c.key))
+        .unwrap_or(0);
+    let desired = next
+        .rows
+        .iter()
+        .position(|r| r.key == next.active)
+        .filter(|_| !next.columns.is_empty())
+        .map(|row| CellCoord::new(row, col));
+    if next.owner_version != t.source.owner_version || next.owner_scope != t.source.owner_scope {
+        // An old inline draft or range drag must not bind to a new revision.
+        // Runtime viewport/cell container key remains unchanged.
+        let key = t.editor.grid_key().to_owned();
+        t.editor = rune_kit_core::GridEditState::new().key(key);
+    } else if let Some(at) = t.editor.editing_cell() {
+        if Some(at) != desired || !crate::data_nav::same_draft_cell(&t.source, next, at.row, at.col)
+        {
+            t.editor.cancel_edit(false, None);
+        }
+    }
+    match desired {
+        Some(at) if t.editor.active_cell() != Some(at) => t.editor.select_cell(at),
+        None => t.editor.table_mut().clear_cell_selection(),
+        _ => (),
+    }
+}
+
 pub(super) fn control(
     s: &WindowState,
     n: &UiNode,
@@ -49,6 +74,7 @@ pub(super) fn control(
 ) -> El {
     let name = &n.name;
     let stamp = s.snapshot.stamp;
+    let owner_version = spec.owner_version;
     let get = name.clone();
     let get_mut = name.clone();
     let rows = spec.clone();
@@ -120,10 +146,20 @@ pub(super) fn control(
         })
         .on_select(move |s, at, _| {
             if let Some(row) = pick.rows.get(at.row) {
-                apply(
+                // Changing columns within the same selected row is local
+                // keyboard/cell focus, not an owner navigation command.
+                if owner_version.is_some() && row.key == pick.active
+                    && s.nav.tables.get(&select).is_some_and(|t| {
+                        t.source.owner_version == owner_version && t.source.active == row.key
+                    })
+                {
+                    return;
+                }
+                apply_at(
                     s,
                     stamp,
                     &select,
+                    owner_version,
                     Action::Select {
                         key: row.key.clone(),
                     },
@@ -152,7 +188,7 @@ pub(super) fn control(
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(edits) = edits {
-                apply(s, stamp, &edit, Action::EditCells { edits });
+                apply_at(s, stamp, &edit, owner_version, Action::EditCells { edits });
             }
         })
         .build(s, s.theme.kit());

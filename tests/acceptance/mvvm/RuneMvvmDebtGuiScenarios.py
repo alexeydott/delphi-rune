@@ -12,6 +12,7 @@ async def run(mode, ui):
             s = await ui.state()
             assert not s.get("errors"), (label, s)
             assert not s.get("bound_fallback"), (label, s)
+            assert not s.get("internal_text_reads"), (label, s)
             if predicate(s):
                 proof["steps"].append(label)
                 return s
@@ -116,6 +117,18 @@ async def run(mode, ui):
         await ui.host("Veto")
         await ui.click(80,122)
         await until("same exact adapter survives hide and show",lambda s:s["calls"]==2 and s["generation"]==start["generation"] and not s["source_visible"])
+        await ui.host("Veto")
+        await until("compound action is visible and enabled before replacement",lambda s:s["action_enabled"] and s["action_visible"] and s["child_replacements"]==0)
+        await ui.host("ReplaceChild")
+        await until("native implementation child replaced without replacing Rune generation",lambda s:s["child_replacements"]==1 and s["generation"]==start["generation"] and s["action_enabled"] and s["action_visible"])
+        await shot("custom-before-stale-press")
+        await ui.click(80,122)
+        # A real click at the still-rendered action plus a separate native-shell
+        # round trip. The retired identity must not invoke the old source or fallback.
+        await asyncio.sleep(.25)
+        await ui.host("FocusSurface")
+        await until("stale compound identity consumes actual Rune click without invoking source",lambda s:s["calls"]==2 and s["generation"]==start["generation"] and s["child_replacements"]==1 and s["internal_text_reads"]==0 and s["wrong_sender"]==0)
+        await shot("custom-after-stale-press")
 
     elif mode in ("dock","dockhidden"):
         starts_visible=mode=="dock"
@@ -180,4 +193,5 @@ async def run(mode, ui):
         raise ValueError(mode)
     proof["final"]=await ui.state()
     assert proof["final"]["errors"]==proof["final"]["bound_fallback"]==0
+    assert not proof["final"].get("internal_text_reads")
     return proof

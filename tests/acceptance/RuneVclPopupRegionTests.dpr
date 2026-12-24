@@ -1,0 +1,706 @@
+// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+program RuneVclPopupRegionTests;
+
+{$APPTYPE CONSOLE}
+{$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
+
+uses
+  Winapi.Windows, Winapi.Messages, System.Classes, System.SysUtils, System.Types,
+  Vcl.Forms, Vcl.Controls, Vcl.Graphics, Vcl.ExtCtrls, Vcl.StdCtrls,
+  RuneBridge, RuneEmbedded, RuneRibbon, RuneHostController, RuneVclPopupRegion, RuneVclRibbonOverlay
+{$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
+
+type
+  TProbeControl = class(TCustomControl)
+  public
+    Downs, Ups, Clicks: Integer;
+    Ink: TColor;
+    constructor Create(AOwner: TComponent); override;
+    procedure RecreateForTest;
+  protected
+    procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure Click; override;
+  end;
+
+  TRegionFixture = class(TForm)
+  private
+    FBody, FBar: TPanel;
+    FNative, FOverlay: TProbeControl;
+    FEdit: TEdit;
+    FRun, FExit: TButton;
+    FResult: TLabel;
+    FGuard: TRuneVclPopupRegion;
+    FExtent: TRuneVclPopupExtent;
+    FChecks, FDismiss: Integer;
+    FFocusProof, FCaptureProof: Boolean;
+    function Strip: TRect;
+    function Menus: TArray<TRect>;
+    procedure Check(Condition: Boolean; const Reason: string);
+    procedure SetRegion(Open: Boolean);
+    procedure ShowMasked;
+    procedure VerifyActualRegion;
+    function NativeAt(X, Y: Integer): HWND;
+    function PointerMsg(X, Y: Integer; Target: HWND): TMsg;
+    procedure RunChecks(Sender: TObject);
+    procedure ExitClick(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+  end;
+
+  TRuneActualFixture = class(TForm)
+  private
+    FBar, FBody, FSlot: TPanel;
+    FNative: TProbeControl;
+    FRun, FExit: TButton;
+    FResult: TLabel;
+    FController: TRuneHostController;
+    FPresenter: TRuneVclRibbonOverlay;
+    FChecks, FActions: Integer;
+    FLastAction: string;
+    procedure Check(Condition: Boolean; const Reason: string);
+    procedure FormShow(Sender: TObject);
+    procedure RunChecks(Sender: TObject);
+    procedure ExitClick(Sender: TObject);
+    procedure Action(const Event: TRuneRibbonEvent);
+    procedure Pump;
+    function Snapshot: TRuneEmbedPopupSnapshotV1;
+    function WaitPopup(Count: Integer): TRuneEmbedPopupSnapshotV1;
+    procedure WaitReady;
+    procedure RuneClick(X, Y: Integer);
+    procedure OpenRoot;
+    procedure VerifyHit(const R: TRuneEmbedPopupRectV1);
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+  end;
+
+var
+  Fixture: TRegionFixture;
+  Actual: TRuneActualFixture;
+  ActualTest: Boolean;
+  SelfTest: Boolean;
+  I: Integer;
+
+constructor TProbeControl.Create(AOwner: TComponent);
+begin
+  inherited;
+  ControlStyle := ControlStyle + [csCaptureMouse, csClickEvents];
+  TabStop := False;
+end;
+
+procedure TProbeControl.Paint;
+begin
+  Canvas.Brush.Color := Ink;
+  Canvas.FillRect(ClientRect);
+end;
+
+procedure TProbeControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Inc(Downs);
+  inherited;
+end;
+
+procedure TProbeControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  Inc(Ups);
+  inherited;
+end;
+
+procedure TProbeControl.Click;
+begin
+  Inc(Clicks);
+  inherited;
+end;
+
+procedure TProbeControl.RecreateForTest;
+begin
+  RecreateWnd;
+end;
+
+constructor TRegionFixture.Create(AOwner: TComponent);
+begin
+  inherited CreateNew(AOwner);
+  Name := 'RegionFixture';
+  Caption := 'Rune bounded popup region - synthetic fixture';
+  Position := poScreenCenter;
+  ClientWidth := 610;
+  ClientHeight := 420;
+  FBar := TPanel.Create(Self);
+  FBar.Name := 'ResultBar';
+  FBar.Parent := Self;
+  FBar.Align := alBottom;
+  FBar.Height := 100;
+  FBar.Caption := '';
+  FRun := TButton.Create(Self);
+  FRun.Name := 'RunChecks';
+  FRun.Parent := FBar;
+  FRun.SetBounds(10, 6, 160, 30);
+  FRun.Caption := 'Run native checks';
+  FRun.OnClick := RunChecks;
+  FExit := TButton.Create(Self);
+  FExit.Name := 'ExitFixture';
+  FExit.Parent := FBar;
+  FExit.SetBounds(180, 6, 120, 30);
+  FExit.Caption := 'Close';
+  FExit.OnClick := ExitClick;
+  FResult := TLabel.Create(Self);
+  FResult.Name := 'Result';
+  FResult.Parent := FBar;
+  FResult.SetBounds(10, 46, 570, 40);
+  FResult.AutoSize := False;
+  FResult.WordWrap := True;
+  FResult.Caption := 'Ready';
+  FBody := TPanel.Create(Self);
+  FBody.Name := 'NativeClient';
+  FBody.Parent := Self;
+  FBody.Align := alClient;
+  FBody.BevelOuter := bvNone;
+  FBody.Caption := '';
+  FNative := TProbeControl.Create(Self);
+  FNative.Name := 'NativeProbe';
+  FNative.Parent := FBody;
+  FNative.Align := alClient;
+  FNative.Ink := clGreen;
+  FEdit := TEdit.Create(Self);
+  FEdit.Name := 'NativeEdit';
+  FEdit.Parent := FBody;
+  FEdit.SetBounds(300, 100, 180, 25);
+  FEdit.Text := 'Native editor';
+  FOverlay := TProbeControl.Create(Self);
+  FOverlay.Name := 'EmbeddedProbe';
+  FOverlay.Parent := FBody;
+  FOverlay.Align := alNone;
+  FOverlay.Ink := clBlue;
+  FOverlay.Visible := False;
+  FGuard := TRuneVclPopupRegion.Create(Self, FOverlay);
+end;
+
+destructor TRegionFixture.Destroy;
+begin
+  FreeAndNil(FGuard);
+  inherited;
+end;
+
+function TRegionFixture.Strip: TRect;
+begin
+  Result := Rect(0, 0, FExtent.Width, 60);
+end;
+
+function TRegionFixture.Menus: TArray<TRect>;
+begin
+  SetLength(Result, 2);
+  Result[0] := Rect(25, 65, 160, 180);
+  Result[1] := Rect(165, 100, 260, 205);
+end;
+
+procedure TRegionFixture.Check(Condition: Boolean; const Reason: string);
+begin
+  if not Condition then raise Exception.Create(Reason);
+  Inc(FChecks);
+end;
+
+procedure TRegionFixture.SetRegion(Open: Boolean);
+begin
+  Check(FGuard.ReadExtent(FExtent), 'Current physical extent unavailable');
+  if Open then
+    Check(FGuard.Apply(FExtent, Strip, Menus, True), 'Cannot apply popup region')
+  else
+    Check(FGuard.Apply(FExtent, Strip, [], False), 'Cannot apply strip');
+end;
+
+procedure TRegionFixture.ShowMasked;
+begin
+  FOverlay.Visible := False;
+  FOverlay.Visible := True;
+end;
+
+procedure TRegionFixture.VerifyActualRegion;
+var R: HRGN;
+begin
+  R := CreateRectRgn(0, 0, 0, 0);
+  Check(R <> 0, 'Cannot inspect native HRGN');
+  try
+    Check(GetWindowRgn(FOverlay.Handle, R) <> ERROR, 'Missing native region');
+    Check(PtInRegion(R, 5, 5), 'Strip was not included');
+    Check(PtInRegion(R, 25, 65), 'Top-left menu pixel was not included');
+    Check(PtInRegion(R, 159, 179), 'Last right/bottom menu pixel was not included');
+    Check(not PtInRegion(R, 160, 179), 'Right-exclusive boundary leaks');
+    Check(not PtInRegion(R, 159, 180), 'Bottom-exclusive boundary leaks');
+    Check(PtInRegion(R, 165, 100), 'Nested rectangle absent');
+    Check(not PtInRegion(R, 162, 120), 'Gap between menu rectangles is masked');
+    Check(not PtInRegion(R, 310, 150), 'Native control area masked');
+  finally
+    DeleteObject(R);
+  end;
+end;
+
+function TRegionFixture.NativeAt(X, Y: Integer): HWND;
+var P: TPoint;
+begin
+  P := Point(X, Y);
+  if not Winapi.Windows.ClientToScreen(FOverlay.Handle, P) then
+    raise Exception.Create('Cannot transform fixture point');
+  Result := WindowFromPoint(P);
+end;
+
+function TRegionFixture.PointerMsg(X, Y: Integer; Target: HWND): TMsg;
+var P: TPoint;
+begin
+  Result := Default(TMsg);
+  Result.hwnd := Target;
+  Result.message := WM_LBUTTONDOWN;
+  Result.wParam := MK_LBUTTON;
+  P := Point(X, Y);
+  if not Winapi.Windows.ClientToScreen(FOverlay.Handle, P) then
+    raise Exception.Create('Cannot transform pointer point');
+  Result.pt := P;
+  if not Winapi.Windows.ScreenToClient(Target, P) then
+    raise Exception.Create('Cannot transform target point');
+  Result.lParam := LPARAM((Cardinal(P.X) and $FFFF) or ((Cardinal(P.Y) and $FFFF) shl 16));
+end;
+
+procedure TRegionFixture.RunChecks(Sender: TObject);
+var
+  M, Before: TMsg;
+  Target, FocusBefore: HWND;
+  E: TRuneVclPopupExtent;
+  Bad: Boolean;
+  Child, ParentPanel: TPanel;
+  Temporary: TRuneVclPopupRegion;
+  W, H: Integer;
+begin
+  FChecks := 0;
+  FDismiss := 0;
+  FFocusProof := False;
+  FCaptureProof := False;
+  FNative.Downs := 0; FNative.Ups := 0; FNative.Clicks := 0;
+  FOverlay.Downs := 0; FOverlay.Ups := 0; FOverlay.Clicks := 0;
+  try
+    FGuard.Conceal;
+    FOverlay.Visible := False;
+    W := FBody.ClientWidth;
+    H := FBody.ClientHeight;
+    Check((W > 500) and (H > 230), 'Fixture client unexpectedly small');
+    FOverlay.SetBounds(0, 0, W, H);
+    FOverlay.HandleNeeded;
+    SetRegion(True);
+    ShowMasked;
+    VerifyActualRegion;
+    Check(NativeAt(30, 70) = FOverlay.Handle, 'Root menu not topmost at its real point');
+    Check(NativeAt(170, 110) = FOverlay.Handle, 'Nested menu not topmost at its real point');
+    Check(NativeAt(162, 120) = FNative.Handle, 'Menu gap does not hit native sibling');
+    Check(NativeAt(310, 110) = FEdit.Handle, 'Native editor hit is intercepted');
+    // Verify the real native target, not a click routed by a synthetic label.
+    Target := NativeAt(310, 150);
+    Check(Target = FNative.Handle, 'Outside native point not delivered to native sibling');
+    M := PointerMsg(310, 150, Target);
+    Before := M;
+    if FGuard.ObserveOutsideDown(M) then
+    begin
+      Inc(FDismiss);
+      SetRegion(False);
+    end;
+    Check(CompareMem(@Before, @M, SizeOf(M)), 'Outside observer altered the original message');
+    Check(FDismiss = 1, 'Outside gesture was not dismissed exactly once');
+    Check(not FGuard.ObserveOutsideDown(M), 'Dismiss was repeated');
+    // Isolated inactive desktop: dispatch only to the HWND already hit-tested.
+    // Unlike actual physical SendInput this never touches a user window.
+    DispatchMessage(M);
+    M.message := WM_LBUTTONUP;
+    M.wParam := 0;
+    DispatchMessage(M);
+    Check((FNative.Downs = 1) and (FNative.Ups = 1) and (FNative.Clicks = 1),
+      Format('Native counts mismatch: %d/%d/%d',[FNative.Downs,FNative.Ups,FNative.Clicks]));
+    Check((FOverlay.Downs = 0) and (FOverlay.Ups = 0) and (FOverlay.Clicks = 0),
+      'Native outside gesture was replayed into overlay');
+    if GetCapture = FNative.Handle then ReleaseCapture;
+    SetRegion(True);
+    // Capture may not be obtainable on an inactive desktop; record proof only
+    // when Windows actually grants this child capture.
+    Winapi.Windows.SetCapture(FOverlay.Handle);
+    if GetCapture = FOverlay.Handle then
+    begin
+      FCaptureProof := True;
+      M := PointerMsg(310, 150, FNative.Handle);
+      Check(not FGuard.ObserveOutsideDown(M), 'Rune-owned capture dismissed the menu');
+      ReleaseCapture;
+    end;
+    if FEdit.CanFocus then
+      FEdit.SetFocus;
+    FocusBefore := GetFocus;
+    SetRegion(True);
+    Check(GetFocus = FocusBefore, 'Applying region stole keyboard focus');
+    FFocusProof := FocusBefore = FEdit.Handle;
+    // Native z-order changes must not grow the island's hit region.
+    FNative.BringToFront;
+    SetRegion(True);
+    VerifyActualRegion;
+    // An external mask change cannot authorize a cached unchanged region.
+    FOverlay.Visible := False;
+    Check(SetWindowRgn(FOverlay.Handle, 0, True) <> 0, 'Fixture could not remove hidden native mask');
+    SetRegion(True);
+    ShowMasked;
+    VerifyActualRegion;
+    // Recreated window never relies on previous HWND geometry proof.
+    FGuard.Conceal;
+    FOverlay.Visible := False;
+    FOverlay.RecreateForTest;
+    FOverlay.HandleNeeded; // VCL recreates a hidden HWND lazily
+    Check(FGuard.ReadExtent(FExtent), 'Recreated window extent unavailable');
+    SetRegion(True);
+    ShowMasked;
+    VerifyActualRegion;
+    // Interleaving DPI/geometry invalidates an older extent and conceals.
+    E := FExtent;
+    Inc(E.Dpi);
+    Check(not FGuard.Apply(E, Strip, Menus, True), 'Stale DPI extent accepted');
+    Check(not IsWindowVisible(FOverlay.Handle) and not FGuard.Installed, 'Stale extent left overlay exposed');
+    SetRegion(True); ShowMasked;
+    E := FExtent;
+    FOverlay.Width := E.Width - 1;
+    Check(not FGuard.Apply(E, Strip, Menus, True), 'Stale width extent accepted');
+    Check(not IsWindowVisible(FOverlay.Handle), 'Stale width left overlay exposed');
+    FOverlay.Width := W;
+    SetRegion(True); ShowMasked;
+    Bad := False;
+    try
+      FGuard.Apply(FExtent, Strip, [Rect(0, 0, FExtent.Width+1, 20)], True);
+    except
+      on ERunePopupRegionError do Bad := True;
+    end;
+    Check(Bad and not IsWindowVisible(FOverlay.Handle), 'Invalid region did not fail concealed');
+    SetRegion(True); ShowMasked; VerifyActualRegion;
+    // Weak lifetime observation: removing the parent and child never leaves
+    // an actionable stale window or dereferences a dead VCL control.
+    ParentPanel := TPanel.Create(Self);
+    ParentPanel.Parent := FBody;
+    ParentPanel.Visible := False;
+    Child := TPanel.Create(ParentPanel);
+    Child.Parent := ParentPanel;
+    Temporary := TRuneVclPopupRegion.Create(Self, Child);
+    try
+      ParentPanel.Free;
+      Check(not Temporary.ReadExtent(E), 'Dead native parent/child accepted');
+    finally
+      Temporary.Free;
+    end;
+    FGuard.Conceal;
+    Check(not IsWindowVisible(FOverlay.Handle), 'Conceal left child visible');
+    FResult.Caption := Format('PASS checks=%d down/up/click=%d/%d/%d dismiss=%d focus=%s capture=%s DPI=%d',
+      [FChecks,FNative.Downs,FNative.Ups,FNative.Clicks,FDismiss,
+       BoolToStr(FFocusProof,True),BoolToStr(FCaptureProof,True),FExtent.Dpi]);
+  except
+    on E: Exception do
+    begin
+      FGuard.Conceal;
+      FResult.Caption := 'FAIL ' + IntToStr(FChecks) + ': ' + E.Message;
+    end;
+  end;
+end;
+
+procedure TRegionFixture.ExitClick(Sender: TObject);
+begin
+  Close;
+end;
+
+const
+  TestRibbonHeight = 132;
+  TestRibbonXml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">'+
+    '<ribbon><tabs><tab id="t" label="Tab"><group id="g" label="Tools">'+
+    '<menu id="outer" label="Outer" size="large">'+
+    '<button id="a" label="One" onAction="doOne"/><button id="b" label="Two"/>'+
+    '<button id="c" label="Three"/><button id="d" label="Four"/>'+
+    '<button id="e" label="Five"/><menu id="nested" label="Nested">'+
+    '<button id="leaf" label="Leaf" onAction="doLeaf"/></menu></menu>'+
+    '</group></tab></tabs></ribbon></customUI>';
+
+constructor TRuneActualFixture.Create(AOwner: TComponent);
+begin
+  inherited CreateNew(AOwner);
+  Name := 'RuneActualFixture';
+  Caption := 'Rune bounded popup region - actual Ribbon fixture';
+  Position := poScreenCenter;
+  ClientWidth := 760;
+  ClientHeight := 610;
+  FBar := TPanel.Create(Self);
+  FBar.Parent := Self;
+  FBar.Align := alBottom;
+  FBar.Height := 84;
+  FBar.Caption := '';
+  FRun := TButton.Create(Self);
+  FRun.Name := 'RunChecks';
+  FRun.Parent := FBar;
+  FRun.Caption := 'Run actual Rune checks';
+  FRun.SetBounds(8, 8, 210, 32);
+  FRun.OnClick := RunChecks;
+  FExit := TButton.Create(Self);
+  FExit.Name := 'ExitFixture';
+  FExit.Parent := FBar;
+  FExit.Caption := 'Close';
+  FExit.SetBounds(230, 8, 90, 32);
+  FExit.OnClick := ExitClick;
+  FResult := TLabel.Create(Self);
+  FResult.Name := 'Result';
+  FResult.Parent := FBar;
+  FResult.SetBounds(8, 48, 700, 28);
+  FResult.Caption := 'Ready';
+  FBody := TPanel.Create(Self);
+  FBody.Parent := Self;
+  FBody.Align := alClient;
+  FBody.BevelOuter := bvNone;
+  FBody.Caption := '';
+  FSlot := TPanel.Create(Self);
+  FSlot.Parent := FBody;
+  FSlot.Align := alTop;
+  FSlot.Caption := '';
+  FSlot.Height := MulDiv(TestRibbonHeight, CurrentPPI, 96);
+  FNative := TProbeControl.Create(Self);
+  FNative.Name := 'NativeProbe';
+  FNative.Parent := FBody;
+  FNative.Align := alClient;
+  FNative.Ink := clLime;
+  FController := TRuneHostController.Create(Self);
+  FController.LoadTree(RuneRibbonOverlayTree('Ribbon', TestRibbonHeight));
+  FController.Ribbon('Ribbon').LoadXml(TestRibbonXml);
+  FController.Ribbon('Ribbon').OnAction := Action;
+  FPresenter := TRuneVclRibbonOverlay.Create(Self,FSlot,FController,TestRibbonHeight);
+  OnShow := FormShow;
+end;
+
+destructor TRuneActualFixture.Destroy;
+begin
+  FreeAndNil(FPresenter);
+  FreeAndNil(FController);
+  inherited;
+end;
+
+procedure TRuneActualFixture.FormShow(Sender: TObject);
+begin
+  FPresenter.SyncLayout;
+end;
+
+procedure TRuneActualFixture.Check(Condition: Boolean; const Reason: string);
+begin
+  Inc(FChecks);
+  if not Condition then raise Exception.Create(Reason);
+end;
+
+procedure TRuneActualFixture.Pump;
+begin
+  Application.ProcessMessages;
+  Sleep(8);
+  if FPresenter.Failed then raise Exception.Create(FPresenter.Failure);
+end;
+
+function TRuneActualFixture.Snapshot: TRuneEmbedPopupSnapshotV1;
+begin
+  Result := Default(TRuneEmbedPopupSnapshotV1);
+  if FPresenter.Surface.Session <> nil then
+    Result := FPresenter.Surface.Session.ReadPopupGeometry;
+end;
+
+procedure TRuneActualFixture.WaitReady;
+var Stop: UInt64;
+begin
+  Stop := GetTickCount64 + 4000;
+  repeat
+    Pump;
+    if FPresenter.Surface.Enabled and FPresenter.Surface.HasDrawnCurrentSurface then Exit;
+  until GetTickCount64 >= Stop;
+  raise Exception.Create('Current masked Rune draw did not become interactive');
+end;
+
+function TRuneActualFixture.WaitPopup(Count: Integer): TRuneEmbedPopupSnapshotV1;
+var Stop: UInt64;
+begin
+  Stop := GetTickCount64 + 2500;
+  repeat
+    Pump;
+    Result := Snapshot;
+    if (Count = 0) and (Result.Status = RUNE_EMBED_POPUP_CLOSED) then Exit;
+    if (Count > 0) and (Result.Status = RUNE_EMBED_POPUP_PRESENTED) and
+      (Result.RectCount = Cardinal(Count)) then Exit;
+  until GetTickCount64 >= Stop;
+  raise Exception.CreateFmt('Expected popup rectangle count %d, found status=%d rects=%d',
+    [Count,Result.Status,Result.RectCount]);
+end;
+
+procedure TRuneActualFixture.RuneClick(X, Y: Integer);
+var W: HWND; L: LPARAM;
+begin
+  W := FPresenter.Surface.Handle;
+  L := MakeLParam(X,Y);
+  SendMessage(W,WM_MOUSEMOVE,0,L);
+  SendMessage(W,WM_LBUTTONDOWN,MK_LBUTTON,L);
+  SendMessage(W,WM_LBUTTONUP,0,L);
+end;
+
+procedure TRuneActualFixture.OpenRoot;
+var X,Y: Integer; S: TRuneEmbedPopupSnapshotV1; Stop: UInt64;
+begin
+  // A deliberately single-menu strip: use bounded physical pointer probes,
+  // not raw DLL state injection or private test-ID navigation.
+  for Y := 0 to 2 do
+    for X := 0 to 3 do
+    begin
+      RuneClick(MulDiv(18+X*24,CurrentPPI,96),MulDiv(54+Y*24,CurrentPPI,96));
+      Stop := GetTickCount64+180;
+      repeat
+        Pump;
+        S := Snapshot;
+        if S.Status = RUNE_EMBED_POPUP_PRESENTED then Exit;
+      until GetTickCount64 >= Stop;
+    end;
+  raise Exception.Create('The actual menu trigger did not open a presented popup');
+end;
+
+procedure TRuneActualFixture.VerifyHit(const R: TRuneEmbedPopupRectV1);
+var P: TPoint;
+begin
+  P := Point((R.Left+R.Right) div 2,(R.Top+R.Bottom) div 2);
+  Winapi.Windows.ClientToScreen(FPresenter.Surface.Handle,P);
+  Check(WindowFromPoint(P)=FPresenter.Surface.Handle,'Presented menu is not the actual native hit target');
+end;
+
+procedure TRuneActualFixture.Action(const Event: TRuneRibbonEvent);
+begin
+  Inc(FActions);
+  FLastAction := Event.Id;
+end;
+
+procedure TRuneActualFixture.RunChecks(Sender: TObject);
+var S,N: TRuneEmbedPopupSnapshotV1; R: TRuneEmbedPopupRectV1;
+  P: TPoint; M: TMsg; B: UInt64; W: HWND; X,Y: Integer;
+begin
+  FRun.Enabled := False;
+  try
+    FPresenter.BeginLayoutChange;
+    FPresenter.SyncLayout;
+    Check(not FPresenter.Surface.Enabled,'Surface is interactive before a current layout draw');
+    RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
+    Check(FActions=0,'Disabled startup dispatched a command');
+    WaitReady;
+    Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Disabled startup created a popup');
+    OpenRoot;
+    S := WaitPopup(1);
+    R := S.Rects[0];
+    Check(R.Bottom>Cardinal(FSlot.Height),'Actual root menu does not extend over native sibling');
+    VerifyHit(R);
+    // The only submenu is the last row; point at the centre of its last
+    // 26-DIP row, in the actual presented popup rectangle.
+    X := (R.Left+R.Right) div 2;
+    Y := Integer(R.Bottom)-MulDiv(15,CurrentPPI,96);
+    RuneClick(X,Y);
+    N := WaitPopup(2);
+    Check(N.Popup=S.Popup,'Nested popup did not retain the same gesture token');
+    Check(N.Frame>S.Frame,'Nested geometry is not a later actual draw');
+    VerifyHit(N.Rects[1]);
+    R := N.Rects[1];
+    RuneClick((R.Left+R.Right) div 2,(R.Top+R.Bottom) div 2);
+    WaitPopup(0);
+    Pump;
+    Check((FActions=1) and (FLastAction='leaf'),'Nested command was not dispatched exactly once');
+    OpenRoot;
+    S := WaitPopup(1);
+    // Real hit testing, followed by the exact original native message; the
+    // passive observer must not replay or consume that native click.
+    W := FNative.Handle;
+    P := Point(FNative.ClientWidth-15,FNative.ClientHeight-15);
+    Winapi.Windows.ClientToScreen(W,P);
+    Check(WindowFromPoint(P)=W,'Outside point did not hit the original native sibling');
+    M := Default(TMsg);
+    M.hwnd := W;
+    M.message := WM_LBUTTONDOWN;
+    M.pt := P;
+    Winapi.Windows.ScreenToClient(W,P);
+    M.lParam := MakeLParam(P.X,P.Y);
+    FPresenter.ObserveMessage(M);
+    SendMessage(W,WM_LBUTTONDOWN,MK_LBUTTON,M.lParam);
+    SendMessage(W,WM_LBUTTONUP,0,M.lParam);
+    FPresenter.ObserveMessage(M);
+    WaitPopup(0);
+    Check((FNative.Downs=1) and (FNative.Ups=1) and (FNative.Clicks=1),'Original native click was lost or replayed');
+    Check(FActions=1,'Dismiss replayed a Rune action');
+    B := FPresenter.Surface.DrawnFrames;
+    FPresenter.BeginLayoutChange;
+    ClientWidth := ClientWidth+40;
+    FPresenter.SyncLayout;
+    Check(not FPresenter.Surface.Enabled,'Resized surface was interactive with a stale draw');
+    RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
+    WaitReady;
+    Check(FPresenter.Surface.DrawnFrames>B,'Resize did not yield a new actual draw');
+    Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Stale resized surface processed input');
+    OpenRoot;
+    S := WaitPopup(1);
+    VerifyHit(S.Rects[0]);
+    FPresenter.NotifyDeactivate;
+    WaitPopup(0);
+    Check(FActions=1,'Deactivation dispatched a command');
+    FResult.Caption := Format('PASS actual checks=%d action=%s/%d native=%d/%d/%d DPI=%d',
+      [FChecks,FLastAction,FActions,FNative.Downs,FNative.Ups,FNative.Clicks,CurrentPPI]);
+  except
+    on E: Exception do FResult.Caption := Format('FAIL actual %d: %s',[FChecks,E.Message]);
+  end;
+end;
+
+procedure TRuneActualFixture.ExitClick(Sender: TObject);
+begin
+  Close;
+end;
+
+begin
+  SelfTest := False;
+  ActualTest := False;
+  for I := 1 to ParamCount do
+    if SameText(ParamStr(I), '--self-test') then
+      SelfTest := True
+    else if SameText(ParamStr(I), '--actual-rune') then
+      ActualTest := True;
+  Application.Initialize;
+  Application.MainFormOnTaskbar := True;
+  if ActualTest then Application.CreateForm(TRuneActualFixture, Actual)
+  else Application.CreateForm(TRegionFixture, Fixture);
+  if SelfTest then
+  begin
+    if ActualTest then
+    begin
+      try
+        Actual.Show;
+        Actual.Update;
+        Actual.RunChecks(nil);
+        Writeln(Actual.FResult.Caption);
+        if Pos('PASS', Actual.FResult.Caption) <> 1 then ExitCode := 1;
+      finally
+        Actual.Free;
+      end;
+    end
+    else try
+      Fixture.Show;
+      Fixture.Update;
+      Application.ProcessMessages;
+      Fixture.RunChecks(nil);
+      Writeln(Fixture.FResult.Caption);
+      if Pos('PASS', Fixture.FResult.Caption) <> 1 then
+        ExitCode := 1;
+    finally
+      Fixture.Free;
+    end;
+  end
+  else
+  begin
+{$IFDEF AUTOPILOT}
+  Autopilot.Bridge.Vcl.StartBridge;
+  try
+{$ENDIF}
+    Application.Run;
+{$IFDEF AUTOPILOT}
+  finally
+    Autopilot.Bridge.Vcl.StopBridge;
+  end;
+{$ENDIF}
+  end;
+end.

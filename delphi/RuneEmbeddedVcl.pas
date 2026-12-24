@@ -21,7 +21,7 @@ type
     FHost: PRuneHost;
     FAttachmentSerial, FDetachedDraws: UInt64;
     FWin: TRuneEmbeddedWin;
-    FOnCloseRequested: TNotifyEvent;
+    FOnCloseRequested, FOnFrameReady: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
     function GetSession: TRuneEmbeddedSession;
     function GetDrawnFrames: UInt64;
@@ -29,6 +29,8 @@ type
     function GetFrameCalls: UInt64;
     function GetTimerArmed: Boolean;
     procedure HandleClose(Sender: TObject);
+    procedure HandleFrameReady(Sender: TObject);
+    procedure SetOnFrameReady(Value: TNotifyEvent);
     procedure HandleError(Sender: TObject; const AMessage: string);
     procedure CNKeyDown(var M: TWMKeyDown); message CN_KEYDOWN;
   protected
@@ -87,6 +89,11 @@ type
     property Visible;
     /// <summary>Rune requested that its owner close the document. Defer actual destruction.</summary>
     property OnCloseRequested: TNotifyEvent read FOnCloseRequested write FOnCloseRequested;
+    /// <summary>Opt-in posted notification for an embedded popup presentation owner.</summary>
+    /// <remarks>After the native frame call and scheduler have returned; may read
+    /// Session.ReadPopupGeometry and update its HWND mask. Never close/rebind the
+    /// surface or pump messages in this callback. Nil is the no-overhead default.</remarks>
+    property OnFrameReady: TNotifyEvent read FOnFrameReady write SetOnFrameReady;
     /// <summary>Reports an asynchronous surface/input failure on the GUI thread, outside the C callback.</summary>
     property OnSurfaceError: TRuneEmbeddedWinError read FOnError write FOnError;
   end;
@@ -146,6 +153,7 @@ begin
   try
     Candidate.OnCloseRequested := HandleClose;
     Candidate.OnError := HandleError;
+    if Assigned(FOnFrameReady) then Candidate.OnFrameReady := HandleFrameReady;
     Candidate.Bind(W);
   except
     Candidate.Free;
@@ -220,6 +228,25 @@ end;
 function TRuneVclHost.GetTimerArmed: Boolean;
 begin
   Result := (FWin <> nil) and FWin.TimerArmed;
+end;
+
+procedure TRuneVclHost.SetOnFrameReady(Value: TNotifyEvent);
+begin
+  FOnFrameReady := Value;
+  if FWin <> nil then
+    if Assigned(Value) then
+    begin
+      FWin.OnFrameReady := HandleFrameReady;
+      FWin.RequestFrame;
+    end
+    else
+      FWin.OnFrameReady := nil;
+end;
+
+procedure TRuneVclHost.HandleFrameReady(Sender: TObject);
+begin
+  if Assigned(FOnFrameReady) then
+    FOnFrameReady(Self);
 end;
 
 procedure TRuneVclHost.HandleClose(Sender: TObject);

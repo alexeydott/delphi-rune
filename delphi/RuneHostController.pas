@@ -237,6 +237,11 @@ type
       /// <summary>Read the authoritative classic edit snapshot, including text, revision and Unicode scalar caret.</summary>
       /// <remarks>Owner-thread only, current loaded generation. This is the native JSON, not a projected control value.</remarks>
       function ReadEditJson(const Id: string): string;
+      /// <summary>Read one explicit owner table's native snapshot, including its current version and eligibility.</summary>
+      function ReadTableJson(const Id: string): string;
+      /// <summary>Install or atomically replace a complete owner table using strict JSON.
+      /// Returns the version committed by the patch itself, not a later readback.</summary>
+      procedure PatchTableJson(const Id, Patch: string; out Generation, Revision: UInt64);
       /// <summary>Apply a native revision-aware edit JSON patch without generating a synthetic change event.</summary>
       /// <remarks>Use the current edit snapshot or accepted native event revision. A stale ignored patch raises a bridge
       /// error with Status=RUNE_STALE. Force explicitly overrides revision protection. Caret offsets are Unicode scalars.</remarks>
@@ -249,6 +254,11 @@ type
       procedure PatchInputJson(const Id, Json: string);
       /// <summary>Patch the authoritative text of a supported node without generating a synthetic application event.</summary>
       procedure SetText(const Id, Value: string);
+      /// <summary>Atomically replace the named image using encoded in-memory PNG bytes (2 MiB maximum).
+      /// Empty bytes clear the image. Validation failure preserves the current image; no file is opened.</summary>
+      procedure SetImagePng(const Id: string; const Bytes: TBytes);
+      /// <summary>Clear the named image without changing layout or issuing a user event.</summary>
+      procedure ClearImage(const Id: string);
       /// <summary>Silently set a finite normalized value in [0,1] on progress or an authored motion node; a checkbox accepts only 0 or 1.</summary>
       /// <remarks>The native SDK checks the target and range. Setting an authored motion value takes control back from its managed animation.
       /// No user event is emitted. This updates Rune; it does not set the projected source component's property.</remarks>
@@ -1593,6 +1603,42 @@ begin
     CheckCallbackError;
 end;
 
+function TRuneHostController.ReadTableJson(const Id: string): string;
+var
+  N: UTF8String;
+begin
+  RequireTree;
+  N := WireName(Id);
+  if NativeCallbackDepth = 0 then
+    CheckCallbackError;
+  Result := ReadRuneTableJson(FHost, N)
+end;
+
+procedure TRuneHostController.PatchTableJson(const Id, Patch: string; out Generation, Revision: UInt64);
+var
+  N, P: UTF8String;
+  G, R: UInt64;
+begin
+  Generation := 0;
+  Revision := 0;
+  if @Generation = @Revision then
+    raise ERuneBridgeInputError.CreateStatus('patch owner table', RUNE_BAD_ARGUMENT, 'distinct version outputs are required');
+  RequireTree;
+  N := WireName(Id);
+  P := WireEncode(Patch);
+  if (Length(P) = 0) or (Length(P) > MaxBytes) then
+    raise ERuneProtocolError.Create('Owner table patch UTF-8 length is outside 1..16777216 bytes');
+  // Surface an earlier callback failure before submitting a mutation, never
+  // disguise successful publication as a failure detected after the call.
+  if NativeCallbackDepth = 0 then
+    CheckCallbackError;
+  G := 0;
+  R := 0;
+  CheckRune('patch owner table', rune_bridge_table_patch_v1(FHost, PAnsiChar(N), PAnsiChar(P), @G, @R));
+  Generation := G;
+  Revision := R
+end;
+
 procedure TRuneHostController.PatchEditJson(const Id, Patch: string);
 var
   N, P: UTF8String;
@@ -1627,6 +1673,30 @@ begin
   if (Length(P) = 0) or (Length(P) > MaxBytes) then
     raise ERuneProtocolError.Create('Input patch UTF-8 length is outside 1..16777216 bytes');
   ValidateResult('patch input', rune_bridge_patch_input(FHost, PAnsiChar(N), PAnsiChar(P)));
+end;
+
+procedure TRuneHostController.SetImagePng(const Id: string; const Bytes: TBytes);
+const
+  MaxPngBytes = 2 * 1024 * 1024;
+var
+  N: UTF8String;
+  Data: PByte;
+begin
+  RequireTree;
+  N := WireName(Id);
+  if Length(Bytes) > MaxPngBytes then
+    raise ERuneBridgeInputError.CreateStatus('set image PNG', RUNE_BAD_RANGE, 'encoded PNG exceeds 2 MiB');
+  if NativeCallbackDepth = 0 then
+    CheckCallbackError;
+  Data := nil;
+  if Length(Bytes) <> 0 then
+    Data := @Bytes[0];
+  CheckRune('set image PNG', rune_bridge_set_image_png(FHost, PAnsiChar(N), Data, NativeUInt(Length(Bytes))))
+end;
+
+procedure TRuneHostController.ClearImage(const Id: string);
+begin
+  SetImagePng(Id, nil)
 end;
 
 procedure TRuneHostController.SetText(const Id, Value: string);

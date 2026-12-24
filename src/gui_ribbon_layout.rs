@@ -74,7 +74,11 @@ pub(super) fn tab_width(c: &Control) -> f32 {
     (text_width(title(c)) + 28.).clamp(48., 245.)
 }
 pub(super) fn current_label(c: &Control) -> &str {
-    if c.kind == Kind::DropDown {
+    // A group may explicitly have no visible caption. Keep title() for
+    // accessible names, not for measuring/painting the collapsed disclosure.
+    if c.kind == Kind::Group {
+        &c.label
+    } else if c.kind == Kind::DropDown {
         c.selected_index
             .and_then(|i| c.items.get(i))
             .map_or(title(c), |v| &v.label)
@@ -215,7 +219,7 @@ pub(super) fn pack<'a>(
     mut emit: impl FnMut(Slot<'a>),
 ) -> f32 {
     if t == Tier::Collapsed || d.rows == 0 {
-        return (text_width(title(g)) + 22.).clamp(53., 126.);
+        return (text_width(&g.label) + 22.).clamp(53., 126.);
     }
     let mut x = LEFT;
     let mut col = 0f32;
@@ -250,7 +254,7 @@ pub(super) fn pack<'a>(
     } else {
         (x - COL_GAP).max(LEFT)
     };
-    (used + LEFT + 1.).max((text_width(title(g)) + 12.).min(135.))
+    (used + LEFT + 1.).max((text_width(&g.label) + 12.).min(135.))
 }
 pub(super) fn layout<'a>(
     m: &'a Model,
