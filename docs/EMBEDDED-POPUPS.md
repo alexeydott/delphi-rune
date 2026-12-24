@@ -64,7 +64,9 @@ top-level window, ancestor nonclient area, or another desktop.
 The host form must call `SyncLayout` after showing the form and after layout or
 DPI changes. Before an owner-controlled layout transition call
 `BeginLayoutChange`, which conceals any stale region, then `SyncLayout` once
-the slot geometry is settled. Hidden and zero-sized slots stay concealed. The presenter keeps its native input disabled until the current surface has actually drawn and the exact binding, physical viewport and installed region agree. A successful no-draw callback alone does not authorize startup or resized input. For a staged replacement, pass `False` as the optional `AInputAllowed` constructor argument. Set `InputAllowed := True` only after the owner has committed the replacement; it schedules another readiness check rather than enabling input synchronously. Disallowing input immediately retracts the strip mask and disables the child; the next safe frame dismisses any logical popup, even if permission is granted again before that frame.
+the slot geometry is settled. Hidden and zero-sized slots stay concealed. The presenter keeps its native input disabled until the current surface has actually drawn and the exact binding, physical viewport and installed region agree. A successful no-draw callback alone does not authorize startup or resized input. Before disposing or reparenting, inspect `CallbackActive` on the owner GUI thread; if true, defer teardown until the current overlay/native/controller callback returns. A false result does not remain valid across message pumping. For a staged replacement, pass `False` as the optional `AInputAllowed` constructor argument. Set `InputAllowed := True` only after the owner has committed the replacement; it schedules another readiness check rather than enabling input synchronously. Disallowing input immediately retracts the strip mask and disables the child; the next safe frame dismisses any logical popup, even if permission is granted again before that frame.
+
+The presenter owns the masked child, region and binding. Treat `Surface` as borrowed and do not free or reparent it. VCL also destroys child controls when their visual parent is destroyed. If the slot, parent, controller, surface, region or binding retires first, the presenter enters a terminal `Failed` state, discards its geometry witness and disallows input. Component-removal notifications do not call the renderer or owner fallback handler. A surviving child applies a terminal local input fence synchronously in the native subclass (before the VCL message handler), rejects already-targeted stale pointer, keyboard and text/IME messages without replay, and is concealed on a subsequent native message; check `Failed` after endpoint disposal and schedule owner teardown outside callbacks. The `Surface` property can be nil after parent-driven destruction.
 
 Keep your existing application event handlers. For example, if the application
 already observes the VCL message loop:
@@ -192,10 +194,14 @@ Ribbon fixture. Build with RAD Studio and run:
   this mode does not load a renderer.
 - `RuneVclPopupRegionTests.exe --actual-rune --self-test`: actual masked Rune
   host/controller, root and nested menu rectangles over a native sibling,
-  owner permission/current-draw input gating, immediate disarm/reallow with a live menu, native hit route, action/dismiss and resize proofs.
-  Supply the matching DLL via `RUNE_BRIDGE_LIB_PATH`.
+  owner permission/current-draw input gating, immediate disarm/reallow with a
+  live menu, native hit route, action/dismiss and resize proofs.
+- `RuneVclPopupRegionTests.exe --callback-guard`: actual staged surface, deliberate
+  invalid slot fallback, callback-active observation and synchronous destruction refusal.
+- `RuneVclPopupRegionTests.exe --lifecycle=surface|parent|slot|region|binding|observer|controller` (choose one value per run): actual open menu, independent endpoint removal, terminal failure, synchronous stale input rejection before the posted conceal (including dialog key and Unicode/IME routing), native hit and concealment, no callback during component destruction, and ordinary final disposal.
 
-Both return a nonzero process exit code on failure. Build with
+Supply the matching DLL via `RUNE_BRIDGE_LIB_PATH` for either actual Rune mode.
+All modes return a nonzero process exit code on failure. Build with
 `AutopilotBridgePath` and omit `--self-test` to use the corresponding native
 or actual Rune Run checks button through Autopilot. Run on a private desktop
 when the user's foreground desktop is busy; neither fixture requires global

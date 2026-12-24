@@ -21,11 +21,13 @@ type
     FHost: PRuneHost;
     FAttachmentSerial, FDetachedDraws: UInt64;
     FWin: TRuneEmbeddedWin;
+    FInputRetired: Boolean;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
     function GetSession: TRuneEmbeddedSession;
     function GetDrawnFrames: UInt64;
     function GetHasDrawnCurrentSurface: Boolean;
+    function GetCallbackActive: Boolean;
     function GetFrameCalls: UInt64;
     function GetTimerArmed: Boolean;
     procedure HandleClose(Sender: TObject);
@@ -34,6 +36,9 @@ type
     procedure HandleError(Sender: TObject; const AMessage: string);
     procedure CNKeyDown(var M: TWMKeyDown); message CN_KEYDOWN;
   protected
+    /// <summary>Field-only terminal input fence for specialized native presenters during component retirement.</summary>
+    /// <remarks>Not a temporary enabled state. A retired control cannot attach again. Owner GUI thread only.</remarks>
+    procedure RetireNativeInput;
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
@@ -70,6 +75,9 @@ type
     /// <remarks>Read on the UI thread; this is not a monitor visibility test. Unlike DrawnFrames, readiness is lost on detach,
     /// surface recreation, geometry changes or a rendering fault until the current surface has actually drawn.</remarks>
     property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
+    /// <summary>True while the native embedded adapter is in a call or frame observer.</summary>
+    /// <remarks>Owner-thread lifecycle code must defer close and destruction until it returns.</remarks>
+    property CallbackActive: Boolean read GetCallbackActive;
     /// <summary>Whether the adapter currently has a one-shot Rune animation deadline.</summary>
     property TimerArmed: Boolean read GetTimerArmed;
   published
@@ -139,6 +147,8 @@ var
 begin
   if AHost = nil then
     raise EArgumentNilException.Create('Rune host');
+  if FInputRetired then
+    raise ERuneError.Create('A retired native surface cannot attach another host');
   if FHost = AHost then
     Exit;
   if FWin <> nil then
@@ -148,6 +158,8 @@ begin
   if FAttachmentSerial = High(UInt64) then
     raise ERuneError.Create('VCL host attachment serial exhausted');
   HandleNeeded;
+  if FInputRetired then
+    raise ERuneError.Create('A retired native surface cannot attach another host');
   W := Handle;
   Candidate := TRuneEmbeddedWin.Create(AHost);
   try
@@ -155,6 +167,11 @@ begin
     Candidate.OnError := HandleError;
     if Assigned(FOnFrameReady) then Candidate.OnFrameReady := HandleFrameReady;
     Candidate.Bind(W);
+    if FInputRetired then
+    begin
+      Candidate.RetireInput;
+      raise ERuneError.Create('Native input retired while attaching');
+    end;
   except
     Candidate.Free;
     raise;
@@ -218,6 +235,11 @@ begin
   Result := (FWin <> nil) and FWin.HasDrawnCurrentSurface;
 end;
 
+function TRuneVclHost.GetCallbackActive: Boolean;
+begin
+  Result := (FWin <> nil) and FWin.CallbackActive;
+end;
+
 function TRuneVclHost.GetDrawnFrames: UInt64;
 begin
   Result := FDetachedDraws;
@@ -267,16 +289,27 @@ begin
     end;
 end;
 
+procedure TRuneVclHost.RetireNativeInput;
+begin
+  FInputRetired := True;
+  if FWin <> nil then FWin.RetireInput;
+end;
+
 procedure TRuneVclHost.CNKeyDown(var M: TWMKeyDown);
 var
   Form: TCustomForm;
 begin
+  if FInputRetired then
+  begin
+    M.Result := 1; // do not replay a stale dialog key to the native form
+    Exit;
+  end;
   // VCL normally moves focus BEFORE DispatchMessage reaches the subclassed HWND.
   // Give the focused Rune island one chance, then invoke native traversal/default
   // actions. Do not forward the same physical keydown again to a second dispatcher.
   if (FWin <> nil) and Focused and (M.CharCode in [VK_TAB, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE]) and (GetKeyState(VK_CONTROL) >= 0) and (GetKeyState(VK_MENU) >= 0) then
   begin
-    if not FWin.ForwardDialogKey(M.CharCode) then
+    if not FWin.ForwardDialogKey(M.CharCode) and not FInputRetired then
     begin
       Form := GetParentForm(Self);
       if Form <> nil then

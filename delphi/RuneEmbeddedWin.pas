@@ -34,6 +34,7 @@ type
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
+    FInputRetired: Boolean;
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
@@ -71,6 +72,10 @@ type
     procedure Refresh;
     /// <summary>Request one paint; not a continuous animation timer.</summary>
     procedure RequestFrame;
+    /// <summary>Permanently suppress input for this native adapter before a deferred terminal retirement.</summary>
+    /// <remarks>Owner-thread only. This only changes local fields; no HWND, renderer, owner callback or message pump.
+    /// Normal native hosts never call it. A later safe hide or detach retires any outstanding capture/composition.</remarks>
+    procedure RetireInput;
     /// <summary>Offer an intercepted framework dialog key to a focused Rune child. If false, the toolkit must perform its usual traversal.</summary>
     function ForwardDialogKey(AVirtualKey: Word): Boolean;
     /// <summary>Currently hooked HWND or zero when unbound. It remains owned by the toolkit.</summary>
@@ -88,6 +93,9 @@ type
     /// <remarks>Read on the owner thread. False while unbound, faulted, suspended, resized pending a new draw, or inside a native call.
     /// This is a renderer witness, not a compositor visibility or pixel correctness test.</remarks>
     property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
+    /// <summary>True while an embedded native call or frame observer is on the owner-thread stack.</summary>
+    /// <remarks>Defer close, unbind and HWND destruction; read only on that owner thread.</remarks>
+    property CallbackActive: Boolean read FInRust;
     /// <summary>True only while this adapter has a one-shot frame timer on the native child.</summary>
     property TimerArmed: Boolean read FTimerArmed;
     /// <summary>Deferred close request; the host decides whether to close its document or form.</summary>
@@ -407,11 +415,20 @@ begin
   FClosed := True;
 end;
 
+procedure TRuneEmbeddedWin.RetireInput;
+begin
+  FInputRetired := True;
+  FHigh := #0;
+  // No native or renderer call is allowed here: this can run from a component
+  // removal notification. Normal synchronization or detach owns cancellation.
+  if FBound then FPendingCancel := True;
+end;
+
 function TRuneEmbeddedWin.Interactive: Boolean;
 var
   H: HWND;
 begin
-  Result := FBound and FVisible and not FFaulted and (FChild <> 0) and IsWindowVisible(FChild) and not IsIconic(FRoot);
+  Result := not FInputRetired and FBound and FVisible and not FFaulted and (FChild <> 0) and IsWindowVisible(FChild) and not IsIconic(FRoot);
   H := FChild;
   while Result and (H <> 0) do
   begin
@@ -450,7 +467,7 @@ begin
   if D = 0 then
     D := 96;
   S := D / 96;
-  Focused := V and (GetFocus = FChild);
+  Focused := V and not FInputRetired and (GetFocus = FChild);
   FInRust := True;
   try
     Created := False;
@@ -709,13 +726,14 @@ begin
     if (Bits and GCS_RESULTSTR) <> 0 then
     begin
       S := ReadText(GCS_RESULTSTR);
+      if FInputRetired then Exit(True);
       FHigh := #0;
       if S <> '' then
         Result := FSession.CommitText(S)
       else
         Result := FSession.IMECancel;
     end;
-    if (Bits and (GCS_COMPSTR or GCS_CURSORPOS)) <> 0 then
+    if not FInputRetired and ((Bits and (GCS_COMPSTR or GCS_CURSORPOS)) <> 0) then
     begin
       S := ReadText(GCS_COMPSTR);
       N := ImmGetCompositionStringW(Ctx, GCS_CURSORPOS, nil, 0);
@@ -726,6 +744,7 @@ begin
           Dec(N);
         N := Length(UTF8String(Copy(S, 1, N)));
       end;
+      if FInputRetired then Exit(True);
       Result := FSession.IMEPreedit(S, N) or Result;
     end;
   finally
@@ -750,7 +769,7 @@ begin
   finally
     FInRust := False
   end;
-  if Result then
+  if Result and not FInputRetired then
     RequestFrame;
 end;
 
@@ -765,6 +784,18 @@ var
 begin
   AResult := 0;
   Result := False;
+  if FInputRetired then
+  begin
+    // Already targeted input is stale. Do not replay it through another
+    // toolkit, and do not enter the renderer before deferred native concealment.
+    Result := ((Msg >= WM_MOUSEFIRST) and (Msg <= WM_MOUSELAST)) or
+      ((Msg >= WM_KEYFIRST) and (Msg <= WM_KEYLAST)) or
+      (Msg = WM_MOUSELEAVE) or (Msg = WM_UNICHAR) or
+      (Msg = WM_IME_STARTCOMPOSITION) or (Msg = WM_IME_COMPOSITION) or
+      (Msg = WM_IME_ENDCOMPOSITION) or (Msg = WM_IME_CHAR) or
+      (Msg = WM_IME_KEYDOWN) or (Msg = WM_IME_KEYUP);
+    Exit;
+  end;
   if not Interactive or FInRust then
     Exit;
   S := FDpi / 96;
@@ -785,6 +816,7 @@ begin
             Tracker.hwndTrack := FChild;
             FTracking := TrackMouseEvent(Tracker);
           end;
+          if FInputRetired then Exit(True);
           FSession.PointerMove(X, Y, Mods);
           Result := True;
         end;
@@ -797,13 +829,15 @@ begin
       WM_LBUTTONDOWN, WM_LBUTTONDBLCLK:
         begin
           Winapi.Windows.SetFocus(FChild);
+          if FInputRetired then Exit(True);
           if GetFocus = FChild then
           begin
             FSession.SetFocused(True);
             FFocused := True
           end;
+          if FInputRetired then Exit(True);
           Result := FSession.PointerDown(X, Y, Mods);
-          if Result then
+          if Result and not FInputRetired then
             Winapi.Windows.SetCapture(FChild);
           Result := True;
         end;
@@ -968,10 +1002,12 @@ begin
         QueueSync
       end;
     WM_SETFOCUS:
-      if FBound then
+      if FBound and not FInputRetired then
         QueueSync;
     WM_KILLFOCUS, WM_CANCELMODE:
-      if FBound and not FFaulted and FInRust then
+      if FInputRetired then
+        FPendingCancel := FBound
+      else if FBound and not FFaulted and FInRust then
       begin
         FPendingCancel := True;
         QueueSync
@@ -988,7 +1024,9 @@ begin
           ReleaseCapture;
       end;
     WM_CAPTURECHANGED:
-      if FBound and not FInRust and not FFaulted then
+      if FInputRetired then
+        FPendingCancel := FBound
+      else if FBound and not FInRust and not FFaulted then
       begin
         FInRust := True;
         try

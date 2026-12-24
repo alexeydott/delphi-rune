@@ -6,9 +6,9 @@ program RuneVclPopupRegionTests;
 {$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
 
 uses
-  Winapi.Windows, Winapi.Messages, System.Classes, System.SysUtils, System.Types,
+  Winapi.Windows, Winapi.Messages, Winapi.Imm, System.Classes, System.SysUtils, System.Types,
   Vcl.Forms, Vcl.Controls, Vcl.Graphics, Vcl.ExtCtrls, Vcl.StdCtrls,
-  RuneBridge, RuneEmbedded, RuneRibbon, RuneHostController, RuneVclPopupRegion, RuneVclRibbonOverlay
+  RuneBridge, RuneEmbedded, RuneEmbeddedVcl, RuneRibbon, RuneHostController, RuneVclPopupRegion, RuneVclRibbonOverlay
 {$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
 
 type
@@ -60,11 +60,17 @@ type
     FController: TRuneHostController;
     FPresenter: TRuneVclRibbonOverlay;
     FSelfTestTimer: TTimer;
-    FChecks, FActions: Integer;
+    FFallbackCalls: Integer;
+    FBusyWitness, FDestructionRefused: Boolean;
+    FChecks, FActions, FNativeDefaultHits: Integer;
     FLastAction: string;
     procedure Check(Condition: Boolean; const Reason: string);
     procedure FormShow(Sender: TObject);
     procedure SelfTestTimer(Sender: TObject);
+    procedure ObserveFallback(Sender: TObject);
+    procedure RunCallbackGuard;
+    procedure RunLifecycleGuard;
+    procedure NativeDefault(Sender: TObject);
     procedure RunChecks(Sender: TObject);
     procedure ExitClick(Sender: TObject);
     procedure Action(const Event: TRuneRibbonEvent);
@@ -84,7 +90,8 @@ type
 var
   Fixture: TRegionFixture;
   Actual: TRuneActualFixture;
-  ActualTest: Boolean;
+  ActualTest, CallbackGuardTest: Boolean;
+  LifecycleCase: string;
   SelfTest: Boolean;
   I: Integer;
 
@@ -697,10 +704,171 @@ begin
   end;
 end;
 
+procedure TRuneActualFixture.ObserveFallback(Sender: TObject);
+begin
+  Inc(FFallbackCalls);
+  FBusyWitness := FPresenter.CallbackActive;
+  if FBusyWitness then
+    try
+      FPresenter.BeforeDestruction;
+    except
+      on E: ERunePopupRegionError do FDestructionRefused := True;
+    end;
+end;
+
+procedure TRuneActualFixture.RunCallbackGuard;
+begin
+  try
+    WaitDisarmedDraw;
+    Check(not FPresenter.CallbackActive,'Presenter stays busy outside native/frame callbacks');
+    FPresenter.OnFallback := ObserveFallback;
+    FPresenter.BeginLayoutChange;
+    FSlot.Height := FSlot.Height + MulDiv(24,CurrentPPI,96);
+    FPresenter.SyncLayout;
+    Check(FPresenter.Failed,'Invalid owner slot did not enter explicit fallback');
+    Check(FFallbackCalls=1,'Fallback did not notify exactly once');
+    Check(FBusyWitness,'Overlay callback-active witness was false inside fallback');
+    Check(FDestructionRefused,'Busy BeforeDestruction did not refuse synchronous disposal');
+    Check(not FPresenter.CallbackActive,'Presenter busy flag did not retire after callback');
+    FResult.Caption := Format('PASS callback guard checks=%d fallback=%d blocked=%s',
+      [FChecks,FFallbackCalls,BoolToStr(FDestructionRefused,True)]);
+  except
+    on E: Exception do FResult.Caption := Format('FAIL callback guard %d: %s',[FChecks,E.Message]);
+  end;
+end;
+
+procedure TRuneActualFixture.NativeDefault(Sender: TObject);
+begin
+  Inc(FNativeDefaultHits);
+end;
+
+procedure TRuneActualFixture.RunLifecycleGuard;
+var
+  Child: TRuneVclHost;
+  Resource: TComponent;
+  W: HWND;
+  I, X, Y: Integer;
+  Msg: TMsg;
+  S: TRuneEmbedPopupSnapshotV1;
+  L: LPARAM;
+begin
+  try
+    WaitDisarmedDraw;
+    FPresenter.InputAllowed := True;
+    WaitReady;
+    OpenRoot;
+    S := WaitPopup(1);
+    Check(S.Popup <> 0,'Missing real popup witness before retirement');
+    X := (S.Rects[0].Left + S.Rects[0].Right) div 2;
+    Y := Integer(S.Rects[0].Top) + MulDiv(15,CurrentPPI,96);
+    L := MakeLParam(X,Y);
+    // A retired dialog key must not become the original form's default
+    // action. This harmless counter is the exact native default witness.
+    FRun.Default := True;
+    FRun.OnClick := NativeDefault;
+    Check(FActions=0,'Unexpected action before endpoint removal');
+    FPresenter.OnFallback := ObserveFallback;
+    Child := FPresenter.Surface;
+    W := Child.Handle;
+    if LifecycleCase = 'surface' then
+      Child.Free
+    else if LifecycleCase = 'parent' then
+    begin
+      FreeAndNil(FBody);
+      FSlot := nil;
+      FNative := nil;
+    end
+    else if LifecycleCase = 'slot' then
+      FreeAndNil(FSlot)
+    else if (LifecycleCase = 'region') or (LifecycleCase = 'binding') or (LifecycleCase = 'observer') then
+    begin
+      Resource := nil;
+      if (LifecycleCase = 'region') or (LifecycleCase = 'observer') then
+      begin
+        for I := 0 to FPresenter.ComponentCount-1 do
+          if ((LifecycleCase = 'region') and (FPresenter.Components[I] is TRuneVclPopupRegion)) or
+             ((LifecycleCase = 'observer') and (FPresenter.Components[I].ClassName = 'TBindingRetirementObserver')) then
+            Resource := FPresenter.Components[I];
+      end
+      else
+      begin
+        for I := 0 to Child.ComponentCount-1 do
+          if Child.Components[I].ClassName = 'TRuneVclBinding' then Resource := Child.Components[I];
+      end;
+      Check(Resource <> nil,'Missing live owned resource to retire');
+      Resource.Free;
+    end
+    else if LifecycleCase = 'controller' then
+      FreeAndNil(FController)
+    else raise Exception.Create('Unknown lifecycle case');
+
+    Check(FPresenter.Failed,'Resource retirement did not enter terminal fallback');
+    Check(not FPresenter.InputAllowed,'Resource retirement left input permitted');
+    Check(FFallbackCalls=0,'Component removal invoked owner fallback inside destruction');
+    if (LifecycleCase = 'surface') or (LifecycleCase = 'parent') then
+    begin
+      Check(FPresenter.Surface=nil,'Destroyed surface reference was retained');
+      Check(not IsWindow(W),'Retired native surface HWND survived destruction');
+    end
+    else
+    begin
+      Check(FPresenter.Surface=Child,'Unrelated still-live child was lost');
+      Check(SendMessage(W,WM_NCHITTEST,0,0)=HTTRANSPARENT,'Retired mask still claimed native sibling hits');
+      if (LifecycleCase = 'slot') or (LifecycleCase = 'observer') then
+        Check(IsWindowVisible(W) and IsWindowEnabled(W) and (Child.Session<>nil),
+          'Retirement test did not preserve the still-enabled native subclass before deferred concealment');
+      // Deliver genuine synchronous messages to the already-targeted HWND
+      // BEFORE processing any posted conceal. The native subclass runs
+      // ahead of the VCL WndProc, so a WndProc-only deny would not suffice.
+      SendMessage(W,WM_MOUSEMOVE,0,L);
+      SendMessage(W,WM_LBUTTONDOWN,MK_LBUTTON,L);
+      SendMessage(W,WM_LBUTTONUP,0,L);
+      SendMessage(W,WM_KEYDOWN,VK_HOME,0);
+      SendMessage(W,WM_KEYUP,VK_HOME,0);
+      SendMessage(W,WM_KEYDOWN,VK_RETURN,0);
+      SendMessage(W,WM_KEYUP,VK_RETURN,0);
+      Check(SendMessage(W,CN_KEYDOWN,VK_RETURN,0)=1,'Stale dialog key was not consumed before native form default');
+      SendMessage(W,WM_CHAR,Ord('A'),0);
+      Check(SendMessage(W,WM_UNICHAR,$FFFF,0)=0,'Retired native adapter still accepted Unicode input');
+      SendMessage(W,WM_IME_STARTCOMPOSITION,0,0);
+      SendMessage(W,WM_IME_COMPOSITION,0,GCS_RESULTSTR or GCS_COMPSTR);
+      SendMessage(W,WM_IME_ENDCOMPOSITION,0,0);
+      Check((FActions=0) and (FNativeDefaultHits=0),'Synchronous stale mouse/keyboard/IME reached an owner action');
+      Check(GetCapture<>W,'Retired input reacquired native capture');
+      // This test intentionally entered terminal Failed; the regular Pump
+      // helper is a healthy-surface oracle and would reject that expected state.
+      // Exercise real owner messages and assert actual HWND visibility instead.
+      for I := 1 to 20 do
+      begin
+        Application.ProcessMessages;
+        if not IsWindowVisible(W) then Break;
+        Sleep(8);
+      end;
+      Check(not IsWindowVisible(W),'Retired surviving child was not concealed');
+      Check((FActions=0) and (FNativeDefaultHits=0),'Deferred retirement replayed an input action');
+    end;
+    FPresenter.InputAllowed := True;
+    FPresenter.BeginLayoutChange;
+    FPresenter.SyncLayout;
+    FPresenter.NotifyDeactivate;
+    Msg := Default(TMsg);
+    FPresenter.ObserveMessage(Msg);
+    Check(FPresenter.Failed and not FPresenter.InputAllowed,'Terminal presenter reopened');
+    Check(not FPresenter.CallbackActive,'Retirement left a busy callback scope');
+    FreeAndNil(FPresenter);
+    Check(not IsWindow(W),'Presenter disposal did not close the actual HWND');
+    Check(FFallbackCalls=0,'Ordinary final disposal invoked fallback callback');
+    FResult.Caption := Format('PASS lifecycle %s checks=%d',[LifecycleCase,FChecks]);
+  except
+    on E: Exception do FResult.Caption := Format('FAIL lifecycle %s %d: %s',[LifecycleCase,FChecks,E.Message]);
+  end;
+end;
+
 procedure TRuneActualFixture.SelfTestTimer(Sender: TObject);
 begin
   FSelfTestTimer.Enabled := False;
-  RunChecks(nil);
+  if LifecycleCase<>'' then RunLifecycleGuard
+  else if CallbackGuardTest then RunCallbackGuard else RunChecks(nil);
   Writeln(FResult.Caption);
   if Pos('PASS', FResult.Caption) <> 1 then ExitCode := 1;
   Close;
@@ -714,11 +882,17 @@ end;
 begin
   SelfTest := False;
   ActualTest := False;
+  CallbackGuardTest := False;
+  LifecycleCase := '';
   for I := 1 to ParamCount do
     if SameText(ParamStr(I), '--self-test') then
       SelfTest := True
     else if SameText(ParamStr(I), '--actual-rune') then
-      ActualTest := True;
+      ActualTest := True
+    else if SameText(ParamStr(I), '--callback-guard') then
+      begin ActualTest := True; SelfTest := True; CallbackGuardTest := True end
+    else if SameText(Copy(ParamStr(I),1,12), '--lifecycle=') then
+      begin ActualTest := True; SelfTest := True; LifecycleCase := Copy(ParamStr(I),13,MaxInt) end;
   Application.Initialize;
   Application.MainFormOnTaskbar := True;
   if ActualTest then Application.CreateForm(TRuneActualFixture, Actual)

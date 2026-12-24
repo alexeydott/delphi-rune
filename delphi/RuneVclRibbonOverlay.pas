@@ -26,20 +26,27 @@ type
     FSurface: TRuneVclHost;
     FRegion: TRuneVclPopupRegion;
     FBinding: TRuneVclBinding;
+    FBindingObserver: TComponent;
     FStripHeight: Cardinal;
     FModeSession: UInt64;
     FModeGeneration: Cardinal;
     FWitness: TRuneEmbedPopupSnapshotV1;
     FBusy, FClosing, FFailed, FInputAllowed, FDisarmPending: Boolean;
     FFailure: string;
+    FBindingRequired, FResourcesRetired: Boolean;
     FOnFallback: TNotifyEvent;
     procedure ClearWitness;
     procedure SetInputAllowed(Value: Boolean);
+    function GetCallbackActive: Boolean;
     procedure FrameReady(Sender: TObject);
     procedure SurfaceError(Sender: TObject; const Text: string);
     procedure BindingError(Sender: TObject; E: Exception);
     procedure SurfaceClose(Sender: TObject);
     procedure Fail(const Text: string);
+    function ResourcesCurrent: Boolean;
+    procedure RetireResource(AComponent: TComponent);
+    procedure PostRetirement;
+    procedure ConcealRetiredSurface;
     function LayoutValid(out Bounds, Strip: TRect): Boolean;
     function ApplyStrip(PopupOpen: Boolean): Boolean;
     procedure HandleCreated;
@@ -54,7 +61,7 @@ type
     /// The slot must not contain native interactive controls or be reparented.</remarks>
     constructor Create(AOwner: TComponent; ASlot: TWinControl;
       AController: TRuneHostController; AStripHeightDips: Cardinal; AInputAllowed: Boolean = True); reintroduce;
-    /// <summary>Defer destruction if the native region/frame update is active.</summary>
+    /// <summary>Refuse synchronous destruction during an overlay, native or controller callback.</summary>
     procedure BeforeDestruction; override;
     /// <summary>Conceal and release the masked surface and its lease before the borrowed controller.</summary>
     destructor Destroy; override;
@@ -79,14 +86,21 @@ type
     /// matching binding/physical geometry/region and settled dismissal are required.
     /// Use False at construction while staging a replacement UI; all calls are on the GUI thread.</remarks>
     property InputAllowed: Boolean read FInputAllowed write SetInputAllowed;
-    /// <summary>Borrowed native Rune surface. Do not reparent, free or attach another host.</summary>
+    /// <summary>True while an overlay update, native embedded call or bound controller callback is active.</summary>
+    /// <remarks>Inspect on the owner GUI thread. Do not close, reparent or free the presenter in
+    /// this state; schedule the owner transition after the current call returns. A false result is
+    /// a preflight, not a disposal lease across message pumping or later callbacks.</remarks>
+    property CallbackActive: Boolean read GetCallbackActive;
+    /// <summary>Borrowed native Rune surface; nil if its native parent has destroyed it.</summary>
+    /// <remarks>Do not reparent, free or attach another host. Observe Failure if an endpoint retires.</remarks>
     property Surface: TRuneVclHost read FSurface;
     /// <summary>True after an unsupported or unsafe presentation; the child is concealed.</summary>
     property Failed: Boolean read FFailed;
     /// <summary>Diagnostic for the explicit fallback policy.</summary>
     property Failure: string read FFailure;
     /// <summary>Owner notification on the GUI thread after the surface is concealed.</summary>
-    /// <remarks>Do not destroy the presenter, controller or form from this callback.
+    /// <remarks>Component-removal notifications mark Failed synchronously and do not invoke this callback.
+    /// The owner must inspect Failed after endpoint teardown. Do not destroy the presenter, controller or form from this callback.
     /// Defer the alternate UI transition and teardown to a later owner message.</remarks>
     property OnFallback: TNotifyEvent read FOnFallback write FOnFallback;
   end;
@@ -99,13 +113,32 @@ implementation
 
 uses System.Math, RuneErrors, RuneBindingJson;
 
+const
+  WM_RUNE_OVERLAY_RETIRE = WM_APP + $35E;
+
 type
+  TBindingRetirementObserver = class(TComponent)
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  end;
+
   TMaskedRuneVclHost = class(TRuneVclHost)
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
+    procedure WndProc(var Message: TMessage); override;
+  public
+    procedure RetireInput;
+    destructor Destroy; override;
   end;
+
+procedure TBindingRetirementObserver.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  if (Operation = opRemove) and (Owner is TRuneVclRibbonOverlay) then
+    TRuneVclRibbonOverlay(Owner).RetireResource(AComponent);
+  inherited;
+end;
 
 procedure TMaskedRuneVclHost.CreateParams(var Params: TCreateParams);
 begin
@@ -126,6 +159,57 @@ procedure TMaskedRuneVclHost.DestroyWnd;
 begin
   if Owner is TRuneVclRibbonOverlay then
     TRuneVclRibbonOverlay(Owner).HandleDestroying;
+  inherited;
+end;
+
+procedure TMaskedRuneVclHost.RetireInput;
+begin
+  RetireNativeInput;
+end;
+
+destructor TMaskedRuneVclHost.Destroy;
+begin
+  // Inherited BeforeDestruction has already closed the embedded lease. In
+  // VCL a native visual parent destroys child controls even if their Owner
+  // is another component. Retire the reference before any inherited teardown.
+  if Owner is TRuneVclRibbonOverlay then
+    TRuneVclRibbonOverlay(Owner).RetireResource(Self);
+  inherited;
+end;
+
+procedure TMaskedRuneVclHost.WndProc(var Message: TMessage);
+var
+  Presenter: TRuneVclRibbonOverlay;
+begin
+  if Owner is TRuneVclRibbonOverlay then
+  begin
+    Presenter := TRuneVclRibbonOverlay(Owner);
+    if Message.Msg = WM_RUNE_OVERLAY_RETIRE then
+    begin
+      Presenter.ConcealRetiredSurface;
+      Message.Result := 0;
+      Exit;
+    end;
+    // Removal is terminal before the deferred hide can run. Do not route
+    // old queued input or allow the stale native mask to claim sibling hits.
+    if Presenter.FResourcesRetired then
+    begin
+      if Message.Msg = WM_NCHITTEST then
+      begin
+        Message.Result := HTTRANSPARENT;
+        Exit;
+      end;
+      if ((Message.Msg >= WM_MOUSEFIRST) and (Message.Msg <= WM_MOUSELAST)) or
+         ((Message.Msg >= WM_KEYFIRST) and (Message.Msg <= WM_KEYLAST)) or
+         (Message.Msg = WM_UNICHAR) or (Message.Msg = WM_IME_STARTCOMPOSITION) or
+         (Message.Msg = WM_IME_COMPOSITION) or (Message.Msg = WM_IME_ENDCOMPOSITION) or
+         (Message.Msg = WM_IME_CHAR) then
+      begin
+        Message.Result := 0;
+        Exit;
+      end;
+    end;
+  end;
   inherited;
 end;
 
@@ -175,14 +259,24 @@ begin
   if FFailed then
     Exit;
   FBinding := BindRuneVcl(FController, FSurface);
-  FBinding.FreeNotification(Self);
+  // WatchErrors removes its recipient's notification when Close clears the
+  // callback. Do not reuse that same notification pair as lifetime evidence.
+  FBindingObserver := TBindingRetirementObserver.Create(Self);
+  FBinding.FreeNotification(FBindingObserver);
+  FBindingRequired := True;
   FBinding.WatchErrors(Self, BindingError);
   FSurface.RequestFrame;
 end;
 
+function TRuneVclRibbonOverlay.GetCallbackActive: Boolean;
+begin
+  Result := FBusy or ((FSurface <> nil) and FSurface.CallbackActive) or
+    ((FController <> nil) and FController.CallbackActive);
+end;
+
 procedure TRuneVclRibbonOverlay.BeforeDestruction;
 begin
-  if FBusy then
+  if CallbackActive then
     raise ERunePopupRegionError.Create('Defer Ribbon overlay destruction until the current callback returns');
   inherited;
 end;
@@ -208,21 +302,106 @@ end;
 
 procedure TRuneVclRibbonOverlay.Notification(AComponent: TComponent; Operation: TOperation);
 begin
+  if Operation = opRemove then RetireResource(AComponent);
   inherited;
-  if Operation <> opRemove then Exit;
-  if AComponent = FSlot then FSlot := nil;
-  if AComponent = FClient then FClient := nil;
-  if AComponent = FController then FController := nil;
-  if AComponent = FBinding then FBinding := nil;
-  if AComponent = FSurface then FSurface := nil;
-  if AComponent = FRegion then FRegion := nil;
-  if (not FClosing) and ((FSlot = nil) or (FClient = nil) or (FController = nil)) then
+end;
+
+procedure TRuneVclRibbonOverlay.RetireResource(AComponent: TComponent);
+var
+  Removed: Boolean;
+begin
+  if AComponent = nil then Exit;
+  Removed := True;
+  if AComponent = FSlot then FSlot := nil
+  else if AComponent = FClient then FClient := nil
+  else if AComponent = FController then FController := nil
+  else if AComponent = FBinding then FBinding := nil
+  else if AComponent = FBindingObserver then
+  begin
+    FBindingObserver := nil;
+    FBinding := nil; // the surface still owns any surviving native binding
+  end
+  else if AComponent = FSurface then
+  begin
+    FSurface := nil;
+    FBinding := nil; // the dying child owns and destroys this binding
+  end
+  else if AComponent = FRegion then FRegion := nil
+  else Removed := False;
+  if not Removed or FClosing then Exit;
+  FResourcesRetired := True;
+  // Native Win32 subclass input is intercepted BEFORE the VCL WndProc.
+  // Suppress that current adapter synchronously through local fields only.
+  if (FSurface <> nil) and not (csDestroying in FSurface.ComponentState) then
+    TMaskedRuneVclHost(FSurface).RetireInput;
+  FInputAllowed := False;
+  FDisarmPending := True;
+  if not FFailed then
   begin
     FFailed := True;
-    FFailure := 'The Ribbon overlay owner or controller was removed';
-    ClearWitness;
-    if (FRegion <> nil) and not FBusy then FRegion.Conceal;
+    FFailure := 'A Ribbon overlay endpoint was removed';
   end;
+  ClearWitness;
+  FModeSession := 0;
+  FModeGeneration := 0;
+  // FreeNotification is inside a component destructor. Do not enter Rune,
+  // perform native setters or notify owner code here. A surviving child
+  // hides on its next owner-thread message and rejects intervening input.
+  PostRetirement;
+end;
+
+procedure TRuneVclRibbonOverlay.PostRetirement;
+begin
+  if (FSurface <> nil) and not (csDestroying in FSurface.ComponentState) and
+    FSurface.HandleAllocated then
+    PostMessage(FSurface.Handle, WM_RUNE_OVERLAY_RETIRE, 0, 0);
+end;
+
+procedure TRuneVclRibbonOverlay.ConcealRetiredSurface;
+var
+  WasBusy: Boolean;
+  Slot: TRuneVclHost;
+begin
+  if FClosing or not FResourcesRetired or (FSurface = nil) or
+    (csDestroying in FSurface.ComponentState) then Exit;
+  Slot := FSurface;
+  WasBusy := FBusy;
+  FBusy := True;
+  try
+    // Hide the exact still-live HWND even if the owner pumped this message
+    // in an outer operation. Never touch a retired child or binding.
+    try
+      if Slot.HandleAllocated then ShowWindow(Slot.Handle, SW_HIDE);
+      if not WasBusy and (FSurface = Slot) and not (csDestroying in Slot.ComponentState) then
+      begin
+        Slot.Enabled := False;
+        if FSurface = Slot then Slot.Visible := False;
+      end;
+    except
+      // Endpoint retirement is already terminal; do not invoke an owner
+      // callback or send a secondary failure through the native WndProc.
+    end;
+  finally
+    FBusy := WasBusy;
+  end;
+end;
+
+function TRuneVclRibbonOverlay.ResourcesCurrent: Boolean;
+begin
+  Result := False;
+  if (FSlot = nil) or (FClient = nil) or (FController = nil) or
+    (FSurface = nil) or (FRegion = nil) then Exit;
+  if (csDestroying in FSlot.ComponentState) or (csDestroying in FClient.ComponentState) or
+    (csDestroying in FController.ComponentState) or (csDestroying in FSurface.ComponentState) or
+    (csDestroying in FRegion.ComponentState) then Exit;
+  if FBindingRequired then
+  begin
+    if (FBinding = nil) or (FBindingObserver = nil) then Exit;
+    if (csDestroying in FBinding.ComponentState) or (FBinding.Owner <> FSurface) or
+      (csDestroying in FBindingObserver.ComponentState) or (FBindingObserver.Owner <> Self) then Exit;
+  end;
+  Result := (FSlot.Parent = FClient) and (FSurface.Parent = FClient) and
+    (FSurface.Owner = Self) and (FRegion.Owner = Self) and not FResourcesRetired;
 end;
 
 procedure TRuneVclRibbonOverlay.ClearWitness;
@@ -232,7 +411,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.SetInputAllowed(Value: Boolean);
 begin
-  if FClosing or (Value = FInputAllowed) then Exit;
+  if FClosing or FFailed or (Value = FInputAllowed) then Exit;
   FInputAllowed := Value;
   if FSurface = nil then Exit;
   // Permission is never an alternate route through the current-surface gate.
@@ -261,7 +440,7 @@ begin
   // Never enter Rune synchronously from a permission setter: native/controller
   // callbacks can be active. FrameReady will consume the latched dismissal even
   // when the owner immediately allows input again before that frame arrives.
-  if not FFailed then FSurface.RequestFrame;
+  if not FFailed and (FSurface <> nil) then FSurface.RequestFrame;
 end;
 
 function TRuneVclRibbonOverlay.LayoutValid(out Bounds, Strip: TRect): Boolean;
@@ -272,8 +451,8 @@ begin
   Bounds := Default(TRect);
   Strip := Default(TRect);
   Result := False;
-  if (FSlot = nil) or (FClient = nil) or (FSlot.Parent <> FClient) or
-    not FSlot.Showing or not FClient.HandleAllocated then Exit;
+  if not ResourcesCurrent then Exit;
+  if not FSlot.Showing or not FClient.HandleAllocated then Exit;
   Dpi := GetDpiForWindow(FClient.Handle);
   if Dpi = 0 then Exit;
   H := FClient.ClientHeight - FSlot.Top;
@@ -317,11 +496,15 @@ procedure TRuneVclRibbonOverlay.SyncLayout;
 var
   Bounds, Strip: TRect;
 begin
-  if FClosing or FFailed or FBusy then Exit;
+  if FClosing or FBusy then Exit;
+  if FResourcesRetired then begin ConcealRetiredSurface; Exit end;
+  if FFailed then Exit;
   if not LayoutValid(Bounds, Strip) then
   begin
     BeginLayoutChange;
-    if (FSlot <> nil) and FSlot.Showing then
+    if (FSlot <> nil) and (FClient <> nil) and
+      not (csDestroying in FSlot.ComponentState) and not (csDestroying in FClient.ComponentState) and
+      FSlot.Showing then
       Fail('A visible Ribbon overlay slot must fill its parent width and match the logical strip height');
     Exit;
   end;
@@ -336,14 +519,17 @@ begin
       FRegion.Conceal;
       FSurface.Visible := False;
       FSurface.SetBounds(Bounds.Left, Bounds.Top, Bounds.Width, Bounds.Height);
+      if FFailed or not ResourcesCurrent then Exit;
       FSurface.HandleNeeded;
+      if FFailed or not ResourcesCurrent then Exit;
       if not ApplyStrip(False) then
       begin
         Fail('The current slot cannot safely fit a masked Ribbon surface');
         Exit;
       end;
+      if FFailed or not ResourcesCurrent then Exit;
       FSurface.Visible := True;
-      FSurface.RequestFrame;
+      if not FFailed and ResourcesCurrent then FSurface.RequestFrame;
     except
       on E: Exception do Fail(E.Message);
     end;
@@ -356,7 +542,7 @@ procedure TRuneVclRibbonOverlay.HandleCreated;
 var
   Bounds, Strip: TRect;
 begin
-  if FClosing or FFailed or FBusy or (FRegion = nil) then Exit;
+  if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
   FBusy := True;
   try
     ClearWitness;
@@ -370,7 +556,7 @@ begin
         Fail('Cannot restore a strip-only mask on the recreated HWND');
         Exit;
       end;
-      if FSurface.Visible then ShowWindow(FSurface.Handle, SW_SHOWNOACTIVATE);
+      if not FFailed and ResourcesCurrent and FSurface.Visible then ShowWindow(FSurface.Handle, SW_SHOWNOACTIVATE);
     except
       on E: Exception do Fail(E.Message);
     end;
@@ -381,7 +567,8 @@ end;
 
 procedure TRuneVclRibbonOverlay.HandleDestroying;
 begin
-  if not FClosing then FSurface.Enabled := False;
+  if not FClosing and (FSurface <> nil) and
+    not (csDestroying in FSurface.ComponentState) then FSurface.Enabled := False;
   ClearWitness;
   FModeSession := 0;
   FModeGeneration := 0;
@@ -397,7 +584,7 @@ var
   Rects: TArray<TRect>;
   I: Integer;
 begin
-  if FClosing or FFailed or FBusy then Exit;
+  if FClosing or FFailed or FBusy or not ResourcesCurrent or (Sender <> FSurface) then Exit;
   FBusy := True;
   try
     try
@@ -477,6 +664,7 @@ begin
         Fail('The Ribbon region changed while applying a presented snapshot');
         Exit;
       end;
+      if FFailed or not ResourcesCurrent then Exit;
       if not FRegion.IsCurrent or not FSurface.HasDrawnCurrentSurface then
       begin
         FSurface.Enabled := False;
@@ -525,7 +713,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.ObserveMessage(const Msg: TMsg);
 begin
-  if FClosing or FFailed or FBusy then Exit;
+  if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
   FBusy := True;
   try
     try
@@ -540,7 +728,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.NotifyDeactivate;
 begin
-  if FClosing or FFailed or FBusy then Exit;
+  if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
   FBusy := True;
   try
     try
