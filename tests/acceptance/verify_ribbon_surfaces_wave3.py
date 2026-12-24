@@ -259,10 +259,6 @@ def test(bridge):
             "large bounded embedded raster attribute": XML.replace(RED.hex().encode(), (b"00"*65537),1),
             "valid PNG beyond tile dimension budget": XML.replace(RED.hex().encode(),
                                                                    bitmap((253,0,0,255),257,1).hex().encode(),1),
-            "reused image still obeys document occurrence budget": XML.replace(
-                b'<item id="tile_locked" label="Locked" enabled="false"/>',
-                b"".join(f'<item id="image_{i}" label="Small bounded tile" imagePng="{RED.hex()}"/>'.encode()
-                         for i in range(129)),1),
             "XML exceeds 1 MiB": XML+b" "*1048576,
             "duplicate pin/control occurrence": XML.replace(b'id="quick_save"',b'id="save"',1),
             "modal points to an invalid page": XML.replace(b'activePage="start"',b'activePage="photo_tab"',1),
@@ -272,6 +268,93 @@ def test(bridge):
             rc=bridge.load(h,TARGET,wire)
             require(rc<0 and state()==saved,f"{label}: changed previous document, code {rc}")
             refusals.append(label)
+        # Runtime quotas count distinct validated sources, not placements.
+        # Import >128 equal raster references in the actual compound fixture.
+        # Uppercase hex is another spelling of the same bytes.
+        repeated_count=160
+        repeated_wire=XML.replace(
+            b'<item id="tile_locked" label="Locked" enabled="false"/>',
+            b"".join(f'<item id="equal_{i}" label="Shared tile" imagePng="{RED.hex().upper() if i%2 else RED.hex()}"/>'.encode()
+                     for i in range(repeated_count)),1)
+        before_import=state()
+        ok(bridge.load(h,TARGET,repeated_wire),"import repeated PNG placements")
+        repeated=state()
+        equal_entries=[e for e in collection(repeated,"preview")["entries"] if e["id"].startswith("equal_")]
+        require(repeated["generation"]!=before_import["generation"]
+                and len(equal_entries)==repeated_count
+                and [e["id"] for e in equal_entries]==[f"equal_{i}" for i in range(repeated_count)]
+                and all(e["icon"]==dict(kind="png",png=RED.hex()) for e in equal_entries)
+                and collection(repeated,"preview")["selected_id"]=="tile_red"
+                and collection(repeated,"preview")["entries"][1]["icon"]==dict(kind="png",png=BLUE.hex())
+                and collection(repeated,"preview")["entries"][3]["resource_ref"]=="sample:missing"
+                and all(repeated["controls"][k]==a["controls"][k] for k in a["controls"] if k!="preview")
+                and repeated["tabs"]==a["tabs"] and repeated["qat"]==a["qat"],
+                "shared raster import lost authored identities, canonical image bytes, selection, or unrelated state")
+
+        # Isolate the unique-source-count limit from byte/pixel density:
+        # 128 distinct valid one-pixel PNGs consume only 128 raster pixels.
+        def budget_xml(body):
+            return (f'<customUI xmlns="{NS}"><ribbon><tabs><tab id="t"><group id="g">'
+                    f'{body}<button id="save"/><button id="guard" label="Keep"/>'
+                    '</group></tab></tabs></ribbon></customUI>').encode()
+        tiny=[bitmap((i,17,23,255),1,1).hex() for i in range(129)]
+        require(len(set(tiny))==129,"test fixture PNG sources are not distinct")
+        def distinct_doc(n):
+            entries="".join(f'<item id="tiny_{i}" label="Tiny" imagePng="{tiny[i]}"/>' for i in range(n))
+            return budget_xml(f'<gallery id="preview">{entries}</gallery>')
+        ok(bridge.load(h,TARGET,distinct_doc(128)),"exact 128 unique tiny PNG boundary")
+        unique=state()
+        require([e["icon"]["png"] for e in collection(unique,"preview")["entries"]]==tiny[:128],
+                "unique tiny source identity lost")
+        rc=bridge.load(h,TARGET,distinct_doc(129))
+        require(rc==-6 and state()==unique,"129 distinct tiny PNGs must reject import without publication")
+        refusals.append("129 unique one-pixel PNG sources")
+        ok(patch(dict(controls=[dict(id="save",icon=dict(kind="png",png=tiny[0].upper()))])),
+           "a repeated reference at full unique-source budget")
+        same=state()
+        require(same["generation"]==unique["generation"] and same["revision"]==unique["revision"]+1
+                and same["controls"]["save"]["icon"]==dict(kind="png",png=tiny[0])
+                and collection(same,"preview")==collection(unique,"preview"),
+                "existing source reference changed canonical art or unrelated gallery")
+        refuse("129th distinct source rolls back mixed owner patch",
+               dict(controls=[dict(id="guard",label="Must not publish"),
+                              dict(id="save",icon=dict(kind="png",png=tiny[128]))]),code=-6)
+
+        # Each owner request is well below 1 MiB. The complete document must
+        # nevertheless cap expanded serialized source bytes across all
+        # repeated references, even though just one SVG raster is decoded.
+        svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/><!--'+"x"*32000+'--></svg>'
+        reference_bytes=len(svg.encode("utf-8"))
+        capacity=1048576//reference_bytes
+        icon=dict(kind="svg",svg=svg)
+        ok(bridge.load(h,TARGET,budget_xml("".join(f'<button id="expand_{i}"/>' for i in range(capacity+1)))),
+           "empty expanded-source-limit fixture")
+        for first in range(0,capacity,8):
+            edits=[dict(id=f"expand_{i}",icon=icon) for i in range(first,min(first+8,capacity))]
+            require(len(packet(dict(controls=edits)))<1048576,"patch fixture must be below per-call limit")
+            ok(patch(dict(controls=edits)),"bounded cumulative expanded source bytes")
+        at=state()
+        require(all(at["controls"][f"expand_{i}"]["icon"]==icon for i in range(capacity))
+                and at["controls"][f"expand_{capacity}"]["icon"] is None
+                and capacity*reference_bytes<=1048576<(capacity+1)*reference_bytes,
+                "expanded-source budget boundary fixture is invalid")
+        refuse("expanded SVG reference limit across separate patches",
+               dict(controls=[dict(id="guard",label="Must not publish"),
+                              dict(id=f"expand_{capacity}",icon=icon)]),code=-6)
+        # Add/remove order is irrelevant for the final expanded reference
+        # budget; replacement must not require a spare transient placement.
+        ok(patch(dict(controls=[dict(id=f"expand_{capacity}",icon=icon),dict(id="expand_0",icon=None)])),
+           "add before releasing an equal source reference")
+        moved=state()
+        require(moved["revision"]==at["revision"]+1
+                and moved["controls"]["expand_0"]["icon"] is None
+                and moved["controls"][f"expand_{capacity}"]["icon"]==icon,"expanded source swap failed")
+        ok(patch(dict(controls=[dict(id=f"expand_{capacity}",icon=None),dict(id="expand_0",icon=icon)])),
+           "release before restoring an equal source reference")
+        restored=state()
+        require(restored["revision"]==moved["revision"]+1 and restored["controls"]==at["controls"],
+                "expanded source swap did not restore exact owner state")
+
         before=state()
         ok(bridge.load(h,TARGET,XML),"confirmed reimport")
         require(state()["generation"]!=before["generation"],"generation reused across document import")
@@ -281,6 +364,8 @@ def test(bridge):
     require(not notices,f"silent owner path unexpectedly generated callback(s): {notices!r}")
     return {"ok":True,"library_sha256":bridge.sha256,"refusals":refusals,
             "fixture_sha256":sha(XML),"rgba_asset_sha256":{"red":sha(RED),"blue":sha(BLUE),"green_replacement":sha(GREEN)},
+            "shared_png_references":repeated_count,"distinct_png_limit":128,
+            "expanded_source_boundary_bytes":capacity*reference_bytes,
             "owner_echo_count":len(notices),"scope":"Public exact C ABI with actual small embedded PNG input; not keyboard, displayed pixels, decode count or OS IME."}
 
 
