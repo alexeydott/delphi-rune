@@ -74,7 +74,7 @@ try {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
-    foreach ($test in @('RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionFamilyToolkitTests')) {
+    foreach ($test in @('RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionFamilyToolkitTests','RuneProjectionStandardScalarTests')) {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests/acceptance/mvvm/$test.dproj") $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'tests/acceptance/RuneVclPopupRegionTests.dproj') $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
@@ -121,6 +121,8 @@ $required = [ordered] @{
     RuneBindings = @('TRuneBindings','ERuneBindingError','ERuneBindingPostCommitError','TRuneBindingDirection','Caption','EditText','Checked','Enabled','Visible','Command','NotifyCommand','ListChoice','ComboChoice','LoadBoundTree')
     RuneProjectionAdapters = @('TRuneProjectionLeafState','IRuneProjectionLeafAdapter','TRuneProjectionLeafAdapter','IRuneProjectionCompoundLeafAdapter','TRuneProjectionCompoundLeafAdapter','IRuneProjectionFamilyAdapterV1','TRuneProjectionFamilyLeafAdapter','TRuneProjectionCompoundFamilyLeafAdapter','CaptureFamily','ApplyFamilyChange','AcceptInternalChild','TRuneProjectionAdapters','Capture','Press','ChangeText','ChangeChecked','RegisterAdapter','Clone','Find','BeforeDestruction','CaptureRuneProjectionLeaf','WriteRuneProjectionLeaf','SameRuneProjectionLeafShape','DispatchRuneProjectionLeaf')
     RuneRibbonCommandBindings = @('ERuneRibbonBindingError','TRuneRibbonBindingResult','TRuneRibbonCommandState','TRuneRibbonCommandQuery','TRuneRibbonCommandExecute','TRuneRibbonCommandBindings','Bind','Attach','Detach','Dispatch','Refresh')
+    RuneProjectionStandard = @('TRuneProjectionStandardKind','TRuneProjectionStandardKinds','CaptureRuneStandardProgress')
+    RuneProjectionStandardVcl = @('TRuneVclProgressBarAdapter','CaptureFamily','RegisterRuneVclStandardScalarAdapters')
     RuneProjectionFamilies = @('TRuneProjectionFamilyKind','TRuneProjectionImageMode','TRuneProjectionFamilyChange','TRuneProjectionFamilyEvent','TRuneProjectionFamilyState','Progress','Image','Slider','Number','Date','Combo','Radio','Valid','SameShape','SameValue','DifferenceFrom','ToNodeFieldsJson','ToInputOwnerJson','DecodeChange')
     RuneProjectionSync = @('TRuneProjectionFamilyWitness','TRuneProjectionFamilyWitnesses','SyncRuneProjectionValues','ReconcileRejectedRuneProjectionFamily')
     RuneTableModel = @('ERuneTableModelError','TRuneTableVersion','TRuneTableKey','TRuneTableColumn','TRuneTableRow','TRuneTableSelection','TRuneTableSort','TRuneTableSnapshot','TRuneTableState','TRuneTableProposal','Matches','Signed','Unsigned','Text','FromWire','TrySigned','TryUnsigned','TryText','Clone','RowIndex','ColumnIndex','Eligible','RuneTableInstallJson','RuneTableReplaceJson','ReadRuneTableState','ReadRuneTableProposal')

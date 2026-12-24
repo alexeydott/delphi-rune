@@ -285,6 +285,67 @@ the total candidate pixel area is at most 8,388,608 and the original 16 MiB
 document byte limit remains. Native full PNG decoding is required before tree
 publication and before changed-image synchronization.
 
+### Register stock determinate progress
+
+An explicit standard scalar recipe can project an exact stock VCL or LCL
+`TProgressBar` without a custom adapter. Add `RuneProjectionStandard` and the appropriate
+`RuneProjectionStandardVcl` or `RuneProjectionStandardLcl` unit to the application.
+For example, with VCL:
+
+```pascal
+Recipe := TRuneProjectionAdapters.Create;
+try
+  RegisterRuneVclStandardScalarAdapters(Recipe, [rpsProgressBar]);
+  LoadVclForm(Doc, Blueprint, '', rpmFixed, psAfterSourceEvent, Recipe);
+finally
+  Recipe.Free; // The successful load retains its own recipe.
+end;
+
+// Later, on the same GUI thread:
+Blueprint.ProgressBar1.Position := 75;
+Doc.RefreshProjection;
+```
+
+For LCL use the same recipe with `RegisterRuneLclStandardScalarAdapters` and
+`LoadLclForm`. Omit the optional set to register all currently implemented
+standard scalar kinds (currently only `rpsProgressBar`). The ordinary
+projection is unchanged without this opt-in. Recipe registrations match the
+exact class only; subclasses and duplicate exact-class registration are not
+accepted. Applications may register their own explicitly qualified custom
+adapter instead.
+
+The supported stock progress shape is horizontal, left-to-right,
+determinate and passive; the source has no tab stop, native hint, custom
+drag/dock, size negotiation, or incompatible pointer/key/focus callbacks.
+The usual projection geometry checks still apply. Use ordinary theme
+presentation: VCL `State = pbsNormal`, default `BarColor` and
+`BackgroundColor`, no `SmoothReverse` or style overrides, and no native
+gesture routing. LCL requires `BarShowText = False`, inherited background
+color and no editing callback. Native decorative `Smooth` does not select a
+different Rune paint style. Vertical, reversed, marquee, error/paused and
+text-bearing progress bars are not silently approximated.
+
+The current integer `Position` must be inside `[Min, Max]`, and
+`0 < Int64(Max) - Min <= High(Integer)`. The adapter widens arithmetic
+before computing the normalized fraction and supports negative ranges. Rune
+paints its ordinary themed fill; this is not a pixel copy of the native
+progress bar. Capture does not create an HWND/widget or invoke source
+events. Existing toolkit operations such as VCL form client sizing or
+explicit layout preparation may realize hidden source windows.
+Owner code should use the actual source properties and then refresh. In
+particular, VCL `StepIt` and `StepBy` require an existing native progress
+HWND to advance the stock position; assignment to `Position` works
+without one. No step or `OnChange` is manufactured by the adapter.
+Passive drawing never produces a user value change.
+
+An exact stock `TTrackBar` is intentionally **not** registered. Real stock
+Win64 VCL and GTK2 LCL controls move down in value on Up and Page Up, and up
+in value on Down and Page Down; Rune's ordinary slider has the opposite
+vertical-arrow and page-key convention. A generic typed slider adapter
+remains available for source controls whose actual semantics match Rune.
+Stock trackbar support requires a separately validated, per-control
+keyboard policy rather than a silent change to every existing slider.
+
 ### Opt in to implementation children of a compound leaf
 
 A trusted exact-class adapter may map a **compound leaf** to one ordinary Rune

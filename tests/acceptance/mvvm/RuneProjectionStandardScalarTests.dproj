@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{96C9A4A7-935F-4F0E-9917-154C94572867}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>VCL</FrameworkType><MainSource>RuneProjectionStandardScalarTests.dpr</MainSource>
+    <ProjectName>RuneProjectionStandardScalarTests</ProjectName><AppType>Console</AppType><Config>Release</Config><Platform>Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <RuneProjectionStandardScalarOut Condition="'$(RuneProjectionStandardScalarOut)'==''">..\..\..\.tmp\projection-standard\win64</RuneProjectionStandardScalarOut>
+    <DCC_ExeOutput>$(RuneProjectionStandardScalarOut)</DCC_ExeOutput><DCC_DcuOutput>$(RuneProjectionStandardScalarOut)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

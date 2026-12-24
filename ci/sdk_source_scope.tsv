@@ -51,6 +51,9 @@ pascal-unit	delphi/RuneOverlayControls.pas
 pascal-unit	delphi/RuneProjection.pas
 pascal-unit	delphi/RuneProjectionAdapters.pas
 pascal-unit	delphi/RuneProjectionFamilies.pas
+pascal-unit	delphi/RuneProjectionStandard.pas
+pascal-unit	delphi/RuneProjectionStandardLcl.pas
+pascal-unit	delphi/RuneProjectionStandardVcl.pas
 pascal-unit	delphi/RuneProjectionSync.pas
 pascal-fragment	delphi/RuneRibbon.SurfaceTypes.inc
 pascal-fragment	delphi/RuneRibbon.SurfaceWire.inc
@@ -348,6 +351,10 @@ pascal-project	tests/acceptance/mvvm/RuneProjectionFamiliesGuiVcl.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionFamilyDocumentTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionFamilyTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionFamilyToolkitTests.dpr
+pascal-unit	tests/acceptance/mvvm/RuneProjectionStandardGuiForm.pas
+pascal-project	tests/acceptance/mvvm/RuneProjectionStandardGuiLcl.lpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionStandardGuiVcl.dpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionStandardScalarTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionSyncTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneTableControllerTests.dpr

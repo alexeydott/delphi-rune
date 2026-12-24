@@ -132,6 +132,12 @@ jobs:
             xvfb-run -a -s "-screen 0 1280x900x24 -dpi $dpi" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/RuneProjectionFamilyToolkitTests" --native "$library" "$scratch/family-toolkit-$dpi"
           done
           /usr/bin/python3 -B tests/acceptance/mvvm/RuneProjectionFamiliesGui.py --exe "$scratch/units/input-test/RuneProjectionFamiliesGuiLcl" --lib "$library" --dpi 144 --out "$evidence/families-144"
+          for dpi in 96 144; do
+            mkdir -p "$scratch/standard-scalars-$dpi"
+            xvfb-run -a -s "-screen 0 1280x900x24 -dpi $dpi" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/RuneProjectionStandardScalarTests"
+            xvfb-run -a -s "-screen 0 1280x900x24 -dpi $dpi" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/RuneProjectionStandardScalarTests" --native "$library" "$scratch/standard-scalars-$dpi"
+          done
+          /usr/bin/python3 -B tests/acceptance/mvvm/RuneProjectionStandardGui.py --exe "$scratch/units/input-test/RuneProjectionStandardGuiLcl" --lib "$library" --dpi 144 --out "$evidence/standard-progress-144"
           /usr/bin/python3 -B tests/acceptance/sdk_fpc_quickstart_paths.py --lib "$library" --out "$scratch/quick-start-paths"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'

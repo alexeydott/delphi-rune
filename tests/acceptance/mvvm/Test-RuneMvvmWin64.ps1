@@ -15,12 +15,12 @@ $old = $env:RUNE_BRIDGE_LIB_PATH
 $finished = $false
 try {
     $env:RUNE_BRIDGE_LIB_PATH = $dll
-    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests','RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests')) {
+    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests','RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests','RuneProjectionStandardScalarTests')) {
         $out = Join-Path $stage $name
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $PSScriptRoot "$name.dproj") $out (Join-Path $out 'dcu')
         & (Join-Path $out "$name.exe")
         if ($LASTEXITCODE -ne 0) { throw "$name failed: $LASTEXITCODE" }
-        if ($name -in @('RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests')) {
+        if ($name -in @('RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests','RuneProjectionStandardScalarTests')) {
             & (Join-Path $out "$name.exe") --native $dll $out
             if ($LASTEXITCODE -ne 0) { throw "$name native acceptance failed: $LASTEXITCODE" }
         }

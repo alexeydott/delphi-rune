@@ -26,6 +26,7 @@ FPC_SOURCE_ONLY = {
     "RuneControllerLcl": ("TRuneLclControllerError", "TRuneLclBinding", "Create", "BeforeDestruction",
                           "Destroy", "Close", "WatchErrors", "Active", "Notification", "BindRuneLcl"),
     "RuneLclDispatchQueue": ("IRuneLclQueuedDelivery", "SignalHandler", "Cancel", "CreateRuneLclQueuedDelivery"),
+    "RuneProjectionStandardLcl": ("TRuneLclProgressBarAdapter", "CaptureFamily", "RegisterRuneLclStandardScalarAdapters"),
 }
 # These units are also compiled and audited by RAD. Only these individual
 # interface declarations are conditional on FPC and absent from the Win64 XML.
