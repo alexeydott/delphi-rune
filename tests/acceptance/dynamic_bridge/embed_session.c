@@ -13,6 +13,13 @@ int _fltused=0; /* The MSVC test DLL uses /noentry /nodefaultlib. */
 static const u64 id=0x1122334455667788ULL;
 static int live,bound,busy_close,hidden;
 static u32 generation;
+/* Only the Win scheduler test calls this fixture-only entry point. The default
+ * session layout/input oracle below still requires its exact synthetic descriptor. */
+static int scripted_frame, frame_status;
+static u32 frame_flags, frame_next;
+FN void qa_set_embed_frame_result(int status,u32 flags,u32 next){
+    scripted_frame=1;frame_status=status;frame_flags=flags;frame_next=next;
+}
 static wake_fn wake;
 static void *wake_ctx;
 static int eq(const input *p,const unsigned char *s,u32 n) {
@@ -21,6 +28,8 @@ static int eq(const input *p,const unsigned char *s,u32 n) {
     return 1;
 }
 static int surface_ok(const surface *s){
+    if(scripted_frame)return s&&s->size==sizeof(surface)&&s->kind==1&&s->window&&
+        !s->display&&s->w&&s->h&&s->scale>=1.0f&&!s->reserved;
     return s&&s->size==sizeof(surface)&&s->window==(void*)7&&s->w==96&&s->h==50
         &&s->scale==1.5f&&!s->reserved&&((s->kind==1&&!s->display)||(s->kind==2&&s->display==(void*)9));
 }
@@ -29,7 +38,7 @@ FN int rune_bridge_embed_open_v1(void *h,const surface *s,wake_fn w,void *ctx,u6
     if(s->kind==3)return -11;
     if(!surface_ok(s))return -1;
     if(live)return -9;
-    live=bound=busy_close=1;hidden=0;wake=w;wake_ctx=ctx;*session=id;*gen=++generation;
+    live=bound=1;busy_close=!scripted_frame;hidden=0;wake=w;wake_ctx=ctx;*session=id;*gen=++generation;
     w(ctx,id,*gen);return 0;
 }
 FN int rune_bridge_embed_bind_v1(u64 session,const surface *s,wake_fn w,void *ctx,u32 *gen){
@@ -49,6 +58,7 @@ FN int rune_bridge_embed_resize_v1(u64 session,u32 w,u32 h,float s){
 }
 FN int rune_bridge_embed_frame_v1(u64 session,u32 *flags,u32 *next){
     if(!live||!bound||session!=id||!flags||!next)return -1;
+    if(scripted_frame){*flags=frame_flags;*next=frame_next;return frame_status;}
     *flags=hidden?0:3;*next=hidden?0xffffffffu:17;return 0;
 }
 FN int rune_bridge_embed_input_v1(u64 session,const input *p,u32 *handled){

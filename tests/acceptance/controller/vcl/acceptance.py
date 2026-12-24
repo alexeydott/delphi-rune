@@ -39,8 +39,8 @@ async def run(args):
                             if pred(cur):return cur
                             await asyncio.sleep(.08)
                         raise AssertionError((what,cur))
-                    a=await until('Alpha',lambda x:int(x['frames'])>0 and x['binding']=='True','Alpha active')
-                    b=await until('Beta',lambda x:int(x['frames'])>0 and x['binding']=='True','Beta active')
+                    a=await until('Alpha',lambda x:0<int(x['drawn'])<=int(x['frames']) and x['binding']=='True','Alpha first real draw')
+                    b=await until('Beta',lambda x:0<int(x['drawn'])<=int(x['frames']) and x['binding']=='True','Beta first real draw')
                     assert a['sid']!=b['sid'] and a['intact']==b['intact']=='True'
                     proof['initial_sessions']=[a['sid'],b['sid']]; await asyncio.sleep(.45)
                     await press(ah);await until('Alpha',lambda x:x['clicks']=='1','Alpha Ribbon click'); assert (await state('Beta'))['clicks']=='0'
@@ -55,12 +55,12 @@ async def run(args):
                     b=await until('Beta',lambda x:x['appErrors']=='1','existing app OnException')
                     assert 'Intentional Beta' in b['appErr'] and b['appInNative']=='False' and b['local']=='0'
                     proof['deferred_errors']={'app':b['appErr'],'app_in_callback':b['appInNative'],'local':a['error']}
-                    old_sid=a['sid'];old_serial=a['serial'];old_gen=a['gen'];await button('Alpha','Recreate')
-                    a=await until('Alpha',lambda x:int(x['gen'])>int(old_gen),'real presentation recreated')
+                    old_sid=a['sid'];old_serial=a['serial'];old_gen=a['gen'];old_draws=int(a['drawn']);await button('Alpha','Recreate')
+                    a=await until('Alpha',lambda x:int(x['gen'])>int(old_gen) and int(x['drawn'])>old_draws,'replacement child drew')
                     assert a['sid']==old_sid and a['serial']==old_serial and a['lease']=='True'
                     prior=int(a['clicks']); await press(ah);await until('Alpha',lambda x:int(x['clicks'])==prior+1,'recreated child input')
                     win.show(ah,0);await asyncio.sleep(.3);a=await state('Alpha');await asyncio.sleep(.5);a2=await state('Alpha')
-                    assert a['frames']==a2['frames'] and a['timer']==a2['timer']=='False'
+                    assert a['frames']==a2['frames'] and a['drawn']==a2['drawn'] and a['timer']==a2['timer']=='False'
                     win.show(ah,5);await asyncio.sleep(.35);proof['resize_and_hidden']={'generation_before':old_gen,'after':a2['gen'],'hidden_frames_both':a['frames']}
                     await button('Alpha','ArmStale');await press(ah)
                     a=await until('Alpha',lambda x:x['stale']=='1' and x['ownerErrors']=='1','retired queued notification')
@@ -79,12 +79,16 @@ async def run(args):
                     a=await until('Alpha',lambda x:x['appErrors']=='2','cleared retired component handler')
                     assert a['local']=='2' and 'Intentional Alpha' in a['appErr'] and a['appInNative']=='False'
                     proof['removed_receiver_falls_back_to_existing_policy']=True
+                    before_detach=int((await state('Beta'))['drawn'])
                     await button('Beta','Detach');b=await state('Beta');assert b['binding']==b['lease']=='False'
-                    await button('Beta','Rebind');b=await until('Beta',lambda x:x['binding']=='True' and int(x['frames'])>0,'rebound')
+                    detached_draws=int(b['drawn']); assert detached_draws>=before_detach>0
+                    await button('Beta','Rebind');b=await until('Beta',lambda x:x['binding']=='True' and int(x['drawn'])>detached_draws,'rebound and drew')
+                    proof['drawn_counts']={'before_recreation':old_draws,'while_detached':detached_draws,'after_rebind':int(b['drawn'])}
                     await button('Beta','FreeController');b=await state('Beta')
                     assert b['binding']==b['lease']=='False' and b['sid']=='0' and b['intact']=='True'
                     proof['controller_destroyed_first']=True
-                    await button('Beta','ReplaceController');b=await until('Beta',lambda x:x['lease']=='True' and int(x['frames'])>0,'replacement controller is bound')
+                    before_replacement=int(b['drawn']); old_serial=b['serial']
+                    await button('Beta','ReplaceController');b=await until('Beta',lambda x:x['lease']=='True' and int(x['serial'])>int(old_serial) and int(x['drawn'])>before_replacement,'replacement controller drew')
                     await press(bh);await until('Beta',lambda x:x['clicks']=='2','replacement routes Ribbon exactly once')
                     proof['both_owner_sibling_orders_live_at_exit']=True
                     assert int(b['idle'])>0 and int(b['messages'])>0;proof['preserved_app_delegates']=['OnMessage','OnIdle','OnException']

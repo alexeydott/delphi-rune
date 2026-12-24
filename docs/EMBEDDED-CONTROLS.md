@@ -54,6 +54,27 @@ Binding := BindRuneVcl(Doc, RibbonHost);
 
 Use `BindRuneFmx` or `BindRuneLcl` for the other toolkits. Keep the ordinary toolkit `Application.Run`. The slot owns its binding and the controller owns the native host. Explicit close and normal component destruction respect the native attachment lease. Defer destructive work until outside callbacks.
 
+### When is the replacement view ready?
+
+Attaching a host or receiving a paint message does **not** mean Rune has drawn.
+Read `DrawnFrames` on the UI thread (`TRuneVclHost`, `TRuneFmxHost`, or
+`TRuneEmbeddedLclControl`). It counts successful explicit frame calls that
+returned `RUNE_EMBED_DREW`, not attempted calls, timer ticks or monitor
+presentations. A drawn frame can legitimately request no next timer. A failed
+call or a successful call without the flag does not advance the counter.
+
+Before binding or recreating the child, capture `Before := Slot.DrawnFrames`.
+Keep the Rune slot visible and nonzero, and keep the existing native UI usable
+until the same attachment has `Slot.DrawnFrames > Before`. The count belongs to
+the control: it survives hiding, native handle recreation, detach and reattach.
+A nonzero count from an earlier attachment is not a new draw. If you defer the
+check, retain the expected `AttachmentSerial` and discard it when that changes.
+Subscribe to `OnSurfaceError` (VCL/LCL) or `OnHostError` (FMX) **before** binding;
+on a synchronous exception, a deferred surface failure, or a readiness timeout,
+keep the existing view. Let the toolkit process messages normally: do not spin,
+pump nested messages or force redraws in a waiting loop. Pixel correctness and
+actual visibility on a monitor are separate checks.
+
 For custom low-level integrations, the corresponding VCL example after creating and loading a raw `PRuneHost` is:
 
 ```pascal

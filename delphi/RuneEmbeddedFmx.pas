@@ -20,9 +20,10 @@ type
   TRuneFmxHost = class(TPresentedControl)
   private
     FAdapter: TRuneEmbeddedWin;
-    FAttachmentSerial: UInt64;
+    FAttachmentSerial, FDetachedDraws: UInt64;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested: TNotifyEvent;
+    function GetDrawnFrames: UInt64;
     procedure ViewChanged;
     procedure ViewDestroying(AWindow: HWND);
     procedure SetOnError(Value: TRuneEmbeddedWinError);
@@ -46,6 +47,10 @@ type
     procedure RequestFrame;
     /// <summary>Current framework-neutral Windows adapter, owned by this component; nil before AttachHost.</summary>
     property Adapter: TRuneEmbeddedWin read FAdapter;
+    /// <summary>Lifetime count of explicit Frame calls that actually drew; never a monitor FPS counter.</summary>
+    /// <remarks>Read on the UI thread. Retained across native window recreation, detach and reattach.
+    /// Compare against a baseline from before (re)binding to detect a draw on the new attachment.</remarks>
+    property DrawnFrames: UInt64 read GetDrawnFrames;
     /// <summary>Monotonic identity of the last successful host attachment; HWND recreation retains it.</summary>
     property AttachmentSerial: UInt64 read FAttachmentSerial;
     /// <summary>Reports asynchronous bridge errors on the form thread without opening a modal exception dialog.</summary>
@@ -222,9 +227,18 @@ end;
 
 procedure TRuneFmxHost.DetachHost;
 begin
-  if FAdapter <> nil then
-    FAdapter.Close;
+  if FAdapter = nil then
+    Exit;
+  FAdapter.Close;
+  FDetachedDraws := FDetachedDraws + FAdapter.DrawnFrames;
   FreeAndNil(FAdapter);
+end;
+
+function TRuneFmxHost.GetDrawnFrames: UInt64;
+begin
+  Result := FDetachedDraws;
+  if FAdapter <> nil then
+    Result := Result + FAdapter.DrawnFrames;
 end;
 
 procedure TRuneFmxHost.RequestFrame;

@@ -10,6 +10,7 @@ program RuneEmbeddedSdkTests;
   passes no made-up OS handle/display to a renderer. Real GUI tests are separate. }
 uses
 {$IF DEFINED(FPC) AND DEFINED(UNIX)}cthreads, {$ENDIF}
+{$IF DEFINED(MSWINDOWS) AND NOT DEFINED(FPC)}Winapi.Windows, Winapi.Messages, RuneEmbeddedWin, {$ENDIF}
 {$IFDEF FPC}SysUtils, Classes, {$ELSE}System.SysUtils, System.Classes, {$ENDIF}
   RuneBridge, RuneEmbedded, RuneErrors;
 
@@ -20,6 +21,14 @@ type
     Rejected, RejectedInvalidText: Boolean;
     procedure Execute; override;
   end;
+
+{$IF DEFINED(MSWINDOWS) AND NOT DEFINED(FPC)}
+  TFrameErrorObserver = class
+    Count: Integer;
+    Detail: string;
+    procedure Capture(Sender: TObject; const AMessage: string);
+  end;
+{$ENDIF}
 
 const
   FixtureSession = UInt64($1122334455667788);
@@ -237,6 +246,89 @@ begin
   Host := nil;
 end;
 
+{$IF DEFINED(MSWINDOWS) AND NOT DEFINED(FPC)}
+procedure TFrameErrorObserver.Capture(Sender: TObject; const AMessage: string);
+begin
+  Inc(Count);
+  Detail := AMessage;
+end;
+
+procedure ScriptedWinFrames;
+type
+  TSetFrame = procedure(Status: Integer; Flags, NextMs: Cardinal); cdecl;
+var
+  SetFrame: TSetFrame;
+  Parent, Child: HWND;
+  Adapter: TRuneEmbeddedWin;
+  Errors: TFrameErrorObserver;
+  Msg: TMsg;
+  I: Integer;
+begin
+  Need(ParamCount = 2, 'expected --win-frame-flags and a fixture path');
+  LoadBridgeLib(ParamStr(2));
+  SetFrame := TSetFrame(GetProcAddress(GetModuleHandle(PChar(ExpandFileName(ParamStr(2)))), 'qa_set_embed_frame_result'));
+  Need(Assigned(SetFrame), 'Win frame scheduler test accepts only its explicit non-rendering fixture');
+  SetFrame(0, 0, RUNE_EMBED_IDLE);
+  Host := rune_host_create(nil, nil);
+  Need(Host <> nil, 'fixture host');
+  try
+    { Real child HWND, nonactivating parent positioned offscreen; no desktop input or GPU. }
+    Parent := CreateWindowEx(WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE, 'STATIC', nil,
+      WS_POPUP or WS_VISIBLE, -30000, -30000, 100, 64, 0, 0, HInstance, nil);
+    Need(Parent <> 0, 'fixture parent window');
+    try
+      Child := CreateWindowEx(0, 'STATIC', nil, WS_CHILD or WS_VISIBLE, 0, 0, 80, 40, Parent, 0, HInstance, nil);
+      Need(Child <> 0, 'fixture child window');
+      Errors := TFrameErrorObserver.Create;
+      try
+        Adapter := TRuneEmbeddedWin.Create(Host);
+        try
+          Adapter.OnError := Errors.Capture;
+          Adapter.Bind(Child);
+          Need((Adapter.FrameCalls = 0) and (Adapter.DrawnFrames = 0), 'binding alone is not a draw');
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = 1) and (Adapter.DrawnFrames = 0) and not Adapter.TimerArmed, 'successful no-change frame is not a draw');
+          SetFrame(0, RUNE_EMBED_ANIMATING, 50);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = 2) and (Adapter.DrawnFrames = 0) and Adapter.TimerArmed, 'scheduled animation is not a draw');
+          SetFrame(0, RUNE_EMBED_DREW or RUNE_EMBED_HOST_CLOSE, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.DrawnFrames = 1) and not Adapter.TimerArmed, 'draw combined with close and idle deadline counts exactly once');
+          SetFrame(RUNE_BAD_RANGE, RUNE_EMBED_DREW, 5);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = 4) and (Adapter.DrawnFrames = 1) and not Adapter.TimerArmed, 'failed frame must ignore all output flags and deadline');
+          Need((Errors.Count = 0) and (Adapter.LastError <> ''), 'fault notification is deferred');
+          for I := 1 to 32 do
+          begin
+            if not PeekMessage(Msg, Child, 0, 0, PM_REMOVE) then
+              Break;
+            DispatchMessage(Msg);
+          end;
+          Need((Errors.Count = 1) and (Pos('embed frame', Errors.Detail) > 0), 'one deferred native frame error');
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = 4) and (Adapter.DrawnFrames = 1), 'faulted surface cannot manufacture another draw');
+          Adapter.Unbind;
+          SetFrame(0, RUNE_EMBED_DREW, RUNE_EMBED_IDLE);
+          Adapter.Bind(Child);
+          Need((Adapter.DrawnFrames = 1) and (Adapter.LastError = ''), 'rebind preserves history without reporting a new draw');
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = 5) and (Adapter.DrawnFrames = 2), 'first draw after recovery advances from previous baseline');
+        finally
+          Adapter.Free
+        end;
+      finally
+        Errors.Free
+      end;
+    finally
+      DestroyWindow(Parent)
+    end;
+  finally
+    rune_host_destroy(Host);
+    Host := nil
+  end;
+end;
+{$ENDIF}
+
 procedure ActualInvalidContracts;
 var
   Bad: TRuneEmbedSurfaceV1;
@@ -292,6 +384,11 @@ end;
 
 begin
   try
+{$IF DEFINED(MSWINDOWS) AND NOT DEFINED(FPC)}
+    if (ParamCount > 0) and (ParamStr(1) = '--win-frame-flags') then
+      ScriptedWinFrames
+    else
+{$ENDIF}
     if (ParamCount > 0) and (ParamStr(1) = '--native-invalid') then
       ActualInvalidContracts
     else

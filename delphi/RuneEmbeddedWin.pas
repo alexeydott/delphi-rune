@@ -28,7 +28,7 @@ type
     FNeedAncestors: Boolean;
     FThread: DWORD;
     FWidth, FHeight, FDpi: Cardinal;
-    FFrameCalls: UInt64;
+    FFrameCalls, FDrawnFrames: UInt64;
     FTimerArmed: Boolean;
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
@@ -78,6 +78,9 @@ type
     property LastError: string read FLastError;
     /// <summary>UI-thread count of attempted Frame calls, not rendered images or monitor FPS.</summary>
     property FrameCalls: UInt64 read FFrameCalls;
+    /// <summary>Owner-thread count of successful Frame calls reporting RUNE_EMBED_DREW. Kept across HWND recreation.</summary>
+    /// <remarks>Scoped to this adapter, not a surface generation or monitor presentation count.</remarks>
+    property DrawnFrames: UInt64 read FDrawnFrames;
     /// <summary>True only while this adapter has a one-shot frame timer on the native child.</summary>
     property TimerArmed: Boolean read FTimerArmed;
     /// <summary>Deferred close request; the host decides whether to close its document or form.</summary>
@@ -555,18 +558,20 @@ begin
   FInRust := True;
   try
     Inc(FFrameCalls);
-    R := FSession.Frame
+    R := FSession.Frame;
+    if (R.Flags and RUNE_EMBED_DREW) <> 0 then
+      Inc(FDrawnFrames);
   finally
     FInRust := False
   end;
-  if (R.Flags and 4) <> 0 then
+  if (R.Flags and RUNE_EMBED_HOST_CLOSE) <> 0 then
   begin
     if not FPublicClosePosted then
       FPublicClosePosted := PostMessage(FChild, MsgClose, WPARAM(FSession.SessionId), LPARAM(FSession.Generation));
     Exit;
   end;
   Delay := R.NextMs;
-  if Delay = High(Cardinal) then
+  if Delay = RUNE_EMBED_IDLE then
     Exit;
   // 0 means another animation frame is already due. A timer yields to input and coalesces wakeups.
   FTimerArmed := SetTimer(FChild, UINT_PTR(Self), Max(Cardinal(1), Delay), nil) <> 0;

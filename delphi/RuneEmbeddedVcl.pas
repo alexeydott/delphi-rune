@@ -19,11 +19,12 @@ type
   TRuneVclHost = class(TCustomControl)
   private
     FHost: PRuneHost;
-    FAttachmentSerial: UInt64;
+    FAttachmentSerial, FDetachedDraws: UInt64;
     FWin: TRuneEmbeddedWin;
     FOnCloseRequested: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
     function GetSession: TRuneEmbeddedSession;
+    function GetDrawnFrames: UInt64;
     function GetFrameCalls: UInt64;
     function GetTimerArmed: Boolean;
     procedure HandleClose(Sender: TObject);
@@ -58,6 +59,10 @@ type
     property Session: TRuneEmbeddedSession read GetSession;
     /// <summary>Number of explicit frame calls made by this UI scheduler, not presented or scanned frames.</summary>
     property FrameCalls: UInt64 read GetFrameCalls;
+    /// <summary>Lifetime count of explicit Frame calls that actually drew; never a monitor FPS counter.</summary>
+    /// <remarks>Read on the UI thread. Retained across native window recreation, detach and reattach.
+    /// Compare against a baseline from before (re)binding to detect a draw on the new attachment.</remarks>
+    property DrawnFrames: UInt64 read GetDrawnFrames;
     /// <summary>Whether the adapter currently has a one-shot Rune animation deadline.</summary>
     property TimerArmed: Boolean read GetTimerArmed;
   published
@@ -151,6 +156,7 @@ begin
   if FWin = nil then
     Exit;
   FWin.Close;
+  FDetachedDraws := FDetachedDraws + FWin.DrawnFrames;
   FreeAndNil(FWin);
   FHost := nil;
 end;
@@ -192,6 +198,13 @@ begin
     Result := 0
   else
     Result := FWin.FrameCalls;
+end;
+
+function TRuneVclHost.GetDrawnFrames: UInt64;
+begin
+  Result := FDetachedDraws;
+  if FWin <> nil then
+    Result := Result + FWin.DrawnFrames;
 end;
 
 function TRuneVclHost.GetTimerArmed: Boolean;

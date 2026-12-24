@@ -222,6 +222,10 @@ def embed_owner_fixture():
         text,_=run([app]+([] if mode=='static' else [out/libname]),cwd=out,env=env)
         ensure('PASS embedded Pascal ABI:' in text,mode+': '+text)
         results[mode+'_fixture']=text.strip()
+        if w and mode == 'plain':
+            text,_=run([app,'--win-frame-flags',out/libname],cwd=out,env=env)
+            ensure('PASS embedded Pascal ABI:' in text, text)
+            results['win_scheduler_frame_flags']=text.strip()
         # Exercise all seven *real* exports without a display or fake HWND/XID.
         actual=base/('embed-real-'+mode)
         actual.mkdir()
