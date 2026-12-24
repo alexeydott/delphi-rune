@@ -136,10 +136,12 @@ if "$with_input"; then
     "-Fu$r/delphi" "$r/tests/acceptance/projection/lcl/ProjectionLclInteractions.lpr"
   "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
     "-Fu$r/delphi" "$r/tests/acceptance/mvvm/RuneProjectionSyncTests.dpr"
-  for probe in RuneProjectionAdapterTests RuneProjectionDockTests; do
+  for probe in RuneProjectionAdapterTests RuneProjectionDockTests RuneProjectionFamilyToolkitTests; do
     "$fpc" -B -Mobjfpc -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
       "-Fu$r/delphi" "$r/tests/acceptance/mvvm/$probe.dpr"
   done
+  "$fpc" -B -Mdelphi -dLCL -dLCLgtk2 -O2 -Xs "-FU$obj" "-FE$obj/input-test" "${args[@]}" -uUSER_DEFINES_INC \
+    "-Fu$r/delphi" "$r/tests/acceptance/mvvm/RuneProjectionFamiliesGuiLcl.lpr"
 fi
 
 if ! "$build_only"; then

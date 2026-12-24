@@ -2,8 +2,8 @@
 
 `RuneProjection.pas` is a common Delphi and FPC writer for an already instantiated, trusted visual tree. It reads no DFM/LFM file, calls no component constructor or event, and owns no native window or live reference. It is **not** the same as native control embedding. The caller and the toolkit adapters retain all source objects.
 
-- Supported node kinds: form, panel (plain layout), label, button, ordinary single-line edit, and two-state checkbox. A plain panel is a container, not a promise to reproduce VCL/LCL paint or border styles.
-- Geometry is the resolved local parent-client rectangle in DIPs for one reference size. Responsive geometry is an explicit opt-in described below. The shared writer does not implement tab order, owner-draw, images, menus, event dispatch or tool-specific bindings. Such features need their own adapter/behavior contracts. No rasterized substitute or placeholder is emitted.
+- Supported reference node kinds: form, panel (plain layout), label, button, ordinary single-line edit, and two-state checkbox. Additional typed terminal families are available through `AddFamilyNode` and explicit family adapters: determinate progress, in-memory PNG image, horizontal slider, number, nullable civil date, keyed combo and radio. A plain panel is a container, not a promise to reproduce native paint, border styles or automatically support other source classes.
+- Geometry is the resolved local parent-client rectangle in DIPs for one reference size. Responsive geometry is an explicit opt-in described below. The shared writer does not implement native tab order, owner-draw, menus, event dispatch or tool-specific bindings. Its image family accepts bounded in-memory PNG bytes, not native-window captures, arbitrary image sources or file paths. Such features need their own adapter/behavior contracts. No rasterized substitute or placeholder is emitted.
 - IDs are exact on the wire. `RuneProjectionId(scope, sourceName, structuralPath)` preserves a plain ASCII component name and percent-encodes UTF-8 for reserved or non-ASCII name characters. `FrameA/Apply` and `FrameB/Apply` identify separate owner scopes. An unnamed node uses a reserved `@` prefix plus its encoded structural path; its ID can change on structural edits. Do not use localized captions as keys.
 - Call `SetSource(node, sourceName, sourcePath)` on each accepted node to retain the original Unicode identity and exact wire ID in the in-memory index. `SourceInfo` never serializes the path. `FindWireId` returns a node only for the **exact** spelling; wire IDs are rejected at construction if their ASCII-case variants collide. Two UTF-8 byte sequences are never silently collapsed by Windows/FPC locale folding.
 - Rejections are structured: `Code`, `Path`, `SourceClass`, `PropertyName`, `MessageText`. Inspect `DiagnosticCount`/`Diagnostics[]`. `Reject` aggregates errors; invalid core calls raise `ERuneSerializationError`. A rejected document can never publish partial JSON. Pass no secrets to diagnostics. In particular, adapters must reject password/hidden-echo editors **before** reading their Text and reject unsupported tri-state or owner-drawn controls.
@@ -31,6 +31,17 @@ source examples included in the SDK, start with the actual
 
 The separate `RuneProjectionLayoutTests.dpr` exercises the responsive contract and 16 negative cases. `verify_projection_layout.py RESPONSIVE_EXE FIXED_EXE LIBRARY` verifies the clean wire bytes, all nine anchor combinations, compiled ABI, and unchanged fixed fixture. These are not physical resize measurements; the native VCL/LCL demonstration tests supply the compositor-side geometry oracle.
 
+The typed family extension has separate regression consumers under `tests/acceptance/mvvm`:
+`RuneProjectionFamilyTests` (pure value, shape and wire checks),
+`RuneProjectionFamilyDocumentTests` (legacy byte compatibility, ASCII/tree budgets,
+native family reconciliation and generation safety), and
+`RuneProjectionFamilyToolkitTests` (exact VCL/LCL source adapters, compound identity
+and typed event/refresh failures). Run without arguments for the pure path, or
+with `--native <absolute matching bridge library> <existing scratch directory>`
+for native checks. The toolkit test needs the selected VCL/LCL runtime; GTK2
+can run under Xvfb. The optional native tests render local evidence but do not
+install the library or package any test output.
+
 ## Toolkit adapters and a hidden blueprint
 
 The VCL reader lives in `delphi/VclToRuneJson.pas`; the Linux GTK2 Lazarus
@@ -53,7 +64,7 @@ authored native handler once; an invalid, stale or blocked event cannot be route
 a second time. Explicit controller event registrations and Ribbon handlers keep
 their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an exception or a lost required receiver policy also vetoes it. If the still-live adapter has observed destruction of its blueprint, it allows the source vote on the next close request; stale events remain rejected and the application's query still runs. Source destruction during a query vetoes that request. Explicit controller teardown is not a user close request. In the default `psExplicit` mode, call `Doc.RefreshProjection` after changing the blueprint, or issue explicit `SetText`, `SetChecked`, `SetEnabled` and other view updates. To refresh the supported source values automatically after an accepted authored event, pass `psAfterSourceEvent`. Native property animation is not observed in either mode. For a one-shot JSON string without event ownership, use
 `SerializeVclFormToRuneJson` or `SerializeLclFormToRuneJson`; the typed projection
-classes remain available for diagnostics and direct dispatch. An event rejected by the source does not run its authored handler or trigger an immediate automatic refresh. Its input origin may remain dirty for the next accepted reconciliation; explicitly refresh to restore the source value immediately. A stale event target with a changed ancestor must not dispatch.
+classes remain available for diagnostics and direct dispatch. An invalid, stale or blocked origin does not run authored behavior or trigger unsafe recapture. Legacy adapter rejections retain the existing explicit-refresh behavior and may remain dirty for the next accepted reconciliation. A differing, validated live family value whose typed source hook returns False is reconciled immediately in `psAfterSourceEvent`; the native optimistic value returns to the unchanged authoritative source. A valid differing family change rejected before the source hook instead restores the last synchronized value only on the exact still-owned native generation and ID, without reading the stale source. In `psExplicit`, call `Doc.RefreshProjection` yourself. A stale event target with a changed ancestor must not dispatch.
 
 For responsive projection use `rpmResponsive` explicitly. On VCL, call
 `PrepareVclProjectionLayout(Blueprint)` before `LoadVclForm(Doc, Blueprint, '',
@@ -89,7 +100,7 @@ Blueprint.StatusLabel.Caption := 'Ready';
 Doc.RefreshProjection;
 ```
 
-The source remains authoritative. Refresh covers text on labels, buttons and checkboxes, edit text, checkbox state and supported child Enabled/Visible values. The hidden source form's Visible flag never hides the Rune root. Refresh checks the original control identities; it does not replace the canonical geometry or attach handlers to a replacement object with an old ID. In responsive mode it can accept the separately validated visibility-driven reflow below. A source value accepted unchanged by the edit buffer is not echoed merely to repaint it. Other scalar updates are sequential; only the visibility group is submitted atomically. This is not a transaction covering every changed control and property. Routed explicit controller events are not source events and do not trigger the automatic pass. Automatic synchronization compares source changes and reconciles the originating edit or checkbox. It is not a poll for unrelated raw changes made directly to Rune. Those may remain until the source changes or you call `Doc.RefreshProjection`. Do not mix manual view writes and automatic source synchronization for the same state.
+The source remains authoritative. Refresh covers text on labels, buttons and checkboxes, edit text, checkbox state and supported child Enabled/Visible values. Explicit typed family adapters additionally synchronize determinate progress, PNG bytes (including clear), slider/number values, civil dates, keyed selection and dynamic combo choices. The hidden source form's Visible flag never hides the Rune root. Refresh checks the original control identities; it does not replace the canonical geometry or attach handlers to a replacement object with an old ID. In responsive mode it can accept the separately validated visibility-driven reflow below. A source value accepted unchanged by the edit buffer is not echoed merely to repaint it. A genuine committed family input accepted unchanged by the source likewise does not echo a redundant input patch. All changed family PNGs undergo native validation before any writes, and owner image shrinks/clears are applied before growth. A complete dynamic combo options-and-selection update is atomic for that combo. Other scalar updates are sequential; only the visibility group is submitted atomically across nodes. This is not a transaction covering every changed control and property. Routed explicit controller events are not source events and do not trigger the automatic pass. Automatic synchronization compares source changes and reconciles the originating edit, checkbox or typed family input. It is not a poll for unrelated raw changes made directly to Rune. Those may remain until the source changes or you call `Doc.RefreshProjection`. Do not mix manual view writes and automatic source synchronization for the same state.
 
 With `rpmResponsive`, source visibility changes can reflow supported anchors and docked siblings in the existing Rune window. For example, hide a native side panel and call `Doc.RefreshProjection`: the remaining client expands without replacing the document. Initially hidden docks are accepted when their authored geometry and docking configuration are representable. Rune retains the original reference rectangle and visibility; it calculates the actual layout at the current window size. The adapter checks the candidate source geometry against the predicted visibility-only reflow, including retained toolkit rectangles of hidden objects. Changing the layout policies, arbitrarily moving or resizing a control, changing source DPI or rebuilding the source hierarchy is not part of this synchronization. A rejected snapshot preflight sends no partial scalar updates. Restore the accepted structure/layout (or prepare and load a new valid snapshot) before refreshing. `rpmFixed` remains a fixed snapshot; it does not reflow docked space.
 
@@ -101,7 +112,7 @@ For a model-owned screen, call the layout-only `SerializeVclFormToRuneJson`/`Ser
 
 ## Register a custom leaf adapter
 
-Use a custom adapter when an existing **trusted** VCL or LCL class has a small set of behavior that fits an ordinary Rune label, button, single-line edit or two-state checkbox. This is an explicit per-projection mapping, not a way to translate native painting, arbitrary RTTI, native layouts, data-bound grids or third-party controls automatically. Keep the real widget in a [hybrid application](EMBEDDED-CONTROLS.md) if its native behavior is essential.
+Use a custom adapter when an existing **trusted** VCL or LCL class has a small set of behavior that fits an ordinary Rune label, button, single-line edit or two-state checkbox, or one of the additional [typed families](#additional-typed-leaf-families). This is an explicit per-projection mapping, not a way to translate native painting, arbitrary RTTI, native layouts, data-bound grids or third-party controls automatically. Keep the real widget in a [hybrid application](EMBEDDED-CONTROLS.md) if its native behavior is essential.
 
 For example, an application's custom `TOrderAction` is a leaf control with known display text and its own command. In a Delphi/FPC unit use `RuneProjection`, `RuneProjectionAdapters`, `RuneHostController`, together with either `System.Classes, Vcl.Controls, Vcl.Forms, VclToRuneJson` or `Classes, Controls, Forms, LclToRuneJson` (in FPC use Unicode Delphi mode). The example deliberately uses a separate field for plain presentation text and a typed application action rather than reading arbitrary published state.
 
@@ -167,6 +178,113 @@ The caller owns the hidden, normally constructed blueprint. For this sample, its
 - The toolkit checks native interaction and geometry restrictions. Registered ordinary `TEdit` descendants can use the edit kind only with their actual native ReadOnly and MaxLength and without native character filters. Password/hidden echo is rejected before calling a custom capture getter. Other `TCustomEdit` subclasses are not inspectable by this path. Use explicit native size for responsive adapted edits; the stock VCL prepared AutoSize exception is not a custom measurement API. Custom leaf native mouse, hover, keyboard, focus and docking handlers are not replayed. Non-label interactive leaves must be tab stops.
 - `Capture` is a pure read of trusted application objects, never a GUI mutation or method invocation by string. The supplied `Press`, `ChangeText`, and `ChangeChecked` hooks are typed; return True on accepted or identical input, False on rejection (no fallback dispatch). Override only the hooks appropriate for the leaf. Don't destroy or reparent controls or their owner from a callback. With `psAfterSourceEvent` supported captured values synchronize from the source. Changing static fields such as kind, read-only mode, max length or placeholder requires a new validated snapshot.
 
+### Additional typed leaf families
+
+`RuneProjectionFamilies` supplies `TRuneProjectionFamilyState`. Construct the
+record with a named factory; array inputs and getters are independent copies.
+A family snapshot contains no component, native window, raw caller JSON,
+position, layout or callback. The shared writer's typed `AddFamilyNode` accepts
+it as a terminal leaf; geometry, visibility and identity still belong to the
+toolkit projection.
+
+For an already designed **application-owned exact class**, inherit
+`TRuneProjectionFamilyLeafAdapter`. It implements the optional
+`IRuneProjectionFamilyAdapterV1`; the original `IRuneProjectionLeafAdapter`
+contract and registration recipe remain compatible. The example below maps
+a business-owned integer amount to a Rune number field. `TAmountControl` and
+`TrySetAmount` are the application's existing trusted class and logic, not SDK
+components. Use `RuneProjectionFamilies`, `RuneProjectionAdapters`,
+`RuneControls`, and the same toolkit units as above.
+
+```pascal
+type
+  TAmountAdapter = class(TRuneProjectionFamilyLeafAdapter)
+  public
+    function CaptureFamily(Source: TComponent;
+      out State: TRuneProjectionFamilyState;
+      out UnsupportedProperty, Reason: UnicodeString): Boolean; override;
+    function ApplyFamilyChange(Source: TComponent;
+      const Proposed: TRuneProjectionFamilyState): Boolean; override;
+  end;
+
+function TAmountAdapter.CaptureFamily(Source: TComponent;
+  out State: TRuneProjectionFamilyState;
+  out UnsupportedProperty, Reason: UnicodeString): Boolean;
+var C: TAmountControl;
+begin
+  C := TAmountControl(Source);
+  UnsupportedProperty := '';
+  Reason := '';
+  State := TRuneProjectionFamilyState.Number(0, 100, 1, C.Amount,
+    True, C.ReadOnly);
+  Result := True;
+end;
+
+function TAmountAdapter.ApplyFamilyChange(Source: TComponent;
+  const Proposed: TRuneProjectionFamilyState): Boolean;
+begin
+  // The application's usual checked setter/notification, not a second UI model.
+  Result := TAmountControl(Source).TrySetAmount(Trunc(Proposed.NumberValue));
+end;
+
+// Register the exact class in the usual recipe, then LoadVclForm / LoadLclForm.
+Adapters.RegisterAdapter(TAmountControl, TAmountAdapter.Create);
+```
+
+The actual source class must have matching input semantics and an ordinary
+native tab stop. Passive families must not retain an independent tab stop.
+Validate unsupported modes, custom constraints and protected state before
+capture. Do not register an arbitrary native `TEdit`/button/checkbox/label
+subclass as another family to bypass its legacy native interaction contract.
+
+| Factory | Mutable source state | Static shape / restrictions |
+| --- | --- | --- |
+| Progress | Normalized determinate fraction | Horizontal, finite 0..1; no user action |
+| Image | Owned encoded PNG bytes or empty (clear) | Placement mode; bounded 2 MiB static PNG, native validation, no input |
+| Slider | Committed numeric value | Finite exact binary32 min/max/step/value, horizontal domain |
+| Number | Committed numeric value | Finite binary64 domain, positive step, integral option and read-only policy |
+| Date | Civil Gregorian date or `TRuneCivil.Empty` | Read-only policy; no time, zone, custom native date bounds |
+| Combo | Exact selection key and ordered dynamic choices | Selection-only, static prompts; no arbitrary editable text |
+| Radio | Exact selection key | Static ordered choices |
+
+Use `TRuneControlChoice.Make(Key, LabelText, Enabled)` to build the visible
+choice array; all supplied choices must have Visible=True. Empty selection is
+distinct from a key; `ClosedPrompt` is the visible unselected combo placeholder.
+Use stable **application identities**: duplicate captions are fine, duplicate
+keys are rejected. Never use a caption, raw pointer or mutable item index as a
+dynamic key. A disabled choice may remain selected by an owner update but
+cannot be selected interactively. A radio collection change requires a fresh
+projection; a combo's choices and selection are updated together. A source
+choice list that changed before synchronization does not accept a stale choice event.
+
+There is no automatic support here for every VCL/LCL spin edit, date picker,
+combo box, image style or vendor class. These are explicit adapters for the
+supported family semantics, not blanket class mappings. For an actual compound
+family use `TRuneProjectionCompoundFamilyLeafAdapter` and the same exact
+implementation-child policy described below.
+
+With `psAfterSourceEvent`, apply a differing validated user value once or return
+False without changing the source. A live veto reconciles the already
+committed native value from the authoritative source. A strictly valid differing
+input rejected before source application (for example, hidden, disabled or
+retired source identity) restores the last synchronized value on the exact
+still-owned native generation and ID, without source recapture. Malformed,
+read-only, passive or unrecognized events cannot supply such a rollback value.
+If a live veto's source reconciliation fails, the old native value is restored
+best-effort from the same cache, the projection becomes invalid and the original
+reconciliation error remains visible; no replacement generation is touched.
+An identical accepted source value does not generate another source
+action or needlessly interrupt a live gesture. A refresh or source exception
+never replays an action or rolls back a business operation already performed.
+Use `psExplicit` for caller-controlled refresh. Do not write the same family
+fields through competing raw bridge calls; explicit refresh is authoritative
+and can cancel pending input drafts.
+
+Candidate family images and ASCII-expanded JSON are budgeted by the document:
+the total candidate pixel area is at most 8,388,608 and the original 16 MiB
+document byte limit remains. Native full PNG decoding is required before tree
+publication and before changed-image synchronization.
+
 ### Opt in to implementation children of a compound leaf
 
 A trusted exact-class adapter may map a **compound leaf** to one ordinary Rune
@@ -174,6 +292,8 @@ control even when its native implementation contains terminal child controls.
 Ordinary adapters still reject all children. Opt in explicitly with the optional
 `IRuneProjectionCompoundLeafAdapter` interface, or inherit
 `TRuneProjectionCompoundLeafAdapter` instead of `TRuneProjectionLeafAdapter`.
+For additional typed families the corresponding convenience base is
+`TRuneProjectionCompoundFamilyLeafAdapter`.
 The existing `Capture` and typed event methods are unchanged. For example, if a
 hypothetical `TOrderAction` now exposes its own `InternalIndicator` field of the
 exact class `TIndicator`, its adapter can implement:

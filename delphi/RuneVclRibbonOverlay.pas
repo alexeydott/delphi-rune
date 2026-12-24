@@ -30,10 +30,11 @@ type
     FModeSession: UInt64;
     FModeGeneration: Cardinal;
     FWitness: TRuneEmbedPopupSnapshotV1;
-    FBusy, FClosing, FFailed: Boolean;
+    FBusy, FClosing, FFailed, FInputAllowed, FDisarmPending: Boolean;
     FFailure: string;
     FOnFallback: TNotifyEvent;
     procedure ClearWitness;
+    procedure SetInputAllowed(Value: Boolean);
     procedure FrameReady(Sender: TObject);
     procedure SurfaceError(Sender: TObject; const Text: string);
     procedure BindingError(Sender: TObject; E: Exception);
@@ -52,7 +53,7 @@ type
     /// loop or while the slot is idle; call SyncLayout after form show/resize/DPI changes.
     /// The slot must not contain native interactive controls or be reparented.</remarks>
     constructor Create(AOwner: TComponent; ASlot: TWinControl;
-      AController: TRuneHostController; AStripHeightDips: Cardinal); reintroduce;
+      AController: TRuneHostController; AStripHeightDips: Cardinal; AInputAllowed: Boolean = True); reintroduce;
     /// <summary>Defer destruction if the native region/frame update is active.</summary>
     procedure BeforeDestruction; override;
     /// <summary>Conceal and release the masked surface and its lease before the borrowed controller.</summary>
@@ -71,6 +72,13 @@ type
     procedure ObserveMessage(const Msg: TMsg);
     /// <summary>Close the current supported menu without focus transfer on native deactivation.</summary>
     procedure NotifyDeactivate;
+    /// <summary>Owner permission for input, independent of current renderer readiness.</summary>
+    /// <remarks>True by default. False immediately disables native input and retracts the
+    /// mask to the strip; any logical popup is canceled in the next safe frame callback.
+    /// True requests revalidation, not immediate activation. A current actual draw,
+    /// matching binding/physical geometry/region and settled dismissal are required.
+    /// Use False at construction while staging a replacement UI; all calls are on the GUI thread.</remarks>
+    property InputAllowed: Boolean read FInputAllowed write SetInputAllowed;
     /// <summary>Borrowed native Rune surface. Do not reparent, free or attach another host.</summary>
     property Surface: TRuneVclHost read FSurface;
     /// <summary>True after an unsupported or unsafe presentation; the child is concealed.</summary>
@@ -135,9 +143,11 @@ begin
 end;
 
 constructor TRuneVclRibbonOverlay.Create(AOwner: TComponent; ASlot: TWinControl;
-  AController: TRuneHostController; AStripHeightDips: Cardinal);
+  AController: TRuneHostController; AStripHeightDips: Cardinal; AInputAllowed: Boolean);
 begin
   inherited Create(AOwner);
+  FInputAllowed := AInputAllowed;
+  FDisarmPending := not AInputAllowed;
   if (ASlot = nil) or (ASlot.Parent = nil) or (AController = nil) or
     (AStripHeightDips = 0) or (AStripHeightDips > 32768) then
     raise ERunePopupRegionError.Create('A parented slot, controller and positive logical strip height are required');
@@ -218,6 +228,40 @@ end;
 procedure TRuneVclRibbonOverlay.ClearWitness;
 begin
   FWitness := Default(TRuneEmbedPopupSnapshotV1);
+end;
+
+procedure TRuneVclRibbonOverlay.SetInputAllowed(Value: Boolean);
+begin
+  if FClosing or (Value = FInputAllowed) then Exit;
+  FInputAllowed := Value;
+  if FSurface = nil then Exit;
+  // Permission is never an alternate route through the current-surface gate.
+  // Disabling must be synchronous, even if a region callback is in progress.
+  FSurface.Enabled := False;
+  if not Value then
+  begin
+    FDisarmPending := True;
+    if not FBusy and not FFailed and (FRegion <> nil) then
+    begin
+      FBusy := True;
+      try
+        try
+          ClearWitness;
+          if not ApplyStrip(False) then FRegion.Conceal;
+        except
+          on E: Exception do Fail(E.Message);
+        end;
+      finally
+        FBusy := False;
+      end;
+    end;
+  end
+  else if not FBusy and not FFailed then
+    SyncLayout;
+  // Never enter Rune synchronously from a permission setter: native/controller
+  // callbacks can be active. FrameReady will consume the latched dismissal even
+  // when the owner immediately allows input again before that frame arrives.
+  if not FFailed then FSurface.RequestFrame;
 end;
 
 function TRuneVclRibbonOverlay.LayoutValid(out Bounds, Strip: TRect): Boolean;
@@ -400,6 +444,30 @@ begin
           Fail('The Ribbon geometry changed during a region update');
         Exit;
       end;
+      if FDisarmPending or not FInputAllowed then
+      begin
+        FSurface.Enabled := False;
+        ClearWitness;
+        if not FRegion.Apply(E, Strip, [], False) then
+        begin
+          Fail('Cannot retract the disarmed Ribbon to its strip');
+          Exit;
+        end;
+        if Snapshot.Popup <> 0 then
+        begin
+          FDisarmPending := True;
+          try
+            S.DismissPopup(Snapshot);
+          except
+            on E: ERuneBridgeError do
+              if E.Status <> RUNE_STALE then raise;
+          end;
+          FSurface.RequestFrame;
+          Exit;
+        end;
+        FDisarmPending := False;
+        if not FInputAllowed then Exit;
+      end;
       SetLength(Rects, Snapshot.RectCount);
       for I := 0 to High(Rects) do
         Rects[I] := Rect(Snapshot.Rects[I].Left, Snapshot.Rects[I].Top,
@@ -414,6 +482,15 @@ begin
         FSurface.Enabled := False;
         ClearWitness;
         if not ApplyStrip(False) then FRegion.Conceal;
+        Exit;
+      end;
+      if not FInputAllowed or FDisarmPending then
+      begin
+        // The owner may disarm in a synchronous native region update.
+        FSurface.Enabled := False;
+        ClearWitness;
+        if not ApplyStrip(False) then FRegion.Conceal;
+        FSurface.RequestFrame;
         Exit;
       end;
       FWitness := Snapshot;

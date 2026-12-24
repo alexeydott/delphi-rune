@@ -59,10 +59,12 @@ type
     FResult: TLabel;
     FController: TRuneHostController;
     FPresenter: TRuneVclRibbonOverlay;
+    FSelfTestTimer: TTimer;
     FChecks, FActions: Integer;
     FLastAction: string;
     procedure Check(Condition: Boolean; const Reason: string);
     procedure FormShow(Sender: TObject);
+    procedure SelfTestTimer(Sender: TObject);
     procedure RunChecks(Sender: TObject);
     procedure ExitClick(Sender: TObject);
     procedure Action(const Event: TRuneRibbonEvent);
@@ -70,6 +72,7 @@ type
     function Snapshot: TRuneEmbedPopupSnapshotV1;
     function WaitPopup(Count: Integer): TRuneEmbedPopupSnapshotV1;
     procedure WaitReady;
+    procedure WaitDisarmedDraw;
     procedure RuneClick(X, Y: Integer);
     procedure OpenRoot;
     procedure VerifyHit(const R: TRuneEmbedPopupRectV1);
@@ -467,7 +470,7 @@ begin
   FController.LoadTree(RuneRibbonOverlayTree('Ribbon', TestRibbonHeight));
   FController.Ribbon('Ribbon').LoadXml(TestRibbonXml);
   FController.Ribbon('Ribbon').OnAction := Action;
-  FPresenter := TRuneVclRibbonOverlay.Create(Self,FSlot,FController,TestRibbonHeight);
+  FPresenter := TRuneVclRibbonOverlay.Create(Self,FSlot,FController,TestRibbonHeight,False);
   OnShow := FormShow;
 end;
 
@@ -512,6 +515,22 @@ begin
     if FPresenter.Surface.Enabled and FPresenter.Surface.HasDrawnCurrentSurface then Exit;
   until GetTickCount64 >= Stop;
   raise Exception.Create('Current masked Rune draw did not become interactive');
+end;
+
+procedure TRuneActualFixture.WaitDisarmedDraw;
+var Stop: UInt64;
+begin
+  Stop := GetTickCount64 + 4000;
+  repeat
+    Pump;
+    if FPresenter.Surface.HasDrawnCurrentSurface and
+      (FPresenter.Surface.Session <> nil) then
+    begin
+      Check(not FPresenter.Surface.Enabled,'Owner-disarmed current draw enabled native input');
+      Exit;
+    end;
+  until GetTickCount64 >= Stop;
+  raise Exception.Create('Owner-disarmed Rune did not draw its staging strip');
 end;
 
 function TRuneActualFixture.WaitPopup(Count: Integer): TRuneEmbedPopupSnapshotV1;
@@ -583,6 +602,17 @@ begin
     Check(not FPresenter.Surface.Enabled,'Surface is interactive before a current layout draw');
     RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
     Check(FActions=0,'Disabled startup dispatched a command');
+    Check(not FPresenter.InputAllowed,'Staging permission unexpectedly enabled');
+    WaitDisarmedDraw;
+    RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
+    Pump;
+    Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Disarmed drawn surface processed a click');
+    Check(FActions=0,'Disarmed drawn surface dispatched an action');
+    P := Point(FNative.ClientWidth-15,FNative.ClientHeight-15);
+    Winapi.Windows.ClientToScreen(FNative.Handle,P);
+    Check(WindowFromPoint(P)=FNative.Handle,'Disarmed staging strip intercepted outside native sibling');
+    FPresenter.InputAllowed := True;
+    Check(not FPresenter.Surface.Enabled,'Owner permission bypassed the current draw/region gate');
     WaitReady;
     Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Disabled startup created a popup');
     OpenRoot;
@@ -606,6 +636,21 @@ begin
     Check((FActions=1) and (FLastAction='leaf'),'Nested command was not dispatched exactly once');
     OpenRoot;
     S := WaitPopup(1);
+    P := Point(Integer((S.Rects[0].Left+S.Rects[0].Right) div 2),Integer(S.Rects[0].Bottom)-3);
+    Winapi.Windows.ClientToScreen(FPresenter.Surface.Handle,P);
+    Check(WindowFromPoint(P)=FPresenter.Surface.Handle,'Open menu did not own its native region');
+    FPresenter.InputAllowed := False;
+    Check(not FPresenter.Surface.Enabled,'Disarming open menu was not immediate');
+    Check(WindowFromPoint(P)=FNative.Handle,'Disarmed open menu still intercepted native sibling');
+    // Reallow immediately, before delivery of the deferred native cancel/frame.
+    // Permission must not resurrect an old menu or let that surface receive input.
+    FPresenter.InputAllowed := True;
+    Check(not FPresenter.Surface.Enabled,'Immediate reallow bypassed latched dismissal');
+    WaitReady;
+    Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Immediate reallow resurrected disarmed popup');
+    Check(FActions=1,'Disarming menu dispatched an unintended action');
+    OpenRoot;
+    S := WaitPopup(1);
     // Real hit testing, followed by the exact original native message; the
     // passive observer must not replay or consume that native click.
     W := FNative.Handle;
@@ -626,11 +671,16 @@ begin
     Check((FNative.Downs=1) and (FNative.Ups=1) and (FNative.Clicks=1),'Original native click was lost or replayed');
     Check(FActions=1,'Dismiss replayed a Rune action');
     B := FPresenter.Surface.DrawnFrames;
+    FPresenter.InputAllowed := False;
     FPresenter.BeginLayoutChange;
     ClientWidth := ClientWidth+40;
     FPresenter.SyncLayout;
     Check(not FPresenter.Surface.Enabled,'Resized surface was interactive with a stale draw');
     RuneClick(MulDiv(42,CurrentPPI,96),MulDiv(78,CurrentPPI,96));
+    WaitDisarmedDraw;
+    Check(FPresenter.Surface.DrawnFrames>B,'Disarmed resize did not obtain a current draw');
+    FPresenter.InputAllowed := True;
+    Check(not FPresenter.Surface.Enabled,'Reallow after resize bypassed gate');
     WaitReady;
     Check(FPresenter.Surface.DrawnFrames>B,'Resize did not yield a new actual draw');
     Check(Snapshot.Status=RUNE_EMBED_POPUP_CLOSED,'Stale resized surface processed input');
@@ -645,6 +695,15 @@ begin
   except
     on E: Exception do FResult.Caption := Format('FAIL actual %d: %s',[FChecks,E.Message]);
   end;
+end;
+
+procedure TRuneActualFixture.SelfTestTimer(Sender: TObject);
+begin
+  FSelfTestTimer.Enabled := False;
+  RunChecks(nil);
+  Writeln(FResult.Caption);
+  if Pos('PASS', FResult.Caption) <> 1 then ExitCode := 1;
+  Close;
 end;
 
 procedure TRuneActualFixture.ExitClick(Sender: TObject);
@@ -669,11 +728,14 @@ begin
     if ActualTest then
     begin
       try
-        Actual.Show;
-        Actual.Update;
-        Actual.RunChecks(nil);
-        Writeln(Actual.FResult.Caption);
-        if Pos('PASS', Actual.FResult.Caption) <> 1 then ExitCode := 1;
+        // Exercise ordinary Application.Run/OnShow and a genuine owner-loop
+        // timer so a startup paint/message-loop hang cannot pass self-test.
+        Actual.FSelfTestTimer := TTimer.Create(Actual);
+        Actual.FSelfTestTimer.Enabled := False;
+        Actual.FSelfTestTimer.Interval := 250;
+        Actual.FSelfTestTimer.OnTimer := Actual.SelfTestTimer;
+        Actual.FSelfTestTimer.Enabled := True;
+        Application.Run;
       finally
         Actual.Free;
       end;

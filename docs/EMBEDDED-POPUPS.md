@@ -64,7 +64,7 @@ top-level window, ancestor nonclient area, or another desktop.
 The host form must call `SyncLayout` after showing the form and after layout or
 DPI changes. Before an owner-controlled layout transition call
 `BeginLayoutChange`, which conceals any stale region, then `SyncLayout` once
-the slot geometry is settled. Hidden and zero-sized slots stay concealed. The presenter keeps its native input disabled until the current surface has actually drawn and the exact binding, physical viewport and installed region agree. A successful no-draw callback alone does not authorize startup or resized input.
+the slot geometry is settled. Hidden and zero-sized slots stay concealed. The presenter keeps its native input disabled until the current surface has actually drawn and the exact binding, physical viewport and installed region agree. A successful no-draw callback alone does not authorize startup or resized input. For a staged replacement, pass `False` as the optional `AInputAllowed` constructor argument. Set `InputAllowed := True` only after the owner has committed the replacement; it schedules another readiness check rather than enabling input synchronously. Disallowing input immediately retracts the strip mask and disables the child; the next safe frame dismisses any logical popup, even if permission is granted again before that frame.
 
 Keep your existing application event handlers. For example, if the application
 already observes the VCL message loop:
@@ -192,7 +192,7 @@ Ribbon fixture. Build with RAD Studio and run:
   this mode does not load a renderer.
 - `RuneVclPopupRegionTests.exe --actual-rune --self-test`: actual masked Rune
   host/controller, root and nested menu rectangles over a native sibling,
-  current-draw input gating, native hit route, action/dismiss and resize proofs.
+  owner permission/current-draw input gating, immediate disarm/reallow with a live menu, native hit route, action/dismiss and resize proofs.
   Supply the matching DLL via `RUNE_BRIDGE_LIB_PATH`.
 
 Both return a nonzero process exit code on failure. Build with

@@ -302,6 +302,8 @@ def check_fpc(lib, work):
                          ("rune-ribbon-command-bindings-tests", "tests/acceptance/mvvm/RuneRibbonCommandBindingsTests.dpr"),
                          ("rune-table-model-tests", "tests/acceptance/mvvm/RuneTableModelTests.dpr"),
                          ("rune-table-controller-tests", "tests/acceptance/mvvm/RuneTableControllerTests.dpr"),
+                         ("rune-projection-family-tests", "tests/acceptance/mvvm/RuneProjectionFamilyTests.dpr"),
+                         ("rune-projection-family-document-tests", "tests/acceptance/mvvm/RuneProjectionFamilyDocumentTests.dpr"),
                          ("rune-owner-table-example", "examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr"),
                          ("rune-controller-demo", "examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr"),
                          ("rune-theme-demo", "examples/pascal/RuneThemeDemo/RuneThemeDemo.dpr"),
@@ -352,6 +354,11 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-command-bindings-tests", cwd=stage, env=env)
     run(stage / "rune-table-model-tests", cwd=stage, env=env)
     run(stage / "rune-table-controller-tests", cwd=stage, env=env)
+    for probe in ("rune-projection-family-tests", "rune-projection-family-document-tests"):
+        scratch = stage / (probe + "-evidence")
+        scratch.mkdir()
+        run(stage / probe, cwd=stage, env=bare_env)
+        run(stage / probe, "--native", lib, scratch, cwd=stage, env=bare_env)
     run(stage / "rune-owner-table-example", "--selftest", cwd=stage, env=env)
     run(stage / "rune-controller-demo", "--headless-out", stage / "controller.png", cwd=stage, env=env)
     if not (stage / "controller.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):

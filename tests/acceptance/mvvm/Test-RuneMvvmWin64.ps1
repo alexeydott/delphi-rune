@@ -15,11 +15,15 @@ $old = $env:RUNE_BRIDGE_LIB_PATH
 $finished = $false
 try {
     $env:RUNE_BRIDGE_LIB_PATH = $dll
-    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests')) {
+    foreach ($name in @('RuneViewModelTests','RuneClaimedHostTests','RuneBindingsTests','RuneRibbonCommandBindingsTests','RuneTableModelTests','RuneTableControllerTests','RuneProjectionSyncTests','RuneProjectionAdapterTests','RuneProjectionDockTests','RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests')) {
         $out = Join-Path $stage $name
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $PSScriptRoot "$name.dproj") $out (Join-Path $out 'dcu')
         & (Join-Path $out "$name.exe")
         if ($LASTEXITCODE -ne 0) { throw "$name failed: $LASTEXITCODE" }
+        if ($name -in @('RuneProjectionFamilyTests','RuneProjectionFamilyDocumentTests','RuneProjectionFamilyToolkitTests')) {
+            & (Join-Path $out "$name.exe") --native $dll $out
+            if ($LASTEXITCODE -ne 0) { throw "$name native acceptance failed: $LASTEXITCODE" }
+        }
         if ($name -eq 'RuneProjectionDockTests') {
             & (Join-Path $out "$name.exe") --large-batch
             if ($LASTEXITCODE -ne 0) { throw "$name large visibility batch failed: $LASTEXITCODE" }

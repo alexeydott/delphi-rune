@@ -8,7 +8,7 @@ unit RuneProjection;
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
-uses RuneErrors;
+uses RuneErrors, RuneProjectionFamilies;
 
 const
   /// <summary>Maximum serialized ASCII JSON bytes, consistent with the tree ABI.</summary>
@@ -19,10 +19,13 @@ const
   RuneProjectionMaxDepth = 60;
   /// <summary>Maximum encoded size of a single stable component ID.</summary>
   RuneProjectionMaxId = 4096;
+  /// <summary>Maximum aggregate candidate raster pixels in an authored projection tree.</summary>
+  RuneProjectionMaxImagePixels = 8388608;
 
 type
   /// <summary>Supported reference-geometry source controls. Panels export as Rune layouts.</summary>
-  TRuneProjectionKind = (rpkForm, rpkPanel, rpkLabel, rpkButton, rpkEdit, rpkCheckBox);
+  /// <remarks>rpkFamily is a typed extension sentinel, not a native kind; use AddFamilyNode. Original six ordinals are unchanged.</remarks>
+  TRuneProjectionKind = (rpkForm, rpkPanel, rpkLabel, rpkButton, rpkEdit, rpkCheckBox, rpkFamily);
 
   /// <summary>Portable docking modes supported by the opt-in responsive projection.</summary>
   TRuneProjectionAlign = (rpaNone, rpaTop, rpaBottom, rpaLeft, rpaRight, rpaClient);
@@ -47,7 +50,18 @@ type
 
   /// <summary>Copied mutable source values in the existing projection node order.</summary>
   TRuneProjectionValues = array of TRuneProjectionValue;
-  /// <summary>Indices of captured edits or checkboxes requiring authoritative value reconciliation.</summary>
+  /// <summary>One sparse immutable family snapshot and its exact document node identity.</summary>
+  TRuneProjectionFamilyValue = record
+    /// <summary>Zero-based original document node index.</summary>
+    NodeIndex: Integer;
+    /// <summary>Exact wire identity of this leaf.</summary>
+    Id: UnicodeString;
+    /// <summary>Owned typed family shape and mutable state.</summary>
+    State: TRuneProjectionFamilyState;
+  end;
+  /// <summary>Sparse family values in increasing original node order; legacy-only snapshots return nil.</summary>
+  TRuneProjectionFamilyValues = array of TRuneProjectionFamilyValue;
+  /// <summary>Indices of captured interactive controls requiring authoritative value reconciliation.</summary>
   TRuneProjectionDirty = array of Boolean;
 
   /// <summary>Reference or last accepted toolkit rectangle in parent-client DIPs.</summary>
@@ -112,7 +126,7 @@ type
       Kind: TRuneProjectionKind;
       Id, Text, Placeholder, SourceName, SourcePath: UnicodeString;
       X, Y, W, H: Double;
-      First, Last, Next, Depth, TextBytes: Integer;
+      First, Last, Next, Depth, TextBytes, FamilySlot: Integer;
       Visible, Enabled, Checked, ReadOnly, TrackPointer: Boolean;
       MaxLength: Cardinal;
     end;
@@ -127,6 +141,9 @@ type
     end;
   private
     FNodes: array of TNode;
+    FFamilyStates: array of TRuneProjectionFamilyState;
+    FFamilyCount: Integer;
+    FFamilyImagePixels: UInt64;
     FSeen: array of Integer;
     FResponsive: Boolean;
     FLayouts: array of TLayout;
@@ -141,6 +158,7 @@ type
     function GetTextBytes(Index: Integer; const Value: UnicodeString): Integer;
     procedure CheckIndex(Index: Integer);
     procedure AssignBudget(Index, NewSize: Integer);
+    function AddNodeCore(AParent: Integer; AKind: TRuneProjectionKind; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible, AEnabled: Boolean): Integer;
   public
     /// <summary>Opt into native-window resize projection. Without this call the original fixed snapshot is unchanged.</summary>
     /// <remarks>This is idempotent. The root and any panel with children must have a positive reference client size representable as normal binary32 (at least 2^-126 DIP).
@@ -159,6 +177,10 @@ type
     /// <remarks>Use -1 once for the root. Only forms and panels accept children. Positions may be
     /// negative; sizes are nonnegative. Include named and anonymous frame scopes via RuneProjectionId.</remarks>
     function AddNode(AParent: Integer; AKind: TRuneProjectionKind; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible: Boolean = True; AEnabled: Boolean = True): Integer;
+    /// <summary>Add one validated, terminal extended family leaf. The existing geometry/visibility/identity contract applies.</summary>
+    /// <remarks>Accepts a typed state only, never arbitrary caller JSON. The family owns no children. Complete native decoding
+    /// remains the authority before a tree can be published; the document independently bounds ASCII wire bytes and candidate raster area.</remarks>
+    function AddFamilyNode(AParent: Integer; const State: TRuneProjectionFamilyState; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible: Boolean = True; AEnabled: Boolean = True): Integer;
     /// <summary>Attach the original Unicode source Name and structural path to this node (not serialized).</summary>
     procedure SetSource(ANode: Integer; const AName, APath: UnicodeString);
     /// <summary>Look up an exact wire ID; returns -1 if it doesn't exist or its spelling differs.</summary>
@@ -181,6 +203,12 @@ type
     function ToJson: UnicodeString;
     /// <summary>Return copied mutable values in document node order; no source objects or live windows are retained.</summary>
     function CopyValues: TRuneProjectionValues;
+    /// <summary>Return independent sparse typed family snapshots in original node order.</summary>
+    function CopyFamilyValues: TRuneProjectionFamilyValues;
+    /// <summary>Return the zero-based sparse family index for a document node, or -1 for a nonfamily/unknown node.</summary>
+    function FamilyIndex(ANode: Integer): Integer;
+    /// <summary>Return the immutable typed family state of an existing extended node; reject other nodes.</summary>
+    function FamilyValue(ANode: Integer): TRuneProjectionFamilyState;
     /// <summary>Return the copied reference rectangles in document order.</summary>
     function CopyGeometry: TRuneProjectionGeometry;
     /// <summary>Validate a compatible refresh without replacing the tree or reference rectangles.</summary>
@@ -222,7 +250,7 @@ const
   MaxGeometry = 1048576.0;
   MaxDiagnostics = 256;
   WireAlign: array [TRuneProjectionAlign] of UnicodeString = ('none', 'top', 'bottom', 'left', 'right', 'client');
-  WireKind: array [TRuneProjectionKind] of UnicodeString = ('form', 'layout', 'label', 'button', 'edit', 'checkbox');
+  WireKind: array [TRuneProjectionKind] of UnicodeString = ('form', 'layout', 'label', 'button', 'edit', 'checkbox', '');
 
 function Plain(C: Integer): Boolean; inline;
 begin
@@ -605,7 +633,61 @@ begin
   end
 end;
 
+// Family fields are generated only by the private-state typed model. They are a complete object with
+// fixed ASCII syntax and valid Unicode inside literals. Escaping every non-ASCII code unit retains
+// the document's original ASCII byte contract, including supplementary Unicode via surrogate pairs.
+function FamilyBodyBytes(const Fields: UnicodeString): Integer;
+var I: Integer;
+begin
+  if (Length(Fields) < 2) or (Fields[1] <> '{') or (Fields[Length(Fields)] <> '}') then
+    raise ERuneSerializationError.Create('Invalid encoded projection family');
+  Result := Length(Fields) - 2;
+  for I := 2 to Length(Fields) - 1 do
+    if Ord(Fields[I]) >= 127 then
+    begin
+      if Result > RuneProjectionMaxBytes - 5 then
+        raise ERuneSerializationError.Create('Projection family exceeds ASCII wire limit');
+      Inc(Result, 5)
+    end
+end;
+
 function TRuneProjectionDocument.AddNode(AParent: Integer; AKind: TRuneProjectionKind; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible, AEnabled: Boolean): Integer;
+begin
+  if AKind = rpkFamily then
+    Fail('unsupported-kind', AId, 'Class', 'Use AddFamilyNode for a typed extended leaf');
+  Result := AddNodeCore(AParent, AKind, AId, AX, AY, AW, AH, AVisible, AEnabled)
+end;
+
+function TRuneProjectionDocument.AddFamilyNode(AParent: Integer; const State: TRuneProjectionFamilyState; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible, AEnabled: Boolean): Integer;
+var N: Integer;
+begin
+  if not State.Valid then
+    Fail('invalid-family', AId, 'Family', 'Expected a validated typed extended leaf');
+  try
+    N := FamilyBodyBytes(State.ToNodeFieldsJson) + 1
+  except
+    on ERuneError do
+    begin
+      Fail('byte-limit', AId, 'Family', 'Family fields exceed the ASCII wire budget');
+      N := 0
+    end
+  end;
+  if (Length(AId) > RuneProjectionMaxBytes - FPayloadBytes) or
+    (N > RuneProjectionMaxBytes - FPayloadBytes - Length(AId)) then
+    Fail('byte-limit', AId, 'Family', 'Projection family exceeds the total wire budget');
+  if State.ImagePixels > UInt64(RuneProjectionMaxImagePixels) - FFamilyImagePixels then
+    Fail('image-limit', AId, 'Image', 'Projection images exceed the candidate raster area budget');
+  if FFamilyCount = Length(FFamilyStates) then
+    SetLength(FFamilyStates, (FFamilyCount + 1) * 2);
+  Result := AddNodeCore(AParent, rpkFamily, AId, AX, AY, AW, AH, AVisible, AEnabled);
+  AssignBudget(Result, N);
+  FFamilyStates[FFamilyCount] := State;
+  Inc(FFamilyCount);
+  FNodes[Result].FamilySlot := FFamilyCount;
+  Inc(FFamilyImagePixels, State.ImagePixels)
+end;
+
+function TRuneProjectionDocument.AddNodeCore(AParent: Integer; AKind: TRuneProjectionKind; const AId: UnicodeString; AX, AY, AW, AH: Double; AVisible, AEnabled: Boolean): Integer;
 var
   D, Bucket: Integer;
 begin
@@ -696,6 +778,40 @@ begin
     Result[I].Enabled := FNodes[I].Enabled;
     Result[I].Checked := FNodes[I].Checked;
   end;
+end;
+
+function TRuneProjectionDocument.FamilyIndex(ANode: Integer): Integer;
+begin
+  Result := -1;
+  if (ANode >= 0) and (ANode < FCount) and (FNodes[ANode].Kind = rpkFamily) then
+    Result := FNodes[ANode].FamilySlot - 1
+end;
+
+function TRuneProjectionDocument.FamilyValue(ANode: Integer): TRuneProjectionFamilyState;
+var N: Integer;
+begin
+  N := FamilyIndex(ANode);
+  if (N < 0) or (N >= FFamilyCount) or (FDiagCount <> 0) then
+    raise ERuneSerializationError.Create('Expected a validated projected family node');
+  Result := FFamilyStates[N]
+end;
+
+function TRuneProjectionDocument.CopyFamilyValues: TRuneProjectionFamilyValues;
+var I, N: Integer;
+begin
+  if (FDiagCount <> 0) or (FCount = 0) then
+    raise ERuneSerializationError.Create('Cannot refresh an invalid projection');
+  Result := nil;
+  SetLength(Result, FFamilyCount);
+  for I := 0 to FCount - 1 do
+  begin
+    N := FamilyIndex(I);
+    if N < 0 then
+      Continue;
+    Result[N].NodeIndex := I;
+    Result[N].Id := FNodes[I].Id;
+    Result[N].State := FFamilyStates[N]
+  end
 end;
 
 function TRuneProjectionDocument.CopyGeometry: TRuneProjectionGeometry;
@@ -981,6 +1097,8 @@ type
         if (A^.Kind <> B^.Kind) or (A^.Id <> B^.Id) or (A^.SourceName <> B^.SourceName) or (A^.SourcePath <> B^.SourcePath) or (A^.First <> B^.First) or (A^.Last <> B^.Last) or (A^.Next <> B^.Next) or
           (A^.Depth <> B^.Depth) or (A^.Placeholder <> B^.Placeholder) or (A^.ReadOnly <> B^.ReadOnly) or (A^.MaxLength <> B^.MaxLength) or (A^.TrackPointer <> B^.TrackPointer) then
           Reject(I);
+        if (A^.Kind = rpkFamily) and not FFamilyStates[A^.FamilySlot - 1].SameShape(Candidate.FFamilyStates[B^.FamilySlot - 1]) then
+          Reject(I);
         if FResponsive then
         begin
           if (FLayouts[I].Align <> Candidate.FLayouts[I].Align) or (FLayouts[I].Anchors <> Candidate.FLayouts[I].Anchors) or (FLayouts[I].HasLayout <> Candidate.FLayouts[I].HasLayout) or
@@ -1182,6 +1300,7 @@ type
         procedure Reserve(N: Integer);
         procedure Put(const S: UnicodeString);
         procedure Quoted(const S: UnicodeString);
+        procedure FamilyBody(const Fields: UnicodeString);
       end;
 
     procedure TJsonSink.Reserve(N: Integer);
@@ -1249,6 +1368,30 @@ type
       Put('"')
     end;
 
+    procedure TJsonSink.FamilyBody(const Fields: UnicodeString);
+    var
+      I, C, J: Integer;
+    begin
+      Reserve(FamilyBodyBytes(Fields));
+      for I := 2 to Length(Fields) - 1 do
+      begin
+        C := Ord(Fields[I]);
+        if C < 127 then
+        begin
+          Inc(Count);
+          Data[Count] := WideChar(C)
+        end
+        else
+        begin
+          Data[Count + 1] := '\';
+          Data[Count + 2] := 'u';
+          for J := 0 to 3 do
+            Data[Count + 3 + J] := Hex[1 + ((C shr ((3 - J) * 4)) and 15)];
+          Inc(Count, 6)
+        end
+      end
+    end;
+
     function TRuneProjectionDocument.ToJson: UnicodeString;
     var
       S: TJsonSink;
@@ -1288,8 +1431,16 @@ type
         begin
           S.Put('{"name":');
           S.Quoted(Id);
-          S.Put(',"kind":');
-          S.Quoted(WireKind[Kind]);
+          if Kind = rpkFamily then
+          begin
+            S.Put(',');
+            S.FamilyBody(FFamilyStates[FamilySlot - 1].ToNodeFieldsJson)
+          end
+          else
+          begin
+            S.Put(',"kind":');
+            S.Quoted(WireKind[Kind])
+          end;
           S.Put(',"x":');
           S.Put(Num(X));
           S.Put(',"y":');

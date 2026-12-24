@@ -10,7 +10,7 @@ interface
 
 uses
 {$IFDEF FPC}Classes, SysUtils, Generics.Collections, {$ELSE}System.Classes, System.SysUtils, System.Generics.Collections, {$ENDIF}
-  RuneProjection, RuneErrors;
+  RuneProjection, RuneProjectionFamilies, RuneErrors;
 
 const
   /// <summary>Maximum declared implementation children of one custom leaf.</summary>
@@ -67,6 +67,33 @@ type
     function ChangeChecked(Source: TComponent; Checked: Boolean): Boolean; virtual;
   end;
 
+  /// <summary>Optional versioned interface for an exact-class, additional typed family leaf.</summary>
+  /// <remarks>Register through the existing IRuneProjectionLeafAdapter recipe; the presence of this interface
+  /// selects the family path exclusively, including when CaptureFamily refuses the source. No raw JSON, RTTI invocation
+  /// or geometry/native handle ownership transfers. CaptureFamily has the same pure, metadata-only rejection and
+  /// source lifetime requirements as the legacy interface. ApplyFamilyChange receives a validated differing committed
+  /// value for the eligible source, not a draft or a raw payload; run authored source behavior exactly once.
+  /// Returning False must not mutate source state. A validated live veto reconciles authoritative input in psAfterSourceEvent. Exceptions after possible source mutation cannot be rolled back;
+  /// never replay a callback. Do not synchronously destroy/reparent the receiver or its owner.</remarks>
+  IRuneProjectionFamilyAdapterV1 = interface
+    ['{3CFB558A-870C-48A5-A7A0-C89969D7A695}']
+    /// <summary>Capture a stock extended family shape and current state using its validated named factory.</summary>
+    function CaptureFamily(Source: TComponent; out State: TRuneProjectionFamilyState; out UnsupportedProperty, Reason: UnicodeString): Boolean;
+    /// <summary>Apply a differing validated user value to the original source; passive family leaves receive none.</summary>
+    function ApplyFamilyChange(Source: TComponent; const Proposed: TRuneProjectionFamilyState): Boolean;
+  end;
+
+  /// <summary>Convenience base for a family-only exact-class adapter in the existing registry.</summary>
+  TRuneProjectionFamilyLeafAdapter = class(TRuneProjectionLeafAdapter, IRuneProjectionFamilyAdapterV1)
+  public
+    /// <summary>Legacy capture explicitly rejects; the family path must be selected before calling it.</summary>
+    function Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean; override;
+    /// <summary>Implement the pure typed family capture for your registered class.</summary>
+    function CaptureFamily(Source: TComponent; out State: TRuneProjectionFamilyState; out UnsupportedProperty, Reason: UnicodeString): Boolean; virtual; abstract;
+    /// <summary>Default refuses input; override only for a source with matching interactive semantics.</summary>
+    function ApplyFamilyChange(Source: TComponent; const Proposed: TRuneProjectionFamilyState): Boolean; virtual;
+  end;
+
   /// <summary>Optional opt-in for a trusted compound leaf with explicitly recognized implementation children.</summary>
   /// <remarks>This does not change IRuneProjectionLeafAdapter. Accept only current exact component
   /// identities known to the registered class as implementation details, never independent authored
@@ -83,6 +110,13 @@ type
   TRuneProjectionCompoundLeafAdapter = class(TRuneProjectionLeafAdapter, IRuneProjectionCompoundLeafAdapter)
   public
     /// <summary>Implement the pure exact-identity predicate for a known terminal direct child.</summary>
+    function AcceptInternalChild(Source, Child: TComponent): Boolean; virtual; abstract;
+  end;
+
+  /// <summary>Family adapter with the existing independent exact implementation-child policy.</summary>
+  TRuneProjectionCompoundFamilyLeafAdapter = class(TRuneProjectionFamilyLeafAdapter, IRuneProjectionCompoundLeafAdapter)
+  public
+    /// <summary>Accept only a proved current terminal direct implementation child, not an authored child.</summary>
     function AcceptInternalChild(Source, Child: TComponent): Boolean; virtual; abstract;
   end;
 
@@ -146,6 +180,17 @@ type
 
   /// <summary>Read typed adapter state and enforce the common leaf contract; no source details in exceptional diagnostics.</summary>
 function CaptureRuneProjectionLeaf(const Adapter: IRuneProjectionLeafAdapter; Source: TComponent; out State: TRuneProjectionLeafState; out Prop, Reason: UnicodeString): Boolean;
+/// <summary>Read and validate a typed family candidate. Exceptional diagnostics never include source values.</summary>
+function CaptureRuneProjectionFamily(const Adapter: IRuneProjectionFamilyAdapterV1; Source: TComponent; out State: TRuneProjectionFamilyState; out Prop, Reason: UnicodeString): Boolean;
+/// <summary>Return the equivalent basic interaction category for native toolkit capability and tab-stop checks.</summary>
+/// <remarks>Passive image/progress are nonfocusable; all typed input families use a normal input focus branch.
+/// This does not authorize arbitrary key, focus, hover, double-click or native mouse callbacks.</remarks>
+function RuneProjectionFamilyBehaviorKind(const State: TRuneProjectionFamilyState): TRuneProjectionKind;
+/// <summary>Validate shape and synchronized dynamic choice identities before decoding an ordinary family event.</summary>
+/// <remarks>Reject a combo whose source choices changed before the owner synchronized them. No source invocation occurs;
+/// the caller independently checks the live toolkit identity, event scope and eligibility.</remarks>
+function DecodeRuneProjectionFamilyChange(const Reference, LastSource, Current: TRuneProjectionFamilyState;
+  const Kind, Payload: UnicodeString; var Proposed: TRuneProjectionFamilyState): TRuneProjectionFamilyEvent;
 /// <summary>Write validated leaf fields through the existing strict projection document.</summary>
 procedure WriteRuneProjectionLeaf(Doc: TRuneProjectionDocument; Node: Integer; const State: TRuneProjectionLeafState);
 /// <summary>Check stable kind and static edit input constraints before a claimed event or refresh.</summary>
@@ -313,6 +358,70 @@ begin
     on E: Exception do
       Result := False
   end
+end;
+
+function TRuneProjectionFamilyLeafAdapter.Capture(Source: TComponent; out State: TRuneProjectionLeafState; out UnsupportedProperty, Reason: UnicodeString): Boolean;
+begin
+  State := Default(TRuneProjectionLeafState);
+  UnsupportedProperty := 'Family';
+  Reason := 'Use the versioned typed family adapter path';
+  Result := False
+end;
+
+function TRuneProjectionFamilyLeafAdapter.ApplyFamilyChange(Source: TComponent; const Proposed: TRuneProjectionFamilyState): Boolean;
+begin
+  Result := False
+end;
+
+function CaptureRuneProjectionFamily(const Adapter: IRuneProjectionFamilyAdapterV1; Source: TComponent; out State: TRuneProjectionFamilyState; out Prop, Reason: UnicodeString): Boolean;
+begin
+  State := Default(TRuneProjectionFamilyState);
+  Prop := '';
+  Reason := '';
+  Result := False;
+  if (Adapter = nil) or (Source = nil) then
+    Exit;
+  try
+    if not Adapter.CaptureFamily(Source, State, Prop, Reason) then
+    begin
+      if Reason = '' then Reason := 'Registered family adapter declined the source control';
+      Exit
+    end;
+    if not State.Valid then
+    begin
+      Prop := 'Family';
+      Reason := 'Registered adapter must describe a valid stock extended family';
+      Exit
+    end;
+    Result := True
+  except
+    on E: Exception do
+    begin
+      Prop := 'CaptureFamily';
+      Reason := 'Registered adapter could not capture a valid extended family';
+      Result := False
+    end
+  end
+end;
+
+function RuneProjectionFamilyBehaviorKind(const State: TRuneProjectionFamilyState): TRuneProjectionKind;
+begin
+  case State.Kind of
+    pfProgress, pfImage: Result := rpkLabel;
+    pfSlider..pfRadio: Result := rpkEdit;
+  else
+    raise ERuneSerializationError.Create('Expected a validated projected family state')
+  end
+end;
+
+function DecodeRuneProjectionFamilyChange(const Reference, LastSource, Current: TRuneProjectionFamilyState;
+  const Kind, Payload: UnicodeString; var Proposed: TRuneProjectionFamilyState): TRuneProjectionFamilyEvent;
+begin
+  if not Reference.SameShape(Current) or not Reference.SameShape(LastSource) then
+    Exit(pfeRejected);
+  if (Current.Kind = pfCombo) and (Current.DifferenceFrom(LastSource) = pfcPatchComboOptions) then
+    Exit(pfeRejected);
+  Result := Current.DecodeChange(Kind, Payload, Proposed)
 end;
 
 constructor TRuneProjectionAdapters.Create;

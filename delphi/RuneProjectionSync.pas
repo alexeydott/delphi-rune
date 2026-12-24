@@ -8,7 +8,21 @@ unit RuneProjectionSync;
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
-uses RuneProjection, RuneHostController;
+uses RuneProjection, RuneProjectionFamilies, RuneHostController;
+
+type
+  /// <summary>Witness of an already committed native input value delivered through the live generation's accepted route.</summary>
+  /// <remarks>Do not substitute an arbitrary synthetic callback payload or a proposed but uncommitted edit.
+  /// Callers must verify source identity and event provenance before recording a witness, and discard it at generation retirement.
+  /// A witness allows a source-accepted genuine value to avoid needlessly cancelling a slider gesture or field draft.</remarks>
+  TRuneProjectionFamilyWitness = record
+    /// <summary>True when Value represents the current authorized event's native commit.</summary>
+    Valid: Boolean;
+    /// <summary>Typed committed input state, including the corresponding unchanged option identities.</summary>
+    Value: TRuneProjectionFamilyState;
+  end;
+  /// <summary>Sparse witnesses corresponding exactly to the family snapshot order.</summary>
+  TRuneProjectionFamilyWitnesses = array of TRuneProjectionFamilyWitness;
 
 /// <summary>Silently synchronize a prevalidated snapshot of source values with the current projected Rune tree.</summary>
 /// <remarks>Read every required actual edit value before making any changes. Skip equal edit text to preserve
@@ -19,12 +33,94 @@ uses RuneProjection, RuneHostController;
 /// Visibility assignments are submitted together, atomically, after successful scalar writes; an unsuccessful
 /// batch does not advance their cache. Other sequential scalar patches are not a transactional rollback.
 /// Caller must own the source projection, verify its generation and original live objects, and serialize calls.</remarks>
-procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues; var Dirty: TRuneProjectionDirty; ExplicitRefresh: Boolean);
+procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues; var Dirty: TRuneProjectionDirty; ExplicitRefresh: Boolean); overload;
+/// <summary>Synchronize a prevalidated tree with additional typed family leaves and sparse native input commit witnesses.</summary>
+/// <remarks>Validate every family identity, shape, proposed PNG and aggregate raster budget before making any native mutation.
+/// The projection owns these fields; other raw writers must not compete with the source. Explicit refresh is authoritative
+/// and may cancel a native input draft. An automatic accepted source readback equal to a genuine current native witness
+/// does not echo a redundant input patch. Dynamic combo option updates always replace choices and selection atomically.
+/// Clear or shrink known owner images before growing others. Each successful operation advances just its own cache;
+/// sequential native mutations are not a multi-widget rollback. An invalid later call leaves the failed cache unchanged.
+/// Caller verifies the original source lifetime, layout and live owning generation; no user callback is invoked here.</remarks>
+procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues;
+  var Dirty: TRuneProjectionDirty; var LastFamilies: TRuneProjectionFamilyValues; const DesiredFamilies: TRuneProjectionFamilyValues;
+  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean); overload;
+
+/// <summary>Restore the last synchronized native value after a claimed family input was rejected before source application.</summary>
+/// <remarks>Automatic mode only; use for pre-application rejection or best-effort recovery of a true veto whose live reconciliation failed. This does not read
+/// any source object, nor make a retired source valid. It verifies the exact owning generation, projected ID and typed
+/// cached shape; a valid differing input can be quietly reverted even when its source has retired. Combo choices and
+/// selection are restored together. Malformed, passive, readonly and equal inputs are not replayed as writes.
+/// A failed reconciliation disables only a provably still-owned target and preserves the error; never mutate a replacement
+/// generation. The caller marks the projection invalid on failure.</remarks>
+procedure ReconcileRejectedRuneProjectionFamily(Controller: TRuneHostController; ExpectedGeneration: UInt64;
+  Document: TRuneProjectionDocument; const LastFamilies: TRuneProjectionFamilyValues; var Dirty: TRuneProjectionDirty;
+  var Witnesses: TRuneProjectionFamilyWitnesses; const Event: TRuneHostEvent);
 
 implementation
 
 uses {$IFDEF FPC}SysUtils, fpjson, {$ELSE}System.SysUtils, System.JSON, {$ENDIF}
-  RuneErrors, RuneWireUtf8;
+  RuneErrors, RuneWireUtf8, RuneBridge;
+
+procedure ReconcileRejectedRuneProjectionFamily(Controller: TRuneHostController; ExpectedGeneration: UInt64;
+  Document: TRuneProjectionDocument; const LastFamilies: TRuneProjectionFamilyValues; var Dirty: TRuneProjectionDirty;
+  var Witnesses: TRuneProjectionFamilyWitnesses; const Event: TRuneHostEvent);
+var Node, Slot: Integer;
+  S, Proposed: TRuneProjectionFamilyState;
+  Decoded: TRuneProjectionFamilyEvent;
+{$IFDEF FPC}
+  function PrefixRejectedMessage(const Original: AnsiString): AnsiString;
+  const Prefix: AnsiString = 'Rejected family input; cached projection reconciliation failed: ';
+  begin
+    // Typed ANSI Concat preserves the original Exception.Message UTF-8 bytes in DelphiUnicode mode.
+    Result := Concat(Prefix, Original)
+  end;
+{$ENDIF}
+  procedure DisableOwned;
+  begin
+    if (Controller.Generation = ExpectedGeneration) and Controller.HasTree and
+      (Document.FindWireId(Event.ControlId) = Node) then
+      try
+        Controller.SetEnabled(Event.ControlId, False)
+      except
+        on Exception do ; // Best-effort on this old owned node; preserve the reconciliation error.
+      end
+  end;
+begin
+  if (Controller = nil) or (Document = nil) or (Event.Kind <> 'change') or
+    not Controller.HasTree or (Controller.Generation <> ExpectedGeneration) then Exit;
+  Node := Document.FindWireId(Event.ControlId);
+  Slot := Document.FamilyIndex(Node);
+  if Slot < 0 then Exit;
+  try
+    if (Slot >= Length(LastFamilies)) or (Slot >= Length(Witnesses)) or (Node >= Length(Dirty)) or
+      (LastFamilies[Slot].NodeIndex <> Node) or (LastFamilies[Slot].Id <> Event.ControlId) then
+      raise ERuneSerializationError.Create('No matching synchronized family identity');
+    S := LastFamilies[Slot].State;
+    if not Document.FamilyValue(Node).SameShape(S) then
+      raise ERuneSerializationError.Create('No matching synchronized family shape');
+    Decoded := S.DecodeChange(Event.Kind, Event.Payload, Proposed);
+    if Decoded = pfeRejected then Exit;
+    if Decoded = pfeChanged then
+    begin
+      if Controller.Generation <> ExpectedGeneration then Exit;
+      Controller.PatchInputJson(Event.ControlId, S.ToInputOwnerJson(S.Kind = pfCombo))
+    end;
+    Dirty[Node] := False;
+    Witnesses[Slot] := Default(TRuneProjectionFamilyWitness)
+  except
+    on E: ERuneError do
+    begin
+      DisableOwned;
+{$IFDEF FPC}
+      E.Message := PrefixRejectedMessage(E.Message);
+{$ELSE}
+      E.Message := 'Rejected family input; cached projection reconciliation failed: ' + E.Message;
+{$ENDIF}
+      raise
+    end
+  end
+end;
 
 function EditText(Controller: TRuneHostController; const Id: UnicodeString): UnicodeString;
 {$IFDEF FPC}var
@@ -57,11 +153,103 @@ begin
 end;
 
 procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues; var Dirty: TRuneProjectionDirty; ExplicitRefresh: Boolean);
+var LastFamilies, DesiredFamilies: TRuneProjectionFamilyValues;
+  Witnesses: TRuneProjectionFamilyWitnesses;
+begin
+  LastFamilies := nil;
+  DesiredFamilies := nil;
+  Witnesses := nil;
+  SyncRuneProjectionValues(Controller, Last, Desired, Dirty, LastFamilies, DesiredFamilies, Witnesses, ExplicitRefresh)
+end;
+
+procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues;
+  var Dirty: TRuneProjectionDirty; var LastFamilies: TRuneProjectionFamilyValues; const DesiredFamilies: TRuneProjectionFamilyValues;
+  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean);
+type
+  TFamilyPlan = record
+    Change: TRuneProjectionFamilyChange;
+    Patch: UnicodeString;
+    Png: TBytes;
+    ImageDelta: Int64;
+  end;
 var
   I, N: Integer;
+  Plan: array of TFamilyPlan;
   NeedEdit: array of Boolean;
   Generation: UInt64;
   Visibility: TRuneNodeVisibilities;
+  procedure PreflightFamilies;
+  var J, K: Integer;
+    Area: UInt64;
+    Change: TRuneProjectionFamilyChange;
+    S: TRuneProjectionFamilyState;
+  begin
+    if (Length(LastFamilies) <> Length(DesiredFamilies)) or (Length(Witnesses) <> Length(DesiredFamilies)) then
+      raise ERuneSerializationError.Create('No matching projected family snapshots');
+    SetLength(Plan, Length(DesiredFamilies));
+    K := 0;
+    Area := 0;
+    for J := 0 to High(Desired) do
+      if Desired[J].Kind = rpkFamily then
+      begin
+        if (K >= Length(DesiredFamilies)) or (LastFamilies[K].NodeIndex <> J) or
+          (DesiredFamilies[K].NodeIndex <> J) or (LastFamilies[K].Id <> Desired[J].Id) or
+          (DesiredFamilies[K].Id <> Desired[J].Id) then
+          raise ERuneSerializationError.Create('Projected family identity changed');
+        S := DesiredFamilies[K].State;
+        Change := S.DifferenceFrom(LastFamilies[K].State);
+        if Change = pfcReproject then
+          raise ERuneSerializationError.Create('Projected family shape changed; reload the blueprint');
+        if S.ImagePixels > UInt64(RuneProjectionMaxImagePixels) - Area then
+          raise ERuneSerializationError.Create('Projected family image area exceeds the native budget');
+        Inc(Area, S.ImagePixels);
+        if ExplicitRefresh then
+          case S.Kind of
+            pfProgress: Change := pfcSetProgress;
+            pfImage: Change := pfcSetImage;
+            pfCombo: Change := pfcPatchComboOptions;
+          else
+            Change := pfcPatchInput
+          end
+        else if (S.Kind in [pfSlider..pfRadio]) and Dirty[J] then
+        begin
+          // A value witness is not evidence of a changed collection. Always publish owner options
+          // whose source snapshot changed; otherwise a genuine unchanged native value needs no echo.
+          if (Change <> pfcPatchComboOptions) and Witnesses[K].Valid and S.SameValue(Witnesses[K].Value) then
+            Change := pfcNone
+          else if Change = pfcNone then
+            Change := pfcPatchInput
+        end;
+        Plan[K].Change := Change;
+        case Change of
+          pfcSetImage:
+            begin
+              Plan[K].ImageDelta := Int64(S.ImagePixels) - Int64(LastFamilies[K].State.ImagePixels);
+              Plan[K].Png := S.ImagePng;
+              if Length(Plan[K].Png) <> 0 then
+                CheckRune('validate projected image PNG', rune_bridge_validate_png(@Plan[K].Png[0], Length(Plan[K].Png)))
+            end;
+          pfcPatchInput, pfcPatchComboOptions:
+            Plan[K].Patch := S.ToInputOwnerJson(Change = pfcPatchComboOptions)
+        end;
+        Inc(K)
+      end;
+    if K <> Length(DesiredFamilies) then
+      raise ERuneSerializationError.Create('Projected family node order changed')
+  end;
+  procedure ApplyFamily(K: Integer);
+  var S: TRuneProjectionFamilyState;
+  begin
+    S := DesiredFamilies[K].State;
+    case Plan[K].Change of
+      pfcSetProgress: Controller.SetValue(DesiredFamilies[K].Id, S.ProgressValue);
+      pfcSetImage: Controller.SetImagePng(DesiredFamilies[K].Id, Plan[K].Png);
+      pfcPatchInput, pfcPatchComboOptions: Controller.PatchInputJson(DesiredFamilies[K].Id, Plan[K].Patch)
+    end;
+    LastFamilies[K].State := S;
+    Dirty[DesiredFamilies[K].NodeIndex] := False;
+    Witnesses[K] := Default(TRuneProjectionFamilyWitness)
+  end;
 begin
   if (Controller = nil) or not Controller.HasTree or ((Length(Last) <> Length(Desired)) or (Length(Dirty) <> Length(Desired))) then
     raise ERuneSerializationError.Create('No matching projection value snapshot');
@@ -83,8 +271,19 @@ begin
     end
   end;
   SetLength(Visibility, N);
+  PreflightFamilies;
   if Generation <> Controller.Generation then
     raise ERuneSerializationError.Create('Projection generation changed during refresh');
+  // Family images can exchange bounded raster space in one valid desired snapshot. Decrease first.
+  for I := 0 to High(Plan) do
+    if (Plan[I].Change = pfcSetImage) and (Plan[I].ImageDelta <= 0) then
+      ApplyFamily(I);
+  for I := 0 to High(Plan) do
+    if Plan[I].Change <> pfcSetImage then
+      ApplyFamily(I);
+  for I := 0 to High(Plan) do
+    if (Plan[I].Change = pfcSetImage) and (Plan[I].ImageDelta > 0) then
+      ApplyFamily(I);
   for I := 0 to High(Desired) do
   begin
     if (Desired[I].Kind = rpkEdit) then

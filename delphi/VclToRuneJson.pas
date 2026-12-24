@@ -7,7 +7,7 @@ interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
 uses
-  System.Classes, System.Contnrs, System.Generics.Collections, Vcl.Controls, Vcl.Forms, RuneProjection, RuneHostController, RuneProjectionAdapters;
+  System.Classes, System.Contnrs, System.Generics.Collections, Vcl.Controls, Vcl.Forms, RuneProjection, RuneProjectionFamilies, RuneHostController, RuneProjectionAdapters, RuneProjectionSync;
 
 type
   /// <summary>Fixed or opt-in responsive snapshot of an existing, trusted VCL form. Keeps weak targets for typed Rune events.</summary>
@@ -39,10 +39,13 @@ type
       FGeneration: UInt64;
       FSyncMode: TRuneProjectionSyncMode;
       FLastValues: TRuneProjectionValues;
+      FLastFamilies: TRuneProjectionFamilyValues;
+      FWitnesses: TRuneProjectionFamilyWitnesses;
       FLastGeometry: TRuneProjectionGeometry;
       FDirty: TRuneProjectionDirty;
       FDispatchDepth: Integer;
       FRefreshing, FRefreshPending, FExplicitPending, FSyncInvalid: Boolean;
+      FVetoRefreshPending, FAcceptedRefreshPending: Boolean;
 
       FTargets: TDictionary<string, TControl>;
       FClaims: TDictionary<string, string>;
@@ -55,9 +58,10 @@ type
       procedure CheckLiveTopology;
       procedure RefreshValues(ExplicitRefresh: Boolean);
       procedure RefreshSource(Sender: TObject);
-      function DispatchEventInternal(const Event: TRuneHostEvent): TRuneProjectionDecision;
+      function DispatchEventInternal(const Event: TRuneHostEvent; out FamilyAttempted: Boolean): TRuneProjectionDecision;
+      function DispatchRuneEventCore(const AId, AKind, APayload: string; out FamilyAttempted: Boolean): Boolean;
       procedure Remember(C: TControl; Node, ParentNode: Integer);
-      function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
+      function CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Family: TRuneProjectionFamilyState; out Prop, Reason: string): Boolean;
       function CheckFocusOrder(W: TWinControl; const Path: string; Depth: Integer): Boolean;
       procedure QueryClose(Sender: TObject; var AllowClose: Boolean);
       procedure RejectSource(C: TComponent; const Code, Path, Prop, Reason: string);
@@ -140,7 +144,7 @@ type
 implementation
 
 uses
-  System.SysUtils, System.JSON, System.Actions, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.ActnList, RuneErrors, RuneWireUtf8, RuneProjectionSync;
+  System.SysUtils, System.JSON, System.Actions, Winapi.Windows, Winapi.Messages, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.ActnList, RuneErrors, RuneWireUtf8;
 
 /// <summary>Serialize a trusted VCL form to fixed or opt-in responsive Rune JSON without retaining event binding.</summary>
 function SerializeVclFormToRuneJson(AForm: TForm; const AScope: string; Mode: TRuneProjectionMode; Adapters: TRuneProjectionAdapters): string;
@@ -331,6 +335,8 @@ begin
   try
     J := P.ToJson;
     P.FLastValues := P.FDoc.CopyValues;
+    P.FLastFamilies := P.FDoc.CopyFamilyValues;
+    SetLength(P.FWitnesses, Length(P.FLastFamilies));
     P.FLastGeometry := P.FDoc.CopyGeometry;
     SetLength(P.FDirty, Length(P.FLastValues));
     P.FController := Controller;
@@ -884,7 +890,9 @@ begin
       Branch := CheckFocusOrder(TWinControl(C), P, Depth + 1)
     else
       Branch := (C.ClassType = TButton) or (C.ClassType = TEdit) or (C.ClassType = TCheckBox) or
-        (FEdges.TryGetValue(C, Edge) and Edge.Custom and (Edge.CustomState.Kind in [rpkButton, rpkEdit, rpkCheckBox]));
+        (FEdges.TryGetValue(C, Edge) and Edge.Custom and
+          ((Edge.CustomState.Kind in [rpkButton, rpkEdit, rpkCheckBox]) or
+            ((Edge.CustomState.Kind = rpkFamily) and (RuneProjectionFamilyBehaviorKind(FDoc.FamilyValue(Edge.Node)) = rpkEdit))));
     if not Branch then
       Continue;
     T := TWinControl(C).TabOrder;
@@ -956,9 +964,11 @@ begin
   Result := (B.Style = TCustomButton.TButtonStyle.bsPushButton) and not B.Default and not B.Cancel and (B.ModalResult = 0) and (B.DropDownMenu = nil);
 end;
 
-function TVclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Prop, Reason: string): Boolean;
+function TVclRuneProjection.CaptureCustom(C: TControl; const Adapter: IRuneProjectionLeafAdapter; Children: TRuneProjectionLeafChildren; out State: TRuneProjectionLeafState; out Family: TRuneProjectionFamilyState; out Prop, Reason: string): Boolean;
 var
   Captured: Boolean;
+  Extended: IRuneProjectionFamilyAdapterV1;
+  Behavior: TRuneProjectionKind;
   function Reject(const P, R: string): Boolean;
   begin
     Prop := P;
@@ -967,6 +977,7 @@ var
   end;
 
 begin
+  Family := Default(TRuneProjectionFamilyState);
   if not CheckInternalChildren(C, Children, Adapter, False) then
     Exit(Reject('Controls', 'Custom leaf implementation-child identity rejected'));
   // Reuse the existing native password/mask probe before any registered subclass getter runs.
@@ -992,7 +1003,17 @@ begin
       Exit(Reject('FocusControl', 'Native focus association is not projected'));
   if not CheckInternalChildren(C, Children, Adapter) then
     Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy rejected'));
-  Captured := CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason);
+  if Supports(Adapter, IRuneProjectionFamilyAdapterV1, Extended) then
+  begin
+    // Inherited ordinary native semantics cannot be silently remapped to a different family.
+    if (C is TEdit) or (C is TButton) or (C is TCheckBox) or (C is TLabel) then
+      Exit(Reject('Kind', 'Inherited stock control behavior must keep its stock leaf kind'));
+    State := Default(TRuneProjectionLeafState);
+    State.Kind := rpkFamily;
+    Captured := CaptureRuneProjectionFamily(Extended, C, Family, Prop, Reason)
+  end
+  else
+    Captured := CaptureRuneProjectionLeaf(Adapter, C, State, Prop, Reason);
   if not CheckInternalChildren(C, Children, Adapter) then
     Exit(Reject('Controls', 'Custom leaf implementation-child identity or policy changed'));
   if not Captured then
@@ -1004,9 +1025,11 @@ begin
   end;
   if ((C is TButton) and (State.Kind <> rpkButton)) or ((C is TCheckBox) and (State.Kind <> rpkCheckBox)) or ((C is TLabel) and (State.Kind <> rpkLabel)) then
     Exit(Reject('Kind', 'Inherited stock control behavior must keep its stock leaf kind'));
-  if (State.Kind in [rpkButton, rpkEdit, rpkCheckBox]) and not(C is TWinControl) then
+  Behavior := State.Kind;
+  if Behavior = rpkFamily then Behavior := RuneProjectionFamilyBehaviorKind(Family);
+  if (Behavior in [rpkButton, rpkEdit, rpkCheckBox]) and not(C is TWinControl) then
     Exit(Reject('TabStop', 'Interactive custom leaves require a windowed native tab stop'));
-  Result := not UnsupportedBehavior(C, Prop, Reason, State.Kind);
+  Result := not UnsupportedBehavior(C, Prop, Reason, Behavior);
 end;
 
 constructor TVclRuneProjection.CreateProjection(AForm: TForm; const AScope: string; Mode: TRuneProjectionMode; Adapters: TRuneProjectionAdapters);
@@ -1100,6 +1123,7 @@ var
   Mask: Byte;
   Adapter: IRuneProjectionLeafAdapter;
   State: TRuneProjectionLeafState;
+  Family: TRuneProjectionFamilyState;
   ActualChildren: TRuneProjectionInternalChildArray;
   Children: TRuneProjectionLeafChildren;
   Captured: Boolean;
@@ -1159,7 +1183,7 @@ begin
         Children.Free;
         raise
       end;
-      Captured := CaptureCustom(C, Adapter, Children, State, Prop, Reason);
+      Captured := CaptureCustom(C, Adapter, Children, State, Family, Prop, Reason);
       if not Children.SourceAlive(C) or (C.Parent <> ParentControl) or (ParentControl.ControlCount <> ParentCountAtCapture) or
         (I >= ParentControl.ControlCount) or (ParentControl.Controls[I] <> C) then
       begin
@@ -1173,12 +1197,16 @@ begin
         Continue
       end;
       Id := RuneProjectionId(FScopes, C.Name, P);
-      N := FDoc.AddNode(ParentNode, State.Kind, Id, ProjectionDip(C.Left, Dpi, FMode), ProjectionDip(C.Top, Dpi, FMode), ProjectionDip(C.Width, Dpi, FMode), ProjectionDip(C.Height, Dpi, FMode),
-        C.Visible, C.Enabled);
+      if State.Kind = rpkFamily then
+        N := FDoc.AddFamilyNode(ParentNode, Family, Id, ProjectionDip(C.Left, Dpi, FMode), ProjectionDip(C.Top, Dpi, FMode),
+          ProjectionDip(C.Width, Dpi, FMode), ProjectionDip(C.Height, Dpi, FMode), C.Visible, C.Enabled)
+      else
+        N := FDoc.AddNode(ParentNode, State.Kind, Id, ProjectionDip(C.Left, Dpi, FMode), ProjectionDip(C.Top, Dpi, FMode), ProjectionDip(C.Width, Dpi, FMode), ProjectionDip(C.Height, Dpi, FMode),
+          C.Visible, C.Enabled);
       FDoc.SetSource(N, C.Name, P);
       if FMode = rpmResponsive then
         ConfigureLayout(C, N, P, False);
-      WriteRuneProjectionLeaf(FDoc, N, State);
+      if State.Kind <> rpkFamily then WriteRuneProjectionLeaf(FDoc, N, State);
       FTargets.Add(Id, C);
       Remember(C, N, ParentNode);
       C.FreeNotification(Self);
@@ -1189,7 +1217,7 @@ begin
       FEdges.AddOrSetValue(C, Edge);
       if State.Kind = rpkButton then
         FClaims.Add(Id, 'press')
-      else if State.Kind in [rpkEdit, rpkCheckBox] then
+      else if State.Kind in [rpkEdit, rpkCheckBox, rpkFamily] then
         FClaims.Add(Id, 'change');
       Continue
     end;
@@ -1377,6 +1405,7 @@ var
   Edge: TSourceEdge;
   Action: TCustomAction;
   Mapped: TControl;
+  Behavior: TRuneProjectionKind;
 begin
   if (FDoc.DiagnosticCount <> 0) or (FForm = nil) or (C = nil) then
     Exit(False);
@@ -1395,8 +1424,10 @@ begin
       Exit(False);
     if Edge.Custom then
     begin
+      Behavior := Edge.CustomState.Kind;
+      if Behavior = rpkFamily then Behavior := RuneProjectionFamilyBehaviorKind(FDoc.FamilyValue(Edge.Node));
       if not CheckInternalChildren(C, Edge.InternalChildren, FAdapters.Find(C.ClassType), False) or
-        UnsupportedBehavior(C, Prop, Reason, Edge.CustomState.Kind) then
+        UnsupportedBehavior(C, Prop, Reason, Behavior) then
         Exit(False)
     end
     else if UnsupportedBehavior(C, Prop, Reason) then
@@ -1476,6 +1507,12 @@ begin
 end;
 
 function TVclRuneProjection.DispatchRuneEvent(const AId, AKind, APayload: string): Boolean;
+var FamilyAttempted: Boolean;
+begin
+  Result := DispatchRuneEventCore(AId, AKind, APayload, FamilyAttempted)
+end;
+
+function TVclRuneProjection.DispatchRuneEventCore(const AId, AKind, APayload: string; out FamilyAttempted: Boolean): Boolean;
 var
   C: TControl;
   V: TJSONValue;
@@ -1491,9 +1528,14 @@ var
   Edge: TSourceEdge;
   Adapter: IRuneProjectionLeafAdapter;
   Actual: TRuneProjectionLeafState;
+  Family, Reference, LastSource, Proposed: TRuneProjectionFamilyState;
+  Extended: IRuneProjectionFamilyAdapterV1;
+  Decoded: TRuneProjectionFamilyEvent;
+  Slot: Integer;
   Prop, Reason: string;
 begin
   CheckThread;
+  FamilyAttempted := False;
   Result := False;
   if FSyncInvalid or FRefreshing then
     Exit;
@@ -1504,10 +1546,45 @@ begin
   if FEdges.TryGetValue(C, Edge) and Edge.Custom then
   begin
     Adapter := FAdapters.Find(C.ClassType);
-    if not CaptureCustom(C, Adapter, Edge.InternalChildren, Actual, Prop, Reason) or not SameRuneProjectionLeafShape(Edge.CustomState, Actual) then
+    if not CaptureCustom(C, Adapter, Edge.InternalChildren, Actual, Family, Prop, Reason) or not SameRuneProjectionLeafShape(Edge.CustomState, Actual) then
       Exit;
     if not Edge.InternalChildren.SourceAlive(C) or not MatchesIdentity(C, AId) then
       Exit;
+    if Actual.Kind = rpkFamily then
+    begin
+      if not CanDispatch(C) or not Supports(Adapter, IRuneProjectionFamilyAdapterV1, Extended) then Exit;
+      Reference := FDoc.FamilyValue(Edge.Node);
+      LastSource := Reference;
+      Slot := FDoc.FamilyIndex(Edge.Node);
+      if FController <> nil then
+      begin
+        if (FController.Generation <> FGeneration) or (Slot < 0) or (Slot >= Length(FLastFamilies)) then Exit;
+        LastSource := FLastFamilies[Slot].State
+      end;
+      Decoded := DecodeRuneProjectionFamilyChange(Reference, LastSource, Family, AKind, APayload, Proposed);
+      if Decoded = pfeRejected then Exit;
+      FamilyAttempted := True;
+      if Decoded = pfeEqual then Result := True
+      else Result := Extended.ApplyFamilyChange(C, Proposed);
+      // No access to the source component after authored code. Only a successful accepted source
+      // action can keep the native commit witness. A live validated veto must reconcile the already
+      // committed native value in automatic mode; the later refresh independently checks topology.
+      if (FController <> nil) and (FDispatchDepth > 0) and (FController.Generation = FGeneration) and
+        (Slot >= 0) and (Slot < Length(FWitnesses)) then
+      begin
+        if Result then
+        begin
+          FWitnesses[Slot].Valid := True;
+          FWitnesses[Slot].Value := Proposed
+        end
+        else if FSyncMode = psAfterSourceEvent then
+        begin
+          FRefreshPending := True;
+          FVetoRefreshPending := True
+        end
+      end;
+      Exit(Result)
+    end;
     Exit(DispatchRuneProjectionLeaf(Adapter, C, Actual, AKind, APayload))
   end;
   if (AKind = 'pointer_enter') or (AKind = 'pointer_leave') then
@@ -1685,7 +1762,8 @@ begin
           if not Candidate.FEdges.TryGetValue(C, B) or (A.HoverMask <> B.HoverMask) then
             raise ERuneSerializationError.Create('Projected leaf hover directions changed; reload the blueprint')
         end;
-        SyncRuneProjectionValues(FController, FLastValues, Candidate.FDoc.CopyValues, FDirty, ExplicitRefresh);
+        SyncRuneProjectionValues(FController, FLastValues, Candidate.FDoc.CopyValues, FDirty,
+          FLastFamilies, Candidate.FDoc.CopyFamilyValues, FWitnesses, ExplicitRefresh);
         FLastGeometry := NextGeometry;
       finally
         Candidate.Free
@@ -1716,25 +1794,53 @@ end;
 
 function TVclRuneProjection.DispatchHostEvent(const Event: TRuneHostEvent): TRuneProjectionDecision;
 var
-  Completed, ExplicitRefresh: Boolean;
-  Node: Integer;
+  Completed, ExplicitRefresh, VetoOnly, FamilyAttempted: Boolean;
+  Node, Slot: Integer;
+  FailurePrefix: string;
+  procedure RestoreVetoBestEffort;
+  begin
+    // A live veto whose topology/recapture later fails cannot authorize another source read or action.
+    // Keep the original reconciliation exception; the cached old generation may still be safely restored.
+    if VetoOnly and FamilyAttempted and (FController <> nil) then
+      try
+        ReconcileRejectedRuneProjectionFamily(FController, FGeneration, FDoc, FLastFamilies, FDirty, FWitnesses, Event)
+      except
+        on Exception do FSyncInvalid := True
+      end
+  end;
 begin
   CheckThread;
-  // Capture a change's origin even if its payload is rejected or authored code
-  // raises. Do not trigger a refresh for rejection; the next accepted callback
-  // (or explicit refresh) can reconcile any optimistic Rune edit or checkbox.
+  // Capture a change's origin even if its payload is rejected or authored code raises.
+  // Legacy rejection retains its existing explicit/next accepted refresh policy. A validated family
+  // veto recaptures the live authoritative source; a pre-apply rejected valid family input can restore
+  // its last synchronized native value without reading a stale source.
   if (FController <> nil) and (Event.Kind = 'change') then
   begin
     Node := FDoc.FindWireId(Event.ControlId);
-    if (Node >= 0) and (Node < Length(FDirty)) and (FLastValues[Node].Kind in [rpkEdit, rpkCheckBox]) then
-      FDirty[Node] := True
+    if (Node >= 0) and (Node < Length(FDirty)) and (FLastValues[Node].Kind in [rpkEdit, rpkCheckBox, rpkFamily]) then
+    begin
+      FDirty[Node] := True;
+      Slot := FDoc.FamilyIndex(Node);
+      if (Slot >= 0) and (Slot < Length(FWitnesses)) then
+        FWitnesses[Slot] := Default(TRuneProjectionFamilyWitness)
+    end
   end;
   Inc(FDispatchDepth);
   Completed := False;
   try
-    Result := DispatchEventInternal(Event);
+    Result := DispatchEventInternal(Event, FamilyAttempted);
+    if (FController <> nil) and (FSyncMode = psAfterSourceEvent) and (Result = rpdRejected) and not FamilyAttempted then
+      try
+        ReconcileRejectedRuneProjectionFamily(FController, FGeneration, FDoc, FLastFamilies, FDirty, FWitnesses, Event)
+      except
+        FSyncInvalid := True;
+        raise
+      end;
     if (FController <> nil) and (Result = rpdHandled) and (FSyncMode = psAfterSourceEvent) then
+    begin
       FRefreshPending := True;
+      FAcceptedRefreshPending := True
+    end;
     Completed := True
   finally
     Dec(FDispatchDepth);
@@ -1742,34 +1848,56 @@ begin
     begin
       ExplicitRefresh := FExplicitPending;
       FExplicitPending := False;
+      VetoOnly := FVetoRefreshPending and not FAcceptedRefreshPending;
+      FVetoRefreshPending := False;
+      FAcceptedRefreshPending := False;
       if FRefreshPending then
       begin
         FRefreshPending := False;
         // A source handler can retire its own sender/form. Never use a captured
         // control pointer after returning to this wrapper, and never replay it.
+        if VetoOnly then FailurePrefix := 'Source input rejected; projection reconciliation failed: '
+        else FailurePrefix := 'Source event completed; projection refresh failed: ';
+        if Completed and (FForm = nil) and (Length(FLastFamilies) <> 0) then
+        begin
+          FSyncInvalid := True;
+          RestoreVetoBestEffort;
+          raise ERuneSerializationError.Create(FailurePrefix + 'source retired before refresh')
+        end;
         if Completed and (FForm <> nil) then
           try
             RefreshValues(ExplicitRefresh)
           except
             on E: ERuneSerializationError do
-              raise ERuneSerializationError.Create('Source event completed; projection refresh failed: ' + E.Message)
+            begin
+              RestoreVetoBestEffort;
+              raise ERuneSerializationError.Create(FailurePrefix + E.Message);
+            end;
+            on E: ERuneBridgeError do
+            begin
+              RestoreVetoBestEffort;
+              if Length(FLastFamilies) <> 0 then
+                E.Message := FailurePrefix + E.Message;
+              raise
+            end
           end
       end
     end
   end
 end;
 
-function TVclRuneProjection.DispatchEventInternal(const Event: TRuneHostEvent): TRuneProjectionDecision;
+function TVclRuneProjection.DispatchEventInternal(const Event: TRuneHostEvent; out FamilyAttempted: Boolean): TRuneProjectionDecision;
 var
   Claim: string;
   C: TControl;
 begin
   CheckThread;
+  FamilyAttempted := False;
   if (Event.Kind = 'pointer_enter') or (Event.Kind = 'pointer_leave') then
   begin
     if (FHoverClaims <> nil) and FHoverClaims.ContainsKey(Event.ControlId) then
     begin
-      if DispatchRuneEvent(Event.ControlId, Event.Kind, Event.Payload) then
+      if DispatchRuneEventCore(Event.ControlId, Event.Kind, Event.Payload, FamilyAttempted) then
         Exit(rpdHandled);
       Exit(rpdRejected)
     end;
@@ -1781,7 +1909,7 @@ begin
     Exit(rpdRejected);
   if not FClaims.TryGetValue(Event.ControlId, Claim) or (Claim <> Event.Kind) then
     Exit(rpdUnclaimed);
-  if DispatchRuneEvent(Event.ControlId, Event.Kind, Event.Payload) then
+  if DispatchRuneEventCore(Event.ControlId, Event.Kind, Event.Payload, FamilyAttempted) then
     Result := rpdHandled
   else
     Result := rpdRejected;
