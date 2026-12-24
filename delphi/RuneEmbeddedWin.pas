@@ -28,7 +28,8 @@ type
     FNeedAncestors: Boolean;
     FThread: DWORD;
     FWidth, FHeight, FDpi: Cardinal;
-    FFrameCalls, FDrawnFrames: UInt64;
+    FFrameCalls, FDrawnFrames, FDrawnSessionId: UInt64;
+    FDrawnGeneration: Cardinal;
     FTimerArmed: Boolean;
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
@@ -42,6 +43,7 @@ type
     procedure StopTimer;
     procedure Synchronize;
     procedure PaintFrame;
+    function GetHasDrawnCurrentSurface: Boolean;
     procedure CancelInput;
     procedure Fault(const AMessage: string);
     function InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
@@ -72,7 +74,7 @@ type
     function ForwardDialogKey(AVirtualKey: Word): Boolean;
     /// <summary>Currently hooked HWND or zero when unbound. It remains owned by the toolkit.</summary>
     property Child: HWND read FChild;
-    /// <summary>Owned session; nil before the first positive visible surface. Do not free or rebind this reference.</summary>
+    /// <summary>Borrowed session for diagnostics; nil before the first positive visible surface. Do not mutate, close, free or rebind it directly.</summary>
     property Session: TRuneEmbeddedSession read FSession;
     /// <summary>Last asynchronous failure. A fault suspends rendering until explicit unbind and rebind.</summary>
     property LastError: string read FLastError;
@@ -81,6 +83,10 @@ type
     /// <summary>Owner-thread count of successful Frame calls reporting RUNE_EMBED_DREW. Kept across HWND recreation.</summary>
     /// <remarks>Scoped to this adapter, not a surface generation or monitor presentation count.</remarks>
     property DrawnFrames: UInt64 read FDrawnFrames;
+    /// <summary>True after an explicit successful draw for the currently bound, visible surface and its physical size and DPI.</summary>
+    /// <remarks>Read on the owner thread. False while unbound, faulted, suspended, resized pending a new draw, or inside a native call.
+    /// This is a renderer witness, not a compositor visibility or pixel correctness test.</remarks>
+    property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
     /// <summary>True only while this adapter has a one-shot frame timer on the native child.</summary>
     property TimerArmed: Boolean read FTimerArmed;
     /// <summary>Deferred close request; the host decides whether to close its document or form.</summary>
@@ -355,6 +361,7 @@ begin
   if FBound then
   begin
     FSession.Unbind;
+    FDrawnGeneration := 0;
     FBound := False
   end;
   if IsWindow(FChild) then
@@ -452,6 +459,7 @@ begin
         FSession := TRuneEmbeddedSession.Create(FHost, RuneEmbedWin32(FChild, W, H, S), Wake, Pointer(FChild))
       else
         FSession.Bind(RuneEmbedWin32(FChild, W, H, S), Wake, Pointer(FChild));
+      FDrawnGeneration := 0;
       FBound := True;
       Created := True;
       FWidth := W;
@@ -466,6 +474,7 @@ begin
         CancelInput;
         if GetCapture = FChild then
           ReleaseCapture;
+        FDrawnGeneration := 0;
         FSession.SetVisible(False)
       end;
       FVisible := False;
@@ -480,6 +489,7 @@ begin
     FVisible := True;
     if (FWidth <> W) or (FHeight <> H) or (FDpi <> D) then
     begin
+      FDrawnGeneration := 0;
       FSession.Resize(W, H, S);
       FWidth := W;
       FHeight := H;
@@ -560,7 +570,11 @@ begin
     Inc(FFrameCalls);
     R := FSession.Frame;
     if (R.Flags and RUNE_EMBED_DREW) <> 0 then
+    begin
       Inc(FDrawnFrames);
+      FDrawnSessionId := FSession.SessionId;
+      FDrawnGeneration := FSession.Generation;
+    end;
   finally
     FInRust := False
   end;
@@ -579,11 +593,38 @@ begin
     raise ERuneError.Create('Cannot schedule the next Rune frame');
 end;
 
+function TRuneEmbeddedWin.GetHasDrawnCurrentSurface: Boolean;
+var
+  R: TRect;
+  D: Cardinal;
+  Root: HWND;
+begin
+  CheckThread;
+  Result := False;
+  if not FBound or not FVisible or FFaulted or FInRust or (FChild = 0) or
+    (FDrawnGeneration = 0) or (FSession = nil) then
+    Exit;
+  if (FSession.SessionId <> FDrawnSessionId) or (FSession.Generation <> FDrawnGeneration) then
+    Exit;
+  Root := GetAncestor(FChild, GA_ROOT);
+  // Check native geometry as well as the last synchronized state: a native
+  // layout/visibility message can arrive before our coalesced synchronization.
+  if (Root = 0) or (Root = FChild) or not IsWindowVisible(FChild) or
+    not IsWindowVisible(Root) or IsIconic(Root) or not GetClientRect(FChild, R) then
+    Exit;
+  D := GetDpiForWindow(FChild);
+  if D = 0 then
+    D := 96;
+  Result := (R.Width > 0) and (R.Height > 0) and (Cardinal(R.Width) = FWidth) and
+    (Cardinal(R.Height) = FHeight) and (D = FDpi);
+end;
+
 procedure TRuneEmbeddedWin.Fault(const AMessage: string);
 begin
   if FFaulted then
     Exit;
   FFaulted := True;
+  FDrawnGeneration := 0;
   FLastError := AMessage;
   StopTimer;
   if FChild <> 0 then

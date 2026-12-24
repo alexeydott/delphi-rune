@@ -63,17 +63,37 @@ returned `RUNE_EMBED_DREW`, not attempted calls, timer ticks or monitor
 presentations. A drawn frame can legitimately request no next timer. A failed
 call or a successful call without the flag does not advance the counter.
 
-Before binding or recreating the child, capture `Before := Slot.DrawnFrames`.
-Keep the Rune slot visible and nonzero, and keep the existing native UI usable
-until the same attachment has `Slot.DrawnFrames > Before`. The count belongs to
-the control: it survives hiding, native handle recreation, detach and reattach.
-A nonzero count from an earlier attachment is not a new draw. If you defer the
-check, retain the expected `AttachmentSerial` and discard it when that changes.
-Subscribe to `OnSurfaceError` (VCL/LCL) or `OnHostError` (FMX) **before** binding;
-on a synchronous exception, a deferred surface failure, or a readiness timeout,
-keep the existing view. Let the toolkit process messages normally: do not spin,
-pump nested messages or force redraws in a waiting loop. Pixel correctness and
-actual visibility on a monitor are separate checks.
+The Windows adapter and controls also expose
+`HasDrawnCurrentSurface`. Use this readiness property before hiding an older
+native view or accepting input in a replacement view. It checks that the
+current native surface has completed a successful explicit draw for its bound
+session and generation, synchronized physical client size and DPI. It is false
+as soon as the actual native client geometry is different, even before the
+adapter processes its queued layout update. A successfully applied size or DPI
+change retires the previous witness until another frame draws. Pure position
+changes do not retire the witness.
+
+Hiding, minimizing or detaching the child makes readiness false. If the
+renderer was suspended, resuming requires another drawn frame; transient
+visibility/geometry changes that coalesce without changing the renderer's
+surface need not discard its still-valid pixels. Native HWND recreation,
+rebind and a surface fault also retire the witness. This is neither a monitor
+visibility query nor a test of the rendered content. A positive result does
+not promise that a later draw, mutation or resize will succeed.
+
+Before attaching a replacement, keep the Rune slot visible and nonzero, and
+keep the existing native UI usable. On Win64, keep the expected
+`AttachmentSerial` and verify it still matches and that
+`HasDrawnCurrentSurface` is true after all layout changes. In toolkit code
+where only the cumulative `DrawnFrames` count is available, capture its value
+before binding or recreating and wait for a larger value. This count survives
+hiding, native handle recreation, detach and reattach; it alone cannot certify
+the current geometry or generation.
+
+Subscribe to `OnSurfaceError` (VCL/LCL) or `OnHostError` (FMX) **before**
+binding; on a synchronous exception, deferred surface failure or readiness
+timeout, keep the existing view. Let the toolkit process messages normally:
+do not spin, pump nested messages or force redraws in a waiting loop.
 
 For custom low-level integrations, the corresponding VCL example after creating and loading a raw `PRuneHost` is:
 
@@ -136,5 +156,10 @@ xvfb-run -a python3 -B tests/acceptance/verify_embed_lifecycle.py --library "$PW
 ```
 
 The test reports the library SHA-256 and exits nonzero on failure. It checks two simultaneous hosts with independent themes, rejection of invalid records and wrong-thread calls, deferred lifecycle changes during an application callback, no wake after a hidden mutation, and replacement of the child drawable without replacing the session. It verifies the toolkit still owns the old drawable, obsolete IDs stay invalid, and the other host remains usable.
+
+The [Win64 readiness probe](../tests/acceptance/controller/surface_readiness_win64.py)
+uses the existing Controller VCL/FMX test projects and PID-scoped Autopilot on
+a private test desktop. It measures readiness separately from native click
+acceptance; see the [Win64 test build instructions](../tests/acceptance/controller/README-WIN-BINDINGS.md).
 
 This is a lifecycle test, not a screenshot, input-method or performance test. A key-down can present a frame while Rune decides whether to consume the key. Do not use the number of explicit `Frame` calls as a total presentation count or as FPS.

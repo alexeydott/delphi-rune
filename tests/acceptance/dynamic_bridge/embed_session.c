@@ -54,11 +54,12 @@ FN int rune_bridge_embed_close_v1(u64 session){
     if(busy_close){busy_close=0;return -9;}live=bound=0;wake=0;wake_ctx=0;return 0;
 }
 FN int rune_bridge_embed_resize_v1(u64 session,u32 w,u32 h,float s){
+    if(scripted_frame)return session==id&&bound&&w&&h&&s>=1.0f?0:-6;
     return session==id&&bound&&w==211&&h==111&&s==1.25f?0:-6;
 }
 FN int rune_bridge_embed_frame_v1(u64 session,u32 *flags,u32 *next){
     if(!live||!bound||session!=id||!flags||!next)return -1;
-    if(scripted_frame){*flags=frame_flags;*next=frame_next;return frame_status;}
+    if(scripted_frame&&!hidden){*flags=frame_flags;*next=frame_next;return frame_status;}
     *flags=hidden?0:3;*next=hidden?0xffffffffu:17;return 0;
 }
 FN int rune_bridge_embed_input_v1(u64 session,const input *p,u32 *handled){

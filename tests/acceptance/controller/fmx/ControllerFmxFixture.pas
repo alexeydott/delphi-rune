@@ -436,7 +436,7 @@ begin
     'intact=%s;idle=%d;sid=%d;gen=%d;frames=%d;timer=%s;lease=%s;binding=%s;label=%s;serial=%d', [FId, FClicks, FLocalErrors, FLocalError, FBusy, FStale, FStaleOwnerErrors, FixtureApp.ExceptionCalls,
     FixtureApp.LastError, BoolToStr(FixtureApp.InNativeError, True), BoolToStr(FixtureApp.Intact, True), FixtureApp.IdleCalls, Sid, Gen, Frames, BoolToStr(Timer, True), BoolToStr(Leased, True),
     BoolToStr((FBinding <> nil) and FBinding.Active, True), LabelText, FSlot.AttachmentSerial]);
-  Result := Result + ';drawn=' + UIntToStr(FSlot.DrawnFrames);
+  Result := Result + ';drawn=' + UIntToStr(FSlot.DrawnFrames) + ';currentSurfaceDrawn=' + BoolToStr(FSlot.HasDrawnCurrentSurface, True);
   Result := Result + Format(';cross=%s;aba=%s;sameAddress=%s;nested=%d;nestedWorked=%s;nestedWrong=%s', [BoolToStr(FCross, True), BoolToStr(FABA, True), BoolToStr(FABAReuse, True), FNestedCount,
     BoolToStr(FNestedWork, True), BoolToStr(FNestedWrong, True)]);
 end;

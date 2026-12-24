@@ -24,6 +24,7 @@ type
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested: TNotifyEvent;
     function GetDrawnFrames: UInt64;
+    function GetHasDrawnCurrentSurface: Boolean;
     procedure ViewChanged;
     procedure ViewDestroying(AWindow: HWND);
     procedure SetOnError(Value: TRuneEmbeddedWinError);
@@ -51,6 +52,10 @@ type
     /// <remarks>Read on the UI thread. Retained across native window recreation, detach and reattach.
     /// Compare against a baseline from before (re)binding to detect a draw on the new attachment.</remarks>
     property DrawnFrames: UInt64 read GetDrawnFrames;
+    /// <summary>True only after an explicit successful draw for the currently bound, visible native surface at its current physical size and DPI.</summary>
+    /// <remarks>Read on the UI thread; this is not a monitor visibility test. Unlike DrawnFrames, readiness is lost on detach,
+    /// surface recreation, geometry changes or a rendering fault until the current surface has actually drawn.</remarks>
+    property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
     /// <summary>Monotonic identity of the last successful host attachment; HWND recreation retains it.</summary>
     property AttachmentSerial: UInt64 read FAttachmentSerial;
     /// <summary>Reports asynchronous bridge errors on the form thread without opening a modal exception dialog.</summary>
@@ -232,6 +237,11 @@ begin
   FAdapter.Close;
   FDetachedDraws := FDetachedDraws + FAdapter.DrawnFrames;
   FreeAndNil(FAdapter);
+end;
+
+function TRuneFmxHost.GetHasDrawnCurrentSurface: Boolean;
+begin
+  Result := (FAdapter <> nil) and FAdapter.HasDrawnCurrentSurface;
 end;
 
 function TRuneFmxHost.GetDrawnFrames: UInt64;

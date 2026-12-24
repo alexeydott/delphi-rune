@@ -285,18 +285,18 @@ begin
         try
           Adapter.OnError := Errors.Capture;
           Adapter.Bind(Child);
-          Need((Adapter.FrameCalls = 0) and (Adapter.DrawnFrames = 0), 'binding alone is not a draw');
+          Need((Adapter.FrameCalls = 0) and (Adapter.DrawnFrames = 0) and not Adapter.HasDrawnCurrentSurface, 'binding alone is not a draw');
           SendMessage(Child, WM_PAINT, 0, 0);
-          Need((Adapter.FrameCalls = 1) and (Adapter.DrawnFrames = 0) and not Adapter.TimerArmed, 'successful no-change frame is not a draw');
+          Need((Adapter.FrameCalls = 1) and (Adapter.DrawnFrames = 0) and not Adapter.TimerArmed and not Adapter.HasDrawnCurrentSurface, 'successful no-change frame is not a draw');
           SetFrame(0, RUNE_EMBED_ANIMATING, 50);
           SendMessage(Child, WM_PAINT, 0, 0);
           Need((Adapter.FrameCalls = 2) and (Adapter.DrawnFrames = 0) and Adapter.TimerArmed, 'scheduled animation is not a draw');
           SetFrame(0, RUNE_EMBED_DREW or RUNE_EMBED_HOST_CLOSE, RUNE_EMBED_IDLE);
           SendMessage(Child, WM_PAINT, 0, 0);
-          Need((Adapter.DrawnFrames = 1) and not Adapter.TimerArmed, 'draw combined with close and idle deadline counts exactly once');
+          Need((Adapter.DrawnFrames = 1) and not Adapter.TimerArmed and Adapter.HasDrawnCurrentSurface, 'draw combined with close and idle deadline counts exactly once');
           SetFrame(RUNE_BAD_RANGE, RUNE_EMBED_DREW, 5);
           SendMessage(Child, WM_PAINT, 0, 0);
-          Need((Adapter.FrameCalls = 4) and (Adapter.DrawnFrames = 1) and not Adapter.TimerArmed, 'failed frame must ignore all output flags and deadline');
+          Need((Adapter.FrameCalls = 4) and (Adapter.DrawnFrames = 1) and not Adapter.TimerArmed and not Adapter.HasDrawnCurrentSurface, 'failed frame must ignore all output flags and deadline');
           Need((Errors.Count = 0) and (Adapter.LastError <> ''), 'fault notification is deferred');
           for I := 1 to 32 do
           begin
@@ -310,9 +310,50 @@ begin
           Adapter.Unbind;
           SetFrame(0, RUNE_EMBED_DREW, RUNE_EMBED_IDLE);
           Adapter.Bind(Child);
-          Need((Adapter.DrawnFrames = 1) and (Adapter.LastError = ''), 'rebind preserves history without reporting a new draw');
+          Need((Adapter.DrawnFrames = 1) and (Adapter.LastError = '') and not Adapter.HasDrawnCurrentSurface, 'rebind preserves history without reporting a new draw');
           SendMessage(Child, WM_PAINT, 0, 0);
-          Need((Adapter.FrameCalls = 5) and (Adapter.DrawnFrames = 2), 'first draw after recovery advances from previous baseline');
+          Need((Adapter.FrameCalls = 5) and (Adapter.DrawnFrames = 2) and Adapter.HasDrawnCurrentSurface,
+            'first draw after recovery advances from previous baseline');
+          Need(SetWindowPos(Child, 0, 1, 1, 80, 40, SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOREDRAW),
+            'native child move');
+          Need(Adapter.HasDrawnCurrentSurface, 'move without physical resize preserves witness');
+          Need(SetWindowPos(Child, 0, 1, 1, 88, 43, SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOREDRAW),
+            'native child resize');
+          Need(not Adapter.HasDrawnCurrentSurface, 'readiness fails immediately, before queued native synchronization');
+          SetFrame(0, 0, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.DrawnFrames = 2) and not Adapter.HasDrawnCurrentSurface,
+            'successful no-change paint cannot establish readiness of a resized surface');
+          SetFrame(0, RUNE_EMBED_DREW, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.DrawnFrames = 3) and Adapter.HasDrawnCurrentSurface, 'resize gets its own draw witness');
+          ShowWindow(Parent, SW_HIDE);
+          Need(not Adapter.HasDrawnCurrentSurface, 'ancestor visibility reflected before sync');
+          I := Adapter.FrameCalls;
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need((Adapter.FrameCalls = UInt64(I)) and not Adapter.HasDrawnCurrentSurface, 'hidden paint does not create a witness');
+          SetFrame(0, 0, RUNE_EMBED_IDLE);
+          ShowWindow(Parent, SW_SHOWNOACTIVATE);
+          Need(not Adapter.HasDrawnCurrentSurface, 'resume after suspended surface still awaits draw');
+          SetFrame(0, 0, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need(not Adapter.HasDrawnCurrentSurface, 'resume without actual draw remains unready');
+          SetFrame(0, RUNE_EMBED_DREW, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need(Adapter.HasDrawnCurrentSurface and (Adapter.DrawnFrames = 4), 'resumed draw restores readiness');
+          Adapter.Unbind;
+          Need(not Adapter.HasDrawnCurrentSurface, 'unbind retires witness');
+          DestroyWindow(Child);
+          Child := CreateWindowEx(0, 'STATIC', nil, WS_CHILD or WS_VISIBLE, 0, 0, 88, 43, Parent, 0, HInstance, nil);
+          Need(Child <> 0, 'replacement native child');
+          Adapter.Bind(Child);
+          Need(not Adapter.HasDrawnCurrentSurface and (Adapter.DrawnFrames = 4), 'recreated surface has no previous generation witness');
+          SetFrame(0, 0, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need(not Adapter.HasDrawnCurrentSurface, 'first idle frame of new generation is not readiness');
+          SetFrame(0, RUNE_EMBED_DREW, RUNE_EMBED_IDLE);
+          SendMessage(Child, WM_PAINT, 0, 0);
+          Need(Adapter.HasDrawnCurrentSurface and (Adapter.DrawnFrames = 5), 'new generation draws');
         finally
           Adapter.Free
         end;

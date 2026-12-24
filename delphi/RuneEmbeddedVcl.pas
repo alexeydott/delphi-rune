@@ -25,6 +25,7 @@ type
     FOnError: TRuneEmbeddedWinError;
     function GetSession: TRuneEmbeddedSession;
     function GetDrawnFrames: UInt64;
+    function GetHasDrawnCurrentSurface: Boolean;
     function GetFrameCalls: UInt64;
     function GetTimerArmed: Boolean;
     procedure HandleClose(Sender: TObject);
@@ -55,7 +56,7 @@ type
     property Host: PRuneHost read FHost;
     /// <summary>Monotonic identity of the last successful host attachment; native HWND recreation retains it.</summary>
     property AttachmentSerial: UInt64 read FAttachmentSerial;
-    /// <summary>Borrowed session for diagnostics; nil before attachment. Do not close or free it directly.</summary>
+    /// <summary>Borrowed session for diagnostics; nil before native binding. Do not mutate, close, free or rebind it directly.</summary>
     property Session: TRuneEmbeddedSession read GetSession;
     /// <summary>Number of explicit frame calls made by this UI scheduler, not presented or scanned frames.</summary>
     property FrameCalls: UInt64 read GetFrameCalls;
@@ -63,6 +64,10 @@ type
     /// <remarks>Read on the UI thread. Retained across native window recreation, detach and reattach.
     /// Compare against a baseline from before (re)binding to detect a draw on the new attachment.</remarks>
     property DrawnFrames: UInt64 read GetDrawnFrames;
+    /// <summary>True only after an explicit successful draw for the currently bound, visible native surface at its current physical size and DPI.</summary>
+    /// <remarks>Read on the UI thread; this is not a monitor visibility test. Unlike DrawnFrames, readiness is lost on detach,
+    /// surface recreation, geometry changes or a rendering fault until the current surface has actually drawn.</remarks>
+    property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
     /// <summary>Whether the adapter currently has a one-shot Rune animation deadline.</summary>
     property TimerArmed: Boolean read GetTimerArmed;
   published
@@ -198,6 +203,11 @@ begin
     Result := 0
   else
     Result := FWin.FrameCalls;
+end;
+
+function TRuneVclHost.GetHasDrawnCurrentSurface: Boolean;
+begin
+  Result := (FWin <> nil) and FWin.HasDrawnCurrentSurface;
 end;
 
 function TRuneVclHost.GetDrawnFrames: UInt64;
