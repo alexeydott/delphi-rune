@@ -7,7 +7,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-from animation_evidence import external_cpu
+from animation_evidence import external_cpu, skia_runtime_valid
 from animation_grid import checked_count, shape
 
 ALL = (
@@ -27,7 +27,7 @@ ALL = (
     "visibility",
 )
 CLASSES = {"SoftwareCpu", "SoftwareGpu", "HardwareGpu", "Unknown"}
-NAMES = {"fmx": "painted", "bridge": "encoded", "rune": "encoded"}
+NAMES = {"fmx": "painted", "fmx_skia": "painted", "bridge": "encoded", "rune": "encoded"}
 
 
 def percentile(values):
@@ -117,6 +117,8 @@ def _validate_trace(t):
 
     ok("error" not in t.get("extra", {}), "application reported an error")
     ok(m.get("protocol") == "rune-animation-1", "unknown protocol")
+    if m.get("mode") == "fmx_skia":
+        ok(m.get("skia_pascal_api") == "7.3.0" and m.get("skia_gl_swap_interval_requested") == "0", "missing or wrong Skia API/swap policy")
     ok(
         m.get("mode") in NAMES and m.get("requested") in ("cpu", "gpu", "auto"),
         "bad mode/backend request",
@@ -532,7 +534,7 @@ def inspect_trial(t, d):
         problems.append(
             "missing causal button Start/Stop, idle acknowledgement, or Stop occurred at/after close"
         )
-    if not d.get("modules_valid") or d.get("exit_code") != 0:
+    if not d.get("modules_valid") or not skia_runtime_valid(d) or d.get("exit_code") != 0:
         problems.append("wrong module identity or failed child process")
     if d.get("purpose") == "timing" and d.get("captures"):
         problems.append("capture contaminated timing")

@@ -45,6 +45,15 @@ class ExampleLayout(unittest.TestCase):
                 for part in node.text.split(";"):
                     if part in ("", "$(DCC_UnitSearchPath)", "$(AUTOPILOT_BRIDGE)", "$(AutopilotBridgePath)"):
                         continue
+                    # The optional, source-only Win64 Skia benchmark is built against an
+                    # independently supplied pinned Skia API and licensed RAD support units.
+                    # Do not exempt any other project or arbitrary external search path.
+                    if (
+                        project.relative_to(ROOT).as_posix()
+                        == "examples/pascal/RuneAnimationFmx/RuneAnimationFmxSkia.dproj"
+                        and part in ("$(SkiaSourceRoot)", "$(SkiaSourceRoot)\\FMX", "$(SkiaRadSupportRoot)")
+                    ):
+                        continue
                     target = project_path(project, part)
                     self.assertTrue(target.is_relative_to(ROOT) and target.is_dir(), (project, target))
                     search.append(target)

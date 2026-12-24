@@ -69,6 +69,7 @@ pascal-project	examples/pascal/RuneAnimationBridge/RuneAnimationBridge.dpr
 pascal-unit	examples/pascal/RuneAnimationBridge/RuneAnimationBridgeRunner.pas
 pascal-unit	examples/pascal/RuneAnimationBridge/RuneAnimationBridgeTrace.pas
 pascal-project	examples/pascal/RuneAnimationFmx/RuneAnimationFmx.dpr
+pascal-project	examples/pascal/RuneAnimationFmx/RuneAnimationFmxSkia.dpr
 pascal-unit	examples/pascal/RuneAnimationFmx/RuneAnimationFmxScene.pas
 pascal-unit	examples/pascal/RuneAnimationFmx/RuneAnimationFmxTrace.pas
 pascal-project	examples/pascal/RuneCompareBridge/RuneCompareBridge.dpr

@@ -137,6 +137,7 @@ struct Capture {
 };
 }
 #define WGC_EXPORT extern "C" __declspec(dllexport)
+WGC_EXPORT uint32_t __cdecl wgc_abi_version() noexcept { return 1; }
 WGC_EXPORT HRESULT __cdecl wgc_start(HWND h,DWORD pid,void** out) noexcept {
     if (!out) return E_POINTER;
     *out=nullptr;

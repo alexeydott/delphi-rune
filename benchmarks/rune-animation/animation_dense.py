@@ -123,9 +123,24 @@ def inspect_dense(image, dpi, grid, bg):
         / np.maximum(peak, 1)
         / np.maximum(ymax - ymin, 1)
     )
-    width_ok = (effective_w >= np.floor(bw + 1e-7) - 0.35) & (
-        effective_w <= np.ceil(bw - 1e-7) + 0.35
+    min_w = np.floor(bw + 1e-7) - 0.35
+    max_w = np.ceil(bw - 1e-7) + 0.35
+    # An isolated, weak AA pixel just outside the ideal vertical extent can
+    # extend the thresholded bounding box by a whole row. Do not demand that
+    # the rest of this *uncovered* row contain ink. Instead demand the full
+    # width independently on every wholly covered row. A hole, short row or
+    # oversized full row is still rejected, even if its neighbours compensate.
+    row_ids, row_inverse = np.unique(
+        bins[full] * image.height + yy[full], return_inverse=True
     )
+    row_width = np.bincount(row_inverse, weights=weight[full]) / np.maximum(
+        peak[row_ids // image.height], 1
+    )
+    bad_rows = np.bincount(
+        row_ids[(row_width < min_w) | (row_width > max_w)] // image.height,
+        minlength=n,
+    )
+    width_ok = (effective_w >= min_w) & (effective_w <= max_w) & (bad_rows == 0)
     rgb_mid = np.column_stack(
         [np.bincount(bins[hot], weights=c[hot, k], minlength=n) for k in range(3)]
     )
@@ -138,9 +153,10 @@ def inspect_dense(image, dpi, grid, bg):
     # Two independent silhouette tests: overall bbox (including ghosts) and
     # filled area. Integer-edge/cpu and AA/gpu raster policies may differ by
     # one physical pixel on an edge; the same tolerance applies to all modes.
-    # A true 3.375px interval can overlap FIVE pixels (two AA edges). At most
-    # four thresholded corners may be absent from an axis-aligned rectangle;
-    # interior holes or a disconnected fragment are never rectangular.
+    # A true 3.375px interval can overlap FIVE pixels (two AA edges).
+    # Do not use the occupancy of an AA-expanded bounding box as a proxy for
+    # rectangularity: every fully covered row is checked above, and the mass,
+    # extent, continuity and strong vertical spill checks stay independent.
     gaps = (yy[:-1] == yy[1:]) & (bins[:-1] == bins[1:]) & (xx[1:] - xx[:-1] > 1)
     connected = np.bincount(bins[:-1][gaps], minlength=n) == 0
     width_extent = (ww >= np.floor(bw + 1e-7)) & (ww <= np.ceil(bw - 1e-7) + 1)
@@ -153,7 +169,6 @@ def inspect_dense(image, dpi, grid, bg):
         & height_extent
         & (area > 0)
         & (np.abs(y) <= 0.74 / s)
-        & (area >= np.maximum(ww, 0) * np.maximum(hh, 0) - 4)
         & (np.abs(mass / np.maximum(peak, 1) - bw * bh) <= 0.72 * (bw + bh) + 0.40)
     )
     out = [
@@ -166,6 +181,7 @@ def inspect_dense(image, dpi, grid, bg):
             "covered_y_rows": int(rows_seen[i]),
             "expected_y_rows": int(ymax[i] - ymin[i]),
             "effective_width_px": float(effective_w[i]),
+            "bad_full_width_rows": int(bad_rows[i]),
             "px_tol_DIP": 0.67 / s,
             "reason": (
                 "absent"

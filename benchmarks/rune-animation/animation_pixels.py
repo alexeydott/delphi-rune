@@ -86,11 +86,41 @@ def inspect_image(im, dpi, grid=20):
         mid = im.crop(inner)
         st = ImageStat.Stat(mid)
         rgb = tuple(st.median)
+        # Check the expected wholly covered scanlines instead of filling an
+        # AA-expanded bounding rectangle, which can include a weak corner on
+        # a row outside the geometric shape. Require a contiguous full-width
+        # run on each interior row, no bright vertical spill or overbright
+        # edges. All modes use the same bounds and genuinely observed fill.
+        full_y0 = math.ceil(by * s - 1e-7) - roi[1]
+        full_y1 = math.floor((by + 12) * s + 1e-7) - roi[1]
+        peak = rgb[2] - BG[2]
+        lo_w, hi_w = math.floor(18 * s + 1e-7) - 0.35, math.ceil(18 * s - 1e-7) + 0.35
+        tile = im.crop(roi)
+        pix = tile.load()
+        rows_ok = peak > 0 and full_y1 > full_y0
+        if rows_ok:
+            for yy in range(t, b):
+                weights = [max(0, pix[xx, yy][2] - BG[2]) for xx in range(l, r)]
+                if max(weights) > peak + 3:
+                    rows_ok = False
+                    break
+                if full_y0 <= yy < full_y1:
+                    ink = [idx for idx, q in enumerate(weights) if q >= 12]
+                    if (not ink or ink[-1] - ink[0] + 1 != len(ink)
+                            or not lo_w <= sum(weights) / peak <= hi_w):
+                        rows_ok = False
+                        break
+                elif ((roi[1] + yy + 1 <= by * s + 1e-7 or
+                       roi[1] + yy >= (by + 12) * s - 1e-7)
+                      and max(weights) > 0.55 * peak):
+                    rows_ok = False
+                    break
         shape = (
             abs(w - 18 * s) <= 1.8
             and abs(h - 12 * s) <= 1.8
             and abs(cy) <= max(0.6, 1 / s)
-            and n >= 0.96 * w * h
+            and t <= full_y0 < full_y1 <= b
+            and rows_ok
             and max(st.stddev) < 3
         )
         cells.append({"shape": shape, "x": cx, "cy": cy, "rgb": rgb})

@@ -45,6 +45,7 @@ def summarize(indir, output, replay=False):
                 "count",
                 "exe_sha256",
                 "bridge_dll_sha256",
+                "skia_dll_sha256",
             )
         }
         item["grid"] = trial.get("grid", 20)

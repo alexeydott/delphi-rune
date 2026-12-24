@@ -71,6 +71,7 @@ def join(sources, output, replay=False):
                 "purpose",
                 "exe_sha256",
                 "bridge_dll_sha256",
+                "skia_dll_sha256",
                 "dpi",
                 "client",
             ):
@@ -172,14 +173,20 @@ def join(sources, output, replay=False):
                 )
                 title_reports.append(z)
             records.append(out)
-    groups = aggregate([r for r in records if not r.get("not_launched")])
+    # A suite requesting the fourth mode remains a four-mode experiment even if
+    # all of its Skia processes were cancelled before launch.
+    groups = aggregate(
+        [r for r in records if not r.get("not_launched")],
+        expected_modes={r["mode"] for r in records},
+    )
     for (req, grid, count), sv in versions.items():
         key = f"{req}-{count}" if grid == 20 else f"{req}-g{grid}-n{count}"
         g = groups[key]
         g["same_host_and_acquisition_code"] = (
             len(sv) == 1 and len(hosts[(req, grid, count)]) == 1
         )
-        g["three_way_condition_matched"] &= g["same_host_and_acquisition_code"]
+        for key in ("three_way_condition_matched", "four_way_condition_matched", "comparison_condition_matched"):
+            g[key] &= g["same_host_and_acquisition_code"]
     output.mkdir(parents=True, exist_ok=False)
     write_new(
         output / "joined.json",

@@ -68,3 +68,32 @@ stable real backend/adapter, and a common blend model with a real pre-reversal
 terminal pixel witness for **every** mode. A partial/private/unfocused witness,
 or a stalled final half-second with continuing commands but no completions,
 is diagnostic only. All raw aggregate FPS still include stalls.
+
+## Optional fourth mode: FMX with Skia (Win64)
+
+`RuneAnimationFmxSkia.exe` compiles the same Delphi scene and native `TFloatAnimation` tracks as `RuneAnimationFmx.exe`. It uses the genuine FMX Skia canvas; it is not a Rune renderer or a separately painted simulation. The ordinary FMX build does not reference Skia. Both applications use the same per-monitor V2 manifest, window size, controls and timings.
+
+Use the Skia4Delphi Pascal API 7.3.0 source at revision `fce5db2ffcf547f597f5f0a6b2125d779d5598e3` (checkout with `core.autocrlf=false`) and independently obtain/build a compatible Skia4DelphiCanvas m151.0.1 Win64 runtime (`sk4d.dll` plus `build-info.json`; neither is shipped here). The build checks the six pinned Pascal source hashes, the runtime receipt fields `platform=win64`, `pascal_api=7.3.0`, `native_version=151.0.1`, `source_revision=e5e4933ea025f5e1b8a07d038e38869e205deb06`, and the DLL SHA-256. A compatible external source/runtime and a licensed RAD Studio 23.0 (Delphi 12) source installation are prerequisites; the optional script does not download them. Do not mix the older Delphi-bundled Skia DCUs with the newer native library. The optional build recompiles the relevant Delphi 12 support units in an isolated generated stage; it does not modify RAD Studio or redistribute those units. The external runtime is local-only and is not included in SDK releases. The optional build is not a hosted-CI dependency. Outputs stay under the dedicated ignored build directory or an explicitly requested independent directory outside this checkout.
+
+```powershell
+.\build-rune-animation-skia-win64.ps1 -SkiaSourceRoot '<pinned checkout>\Source' `
+  -RuntimeDirectory '<Skia4DelphiCanvas>\runtime\win64'
+```
+
+`--cpu` selects Skia Raster. `--gpu` and `--auto` prefer native OpenGL; requested GPU is not proof that hardware was selected. The trace records the actual canvas and WGL adapter observed during painting, rejects mixed contexts and records the requested swap interval (0). The standalone executable and local `sk4d.dll` are placed in `build/animation-skia`, separate from the release package. Deliberately do not claim Linux FMX results from the Linux FPC/LCL runtime.
+
+Build the WGC observer with `build-wgc.cmd` from an x64 Visual Studio developer command prompt. The current animation observer exposes an explicit ABI version; older same-name capture helpers are rejected before native calls. Each WGC witness runs in its own process, and stale pre-Stop or future-timestamp images are rejected without altering the compositor clock.
+
+```powershell
+python -B benchmarks/rune-animation/run_animation.py run --bin build/win64 `
+  --fmx-skia-exe build/animation-skia/RuneAnimationFmxSkia.exe `
+  --out build/animation-skia-comparison --modes fmx fmx_skia bridge rune `
+  --backends cpu gpu --grid 40 80 --repeats 3 --foreground `
+  --capture-dll '<absolute path to current window_capture.dll>'
+```
+
+The same strict four-mode qualification applies, including exact runtime hashes and independent visual witnesses. The original three-mode default is unchanged. Native WGL renderer names retain their raw suffix in trial evidence; the NVIDIA `/PCIe/SSE2` suffix alone is normalized for comparison with the same DXGI adapter. A failed foreground, visibility, load or pixel gate must be disclosed rather than treated as a valid ranking. The harness preserves raw local paths, host identifiers, screenshots and measurement metadata for provenance; keep the generated output private and do not commit it. Adapter name normalization matches marketing names, not a physical adapter identifier.
+
+### Observed GPU visual limitation
+
+With the tested m151/Win64 runtime and RTX 4060 Ti, FMX Skia OpenGL can produce overbright antialiased edge pixels on fractional-coordinate, small rectangles. The same pixels were observable before the window swap, not only in WGC. A standalone Skia draw on raster and native GL did not reproduce that artifact; the exact cause in the FMX/Skia integration is still open. Do not treat its GPU timing as proof of matching visual output until the independent visual gate passes. Skia Raster passed the functional witnesses at both 1,600 and 6,400 objects on that stand. **No fully qualified strict four-mode performance comparison has been established.** Published code is an experimental harness, not a validated speed ranking. A completed drawing stage is not physical display frequency; failed visual/environment gates must remain excluded. The underlying Skia GPU integration issue is unresolved, and no runtime binaries or private trial reports are included.

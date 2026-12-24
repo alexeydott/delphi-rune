@@ -160,6 +160,8 @@ def collect(suites, out):
                 binaries.setdefault(d["mode"], set()).add(d["exe_sha256"])
                 if d.get("bridge_dll_sha256"):
                     binaries.setdefault("bridge DLL", set()).add(d["bridge_dll_sha256"])
+                if d.get("skia_dll_sha256"):
+                    binaries.setdefault("Skia DLL", set()).add(d["skia_dll_sha256"])
                 if t.get("meta") and (
                     shape(t["meta"]) != (grid, total)
                     or int(t["meta"]["count"]) != e["count"]

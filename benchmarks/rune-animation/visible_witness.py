@@ -30,6 +30,16 @@ class WindowPixels:
         self.libpath = path.resolve(strict=True)
         self.libhash = hashlib.sha256(self.libpath.read_bytes()).hexdigest()
         self.lib = C.CDLL(str(self.libpath))
+        # Reject similarly named legacy capture DLLs before invoking incompatible
+        # calling signatures, which can corrupt memory in the witness process.
+        try:
+            version = self.lib.wgc_abi_version
+        except AttributeError as exc:
+            raise RuntimeError("capture DLL has no animation WGC ABI version; rebuild build-wgc.cmd") from exc
+        version.argtypes = []
+        version.restype = C.c_uint32
+        if version() != 1:
+            raise RuntimeError("incompatible animation WGC ABI version")
         self.require_focus = require_focus
         self.lib.wgc_start.argtypes = [C.c_void_p, C.c_uint32, C.POINTER(C.c_void_p)]
         self.lib.wgc_start.restype = C.c_int32
@@ -56,7 +66,7 @@ class WindowPixels:
         self.pid = None
         self.last_good = None
 
-    def capture(self, w, win):
+    def capture(self, w, win, min_source=0):
         from native_gui_probe import ClientFrame
 
         def gate():
@@ -84,22 +94,30 @@ class WindowPixels:
         buff = C.create_string_buffer(3 * width * height)
         stamp, fresh = C.c_int64(), C.c_int()
         begin = w.qpc()
+        future = []
+        precondition = []
         while True:
             rc = self.lib.wgc_read(
                 self.handle, buff, width, height, C.byref(stamp), C.byref(fresh)
             )
-            if (rc & 0xFFFFFFFF) != 0x800700E8:  # ERROR_NO_DATA before first frame
-                break
-            if (w.qpc() - begin) / w.F > 2:
-                raise TimeoutError("no WGC source frame")
+            receipt = w.qpc()
+            if rc and (rc & 0xFFFFFFFF) != 0x800700E8:
+                raise OSError(f"WGC raster read failed: HRESULT 0x{rc & 0xFFFFFFFF:08x}")
+            if not rc:
+                source = source_qpc(stamp.value, w.F)
+                if min_source <= source <= receipt + 2:
+                    break
+                # A compositor surface may carry a predicted presentation time.
+                # Discard this observation until its unmodified QPC is no longer
+                # in the future. Never relabel it with the receipt clock.
+                if source > receipt + 2:
+                    future.append([source, receipt])
+                else:
+                    precondition.append([source, receipt])
+            if (receipt - begin) / w.F > 2:
+                raise TimeoutError("no WGC frame meeting the causal source timestamp")
             time.sleep(0.003)
-        receipt = w.qpc()
-        if rc:
-            raise OSError(f"WGC raster read failed: HRESULT 0x{rc & 0xFFFFFFFF:08x}")
         focused_after, unobscured_after = gate()
-        source = source_qpc(stamp.value, w.F)
-        if source > receipt + 2:
-            raise RuntimeError("WGC source timestamp lies in the future")
         rejected = None
         if self.last_good is not None and source < self.last_good[0]:
             # Compositor pools can deliver a late surface. Reject pixels *and* stamp;
@@ -113,7 +131,7 @@ class WindowPixels:
         else:
             raw_stamp = stamp.value
             pixels = buff.raw
-            fresh_flag = bool(fresh.value)
+            fresh_flag = bool(fresh.value) or any(tick == source for tick, _ in future)
             self.last_good = (source, raw_stamp, pixels)
         self.log.append(
             {
@@ -126,6 +144,8 @@ class WindowPixels:
                 "source_time_100ns": raw_stamp,
                 "new_frame_obtained": fresh_flag,
                 "rejected_late_source_tick": rejected,
+                "rejected_future_samples": future,
+                "rejected_precondition_samples": precondition,
                 "read_begin": begin,
                 "read_end": receipt,
                 "capture_age_ms": 1000 * (receipt - source) / w.F,

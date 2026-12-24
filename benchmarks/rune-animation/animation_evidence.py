@@ -40,6 +40,18 @@ def good_sha(s):
     return isinstance(s, str) and bool(SHA.fullmatch(s))
 
 
+
+def skia_runtime_valid(d):
+    """New Skia trials require the exact runtime identity, not merely a mode flag."""
+    modules = d.get("skia_modules", [])
+    if d.get("mode") != "fmx_skia":
+        return not modules and not d.get("skia_dll_sha256")
+    expected = d.get("skia_dll_sha256")
+    return (good_sha(expected) and isinstance(modules, list) and len(modules) == 1
+            and isinstance(modules[0], dict)
+            and str(modules[0].get("name", "")).replace("\\", "/").rsplit("/", 1)[-1].casefold() == "sk4d.dll"
+            and modules[0].get("sha256") == expected and not d.get("modules"))
+
 def exact_hashes(d, keys):
     return (
         isinstance(d, dict)

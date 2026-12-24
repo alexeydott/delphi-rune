@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -17,6 +18,7 @@ from animation_evidence import (
     good_sha,
     process_identity,
     suite_identity,
+    skia_runtime_valid,
     visible_identity,
 )
 from animation_grid import cases, checked_count, shape
@@ -26,14 +28,28 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent.parent
 EXES = {
     "fmx": "RuneAnimationFmx.exe",
+    "fmx_skia": "RuneAnimationFmxSkia.exe",
     "bridge": "RuneAnimationBridge.exe",
     "rune": "RuneAnimationNative.exe",
 }
 TITLES = {
     "fmx": "Rune Animation - FMX",
+    "fmx_skia": "Rune Animation - FMX Skia",
     "bridge": "Rune Animation - Bridge",
     "rune": "Rune Animation - Rune",
 }
+
+
+BASE_MODES = ("fmx", "bridge", "rune")
+
+
+def adapter_cohort(cls, api, adapter):
+    value = adapter.casefold().strip()
+    # NVIDIA WGL reports the same DXGI marketing name plus its transport suffix.
+    # Retain the raw value in every trial and normalize only this exact suffix.
+    if cls == "HardwareGpu" and api == "Skia OpenGL" and value.startswith("nvidia "):
+        value = re.sub(r"/pcie/sse2$", "", value)
+    return (cls, value if cls in ("HardwareGpu", "SoftwareGpu") else cls)
 
 
 def write_new(path, value):
@@ -51,7 +67,7 @@ def offline(folder):
     t, d = trial_trace(folder)
     if d["purpose"] == "timing":
         return inspect_trial(t, d)
-    fmx_stage = "painted" if d["mode"] == "fmx" else "encoded"
+    fmx_stage = "painted" if d["mode"] in ("fmx", "fmx_skia") else "encoded"
     r = d["run_id"]
     m = t["meta"]
     errors = _validate_trace(t)
@@ -112,7 +128,7 @@ def offline(folder):
         ]
         if len(geom) != 1 or geom[0][1:] != tuple(d["client"]) + (d["dpi"],):
             errors.append("missing/changing geometry")
-    if not d.get("modules_valid") or d.get("exit_code") != 0:
+    if not d.get("modules_valid") or not skia_runtime_valid(d) or d.get("exit_code") != 0:
         errors.append("incorrect process/module identity")
     if [(w["way"], w["run_id"]) for w in d["clicks"]] != [
         (e[1], e[2]) for e in t["event"]
@@ -258,6 +274,7 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
     )
     if dll and not dll.is_file():
         raise FileNotFoundError(dll)
+    skia = (exe.parent / "sk4d.dll").resolve(strict=True) if mode == "fmx_skia" else None
     folder.mkdir()
     trace = folder / "app.csv"
     command = ["--" + req, "--count", str(count), "--trace", str(trace.resolve())]
@@ -288,6 +305,7 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
         "exe": str(exe),
         "exe_sha256": w.filehash(exe),
         "bridge_dll_sha256": w.filehash(dll) if dll else None,
+        "skia_dll_sha256": w.filehash(skia) if skia else None,
         "command": [str(exe), *command],
         "host": {
             "name": os.environ.get("COMPUTERNAME"),
@@ -361,9 +379,10 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
                     target.focused() or target.ask_foreground()
                 )
             time.sleep(a.settle)
+            modules = w.get_modules(p)
             loaded = [
                 m
-                for m in w.get_modules(p)
+                for m in modules
                 if "bridge" in m.name.casefold()
                 and m.suffix.lower() == ".dll"
                 and (
@@ -383,6 +402,14 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
                 bool(len(loaded) == 1 and loaded[0].samefile(dll))
                 if dll
                 else not loaded
+            )
+
+            skia_loaded = [m for m in modules if m.name.casefold() == "sk4d.dll"]
+            d["skia_modules"] = [{"name": str(m), "sha256": w.filehash(m)} for m in skia_loaded]
+            d["modules_valid"] &= (
+                len(skia_loaded) == 1 and skia_loaded[0].samefile(skia)
+                and d["skia_modules"][0]["sha256"] == d["skia_dll_sha256"]
+                if skia else not skia_loaded
             )
 
             def snapshot():
@@ -432,9 +459,9 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
                         )
                 return q["after_up"]
 
-            def picture(stage):
+            def picture(stage, min_source=0):
                 t, e, img = (
-                    observer.capture(w, target)
+                    observer.capture(w, target, min_source)
                     if observer is not None
                     else capture(w, target)
                 )
@@ -489,11 +516,11 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
                 ):
                     w.wait_until(base + int(offset * w.F))
                     picture("moving")
-                action("stop", 1)
+                stop_posted = action("stop", 1)
                 time.sleep(0.35)
-                picture("stopped")
+                picture("stopped", stop_posted)
                 time.sleep(0.35)
-                picture("stopped")
+                picture("stopped", stop_posted)
             else:
                 watch = threading.Thread(target=monitoring, daemon=True)
                 watch.start()
@@ -557,7 +584,36 @@ def trial(a, w, folder, mode, req, grid, count, purpose, repeat):
     return result
 
 
-def aggregate(rows):
+
+def isolated_witness(a, folder, mode, req, grid, count, purpose, repeat):
+    # Graphics Capture/WinRT teardown can leave process-global native state.
+    # Each WGC witness gets its very own Python/COM lifetime in addition to
+    # the already independent application process; timing never loads WGC.
+    payload = {"args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items()},
+               "trial": [str(folder), mode, req, grid, count, purpose, repeat]}
+    worker = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), "_witness_worker"],
+                            input=json.dumps(payload), text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if worker.returncode:
+        raise RuntimeError("isolated WGC witness failed: " + (worker.stderr.strip() or worker.stdout.strip() or str(worker.returncode))[-2000:])
+    return json.loads((folder / "report.json").read_text(encoding="utf-8"))
+
+
+def witness_worker():
+    payload = json.load(sys.stdin)
+    opts = payload["args"]
+    for key in ("bin", "out", "bridge_dll", "capture_dll", *(m + "_exe" for m in EXES)):
+        if opts.get(key) is not None:
+            opts[key] = Path(opts[key])
+    folder, mode, req, grid, count, purpose, repeat = payload["trial"]
+    if purpose != "witness" or not opts.get("capture_dll"):
+        raise ValueError("worker is exclusively for WGC witnesses")
+    trial(argparse.Namespace(**opts), import_driver(), Path(folder), mode, req, grid, count, purpose, repeat)
+    return 0
+
+def aggregate(rows, expected_modes=None):
+    rows = list(rows)
+    required = tuple(EXES) if (expected_modes and "fmx_skia" in expected_modes) or any(q["mode"] == "fmx_skia" for q in rows) else BASE_MODES
     groups = {}
     for q in rows:
         grid, _total = shape(q)
@@ -576,8 +632,8 @@ def aggregate(rows):
         suite_ids = set()
         observers = set()
         qualified = set()
-        all_forms = all(m in modes for m in EXES)
-        for m in EXES:
+        all_forms = all(m in modes for m in required)
+        for m in required:
             cases = modes.get(m, [])
             witness = [
                 q
@@ -601,6 +657,7 @@ def aggregate(rows):
                         it.get("suite_identity"),
                         it.get("exe_sha256"),
                         it.get("bridge_dll_sha256"),
+                        it.get("skia_dll_sha256"),
                         it.get("client"),
                         it.get("dpi"),
                         tuple(it.get("actual_backend") or []),
@@ -612,6 +669,7 @@ def aggregate(rows):
                     and good_sha(q.get("suite_identity"))
                     and good_sha(q.get("exe_sha256"))
                     and (m != "bridge" or good_sha(q.get("bridge_dll_sha256")))
+                    and (m != "fmx_skia" or good_sha(q.get("skia_dll_sha256")))
                     and links
                 ):
                     observers.update(v["visible_observer"]["identity"] for v in links)
@@ -624,19 +682,12 @@ def aggregate(rows):
                         )
                     )
             for q in accepted:
-                cls, _, adapter = q["actual_backend"]
-                adapters.add(
-                    (
-                        cls,
-                        adapter.casefold().strip()
-                        if cls in ("HardwareGpu", "SoftwareGpu")
-                        else cls,
-                    )
-                )
+                cls, api, adapter = q["actual_backend"]
+                adapters.add(adapter_cohort(cls, api, adapter))
                 dimensions.add((tuple(q["client"]), q["dpi"]))
                 series.add(tuple(q["series"]))
             signatures = {
-                (q.get("exe_sha256"), q.get("bridge_dll_sha256")) for q in timed
+                (q.get("exe_sha256"), q.get("bridge_dll_sha256"), q.get("skia_dll_sha256")) for q in timed
             }
             if (
                 len(accepted) == len(timed) >= 3
@@ -651,7 +702,7 @@ def aggregate(rows):
                 "witnesses_passed": len(witness),
                 "timing_trials": len(timed),
                 "qualified_timings": len(accepted),
-                "stage": ("painted" if m == "fmx" else "encoded"),
+                "stage": ("painted" if m in ("fmx", "fmx_skia") else "encoded"),
                 "completed_rates_hz_per_process": [
                     q.get("completed_stage_fps") for q in timed
                 ],
@@ -676,9 +727,9 @@ def aggregate(rows):
             "observed_median_leg_range_ms": [min(valid_periods), max(valid_periods)]
             if valid_periods
             else None,
-            "three_way_condition_matched": all_forms
+            "comparison_condition_matched": all_forms
             and matched_speed
-            and len(qualified) == 3
+            and len(qualified) == len(required)
             and bool(blends and set.intersection(*blends))
             and len(dimensions)
             == len(adapters)
@@ -686,7 +737,7 @@ def aggregate(rows):
             == len(suite_ids)
             == len(observers)
             == 1
-            and len({cohort[m]["timing_trials"] for m in EXES}) == 1,
+            and len({cohort[m]["timing_trials"] for m in required}) == 1,
             "same_verified_pixel_compositing": sorted(set.intersection(*blends))
             if blends
             else [],
@@ -696,6 +747,9 @@ def aggregate(rows):
             "modes": cohort,
             "display_ranking": None,
         }
+        group = out[group_key]
+        group["three_way_condition_matched"] = len(required) == 3 and group["comparison_condition_matched"]
+        group["four_way_condition_matched"] = len(required) == 4 and group["comparison_condition_matched"]
     return out
 
 
@@ -720,8 +774,11 @@ def main():
         help="absolute WGC observer for separate visible witness(es); NEVER loaded for timing",
     )
     for m in EXES:
-        q.add_argument("--" + m + "-exe", type=Path)
-    q.add_argument("--modes", nargs="+", choices=list(EXES), default=list(EXES))
+        flags = ["--" + m + "-exe"]
+        if m == "fmx_skia":
+            flags.append("--fmx-skia-exe")
+        q.add_argument(*flags, type=Path)
+    q.add_argument("--modes", nargs="+", choices=list(EXES), default=list(BASE_MODES))
     q.add_argument(
         "--backends", nargs="+", choices=["cpu", "gpu", "auto"], default=["cpu", "gpu"]
     )
@@ -751,7 +808,7 @@ def main():
     q.add_argument(
         "--require-comparable",
         action="store_true",
-        help="exit 2 unless every three-mode group meets full comparison criteria",
+        help="exit 2 unless every required-mode group meets full comparison criteria",
     )
     q.add_argument("--repeats", type=int, default=3)
     q.add_argument("--seconds", type=float, default=8)
@@ -846,7 +903,7 @@ def main():
                 raise RuntimeError(
                     "not launched: graceful stop file found at trial boundary"
                 )
-            rep = trial(a, w, f, m, r, g, c, p, k)
+            rep = isolated_witness(a, f, m, r, g, c, p, k) if p == "witness" and a.capture_dll else trial(a, w, f, m, r, g, c, p, k)
             d = json.loads((f / "driver.json").read_text(encoding="utf-8"))
             one = {
                 key: rep.get(key)
@@ -869,7 +926,7 @@ def main():
             one.update(
                 {
                     key: d.get(key)
-                    for key in ("exe_sha256", "bridge_dll_sha256", "dpi", "client")
+                    for key in ("exe_sha256", "bridge_dll_sha256", "skia_dll_sha256", "dpi", "client")
                 }
             )
         except (
@@ -903,10 +960,10 @@ def main():
             ),
             flush=True,
         )
-    groups = aggregate(records)
+    groups = aggregate(records, a.modes)
     write_new(a.out / "matrix.json", {"trials": records, "groups": groups})
     if a.require_comparable and not all(
-        item["three_way_condition_matched"] for item in groups.values()
+        item["comparison_condition_matched"] for item in groups.values()
     ):
         return 2
     return (
@@ -922,4 +979,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(witness_worker() if sys.argv[1:] == ["_witness_worker"] else main())

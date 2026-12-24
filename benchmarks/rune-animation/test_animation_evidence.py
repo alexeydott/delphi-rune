@@ -75,6 +75,34 @@ def new_rows():
 
 
 class Methodology(unittest.TestCase):
+    def test_four_modes_require_independent_skia_witness_and_runtime(self):
+        rows = new_rows()
+        skia = [dict(r, mode="fmx_skia", exe_sha256="a" * 64,
+                     skia_dll_sha256="b" * 64) for r in rows if r["mode"] == "fmx"]
+        result = aggregate(rows + skia)["cpu-400"]
+        self.assertTrue(result["four_way_condition_matched"])
+        self.assertFalse(result["three_way_condition_matched"])
+        skia[0]["skia_dll_sha256"] = "c" * 64
+        self.assertFalse(aggregate(rows + skia)["cpu-400"]["four_way_condition_matched"])
+        self.assertFalse(aggregate(rows, ["fmx", "fmx_skia", "bridge", "rune"])["cpu-400"]["comparison_condition_matched"])
+
+    def test_skia_module_identity_is_required(self):
+        from animation_evidence import skia_runtime_valid
+        row = {"mode": "fmx_skia", "skia_dll_sha256": "a" * 64,
+               "skia_modules": [{"name": r"D:\bench\sk4d.dll", "sha256": "a" * 64}], "modules": []}
+        self.assertTrue(skia_runtime_valid(row))
+        self.assertFalse(skia_runtime_valid(dict(row, skia_modules=[])))
+        self.assertFalse(skia_runtime_valid(dict(row, skia_dll_sha256="b" * 64)))
+        self.assertFalse(skia_runtime_valid(dict(row, mode="fmx")))
+        self.assertTrue(skia_runtime_valid({"mode": "fmx"}))
+
+    def test_skia_adapter_normalization_is_not_generic(self):
+        from run_animation import adapter_cohort
+        dx = adapter_cohort("HardwareGpu", "Direct2D", "NVIDIA GeForce RTX 4060 Ti")
+        self.assertEqual(dx, adapter_cohort("HardwareGpu", "Skia OpenGL", "NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2"))
+        self.assertNotEqual(dx, adapter_cohort("HardwareGpu", "Skia OpenGL", "NVIDIA GeForce RTX 4060/PCIe/SSE2"))
+        self.assertNotEqual(dx, adapter_cohort("SoftwareGpu", "Skia OpenGL", "NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2"))
+
     def test_quiet_baseline_but_noisy_measured_phase(self):
         t, d = data()
         d["host_cpu_samples"] = [4, 5]
@@ -199,6 +227,41 @@ class Methodology(unittest.TestCase):
         self.assertFalse(
             judge_pixels(inspect_image(im, 96, g), c, (t, t), "srgb", g)["pass"]
         )
+
+    def test_legacy_400_shape_accepts_weak_fringe_but_not_missing_or_bright_row(self):
+        from animation_pixels import FG
+        im = fixtures.Scalable.raster(20, 144, 0.0, 400)
+        im.putpixel((70,134), (42,75,87))
+        self.assertTrue(judge_pixels(inspect_image(im,144,20),400,(0,0),"srgb",20)["pass"])
+        for rect, colour in (((55,141,57,142), BG), ((70,134,71,135), FG),
+                             ((70,141,71,142),(100,206,226))):
+            broken=im.copy();broken.paste(colour,rect)
+            self.assertFalse(judge_pixels(inspect_image(broken,144,20),400,(0,0),"srgb",20)["pass"])
+
+    def test_sparse_aa_fringe_does_not_expand_required_silhouette(self):
+        from animation_pixels import FG
+        g, dpi = 40, 144
+        im = fixtures.Scalable.raster(g, dpi, 0.0, g*g)
+        # Exact 13.5x9 physical-pixel cell. A weak corner fringe one row above
+        # must not imply that the whole outside row is intended to be filled.
+        im.putpixel((58, 134), (42, 75, 87))
+        self.assertTrue(judge_pixels(inspect_image(im, dpi, g), g*g, (0,0), "srgb", g)["pass"])
+        # But an interior hole, one truncated row, or bright outside spill is wrong.
+        for rect, colour in (((49, 138, 51, 139), BG),
+                             ((45, 138, 48, 139), BG),
+                             ((58, 134, 59, 135), FG),
+                             ((58, 138, 60, 139), FG)):
+            broken = im.copy()
+            broken.paste(colour, rect)
+            self.assertFalse(judge_pixels(inspect_image(broken, dpi, g), g*g, (0,0), "srgb", g)["pass"])
+
+    def test_bright_edge_cannot_replace_dense_solid_core(self):
+        g, dpi = 80, 144
+        im = fixtures.Scalable.raster(g, dpi, 0.0, g*g)
+        # Emulate an overbright OpenGL AA boundary. The adjacent interior
+        # pixels still have the genuine fill, not an overbright full core.
+        im.paste((100,206,226), (67,135,68,139))
+        self.assertFalse(judge_pixels(inspect_image(im,dpi,g), g*g, (0,0), "srgb",g)["pass"])
 
     def test_blank_dense_input_fails_without_cast_exception(self):
         obs = inspect_image(Image.new("RGB", (960, 600), BG), 96, 80)

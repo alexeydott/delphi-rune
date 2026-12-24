@@ -1,0 +1,24 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{86260312-C11E-46F6-B5B8-82A7F14EF501}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>FMX</FrameworkType>
+    <MainSource>RuneAnimationFmxSkia.dpr</MainSource><ProjectName>RuneAnimationFmxSkia</ProjectName>
+    <AppType>Application</AppType><Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>$(SkiaSourceRoot);$(SkiaSourceRoot)\FMX;$(SkiaRadSupportRoot);..\..\..\delphi;..\shared;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\..\target\animation-fmx-skia</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\..\target\animation-fmx-skia\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>..\..\..\target\animation-fmx-skia\$(Platform)\$(Config)\dcu\</BRCC_OutputDir>
+    <DCC_Optimize>true</DCC_Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_FMX_SKIA;RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="RuneAnimationFmxScene.pas"/><DCCReference Include="RuneAnimationFmxTrace.pas"/>
+    <DCCReference Include="..\shared\RuneDemoRenderMode.pas"/><DCCReference Include="..\shared\RuneDemoFmxRenderer.pas"/>
+  </ItemGroup><Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>
