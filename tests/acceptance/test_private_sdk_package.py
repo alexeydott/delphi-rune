@@ -93,6 +93,14 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"broken"):
             sdk.validate_links({"README.md":b"[nope](absent.md)"})
 
+    def test_mvvm_starter_and_guide_are_in_the_source_package(self):
+        starter = "examples/pascal/RuneMvvmExample/"
+        self.assertTrue({starter + f for f in ("RuneMvvmExample.dpr", "RuneMvvmExample.dproj", "README.md")} <= sdk.P_EXAMPLES)
+        self.assertIn("MVVM", sdk.GUIDES)
+        self.assertTrue({"RuneViewModel", "RuneBindings", "RuneBindingJson", "RuneProjectionSync", "RuneProjectionAdapters"} <= sdk.PORTABLE)
+        guide = (ROOT / "docs/MVVM.md").read_text(encoding="utf-8")
+        self.assertIn("(../" + starter + "README.md)", guide)
+
     def test_embedded_first_use_links_point_to_bundled_starters(self):
         # A first-use embedded guide must lead to the actual SDK examples rather
         # than only to an absent, separately distributed, extended demo.

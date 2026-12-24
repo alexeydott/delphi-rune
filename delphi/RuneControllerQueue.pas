@@ -19,10 +19,10 @@ type
     procedure Cancel;
   end;
 
-/// <summary>Create a main-thread-only delivery ticket. Keep it alive until its non-owning signal hook is unregistered.</summary>
-/// <remarks>Does not install a TApplication delegate or poll for new work. The caller must not invoke a returned
-/// hook after releasing this interface and must cancel before destroying the receiver. Use the controller's
-/// deferred-error protocol to reject dispatch during a nested native callback.</remarks>
+  /// <summary>Create a main-thread-only delivery ticket. Keep it alive until its non-owning signal hook is unregistered.</summary>
+  /// <remarks>Does not install a TApplication delegate or poll for new work. The caller must not invoke a returned
+  /// hook after releasing this interface and must cancel before destroying the receiver. Use the controller's
+  /// deferred-error protocol to reject dispatch during a nested native callback.</remarks>
 function CreateRuneQueuedDelivery(Delivery: TThreadMethod): IRuneQueuedDelivery;
 
 implementation
@@ -54,14 +54,14 @@ end;
 procedure CheckMainThread;
 begin
   if not IsMainThread then
-    raise ERuneBridgeThreadError.CreateStatus('Rune queued delivery', RUNE_WRONG_THREAD,
-      'Create and cancel GUI deliveries on the RAD main thread');
+    raise ERuneBridgeThreadError.CreateStatus('Rune queued delivery', RUNE_WRONG_THREAD, 'Create and cancel GUI deliveries on the RAD main thread');
 end;
 
 function CreateRuneQueuedDelivery(Delivery: TThreadMethod): IRuneQueuedDelivery;
 begin
   CheckMainThread;
-  if not Assigned(Delivery) then raise EArgumentNilException.Create('Delivery');
+  if not Assigned(Delivery) then
+    raise EArgumentNilException.Create('Delivery');
   Result := TQueuedDelivery.Create(Delivery);
 end;
 
@@ -78,17 +78,24 @@ begin
 end;
 
 procedure TQueuedDelivery.Signal(Sender: TObject);
-var Ticket: IQueuedRunner;
+var
+  Ticket: IQueuedRunner;
 begin
   // No bound UI state is inspected off-thread. Rune retains an erroneous off-thread callback for its owner.
-  if not IsMainThread then Exit;
-  if not Assigned(FTarget) or FQueued then Exit;
+  if not IsMainThread then
+    Exit;
+  if not Assigned(FTarget) or FQueued then
+    Exit;
   FQueued := True;
   Ticket := Self;
   try
     // CheckSynchronize takes an entire batch off the global queue. RemoveQueuedEvents cannot cancel that
     // local copy; this captured reference keeps only the revocable ticket alive, never the receiving component.
-    TThread.ForceQueue(nil, procedure begin Ticket.Deliver end);
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        Ticket.Deliver
+      end);
   except
     FQueued := False;
     raise;
@@ -102,11 +109,13 @@ begin
 end;
 
 procedure TQueuedDelivery.Deliver;
-var Target: TThreadMethod;
+var
+  Target: TThreadMethod;
 begin
   FQueued := False;
   Target := FTarget;
-  if Assigned(Target) then Target();
+  if Assigned(Target) then
+    Target();
   // The target can close or destroy itself during delivery. Do not touch it again.
 end;
 

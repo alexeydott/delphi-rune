@@ -41,8 +41,8 @@ The headless run paints a 480 x 160 PNG whose label reads **Count: 1**. The inte
 
 ## Event ownership
 
-* Node IDs and event kinds match **exactly**; they are not captions. Registering the same pair replaces the previous route. Nil or `Unregister` removes it. `RegisterOrdinary` and `RegisterRich` validate existing typed SDK payloads instead of requiring application code to parse JSON. Do not register click and generic callbacks for the same logical action expecting both to fire.
-* A matching installed Ribbon handler owns its event first. Otherwise the exact raw/ordinary/rich route runs, then any active projected-form adapter. Only an unclaimed event reaches `OnControlEvent`. A claimed malformed typed event raises an error, not a second fallback event. `SetRibbonHandler('Tools', rhAction, Receiver.Action)` and `SetRibbonProvider` watch receiving components; use `RefreshRibbon` to run a managed provider. Direct raw `Ribbon(...).On…` assignments and non-component method receivers are borrowed and must outlive their subscriptions.
+* Node IDs and event kinds match **exactly**; they are not captions. Registering the same pair replaces the previous **explicit** route. Nil or `Unregister` removes that explicit slot. A [model-owned tree](MVVM.md) reserves its exact input pairs for the current generation. Loading it with a conflicting explicit registration, or installing an explicit route over its claim later, is rejected; another node or event kind on the same node remains available. `RegisterOrdinary` and `RegisterRich` validate existing typed SDK payloads instead of requiring application code to parse JSON. Do not register click and generic callbacks for the same logical action expecting both to fire.
+* A matching installed Ribbon handler owns its event first. Otherwise the exact raw/ordinary/rich route runs, then the current projected-form or model-binding adapter. A model-owned pair cannot also own an explicit slot. Only an unclaimed event reaches `OnControlEvent`. A claimed malformed typed event raises an error, not a second fallback event. `SetRibbonHandler('Tools', rhAction, Receiver.Action)` and `SetRibbonProvider` watch receiving components; use `RefreshRibbon` to run a managed provider. Direct raw `Ribbon(...).On…` assignments and non-component method receivers are borrowed and must outlive their subscriptions.
 * `Ribbon('Tools')` reuses `TRuneRibbon` rather than maintaining another Ribbon model. Never free or use the borrowed instance after a successful tree replacement, native host close or component destruction. Re-fetch it and reinstall its handlers for a replacement tree. A **failed** replacement preserves the old object, tree and `Generation`. Ordinary named event registrations survive a replacement. `Doc.Generation` is a local Pascal lifecycle serial, not the version required by a control or Ribbon patch. A version from a closed host cannot authorize a guarded edit to an identically named node on a replacement host. Read the current snapshot and decide whether the edit still applies; see [receipt lifetime](CONTROLS-PASCAL.md#receipt-lifetime).
 * The registered handler may patch ordinary state, including labels, theme or enabled status. Exceptions, including non-`Exception` raises, do not unwind through C; `Press` and the checked standalone loop report the first pending failure after returning to normal Pascal code. Check `CheckCallbackError` after an operation made through a borrowed SDK wrapper or the raw ABI. A close-query exception vetoes *that* close attempt. There is no standalone programmatic close operation in this API.
 * Treat every controller and its component owner as thread-affine. Do not free an owner, close a host, recursively press a control, or replace a tree from a native callback (this also applies to foreign, hand-written C callbacks). Post the operation to the normal framework loop. Checked native destruction also refuses shutdown inside an unrelated raw callback: the owning controller and Ribbon references remain live on BUSY. No library can reverse an already running external component owner's destructor.
@@ -152,7 +152,7 @@ and the form are weakly observed. For a fixed snapshot after a structural
 change, create a fresh projection. The short helpers are different from a
 real native child hosted alongside a Rune Ribbon.
 
-**Custom toolkit adapters:** `LoadProjectedTree(Json, Receiver, Handler, ProjectionCloseQuery)` (the fourth argument is optional)
+**Custom toolkit adapters:** `LoadProjectedTree(Json, Receiver, Handler, ProjectionCloseQuery, ProjectionRefresh)` (the close vote and refresh hook are optional)
 accepts a live previously unowned `TComponent` and a method of that exact
 component returning `rpdUnclaimed`, `rpdHandled` or `rpdRejected`.
 Pass the component only once. A failed load leaves it with the caller; success
@@ -161,6 +161,8 @@ it is explicitly removed anyway, non-explicit events fail closed until reload.
 Do not invoke application behavior in component-container notifications or a
 destructor. As with ordinary Rune events, defer document lifecycle changes
 out of callbacks and keep application-owned source controls on their UI thread.
+
+Call `Doc.RefreshProjection` to invoke the active generation's registered refresh hook (no live hook is an `ERuneProtocolError`); it does not poll, run an ordinary application event or reconstruct the tree. A custom adapter that needs **exclusive** ID/event pairs should use `LoadClaimedTree(Json, Receiver, Handler, Claims)` instead. Supply exact `TRuneRouteKey` pairs; duplicates, Ribbon-owned kinds and conflicts with explicit routes are errors. Unrelated pairs continue to use normal routing. A claimed pair cannot fall through merely because its receiver was lost or did not accept the payload.
 
 ### Close requests and source state
 
@@ -199,11 +201,9 @@ Programmatic controller `Close`, replacement, detach and component destruction
 never invoke either policy. In a real embedded form the toolkit owns the
 top-level window and applies its own close lifecycle.
 
-The projection is **not** bidirectional property observation. In your Pascal
-handler, update the source's authoritative state, then mirror it explicitly:
-`Doc.SetChecked('Pinned', Pinned.Checked)` or
-`Doc.SetValue('Completion', 0.5)`. Both are owner-thread writes to Rune and
-emit no user event, so the handler is not called a second time. Use the
+Use the [exact-class adapter recipe](PROJECTION.md#register-a-custom-leaf-adapter) to extend trusted VCL/LCL leaves without creating a raw projection receiver or intercepting events. A live projection is **not** a general property observer. With `psExplicit`, publish compatible source changes by calling `Doc.RefreshProjection`, or deliberately patch one view value with `Doc.SetChecked('Pinned', Pinned.Checked)`. With `psAfterSourceEvent`, the adapter reconciles supported source changes after a handled authored input; do not duplicate that work in the handler. Timer or service updates still need an explicit refresh. See [form projection](PROJECTION.md#refresh-the-existing-form-or-replace-its-event-logic) for scope and failure recovery.
+
+For an independent Rune control outside projected source state, a direct setter such as `Doc.SetValue('Completion', 0.5)` updates the view without changing a source property. These setters are owner-thread writes and emit no user event. Use the
 untranslated wire ID of an actual checkbox with `SetChecked`: it is a
 Boolean convenience that writes 0/1, not a second type checker. The native
 numeric API accepts finite values in [0,1] for progress and authored motion;

@@ -60,118 +60,126 @@ type
 implementation
 
 const
-  UiTree = '{"kind":"form","name":"NativeHost","w":900,"h":240,"fmx_layout":true,'+
-    '"children":[{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":900,"h":132}]}';
-  UiXml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>'+
-    '<tab id="home" keytip="H" label="Home"><group id="doc" label="Native document">'+
-      '<button id="apply" keytip="A" label="Apply to native edit" size="large" imageMso="FileSave" onAction="ApplyNative"/>'+
-      '<menu id="options" keytip="O" label="Options"><button id="mark" label="Mark document" onAction="MarkNative"/>'+
-      '<button id="reset" label="Reset document" onAction="ResetNative"/></menu>'+
-    '</group><group id="appearance" label="Theme">'+
-      '<button id="sys" label="System" onAction="ThemeSystem"/>'+
-      '<button id="light" label="Light" onAction="ThemeLight"/>'+
-      '<button id="dark" label="Dark" onAction="ThemeDark"/>'+
-    '</group></tab>'+
-    '<tab id="inspect" keytip="I" label="Inspect"><group id="device" label="Document details">'+
-      '<button id="report" keytip="R" label="Report" size="large" onAction="ReportNative"/>'+
-      '<label id="summary" label="Review"/></group></tab>'+
-    '</tabs></ribbon></customUI>';
+  UiTree = '{"kind":"form","name":"NativeHost","w":900,"h":240,"fmx_layout":true,' + '"children":[{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":900,"h":132}]}';
+  UiXml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>' + '<tab id="home" keytip="H" label="Home"><group id="doc" label="Native document">' +
+    '<button id="apply" keytip="A" label="Apply to native edit" size="large" imageMso="FileSave" onAction="ApplyNative"/>' +
+    '<menu id="options" keytip="O" label="Options"><button id="mark" label="Mark document" onAction="MarkNative"/>' + '<button id="reset" label="Reset document" onAction="ResetNative"/></menu>' +
+    '</group><group id="appearance" label="Theme">' + '<button id="sys" label="System" onAction="ThemeSystem"/>' + '<button id="light" label="Light" onAction="ThemeLight"/>' +
+    '<button id="dark" label="Dark" onAction="ThemeDark"/>' + '</group></tab>' + '<tab id="inspect" keytip="I" label="Inspect"><group id="device" label="Document details">' +
+    '<button id="report" keytip="R" label="Report" size="large" onAction="ReportNative"/>' + '<label id="summary" label="Review"/></group></tab>' + '</tabs></ribbon></customUI>';
 
 function Prefix(const S: string; Limit: Integer): string;
 begin
-  Result:=Copy(S,1,Limit);
-  if (Length(Result)>0) and (Ord(Result[Length(Result)])>=$D800) and (Ord(Result[Length(Result)])<=$DBFF) then
-    SetLength(Result,Length(Result)-1);
+  Result := Copy(S, 1, Limit);
+  if (Length(Result) > 0) and (Ord(Result[Length(Result)]) >= $D800) and (Ord(Result[Length(Result)]) <= $DBFF) then
+    SetLength(Result, Length(Result) - 1);
 end;
 
 constructor THybridDemoModel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   InitializeDocument;
-  FTheme:=rtmSystem;
-  FStatus:='Ready';
-  FDocument:=TRuneHostController.Create(Self);
+  FTheme := rtmSystem;
+  FStatus := 'Ready';
+  FDocument := TRuneHostController.Create(Self);
   FDocument.LoadTree(UiTree);
   Ribbon.LoadXml(UiXml);
-  FDocument.SetRibbonHandler('Tools',rhAction,RibbonAction);
-  FDocument.SetRibbonHandler('Tools',rhChange,RibbonAction);
-  FDocument.SetRibbonHandler('Tools',rhNavigation,RibbonAction);
+  FDocument.SetRibbonHandler('Tools', rhAction, RibbonAction);
+  FDocument.SetRibbonHandler('Tools', rhChange, RibbonAction);
+  FDocument.SetRibbonHandler('Tools', rhNavigation, RibbonAction);
   SyncRibbon;
 end;
 
 function THybridDemoModel.GetRibbon: TRuneRibbon;
 begin
-  Result:=FDocument.Ribbon('Tools');
+  Result := FDocument.Ribbon('Tools');
 end;
 
 procedure THybridDemoModel.InitializeDocument;
 begin
-  FTitle:='Native Pascal document';
-  FNotes:='Edit the native controls. Rune commands update this document.';
-  FCategory:='Review';
-  FIncluded:=True;
+  FTitle := 'Native Pascal document';
+  FNotes := 'Edit the native controls. Rune commands update this document.';
+  FCategory := 'Review';
+  FIncluded := True;
 end;
 
 procedure THybridDemoModel.SyncRibbon;
-var LabelText: string;
+var
+  LabelText: string;
 begin
-  LabelText:='Apply '+Prefix(FTitle,24);
-  if not FLabelKnown or (FLastLabel<>LabelText) then begin
-    Ribbon.SetLabel('apply',LabelText);
-    FLastLabel:=LabelText; FLabelKnown:=True;
+  LabelText := 'Apply ' + Prefix(FTitle, 24);
+  if not FLabelKnown or (FLastLabel <> LabelText) then
+  begin
+    Ribbon.SetLabel('apply', LabelText);
+    FLastLabel := LabelText;
+    FLabelKnown := True;
   end;
-  if not FIncludedKnown or (FLastIncluded<>FIncluded) then begin
-    Ribbon.SetEnabled('mark',FIncluded);
-    FLastIncluded:=FIncluded; FIncludedKnown:=True;
+  if not FIncludedKnown or (FLastIncluded <> FIncluded) then
+  begin
+    Ribbon.SetEnabled('mark', FIncluded);
+    FLastIncluded := FIncluded;
+    FIncludedKnown := True;
   end;
-  if not FCategoryKnown or (FLastCategory<>FCategory) then begin
-    Ribbon.SetLabel('summary',FCategory);
-    FLastCategory:=FCategory; FCategoryKnown:=True;
+  if not FCategoryKnown or (FLastCategory <> FCategory) then
+  begin
+    Ribbon.SetLabel('summary', FCategory);
+    FLastCategory := FCategory;
+    FCategoryKnown := True;
   end;
 end;
 
 procedure THybridDemoModel.Changed(const StatusText: string);
 begin
   SyncRibbon;
-  FStatus:=StatusText;
-  if Assigned(FOnChanged) then FOnChanged(Self);
+  FStatus := StatusText;
+  if Assigned(FOnChanged) then
+    FOnChanged(Self);
 end;
 
 procedure THybridDemoModel.SetTitle(const Value: string);
 begin
-  if FTitle=Value then Exit;
-  FTitle:=Value; Changed('Native edit -> Rune label');
+  if FTitle = Value then
+    Exit;
+  FTitle := Value;
+  Changed('Native edit -> Rune label');
 end;
 
 procedure THybridDemoModel.SetNotes(const Value: string);
 begin
-  if FNotes=Value then Exit;
-  FNotes:=Value; Changed('Native notes changed');
+  if FNotes = Value then
+    Exit;
+  FNotes := Value;
+  Changed('Native notes changed');
 end;
 
 procedure THybridDemoModel.SetCategory(const Value: string);
 begin
-  if not ((Value='Draft') or (Value='Review') or (Value='Final')) then
+  if not((Value = 'Draft') or (Value = 'Review') or (Value = 'Final')) then
     raise ERuneError.Create('Unknown document category');
-  if FCategory=Value then Exit;
-  FCategory:=Value; Changed('Native selection -> Ribbon summary: '+Value);
+  if FCategory = Value then
+    Exit;
+  FCategory := Value;
+  Changed('Native selection -> Ribbon summary: ' + Value);
 end;
 
 procedure THybridDemoModel.SetIncluded(Value: Boolean);
 begin
-  if FIncluded=Value then Exit;
-  FIncluded:=Value; Changed('Native checkbox -> Ribbon Mark availability');
+  if FIncluded = Value then
+    Exit;
+  FIncluded := Value;
+  Changed('Native checkbox -> Ribbon Mark availability');
 end;
 
 procedure THybridDemoModel.SetTheme(Value: TRuneThemeMode);
 begin
   FDocument.SetTheme(Value);
-  FTheme:=Value; Changed('Theme policy changed by Pascal');
+  FTheme := Value;
+  Changed('Theme policy changed by Pascal');
 end;
 
 procedure THybridDemoModel.ApplyNative;
 begin
-  FTitle:='From native button';
+  FTitle := 'From native button';
   Changed('Native button -> Rune label');
 end;
 
@@ -184,21 +192,37 @@ end;
 procedure THybridDemoModel.RibbonAction(const E: TRuneRibbonEvent);
 begin
   Inc(FEventCount);
-  if E.Callback='ApplyNative' then begin
-    FTitle:='From Rune: ApplyNative'; Changed('Ribbon Apply -> native edit');
-  end else if E.Callback='MarkNative' then begin
-    FNotes:=FNotes+sLineBreak+'Marked by Rune'; Changed('Ribbon Mark -> native memo');
-  end else if E.Callback='ResetNative' then begin
-    InitializeDocument; Changed('Ribbon Reset -> native controls');
-  end else if E.Callback='ReportNative' then begin
-    FNotes:='Category: '+FCategory+sLineBreak+'Title: '+FTitle;
+  if E.Callback = 'ApplyNative' then
+  begin
+    FTitle := 'From Rune: ApplyNative';
+    Changed('Ribbon Apply -> native edit');
+  end
+  else if E.Callback = 'MarkNative' then
+  begin
+    FNotes := FNotes + sLineBreak + 'Marked by Rune';
+    Changed('Ribbon Mark -> native memo');
+  end
+  else if E.Callback = 'ResetNative' then
+  begin
+    InitializeDocument;
+    Changed('Ribbon Reset -> native controls');
+  end
+  else if E.Callback = 'ReportNative' then
+  begin
+    FNotes := 'Category: ' + FCategory + sLineBreak + 'Title: ' + FTitle;
     Changed('Ribbon Report -> native memo');
-  end else if E.Callback='ThemeSystem' then SetTheme(rtmSystem)
-  else if E.Callback='ThemeLight' then SetTheme(rtmLight)
-  else if E.Callback='ThemeDark' then SetTheme(rtmDark)
-  else begin
-    FStatus:='Rune event: '+E.EventKind+' / '+E.Id;
-    if Assigned(FOnChanged) then FOnChanged(Self);
+  end
+  else if E.Callback = 'ThemeSystem' then
+    SetTheme(rtmSystem)
+  else if E.Callback = 'ThemeLight' then
+    SetTheme(rtmLight)
+  else if E.Callback = 'ThemeDark' then
+    SetTheme(rtmDark)
+  else
+  begin
+    FStatus := 'Rune event: ' + E.EventKind + ' / ' + E.Id;
+    if Assigned(FOnChanged) then
+      FOnChanged(Self);
   end;
 end;
 

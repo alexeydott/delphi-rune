@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{3F0AE8A7-40E8-4EE3-A3D7-62D80222AD31}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>VCL</FrameworkType><MainSource>RuneProjectionSyncTests.dpr</MainSource>
+    <ProjectName>RuneProjectionSyncTests</ProjectName><AppType>Console</AppType><Config>Release</Config><Platform>Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <RuneProjectionSyncOut Condition="'$(RuneProjectionSyncOut)'==''">..\..\..\.tmp\mvvm-wave\projection\win64</RuneProjectionSyncOut>
+    <DCC_ExeOutput>$(RuneProjectionSyncOut)</DCC_ExeOutput><DCC_DcuOutput>$(RuneProjectionSyncOut)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

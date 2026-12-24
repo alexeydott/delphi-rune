@@ -49,7 +49,8 @@ end;
 
 function rune_host_destroy(AHost: PRuneHost): Integer; cdecl;
 begin
-  if AHost = nil then Exit(RUNE_OK); // Freeing nil never causes a lazy load.
+  if AHost = nil then
+    Exit(RUNE_OK); // Freeing nil never causes a lazy load.
   Result := THostDestroy(RequireBridgeProc(rbHostDestroy))(AHost);
 end;
 
@@ -98,14 +99,12 @@ begin
   Result := TEmitTestEvent(RequireBridgeProc(rbEmitTestEvent))(AHost, AControlName, AEventKind, APayloadUtf8);
 end;
 
-function rune_bridge_edit_input(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar;
-  ACaret: Cardinal): Integer; cdecl;
+function rune_bridge_edit_input(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar; ACaret: Cardinal): Integer; cdecl;
 begin
   Result := TEditInput(RequireBridgeProc(rbEditInput))(AHost, AControlName, ATextUtf8, ACaret);
 end;
 
-function rune_bridge_get_edit(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+function rune_bridge_get_edit(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
 begin
   Result := TGetEdit(RequireBridgeProc(rbGetEdit))(AHost, AControlName, ABuffer, ACapacity, ARequired);
 end;
@@ -115,8 +114,7 @@ begin
   Result := TPress(RequireBridgeProc(rbPress))(AHost, AControlName);
 end;
 
-function rune_bridge_select_item(AHost: PRuneHost; AListName: PAnsiChar;
-  AIndex: Cardinal): Integer; cdecl;
+function rune_bridge_select_item(AHost: PRuneHost; AListName: PAnsiChar; AIndex: Cardinal): Integer; cdecl;
 begin
   Result := TSelectItem(RequireBridgeProc(rbSelectItem))(AHost, AListName, AIndex);
 end;
@@ -131,7 +129,7 @@ begin
   Result := TValidatePng(RequireBridgeProc(rbValidatePng))(AData, ALength);
 end;
 
-function rune_bridge_patch_canvas(AHost:PRuneHost; AName,ASceneJsonUtf8:PAnsiChar):Integer; cdecl;
+function rune_bridge_patch_canvas(AHost: PRuneHost; AName, ASceneJsonUtf8: PAnsiChar): Integer; cdecl;
 begin
   Result := TPatchCanvas(RequireBridgeProc(rbPatchCanvas))(AHost, AName, ASceneJsonUtf8);
 end;
@@ -141,20 +139,17 @@ begin
   Result := TSetValue(RequireBridgeProc(rbSetValue))(AHost, AName, AValue);
 end;
 
-function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
+function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
 begin
   Result := TRunWindowChecked(RequireBridgeProc(rbRunWindowChecked))(AHost, ATitleUtf8, AClientWidth, AClientHeight, AQuery, AContext);
 end;
 
-function rune_bridge_run_window(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
+function rune_bridge_run_window(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
 begin
   Result := TRunWindow(RequireBridgeProc(rbRunWindow))(AHost, ATitleUtf8, AClientWidth, AClientHeight);
 end;
 
-function rune_bridge_set_enabled(AHost: PRuneHost; AControlName: PAnsiChar;
-  AEnabled: Cardinal): Integer; cdecl;
+function rune_bridge_set_enabled(AHost: PRuneHost; AControlName: PAnsiChar; AEnabled: Cardinal): Integer; cdecl;
 begin
   Result := TSetEnabled(RequireBridgeProc(rbSetEnabled))(AHost, AControlName, AEnabled);
 end;

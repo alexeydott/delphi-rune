@@ -30,6 +30,7 @@ def main():
         ("atlas","RuneGuiDemo.exe","Rune FMX - Field Atlas",[],True),
         ("theme","RuneThemeDemo.exe","Theme Lab - Delphi / Rune",[],True),
         ("control-gallery","RuneControlGallery.exe","Rune control gallery - Pascal / Rune",[],True),
+        ("mvvm-draft","RuneMvvmExample.exe","Rune MVVM - Review a draft",[],True),
         ("standalone-controller","RuneControllerDemo.exe","Rune counter",[],True),
         ("projected-vcl","RuneProjectionVcl.exe","VCL DFM projected by Rune",[],True),
         ("hybrid-vcl","RuneHybridVcl.exe","delphi-rune | Hybrid VCL",[],True),

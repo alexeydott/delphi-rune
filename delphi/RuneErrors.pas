@@ -22,6 +22,7 @@ type
     constructor Create(const Msg: UnicodeString); reintroduce;
   end;
 {$ELSE}
+
   ERuneError = class(Exception);
 {$ENDIF}
 
@@ -33,8 +34,7 @@ type
     FStatus: Integer;
   public
     /// <summary>Create an exception with the failing operation and native status.</summary>
-    constructor CreateStatus(const AOperation: string; AStatus: Integer;
-      const ADetail: string = '');
+    constructor CreateStatus(const AOperation: string; AStatus: Integer; const ADetail: string = '');
     /// <summary>The Delphi-side name of the failed call or operation.</summary>
     property Operation: string read FOperation;
     /// <summary>The unchanged integer status from the bridge ABI.</summary>
@@ -43,7 +43,6 @@ type
 
   /// <summary>A managed animation capability, target, argument, or native playback command failed.</summary>
   ERuneAnimationError = class(ERuneBridgeError);
-
 
   /// <summary>The control generation/revision no longer matches. Read the current control before retrying.</summary>
   ERuneControlStaleError = class(ERuneBridgeError);
@@ -123,15 +122,16 @@ type
 implementation
 
 {$IFDEF FPC}
+
 constructor ERuneError.Create(const Msg: UnicodeString);
 begin
   inherited Create(UTF8Encode(Msg));
 end;
 {$ENDIF}
 
-constructor ERuneBridgeError.CreateStatus(const AOperation: string; AStatus: Integer;
-  const ADetail: string);
-var Msg: string;
+constructor ERuneBridgeError.CreateStatus(const AOperation: string; AStatus: Integer; const ADetail: string);
+var
+  Msg: string;
 begin
   FOperation := AOperation;
   FStatus := AStatus;
@@ -140,7 +140,8 @@ begin
 {$ELSE}
   Msg := Format('%s failed (rune_bridge status %d)', [AOperation, AStatus]);
 {$ENDIF}
-  if ADetail <> '' then Msg := Msg + ': ' + ADetail;
+  if ADetail <> '' then
+    Msg := Msg + ': ' + ADetail;
   inherited Create(Msg);
 end;
 
@@ -178,8 +179,10 @@ begin
   if ACause is ERuneDispatchError then
   begin
     Existing := ERuneDispatchError(ACause);
-    if Existing.ControlName <> '' then FControlName := Existing.ControlName;
-    if Existing.EventKind <> '' then FEventKind := Existing.EventKind;
+    if Existing.ControlName <> '' then
+      FControlName := Existing.ControlName;
+    if Existing.EventKind <> '' then
+      FEventKind := Existing.EventKind;
     FCauseClass := Existing.CauseClass;
     FCauseMessage := Existing.CauseMessage;
     FHasBridgeStatus := Existing.HasBridgeStatus;
@@ -194,9 +197,12 @@ begin
   end
   else
   begin
-    if ACause <> nil then FCauseClass := UnicodeString(ACause.ClassName);
-    if ACause is Exception then FCauseMessage := UnicodeString(Exception(ACause).Message)
-    else FCauseMessage := 'A non-Exception object was raised';
+    if ACause <> nil then
+      FCauseClass := UnicodeString(ACause.ClassName);
+    if ACause is Exception then
+      FCauseMessage := UnicodeString(Exception(ACause).Message)
+    else
+      FCauseMessage := 'A non-Exception object was raised';
     if ACause is ERuneBridgeError then
     begin
       FHasBridgeStatus := True;
@@ -204,7 +210,8 @@ begin
       FBridgeOperation := ERuneBridgeError(ACause).Operation;
     end;
     Info := FCauseMessage;
-    if FCauseClass <> '' then Info := FCauseClass + ': ' + Info;
+    if FCauseClass <> '' then
+      Info := FCauseClass + ': ' + Info;
     Msg := EventMessage(FControlName, FEventKind, Info);
   end;
   inherited Create(Msg);

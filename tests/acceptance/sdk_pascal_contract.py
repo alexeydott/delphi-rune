@@ -89,7 +89,7 @@ def check(src, manifest):
     procedures = {name.lower(): declare(ret, kind, args)
                   for name,kind,args,ret in re.findall(ALIAS, all_code, FLAGS)}
     enum = re.search(r"TBridgeSymbol\s*=\s*\(([^)]+)\)", imports, FLAGS)
-    table = re.search(r"BridgeExport\s*:\s*array\[TBridgeSymbol\]\s+of\s+PAnsiChar\s*=\s*\(([^)]+)\)", imports, FLAGS)
+    table = re.search(r"BridgeExport\s*:\s*array\s*\[\s*TBridgeSymbol\s*\]\s+of\s+PAnsiChar\s*=\s*\(([^)]+)\)", imports, FLAGS)
     if not enum or not table:
         raise ValueError("missing Pascal import table")
     symbols = [s.strip().lower() for s in enum[1].split(",")]

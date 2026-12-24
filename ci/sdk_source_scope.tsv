@@ -7,6 +7,8 @@ rust	crates/rune-frame-meter/src/lib.rs
 pascal-unit	delphi/FmxToRuneJson.pas
 pascal-unit	delphi/LclToRuneJson.pas
 pascal-unit	delphi/RuneApplication.pas
+pascal-unit	delphi/RuneBindingJson.pas
+pascal-unit	delphi/RuneBindings.pas
 pascal-fragment	delphi/RuneBridge.Contract.inc
 pascal-fragment	delphi/RuneBridge.Forwards.inc
 pascal-fragment	delphi/RuneBridge.Imports.inc
@@ -47,6 +49,8 @@ external-unicode	delphi/RuneMfcUpperSpecial.inc
 pascal-unit	delphi/RuneMfcXml.pas
 pascal-unit	delphi/RuneOverlayControls.pas
 pascal-unit	delphi/RuneProjection.pas
+pascal-unit	delphi/RuneProjectionAdapters.pas
+pascal-unit	delphi/RuneProjectionSync.pas
 pascal-fragment	delphi/RuneRibbon.SurfaceTypes.inc
 pascal-fragment	delphi/RuneRibbon.SurfaceWire.inc
 pascal-unit	delphi/RuneRibbon.pas
@@ -57,6 +61,7 @@ pascal-fragment	delphi/RuneRichControls.Write.inc
 pascal-unit	delphi/RuneRichControls.pas
 pascal-fragment	delphi/RuneSdkContract.inc
 pascal-unit	delphi/RuneTheme.pas
+pascal-unit	delphi/RuneViewModel.pas
 pascal-unit	delphi/RuneWireUtf8.pas
 pascal-unit	delphi/VclToRuneJson.pas
 pascal-project	examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr
@@ -100,6 +105,7 @@ pascal-unit	examples/pascal/RuneHybridFmx/RuneHybridFmxForm.pas
 pascal-project	examples/pascal/RuneHybridLcl/RuneHybridLcl.lpr
 pascal-project	examples/pascal/RuneHybridVcl/RuneHybridVcl.dpr
 pascal-unit	examples/pascal/RuneHybridVcl/RuneHybridVclForm.pas
+pascal-project	examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr
 pascal-unit	examples/pascal/RuneProjectionLcl/ProjectionLclFixture.pas
 pascal-fragment	examples/pascal/RuneProjectionLcl/ProjectionLclSelfTest.inc
 pascal-project	examples/pascal/RuneProjectionLcl/RuneProjectionLcl.lpr
@@ -308,6 +314,23 @@ pascal-project	tests/acceptance/controller/lcl/RuneControllerLclProbe.lpr
 pascal-unit	tests/acceptance/controller/vcl/ControllerVclFixture.pas
 pascal-project	tests/acceptance/controller/vcl/RuneControllerVclProbe.dpr
 pascal-project	tests/acceptance/dynamic_bridge/LoaderProbe.dpr
+pascal-project	tests/acceptance/mvvm/RuneBindingsTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneClaimedHostTests.dpr
+pascal-unit	tests/acceptance/mvvm/RuneMvvmDebtGuiForm.pas
+pascal-project	tests/acceptance/mvvm/RuneMvvmDebtGuiLcl.lpr
+pascal-unit	tests/acceptance/mvvm/RuneMvvmDebtGuiModel.pas
+pascal-unit	tests/acceptance/mvvm/RuneMvvmDebtGuiSource.pas
+pascal-project	tests/acceptance/mvvm/RuneMvvmDebtGuiVcl.dpr
+pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiChoices.pas
+pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiForm.pas
+pascal-project	tests/acceptance/mvvm/RuneMvvmGuiLcl.lpr
+pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiLegacy.pas
+pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiModel.pas
+pascal-project	tests/acceptance/mvvm/RuneMvvmGuiVcl.dpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionAdapterTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionDockTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionSyncTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneViewModelTests.dpr
 pascal-project	tests/acceptance/projection/lcl/ProjectionFloatScope.lpr
 pascal-unit	tests/acceptance/projection/lcl/ProjectionHoverFixture.pas
 pascal-unit	tests/acceptance/projection/lcl/ProjectionLayoutFixture.pas

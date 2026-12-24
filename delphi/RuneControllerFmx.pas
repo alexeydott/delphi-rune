@@ -4,9 +4,8 @@ unit RuneControllerFmx;
 
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
-
 {$IF NOT (DEFINED(MSWINDOWS) AND DEFINED(CPUX64))}
-  {$MESSAGE FATAL 'RuneControllerFmx requires Delphi FireMonkey for Windows x64'}
+{$MESSAGE FATAL 'RuneControllerFmx requires Delphi FireMonkey for Windows x64'}
 {$ENDIF}
 
 uses System.Classes, System.SysUtils, RuneBridge, RuneHostController, RuneControllerBinding, RuneEmbeddedFmx;
@@ -36,7 +35,7 @@ type
     constructor Create(AController: TRuneHostController; ASlot: TRuneFmxHost); reintroduce;
   end;
 
-/// <summary>Attach a prepared controller to a toolkit-owned FMX slot. The slot owns the returned binding component.</summary>
+  /// <summary>Attach a prepared controller to a toolkit-owned FMX slot. The slot owns the returned binding component.</summary>
 function BindRuneFmx(AController: TRuneHostController; ASlot: TRuneFmxHost): TRuneFmxBinding;
 
 implementation
@@ -49,21 +48,33 @@ begin
 end;
 
 function TRuneFmxBinding.SlotAttached(ASlot: TComponent): Boolean;
-begin Result := TRuneFmxHost(ASlot).Adapter <> nil end;
+begin
+  Result := TRuneFmxHost(ASlot).Adapter <> nil
+end;
 
 function TRuneFmxBinding.SlotSerial(ASlot: TComponent): UInt64;
-begin Result := TRuneFmxHost(ASlot).AttachmentSerial end;
+begin
+  Result := TRuneFmxHost(ASlot).AttachmentSerial
+end;
 
 procedure TRuneFmxBinding.AttachSlot(ASlot: TComponent; AHost: PRuneHost);
-begin TRuneFmxHost(ASlot).AttachHost(AHost) end;
+begin
+  TRuneFmxHost(ASlot).AttachHost(AHost)
+end;
 
 procedure TRuneFmxBinding.DetachSlot(ASlot: TComponent);
-begin TRuneFmxHost(ASlot).DetachHost end;
+begin
+  TRuneFmxHost(ASlot).DetachHost
+end;
 
 procedure TRuneFmxBinding.DefaultError(E: Exception);
-begin Application.HandleException(Self) end;
+begin
+  Application.HandleException(Self)
+end;
 
 function BindRuneFmx(AController: TRuneHostController; ASlot: TRuneFmxHost): TRuneFmxBinding;
-begin Result := TRuneFmxBinding.Create(AController, ASlot) end;
+begin
+  Result := TRuneFmxBinding.Create(AController, ASlot)
+end;
 
 end.

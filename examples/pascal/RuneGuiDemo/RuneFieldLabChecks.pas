@@ -17,16 +17,22 @@ uses System.SysUtils, RuneControls, RuneErrors;
 
 procedure VerifyFieldLab(Host: PRuneHost; Ribbon: TRuneRibbon; Lab: TFieldLabFrame);
 const
-  Ids: array[TRuneControlKind] of string = ('labLink', 'labBadge', 'labDivider', 'labCard',
-    'labAccordion', 'labSegment', 'labSpinner', 'labLoader', 'labSkeleton', 'labCircle',
-    'labRange', 'labTime', 'labDateTime', 'labHover', 'labDrawer', 'labSheet');
-var K: TRuneControlKind; W: TRuneControlState; Generation, Callbacks: UInt64; I: Integer;
+  Ids: array [TRuneControlKind] of string = ('labLink', 'labBadge', 'labDivider', 'labCard', 'labAccordion', 'labSegment', 'labSpinner', 'labLoader', 'labSkeleton', 'labCircle', 'labRange', 'labTime',
+    'labDateTime', 'labHover', 'labDrawer', 'labSheet');
+var
+  K: TRuneControlKind;
+  W: TRuneControlState;
+  Generation, Callbacks: UInt64;
+  I: Integer;
   procedure Require(Value: Boolean; const Detail: string);
   begin
-    if not Value then raise ERuneProtocolError.Create('Expedition selftest: ' + Detail);
+    if not Value then
+      raise ERuneProtocolError.Create('Expedition selftest: ' + Detail);
   end;
   function At(const Name: string): TRuneControlSpec;
-  begin Result := TRuneControl.ReadState(Host, Name).Widget end;
+  begin
+    Result := TRuneControl.ReadState(Host, Name).Widget
+  end;
   procedure Ready(Busy: Boolean; Progress: Double; const LabelText: string);
   begin
     Require(At('labSpinner').Running = Busy, 'spinner');
@@ -35,23 +41,23 @@ var K: TRuneControlKind; W: TRuneControlState; Generation, Callbacks: UInt64; I:
     Require(At('labCircle').Progress = Progress, 'progress');
     Require(At('labBadge').LabelText = LabelText, 'badge');
   end;
+
 begin
   Generation := 0;
   Callbacks := Lab.Gestures;
-  for K := Low(K) to High(K) do begin
+  for K := Low(K) to High(K) do
+  begin
     W := TRuneControl.ReadState(Host, Ids[K]);
-    Require((W.Id = Ids[K]) and (W.Widget.Kind = K) and (W.Version.Revision > 0),
-      'missing or incorrect native descriptor for ' + Ids[K]);
-    if Generation = 0 then Generation := W.Version.Generation;
+    Require((W.Id = Ids[K]) and (W.Widget.Kind = K) and (W.Version.Revision > 0), 'missing or incorrect native descriptor for ' + Ids[K]);
+    if Generation = 0 then
+      Generation := W.Version.Generation;
     Require((Generation > 0) and (Generation = W.Version.Generation), 'mixed scene generations');
   end;
   Ready(True, 0, 'Draft');
   W := TRuneControl.ReadState(Host, 'labAccordion');
-  Require((Length(W.Widget.Sections) = 2) and (W.Widget.Sections[0].ChildName = 'labPlanBody')
-    and (W.Widget.Sections[1].ChildName = 'labGearBody'), 'accordion child identity');
+  Require((Length(W.Widget.Sections) = 2) and (W.Widget.Sections[0].ChildName = 'labPlanBody') and (W.Widget.Sections[1].ChildName = 'labGearBody'), 'accordion child identity');
   W := TRuneControl.ReadState(Host, 'labSegment');
-  Require((Length(W.Widget.Options) = 3) and (W.Widget.SelectedKey = 'walk')
-    and not W.Widget.Options[2].Enabled, 'selected/disabled segments');
+  Require((Length(W.Widget.Options) = 3) and (W.Widget.SelectedKey = 'walk') and not W.Widget.Options[2].Enabled, 'selected/disabled segments');
   Lab.Command('labStep');
   Ready(True, 0.25, 'On route');
   Lab.Command('labLock');
@@ -59,15 +65,18 @@ begin
   Lab.Command('labStep'); // disabled command does not mutate owner state, even when called directly
   Ready(False, 0.25, 'On route');
   Lab.Command('labLock');
-  for I := 2 to 4 do Lab.Command('labStep');
+  for I := 2 to 4 do
+    Lab.Command('labStep');
   Ready(False, 1, 'All waypoints');
   Require(not Ribbon.ReadControl('labStep').Enabled, 'completion');
   // Exercise an actual typed owner update, then require Reset to restore
   // a disabled choice and the complete original dates/value, not just captions.
-  W := TRuneControl.ReadState(Host, 'labSegment'); W.Widget.SelectedKey := 'bike';
+  W := TRuneControl.ReadState(Host, 'labSegment');
+  W.Widget.SelectedKey := 'bike';
   TRuneControl.ApplyAt(Host, W, [rcfSelected]);
   W := TRuneControl.ReadState(Host, 'labRange');
-  W.Widget.StartDate := TRuneCivil.Empty; W.Widget.EndDate := TRuneCivil.Empty;
+  W.Widget.StartDate := TRuneCivil.Empty;
+  W.Widget.EndDate := TRuneCivil.Empty;
   TRuneControl.ApplyAt(Host, W, [rcfStart, rcfEnd]);
   Lab.Command('labReset');
   Ready(True, 0, 'Draft');

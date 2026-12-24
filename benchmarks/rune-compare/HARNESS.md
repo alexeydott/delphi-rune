@@ -12,11 +12,11 @@ Run the offline, synthetic regression cases first:
 
 Smoke tests do not need exclusive access to the user's desktop. They use a disposable inactive Windows desktop, no physical mouse, no clipboard and no screenshots of other apps. They are **not representative of interactive display performance**.
 
-    python -B run_compare.py run --project-root D:/projects/externals/rune-fmx --bin <verified-bin> --out <new-folder> --desktop private --cycles 2 --repeats 1 --warmup-cycles 2 --interaction-repeats 1 --hold-ms 45 --period-ms 125
+    python -B run_compare.py run --project-root <checkout-root> --bin <verified-bin> --out <new-folder> --desktop private --cycles 2 --repeats 1 --warmup-cycles 2 --interaction-repeats 1 --hold-ms 45 --period-ms 125
 
 To measure, use the normal visible desktop on an otherwise idle machine, fixed monitor, refresh, DPI, power state and driver, no overlays or process priority changes. The test briefly opens real owned windows. Do not cover, resize, move, or click them. The driver never changes the real cursor, foreground focus or z-order deliberately. Its first show requests no activation; it only sends addressed Win32 messages to the verified title/PID/HWND it created. On a private desktop only the probe thread is attached, never the interactive user. No pre-existing application is closed. Every output directory must be new.
 
-    python -B run_compare.py run --project-root D:/projects/externals/rune-fmx --bin <verified-bin> --out <new-folder> --desktop visible --profiles labels tiles --cycles 100 --warmup-cycles 4 --repeats 6 --interaction-repeats 20 --hold-ms 45 --period-ms 125
+    python -B run_compare.py run --project-root <checkout-root> --bin <verified-bin> --out <new-folder> --desktop visible --profiles labels tiles --cycles 100 --warmup-cycles 4 --repeats 6 --interaction-repeats 20 --hold-ms 45 --period-ms 125
 
 A shorter diagnostic pass is 20 cycles and 3 repetitions. It is not enough for a stable per-trial p99. For higher offered load make **another run** with the same binaries and scenes, e.g. `--hold-ms 3 --period-ms 16.667` and `--period-ms 8.333` (if the host can actually submit that rate). Slow witness/warmup clicks remain separated. Compare **actual** issue intervals and count dropped/not-dispatched operations and coalesced state. Never treat a slow paced-input run as maximum FPS. No test forces redraws on an idle window.
 

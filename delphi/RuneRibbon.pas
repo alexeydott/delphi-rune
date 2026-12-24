@@ -24,38 +24,45 @@ type
     /// <summary>Construct an enabled, visible item.</summary>
     class function Make(const AnId, ALabel: string): TRuneRibbonItem; static;
   end;
+
   /// <summary>Ordered owned dropdown items.</summary>
   TRuneRibbonItems = array of TRuneRibbonItem;
   /// <summary>Ordered control or tab IDs.</summary>
   TRuneRibbonIds = array of string;
+
   /// <summary>Opaque version of one loaded Ribbon document; both fields must match for a checked owner update.</summary>
   /// <remarks>A successful XML import obtains a nonzero generation distinct from other imports across hosts in the same loaded bridge module.
   /// A refresh or a value change does not replace that generation. Never synthesize, order or persist tokens; read them from this Ribbon.</remarks>
   TRuneRibbonVersion = record
     Generation, Revision: UInt64;
   end;
+
   /// <summary>Editor specialization. Other Ribbon controls use rekNone.</summary>
   TRuneRibbonEditorKind = (rekNone, rekEdit, rekCombo, rekSpin, rekFont);
   /// <summary>Where Rune found a family, or rfsUnavailable for an absent selection.</summary>
   TRuneRibbonFontSource = (rfsUnavailable, rfsPrivate, rfsSystem);
+
   /// <summary>One canonical font family available to the model at XML import time.</summary>
   TRuneRibbonFontFamily = record
     Name: string;
     Source: TRuneRibbonFontSource;
   end;
+
   /// <summary>Independent copy of the sorted private/system font catalog. Reading it never installs a font.</summary>
   TRuneRibbonFontFamilies = array of TRuneRibbonFontFamily;
+
   /// <summary>Symbolic names declared in XML, never evaluated as Delphi methods by this wrapper.</summary>
   TRuneRibbonCallbacks = record
-    OnAction, GetLabel, GetVisible, GetEnabled, GetPressed, GetItemCount, GetItemLabel,
-      GetSelectedItemIndex: string;
+    OnAction, GetLabel, GetVisible, GetEnabled, GetPressed, GetItemCount, GetItemLabel, GetSelectedItemIndex: string;
     /// <summary>Slider preview route and optional numeric/indeterminate getters; empty if not declared.</summary>
     OnPreview, GetValue, GetIndeterminate: string;
     /// <summary>Editor commit route and committed text provider; neither is called for a draft or IME preedit.</summary>
     OnChange, GetText: string;
   end;
+
   /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
   TRuneRibbonIconKind = (rikNone, rikFont, rikSvg, rikPng);
+
   /// <summary>An exact font glyph/ligature, self-contained SVG text, or private PNG bytes. No filenames or URLs are resolved through the markup.</summary>
   TRuneRibbonIcon = record
     Kind: TRuneRibbonIconKind;
@@ -73,9 +80,11 @@ type
     /// <summary>Read at most 64 KiB of private PNG bytes from the current stream position; neither seeks nor takes ownership.</summary>
     class function Png(Stream: TStream): TRuneRibbonIcon; overload; static;
   end;
+
   /// <summary>Ribbon layout size of a button, toggle, menu or split button. Normal is the default.</summary>
   TRuneRibbonSize = (rrsNormal, rrsSmall, rrsLarge);
 {$I RuneRibbon.SurfaceTypes.inc}
+
   /// <summary>Copy of one ribbon control and its static metadata and current resolved state.</summary>
   TRuneRibbonControl = record
     Id, Parent, Kind, LabelText, Tag, Keytip, ImageMso, Size: string;
@@ -124,8 +133,10 @@ type
     /// <summary>Stable item ID for a selected dropdown/combobox item, or empty for a free-text/unselected value.</summary>
     function SelectedItemId: string;
   end;
+
   /// <summary>An owned array of control descriptions; ordered children and tabs retain their XML order.</summary>
   TRuneRibbonControls = array of TRuneRibbonControl;
+
   /// <summary>Owned copy of one atomic Ribbon state, including its import generation and document revision. Neither field identifies a control inside the Ribbon.</summary>
   TRuneRibbonSnapshot = record
     Generation, Revision: UInt64;
@@ -152,8 +163,10 @@ type
     /// <summary>Find one exact, case-sensitive control ID, or raise ERuneRibbonError.</summary>
     function Control(const Id: string): TRuneRibbonControl;
   end;
+
   /// <summary>Transient preview/cancel, committed owner-visible change, an explicit request, or an ordinary legacy action.</summary>
   TRuneRibbonEventPhase = (repNone, repPreview, repCommit, repCancel, repRequest);
+
   /// <summary>Copied user event. A preview contains a candidate value; the committed snapshot is unchanged.</summary>
   TRuneRibbonEvent = record
     EventKind, Id, Kind, Callback, Tag, ItemId: string;
@@ -206,13 +219,13 @@ type
     /// <summary>Version delivered with this event; use it for an optional guarded reentrant UpdateAt.</summary>
     function Version: TRuneRibbonVersion;
   end;
+
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
-  TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible,
-    rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue,
-    rrIndeterminate, rrZoomButtons, rrHref, rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable,
-    rrCollection, rrAccent);
+  TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible, rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue, rrIndeterminate, rrZoomButtons, rrHref,
+    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
+
   /// <summary>Delta for a control. Empty SelectedId clears selection. Supply rrIcon or rrImage, never both. Clearing either removes any active icon.</summary>
   TRuneRibbonDelta = record
     Fields: TRuneRibbonFields;
@@ -236,18 +249,20 @@ type
     /// <summary>Contextual tab accent. Select rrAccent and None to clear it if the model allows it.</summary>
     Accent: TRuneRibbonOptionalColor;
   end;
+
   /// <summary>One control delta inside a version-checked owner transaction.</summary>
   TRuneRibbonControlUpdate = record
     Id: string;
     Delta: TRuneRibbonDelta;
   end;
+
   /// <summary>Ordered control changes in one native patch, not a loop of intermediate revisions.</summary>
   TRuneRibbonControlUpdates = array of TRuneRibbonControlUpdate;
   /// <summary>Root-level changes explicitly supplied in a transaction; zero, false and empty lists do not mean omission.</summary>
-  TRuneRibbonModelField = (rmfControls, rmfActiveTab, rmfQatItems, rmfQatPosition, rmfBackstageOpen, rmfBackstagePage, rmfQatVisible,
-    rmfUtilitiesLabel, rmfUtilitiesKeytip, rmfUtilitiesVisible);
+  TRuneRibbonModelField = (rmfControls, rmfActiveTab, rmfQatItems, rmfQatPosition, rmfBackstageOpen, rmfBackstagePage, rmfQatVisible, rmfUtilitiesLabel, rmfUtilitiesKeytip, rmfUtilitiesVisible);
   /// <summary>The explicit set of transaction fields.</summary>
   TRuneRibbonModelFields = set of TRuneRibbonModelField;
+
   /// <summary>Document-wide transaction, optionally mixing canonical controls, utilities metadata, context/tab selection, QAT customization and Backstage navigation.</summary>
   TRuneRibbonModelDelta = record
     Fields: TRuneRibbonModelFields;
@@ -263,11 +278,12 @@ type
     /// <summary>Used only with rmfUtilitiesVisible. Changing the group does not change any target's own visibility or enabled state.</summary>
     UtilitiesVisible: Boolean;
   end;
+
   /// <summary>The application handles the action after Rune commits it; reentrant reads and patches are permitted.</summary>
   TRuneRibbonAction = procedure(const Event: TRuneRibbonEvent) of object;
   /// <summary>Supply only fields requested by registered Delphi logic. No callback is invoked during drawing.</summary>
-  TRuneRibbonProvider = procedure(const Current: TRuneRibbonControl;
-    var Delta: TRuneRibbonDelta) of object;
+  TRuneRibbonProvider = procedure(const Current: TRuneRibbonControl; var Delta: TRuneRibbonDelta) of object;
+
   /// <summary>A thread-confined controller of one named Ribbon node on a borrowed host, independent of FMX.</summary>
   /// <remarks>Keep the host alive through callbacks and controller use. Do not destroy/reload it inside an action.
   /// Dispatch an incoming copied event via HandleEvent from the host callback or a registered TRuneDispatcher handler.
@@ -284,17 +300,16 @@ type
     procedure ApplyOne(const Id: string; const Delta: TRuneRibbonDelta);
     procedure ImportBytes(const Xml: UTF8String);
     procedure BeginStreamRead;
-    function GetOperationActive:Boolean;
+    function GetOperationActive: Boolean;
   public
     /// <summary>Attach to an existing named kind=ribbon node without loading or replacing the host tree.</summary>
     constructor Create(AHost: PRuneHost; const NodeName: string);
     /// <summary>Whether this wrapper is consuming a caller stream or resolving a property provider.</summary>
     /// <remarks>The owning controller refuses lifecycle transitions while this is true. Raw callers must
     /// still keep the borrowed host and wrapper alive through such operations.</remarks>
-    property OperationActive:Boolean read GetOperationActive;
+    property OperationActive: Boolean read GetOperationActive;
     /// <summary>Replace a host's entire tree with a form containing a single ribbon node. Call only when no other content needs preserving.</summary>
-    class procedure PrepareStandalone(AHost: PRuneHost; const NodeName: string;
-      ClientWidth: Integer = 960; ClientHeight: Integer = 220); static;
+    class procedure PrepareStandalone(AHost: PRuneHost; const NodeName: string; ClientWidth: Integer = 960; ClientHeight: Integer = 220); static;
     /// <summary>Atomically import UTF-16 Delphi text. Unpaired surrogates, NUL and over-limit XML are rejected.</summary>
     procedure LoadXml(const Xml: string); overload;
     /// <summary>Read UTF-8 XML (optional BOM) from the current stream position to EOF. Supports nonseekable streams, up to 1 MiB; never closes or rewinds the stream.</summary>
@@ -438,23 +453,34 @@ type
   end;
 
 procedure TRibbonBuilder.Append(const S: UnicodeString);
-var Needed, Cap: Integer;
+var
+  Needed, Cap: Integer;
 begin
-  if Length(S)=0 then Exit;
-  if Length(S)>MaxXml-Used then raise ERuneRibbonError.CreateStatus('build ribbon JSON',RUNE_BAD_RANGE,'Patch exceeds 1 MiB');
-  Needed := Used+Length(S); Cap:=Length(Buffer);
-  if Needed>Cap then begin
-    if Cap<32 then Cap:=32;
-    if Cap<=MaxInt div 2 then Cap:=Cap*2 else Cap:=MaxInt;
-    if Needed>Cap then Cap:=Needed;
-    SetLength(Buffer,Cap);
+  if Length(S) = 0 then
+    Exit;
+  if Length(S) > MaxXml - Used then
+    raise ERuneRibbonError.CreateStatus('build ribbon JSON', RUNE_BAD_RANGE, 'Patch exceeds 1 MiB');
+  Needed := Used + Length(S);
+  Cap := Length(Buffer);
+  if Needed > Cap then
+  begin
+    if Cap < 32 then
+      Cap := 32;
+    if Cap <= MaxInt div 2 then
+      Cap := Cap * 2
+    else
+      Cap := MaxInt;
+    if Needed > Cap then
+      Cap := Needed;
+    SetLength(Buffer, Cap);
   end;
-  Move(S[1],Buffer[Used+1],Length(S)*SizeOf(WideChar)); Used:=Needed;
+  Move(S[1], Buffer[Used + 1], Length(S) * SizeOf(WideChar));
+  Used := Needed;
 end;
 
 function TRibbonBuilder.Finish: UnicodeString;
 begin
-  Result:=Copy(Buffer,1,Used);
+  Result := Copy(Buffer, 1, Used);
 end;
 
 procedure Bad(const Operation, Detail: string; Status: Integer = RUNE_BAD_ARGUMENT);
@@ -463,17 +489,19 @@ begin
 end;
 
 function Encoded(const S: string): UTF8String;
-var I, Ch: Integer;
+var
+  I, Ch: Integer;
 begin
   I := 1;
   while I <= Length(S) do
   begin
     Ch := Ord(S[I]);
-    if Ch = 0 then Bad('ribbon text','Embedded NUL');
+    if Ch = 0 then
+      Bad('ribbon text', 'Embedded NUL');
     if (Ch >= $D800) and (Ch <= $DFFF) then
     begin
-      if (Ch > $DBFF) or (I >= Length(S)) or (Ord(S[I+1]) < $DC00) or (Ord(S[I+1]) > $DFFF) then
-        Bad('ribbon text','Unpaired Unicode surrogate',RUNE_BAD_UTF8);
+      if (Ch > $DBFF) or (I >= Length(S)) or (Ord(S[I + 1]) < $DC00) or (Ord(S[I + 1]) > $DFFF) then
+        Bad('ribbon text', 'Unpaired Unicode surrogate', RUNE_BAD_UTF8);
       Inc(I);
     end;
     Inc(I);
@@ -482,177 +510,262 @@ begin
 end;
 
 function Quoted(const S: string): string;
-var I: Integer; B: TRibbonBuilder; C: Char;
+var
+  I: Integer;
+  B: TRibbonBuilder;
+  C: Char;
 begin
   B := TRibbonBuilder.Create;
   try
     B.Append('"');
-    for I := 1 to Length(S) do begin
+    for I := 1 to Length(S) do
+    begin
       C := S[I];
       case C of
-        '"': B.Append('\"');
-        '\': B.Append('\\');
-        #0..#31: B.Append('\u' + string(IntToHex(Ord(C),4)));
-      else B.Append(C)
+        '"':
+          B.Append('\"');
+        '\':
+          B.Append('\\');
+        #0 .. #31:
+          B.Append('\u' + string(IntToHex(Ord(C), 4)));
+      else
+        B.Append(C)
       end;
     end;
-    B.Append('"'); Result := B.Finish;
-  finally B.Free end;
+    B.Append('"');
+    Result := B.Finish;
+  finally
+    B.Free
+  end;
 end;
 
 function BoolText(V: Boolean): string;
 begin
-  if V then Result := 'true' else Result := 'false';
+  if V then
+    Result := 'true'
+  else
+    Result := 'false';
 end;
 
 procedure Checked(const Op: string; Code: Integer);
 begin
-  if Code = RUNE_STALE then raise ERuneRibbonStaleError.CreateStatus(Op,Code);
-  if Code <> RUNE_OK then raise ERuneRibbonError.CreateStatus(Op,Code);
+  if Code = RUNE_STALE then
+    raise ERuneRibbonStaleError.CreateStatus(Op, Code);
+  if Code <> RUNE_OK then
+    raise ERuneRibbonError.CreateStatus(Op, Code);
 end;
 
 class function TRuneRibbonItem.Make(const AnId, ALabel: string): TRuneRibbonItem;
 begin
-  Result.Id := AnId; Result.LabelText := ALabel; Result.Visible := True; Result.Enabled := True;
+  Result.Id := AnId;
+  Result.LabelText := ALabel;
+  Result.Visible := True;
+  Result.Enabled := True;
 end;
 
 class function TRuneRibbonIcon.Font(const Family, Glyph: string): TRuneRibbonIcon;
 begin
-  Result:=Default(TRuneRibbonIcon); Result.Kind:=rikFont;
-  Result.FontFamily:=Family; Result.GlyphText:=Glyph;
+  Result := Default (TRuneRibbonIcon);
+  Result.Kind := rikFont;
+  Result.FontFamily := Family;
+  Result.GlyphText := Glyph;
 end;
 
 class function TRuneRibbonIcon.Svg(const Markup: string): TRuneRibbonIcon;
 begin
-  Result:=Default(TRuneRibbonIcon); Result.Kind:=rikSvg; Result.SvgText:=Markup;
+  Result := Default (TRuneRibbonIcon);
+  Result.Kind := rikSvg;
+  Result.SvgText := Markup;
 end;
 
 function TRuneRibbonControl.ButtonSize: TRuneRibbonSize;
 begin
-  if (Size='normal') or (Size='') then Exit(rrsNormal);
-  if Size='small' then Exit(rrsSmall);
-  if Size='large' then Exit(rrsLarge);
-  raise ERuneProtocolError.Create('Unknown ribbon size: '+Size);
+  if (Size = 'normal') or (Size = '') then
+    Exit(rrsNormal);
+  if Size = 'small' then
+    Exit(rrsSmall);
+  if Size = 'large' then
+    Exit(rrsLarge);
+  raise ERuneProtocolError.Create('Unknown ribbon size: ' + Size);
 end;
 
 function TRuneRibbonControl.EditorKind: TRuneRibbonEditorKind;
 begin
-  if Kind='editBox' then Exit(rekEdit);
-  if Kind='comboBox' then Exit(rekCombo);
-  if Kind='spinBox' then Exit(rekSpin);
-  if Kind='fontComboBox' then Exit(rekFont);
-  Result:=rekNone;
+  if Kind = 'editBox' then
+    Exit(rekEdit);
+  if Kind = 'comboBox' then
+    Exit(rekCombo);
+  if Kind = 'spinBox' then
+    Exit(rekSpin);
+  if Kind = 'fontComboBox' then
+    Exit(rekFont);
+  Result := rekNone;
 end;
 
 function TRuneRibbonControl.SelectedItemId: string;
 begin
-  if HasCollection then Exit(Collection.SelectedId);
-  if SelectedIndex=-1 then Exit('');
-  if (SelectedIndex<0) or (SelectedIndex>=Length(Items)) then
+  if HasCollection then
+    Exit(Collection.SelectedId);
+  if SelectedIndex = -1 then
+    Exit('');
+  if (SelectedIndex < 0) or (SelectedIndex >= Length(Items)) then
     raise ERuneProtocolError.Create('Invalid ribbon selected item index');
-  Result:=Items[SelectedIndex].Id;
+  Result := Items[SelectedIndex].Id;
 end;
 
 function TRuneRibbonSnapshot.Version: TRuneRibbonVersion;
-begin Result.Generation:=Generation; Result.Revision:=Revision end;
+begin
+  Result.Generation := Generation;
+  Result.Revision := Revision
+end;
 
 function TRuneRibbonEvent.Version: TRuneRibbonVersion;
-begin Result.Generation:=Generation; Result.Revision:=Revision end;
+begin
+  Result.Generation := Generation;
+  Result.Revision := Revision
+end;
 
 function TRuneRibbonSnapshot.TryControl(const Id: string; out Value: TRuneRibbonControl): Boolean;
-var I: Integer;
+var
+  I: Integer;
 begin
-  for I:=0 to High(Controls) do
-    if Controls[I].Id=Id then begin Value:=Controls[I]; Exit(True) end;
-  Value:=Default(TRuneRibbonControl); Value.SelectedIndex:=-1; Result:=False;
+  for I := 0 to High(Controls) do
+    if Controls[I].Id = Id then
+    begin
+      Value := Controls[I];
+      Exit(True)
+    end;
+  Value := Default (TRuneRibbonControl);
+  Value.SelectedIndex := -1;
+  Result := False;
 end;
 
 function TRuneRibbonSnapshot.TryUtilityTarget(const PlacementId: string; out Value: TRuneRibbonControl): Boolean;
-var I: Integer;
+var
+  I: Integer;
 begin
   I := Utilities.PlacementIndex(PlacementId);
-  if I >= 0 then Exit(TryControl(Utilities.Items[I].CommandId, Value));
-  Value := Default(TRuneRibbonControl); Value.SelectedIndex := -1; Result := False;
+  if I >= 0 then
+    Exit(TryControl(Utilities.Items[I].CommandId, Value));
+  Value := Default (TRuneRibbonControl);
+  Value.SelectedIndex := -1;
+  Result := False;
 end;
 
 function TRuneRibbonSnapshot.Control(const Id: string): TRuneRibbonControl;
 begin
-  if not TryControl(Id,Result) then Bad('ribbon control',Id,RUNE_BAD_TARGET);
+  if not TryControl(Id, Result) then
+    Bad('ribbon control', Id, RUNE_BAD_TARGET);
 end;
 
 constructor TRuneRibbon.Create(AHost: PRuneHost; const NodeName: string);
 begin
   inherited Create;
-  if (AHost = nil) or (NodeName = '') then Bad('bind ribbon','A host and a nonempty target name are required');
-  FName := NodeName; FNameUtf8 := Encoded(NodeName); FHost := AHost;
+  if (AHost = nil) or (NodeName = '') then
+    Bad('bind ribbon', 'A host and a nonempty target name are required');
+  FName := NodeName;
+  FNameUtf8 := Encoded(NodeName);
+  FHost := AHost;
 end;
 
-class procedure TRuneRibbon.PrepareStandalone(AHost: PRuneHost; const NodeName: string;
-  ClientWidth, ClientHeight: Integer);
-var Tree: UTF8String; RootName: string;
+class procedure TRuneRibbon.PrepareStandalone(AHost: PRuneHost; const NodeName: string; ClientWidth, ClientHeight: Integer);
+var
+  Tree: UTF8String;
+  RootName: string;
 begin
   if (AHost = nil) or (NodeName = '') or (ClientWidth < 1) or (ClientHeight < 1) then
-    Bad('standalone ribbon','Expected host, target and positive dimensions');
+    Bad('standalone ribbon', 'Expected host, target and positive dimensions');
   RootName := NodeName + '_window';
-  Tree := Encoded('{"kind":"form","fmx_layout":true,"name":'+Quoted(RootName)+',"w":'+string(IntToStr(ClientWidth))+',"h":'+
-    string(IntToStr(ClientHeight))+',"children":[{"kind":"ribbon","name":'+Quoted(NodeName)+
-    ',"align":"client","w":'+string(IntToStr(ClientWidth))+',"h":'+string(IntToStr(ClientHeight))+'}]}');
-  Checked('standalone ribbon',rune_bridge_load_tree(AHost,PAnsiChar(Tree)));
+  Tree := Encoded('{"kind":"form","fmx_layout":true,"name":' + Quoted(RootName) + ',"w":' + string(IntToStr(ClientWidth)) + ',"h":' + string(IntToStr(ClientHeight)) +
+    ',"children":[{"kind":"ribbon","name":' + Quoted(NodeName) + ',"align":"client","w":' + string(IntToStr(ClientWidth)) + ',"h":' + string(IntToStr(ClientHeight)) + '}]}');
+  Checked('standalone ribbon', rune_bridge_load_tree(AHost, PAnsiChar(Tree)));
 end;
 
 procedure TRuneRibbon.ImportBytes(const Xml: UTF8String);
-var I, Offset: Integer;
+var
+  I, Offset: Integer;
 begin
-  if (Length(Xml) = 0) or (Length(Xml) > MaxXml) then Bad('load ribbon XML','Expected 1..1048576 UTF-8 bytes',RUNE_BAD_RANGE);
-  for I := 1 to Length(Xml) do if Xml[I] = #0 then Bad('load ribbon XML','Embedded NUL in UTF-8 XML');
+  if (Length(Xml) = 0) or (Length(Xml) > MaxXml) then
+    Bad('load ribbon XML', 'Expected 1..1048576 UTF-8 bytes', RUNE_BAD_RANGE);
+  for I := 1 to Length(Xml) do
+    if Xml[I] = #0 then
+      Bad('load ribbon XML', 'Embedded NUL in UTF-8 XML');
   Offset := 0;
-  if (Length(Xml) >= 3) and (Byte(Xml[1])=$EF) and (Byte(Xml[2])=$BB) and (Byte(Xml[3])=$BF) then Offset := 3;
-  Checked('load ribbon XML',rune_bridge_ribbon_load_v1(FHost,PAnsiChar(FNameUtf8),PAnsiChar(Xml)+Offset));
+  if (Length(Xml) >= 3) and (Byte(Xml[1]) = $EF) and (Byte(Xml[2]) = $BB) and (Byte(Xml[3]) = $BF) then
+    Offset := 3;
+  Checked('load ribbon XML', rune_bridge_ribbon_load_v1(FHost, PAnsiChar(FNameUtf8), PAnsiChar(Xml) + Offset));
 end;
 
 procedure TRuneRibbon.LoadXml(const Xml: string);
 begin
-  if Length(Xml)>MaxXml then Bad('load ribbon XML','XML exceeds 1 MiB',RUNE_BAD_RANGE);
+  if Length(Xml) > MaxXml then
+    Bad('load ribbon XML', 'XML exceeds 1 MiB', RUNE_BAD_RANGE);
   ImportBytes(Encoded(Xml));
 end;
 
-function ReadBounded(Stream:TStream; const Op:string; Limit:Integer):UTF8String;
-var Bytes: UTF8String; Buf: array[0..8191] of Byte; Used, Got, Capacity: Integer;
+function ReadBounded(Stream: TStream; const Op: string; Limit: Integer): UTF8String;
+var
+  Bytes: UTF8String;
+  Buf: array [0 .. 8191] of Byte;
+  Used, Got, Capacity: Integer;
 begin
-  if Stream = nil then Bad(Op,'Nil stream');
-  Used := 0; Capacity := 0; Bytes := '';
+  if Stream = nil then
+    Bad(Op, 'Nil stream');
+  Used := 0;
+  Capacity := 0;
+  Bytes := '';
   repeat
-    try Got := Stream.Read(Buf[0],Longint(SizeOf(Buf)))
-    except on E:EStreamError do raise ERuneRibbonError.CreateStatus(Op,RUNE_IO_ERROR,string(E.Message)) end;
-    if (Got < 0) or (Got > SizeOf(Buf)) then Bad(Op,'Invalid read count',RUNE_IO_ERROR);
-    if Got = 0 then Break;
-    if Used > Limit-Got then Bad(Op,'Stream exceeds '+string(IntToStr(Limit))+' bytes',RUNE_BAD_RANGE);
-    if Used+Got > Capacity then begin
-      if Capacity=0 then Capacity:=SizeOf(Buf) else Capacity:=Capacity*2;
-      if Capacity<Used+Got then Capacity:=Used+Got;
-      if Capacity>Limit then Capacity:=Limit;
-      SetLength(Bytes,Capacity);
+    try
+      Got := Stream.Read(Buf[0], Longint(SizeOf(Buf)))
+    except
+      on E: EStreamError do
+        raise ERuneRibbonError.CreateStatus(Op, RUNE_IO_ERROR, string(E.Message))
     end;
-    Move(Buf[0],Bytes[Used+1],Got); Inc(Used,Got);
+    if (Got < 0) or (Got > SizeOf(Buf)) then
+      Bad(Op, 'Invalid read count', RUNE_IO_ERROR);
+    if Got = 0 then
+      Break;
+    if Used > Limit - Got then
+      Bad(Op, 'Stream exceeds ' + string(IntToStr(Limit)) + ' bytes', RUNE_BAD_RANGE);
+    if Used + Got > Capacity then
+    begin
+      if Capacity = 0 then
+        Capacity := SizeOf(Buf)
+      else
+        Capacity := Capacity * 2;
+      if Capacity < Used + Got then
+        Capacity := Used + Got;
+      if Capacity > Limit then
+        Capacity := Limit;
+      SetLength(Bytes, Capacity);
+    end;
+    Move(Buf[0], Bytes[Used + 1], Got);
+    Inc(Used, Got);
   until False;
-  SetLength(Bytes,Used); Result:=Bytes;
+  SetLength(Bytes, Used);
+  Result := Bytes;
 end;
 
-function TRuneRibbon.GetOperationActive:Boolean;
-begin Result:=FReadingStream or FRefreshing end;
+function TRuneRibbon.GetOperationActive: Boolean;
+begin
+  Result := FReadingStream or FRefreshing
+end;
 
 procedure TRuneRibbon.BeginStreamRead;
 begin
   if FReadingStream then
-    raise ERuneBridgeBusyError.CreateStatus('read Ribbon stream',RUNE_BUSY,'defer nested stream reads until the current operation returns');
-  FReadingStream:=True;
+    raise ERuneBridgeBusyError.CreateStatus('read Ribbon stream', RUNE_BUSY, 'defer nested stream reads until the current operation returns');
+  FReadingStream := True;
 end;
 
 procedure TRuneRibbon.LoadXml(Stream: TStream);
 begin
   BeginStreamRead;
-  try ImportBytes(ReadBounded(Stream,'load ribbon stream',MaxXml))
-  finally FReadingStream:=False end;
+  try
+    ImportBytes(ReadBounded(Stream, 'load ribbon stream', MaxXml))
+  finally
+    FReadingStream := False
+  end;
 end;
 
 type
@@ -675,13 +788,21 @@ begin
 {$ELSE}
     Result := TJSONObject.ParseJSONValue(Text, True);
 {$ENDIF}
-  except on E: Exception do raise ERuneProtocolError.Create('Invalid ribbon JSON: ' + string(E.Message)) end;
-  if not (Result is TJSONObject) then begin Result.Free; InvalidJson('root object') end;
+  except
+    on E: Exception do
+      raise ERuneProtocolError.Create('Invalid ribbon JSON: ' + string(E.Message))
+  end;
+  if not(Result is TJSONObject) then
+  begin
+    Result.Free;
+    InvalidJson('root object')
+  end;
 end;
 
 function Field(N: TNode; const Key: string): TNode;
 begin
-  if not (N is TJSONObject) then InvalidJson(Key);
+  if not(N is TJSONObject) then
+    InvalidJson(Key);
 {$IFDEF FPC}
   Result := TJSONObject(N).Find(UTF8Encode(Key));
 {$ELSE}
@@ -691,10 +812,11 @@ end;
 
 // Unlike a sparse event, every member of a current snapshot is emitted by serde.
 // Nullable metadata uses an explicit JSON null; a missing member is a protocol error.
-function SnapshotField(N:TNode; const Key:string):TNode;
+function SnapshotField(N: TNode; const Key: string): TNode;
 begin
-  Result:=Field(N,Key);
-  if Result=nil then InvalidJson(Key);
+  Result := Field(N, Key);
+  if Result = nil then
+    InvalidJson(Key);
 end;
 
 function IsNull(N: TNode): Boolean;
@@ -708,8 +830,10 @@ end;
 
 function StrNode(N: TNode; const Key: string; Optional: Boolean): string;
 begin
-  if Optional and IsNull(N) then Exit('');
-  if not (N is TJSONString) then InvalidJson(Key);
+  if Optional and IsNull(N) then
+    Exit('');
+  if not(N is TJSONString) then
+    InvalidJson(Key);
 {$IFDEF FPC}
   Result := WireJsonString(UTF8String(N.AsString));
 {$ELSE}
@@ -719,239 +843,366 @@ end;
 
 function Str(N: TNode; const Key: string; Optional: Boolean = False): string;
 begin
-  Result := StrNode(Field(N,Key),Key,Optional);
+  Result := StrNode(Field(N, Key), Key, Optional);
 end;
 
-function SnapshotStr(N:TNode;const Key:string; Nullable:Boolean=False):string;
+function SnapshotStr(N: TNode; const Key: string; Nullable: Boolean = False): string;
 begin
-  Result:=StrNode(SnapshotField(N,Key),Key,Nullable)
+  Result := StrNode(SnapshotField(N, Key), Key, Nullable)
 end;
 
 function Bool(N: TNode; const Key: string): Boolean;
-var V: TNode;
+var
+  V: TNode;
 begin
-  V := Field(N,Key);
+  V := Field(N, Key);
 {$IFDEF FPC}
-  if (V=nil) or (V.JSONType<>jtBoolean) then InvalidJson(Key);
+  if (V = nil) or (V.JSONType <> jtBoolean) then
+    InvalidJson(Key);
   Result := V.AsBoolean;
 {$ELSE}
-  if not (V is TJSONBool) then InvalidJson(Key);
+  if not(V is TJSONBool) then
+    InvalidJson(Key);
   Result := TJSONBool(V).AsBoolean;
 {$ENDIF}
 end;
 
 function Number(N: TNode; const Key: string): UInt64;
-var V: TNode; S: string;
+var
+  V: TNode;
+  S: string;
 begin
-  V:=Field(N,Key);
+  V := Field(N, Key);
 {$IFDEF FPC}
-  if (V=nil) or (V.JSONType<>jtNumber) then InvalidJson(Key);
+  if (V = nil) or (V.JSONType <> jtNumber) then
+    InvalidJson(Key);
   S := UTF8Decode(UTF8String(V.AsString));
 {$ELSE}
-  if not (V is TJSONNumber) then InvalidJson(Key);
+  if not(V is TJSONNumber) then
+    InvalidJson(Key);
   S := V.Value;
 {$ENDIF}
-  if (S='') or (S[1]<'0') or (S[1]>'9') or not TryStrToUInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF},Result) then InvalidJson(Key);
+  if (S = '') or (S[1] < '0') or (S[1] > '9') or not TryStrToUInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF}, Result) then
+    InvalidJson(Key);
 end;
 
-function SignedNumber(N:TNode; const Key:string; out Value:Integer; InSnapshot:Boolean=False):Boolean;
-var V:TNode; S:string; Wide:Int64; I:Integer;
+function SignedNumber(N: TNode; const Key: string; out Value: Integer; InSnapshot: Boolean = False): Boolean;
+var
+  V: TNode;
+  S: string;
+  Wide: Int64;
+  I: Integer;
 begin
-  if InSnapshot then V:=SnapshotField(N,Key) else V:=Field(N,Key);
-  Value:=0;
-  if IsNull(V) then Exit(False);
+  if InSnapshot then
+    V := SnapshotField(N, Key)
+  else
+    V := Field(N, Key);
+  Value := 0;
+  if IsNull(V) then
+    Exit(False);
 {$IFDEF FPC}
-  if V.JSONType<>jtNumber then InvalidJson(Key);
-  S:=UTF8Decode(UTF8String(V.AsString));
+  if V.JSONType <> jtNumber then
+    InvalidJson(Key);
+  S := UTF8Decode(UTF8String(V.AsString));
 {$ELSE}
-  if not (V is TJSONNumber) then InvalidJson(Key);
-  S:=V.Value;
+  if not(V is TJSONNumber) then
+    InvalidJson(Key);
+  S := V.Value;
 {$ENDIF}
-  if S='' then InvalidJson(Key);
-  I:=1; if S[1]='-' then I:=2;
-  if I>Length(S) then InvalidJson(Key);
-  while I<=Length(S) do
-    begin if (S[I]<'0') or (S[I]>'9') then InvalidJson(Key); Inc(I) end;
-  if not TryStrToInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF},Wide) then InvalidJson(Key);
-  if (Wide<Low(Integer)) or (Wide>High(Integer)) then InvalidJson(Key);
-  Value:=Integer(Wide); Result:=True;
+  if S = '' then
+    InvalidJson(Key);
+  I := 1;
+  if S[1] = '-' then
+    I := 2;
+  if I > Length(S) then
+    InvalidJson(Key);
+  while I <= Length(S) do
+  begin
+    if (S[I] < '0') or (S[I] > '9') then
+      InvalidJson(Key);
+    Inc(I)
+  end;
+  if not TryStrToInt64({$IFDEF FPC}UTF8Encode(S){$ELSE}S{$ENDIF}, Wide) then
+    InvalidJson(Key);
+  if (Wide < Low(Integer)) or (Wide > High(Integer)) then
+    InvalidJson(Key);
+  Value := Integer(Wide);
+  Result := True;
 end;
 
-function OptIndex(N:TNode; const Key:string; InSnapshot:Boolean=False):Integer;
-var U:UInt64; V:TNode;
+function OptIndex(N: TNode; const Key: string; InSnapshot: Boolean = False): Integer;
+var
+  U: UInt64;
+  V: TNode;
 begin
-  if InSnapshot then V:=SnapshotField(N,Key) else V:=Field(N,Key);
-  if IsNull(V) then Exit(-1);
-  U := Number(N,Key); if U > UInt64(MaxInt) then InvalidJson(Key);
+  if InSnapshot then
+    V := SnapshotField(N, Key)
+  else
+    V := Field(N, Key);
+  if IsNull(V) then
+    Exit(-1);
+  U := Number(N, Key);
+  if U > UInt64(MaxInt) then
+    InvalidJson(Key);
   Result := Integer(U);
 end;
 
 function ArraySize(N: TNode; const Key: string): Integer;
 begin
-  if not (N is TJSONArray) then InvalidJson(Key);
+  if not(N is TJSONArray) then
+    InvalidJson(Key);
   Result := TJSONArray(N).Count;
 end;
 
 function Ids(N: TNode; const Key: string): TRuneRibbonIds;
-var A: TNode; I: Integer;
+var
+  A: TNode;
+  I: Integer;
 begin
-  A := Field(N,Key); Result := nil; SetLength(Result,ArraySize(A,Key));
-  for I := 0 to High(Result) do Result[I] := StrNode(TJSONArray(A).Items[I],Key,False);
+  A := Field(N, Key);
+  Result := nil;
+  SetLength(Result, ArraySize(A, Key));
+  for I := 0 to High(Result) do
+    Result[I] := StrNode(TJSONArray(A).Items[I], Key, False);
 end;
 
 function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string; forward;
 {$I RuneRibbon.SurfaceWire.inc}
 
-function DecodeFontSource(const S:string; Optional:Boolean):TRuneRibbonFontSource;
+function DecodeFontSource(const S: string; Optional: Boolean): TRuneRibbonFontSource;
 begin
-  if S='private' then Exit(rfsPrivate);
-  if S='system' then Exit(rfsSystem);
-  if Optional and (S='') then Exit(rfsUnavailable);
-  InvalidJson('font_source'); Result:=rfsUnavailable;
+  if S = 'private' then
+    Exit(rfsPrivate);
+  if S = 'system' then
+    Exit(rfsSystem);
+  if Optional and (S = '') then
+    Exit(rfsUnavailable);
+  InvalidJson('font_source');
+  Result := rfsUnavailable;
 end;
 
-function DecodeFontCatalog(N:TNode):TRuneRibbonFontFamilies;
-var A,AnySources,V:TNode; Sources:TJSONObject;
+function DecodeFontCatalog(N: TNode): TRuneRibbonFontFamilies;
+var
+  A, AnySources, V: TNode;
+  Sources: TJSONObject;
 {$IFDEF FPC}
-    Map:TFPGMap<UnicodeString,TRuneRibbonFontSource>; Index:Integer;
+  Map: TFPGMap<UnicodeString, TRuneRibbonFontSource>;
+  Index: Integer;
 {$ELSE}
-    Map:TDictionary<string,TRuneRibbonFontSource>;
+  Map: TDictionary<string, TRuneRibbonFontSource>;
 {$ENDIF}
-    I,Count:Integer; K:string; Source:TRuneRibbonFontSource;
+  I, Count: Integer;
+  K: string;
+  Source: TRuneRibbonFontSource;
 begin
-  Result:=nil; A:=SnapshotField(N,'font_families'); AnySources:=SnapshotField(N,'font_sources');
-  Count:=ArraySize(A,'font_families');
-  if Count>4096 then InvalidJson('font_families length');
-  if not (AnySources is TJSONObject) then InvalidJson('font_sources');
-  Sources:=TJSONObject(AnySources); if Sources.Count<>Count then InvalidJson('font_sources length');
-  SetLength(Result,Count);
+  Result := nil;
+  A := SnapshotField(N, 'font_families');
+  AnySources := SnapshotField(N, 'font_sources');
+  Count := ArraySize(A, 'font_families');
+  if Count > 4096 then
+    InvalidJson('font_families length');
+  if not(AnySources is TJSONObject) then
+    InvalidJson('font_sources');
+  Sources := TJSONObject(AnySources);
+  if Sources.Count <> Count then
+    InvalidJson('font_sources length');
+  SetLength(Result, Count);
 {$IFDEF FPC}
-  Map:=TFPGMap<UnicodeString,TRuneRibbonFontSource>.Create;
+  Map := TFPGMap<UnicodeString, TRuneRibbonFontSource>.Create;
 {$ELSE}
-  Map:=TDictionary<string,TRuneRibbonFontSource>.Create;
+  Map := TDictionary<string, TRuneRibbonFontSource>.Create;
 {$ENDIF}
   try
-    for I:=0 to Sources.Count-1 do begin
+    for I := 0 to Sources.Count - 1 do
+    begin
 {$IFDEF FPC}
-      K:=WireJsonString(UTF8String(Sources.Names[I])); V:=Sources.Items[I];
+      K := WireJsonString(UTF8String(Sources.Names[I]));
+      V := Sources.Items[I];
 {$ELSE}
-      K:=Sources.Pairs[I].JsonString.Value; V:=Sources.Pairs[I].JsonValue;
+      K := Sources.Pairs[I].JsonString.Value;
+      V := Sources.Pairs[I].JsonValue;
 {$ENDIF}
-      if K='' then InvalidJson('font_sources name');
+      if K = '' then
+        InvalidJson('font_sources name');
 {$IFNDEF FPC}
-      if Map.ContainsKey(K) then InvalidJson('font_sources name');
+      if Map.ContainsKey(K) then
+        InvalidJson('font_sources name');
 {$ENDIF}
-      Map.Add(K,DecodeFontSource(StrNode(V,'font_sources',False),False));
+      Map.Add(K, DecodeFontSource(StrNode(V, 'font_sources', False), False));
     end;
 {$IFDEF FPC}
     // Build unsorted, sort once. No locale conversions of keys and no linear
     // search per family; catalog strings remain Unicode on both compilers.
-    Map.Sorted:=True;
-    for I:=1 to Map.Count-1 do
-      if Map.Keys[I-1]=Map.Keys[I] then InvalidJson('font_sources duplicate');
+    Map.Sorted := True;
+    for I := 1 to Map.Count - 1 do
+      if Map.Keys[I - 1] = Map.Keys[I] then
+        InvalidJson('font_sources duplicate');
 {$ENDIF}
-    for I:=0 to High(Result) do begin
-      K:=StrNode(TJSONArray(A).Items[I],'font_families',False);
+    for I := 0 to High(Result) do
+    begin
+      K := StrNode(TJSONArray(A).Items[I], 'font_families', False);
 {$IFDEF FPC}
-      Index:=Map.IndexOf(K);
-      if Index<0 then InvalidJson('font_families name');
-      Source:=Map.Data[Index];
-      if Source=rfsUnavailable then InvalidJson('font_families duplicate');
-      Map.Data[Index]:=rfsUnavailable;
+      Index := Map.IndexOf(K);
+      if Index < 0 then
+        InvalidJson('font_families name');
+      Source := Map.Data[Index];
+      if Source = rfsUnavailable then
+        InvalidJson('font_families duplicate');
+      Map.Data[Index] := rfsUnavailable;
 {$ELSE}
-      if not Map.TryGetValue(K,Source) then InvalidJson('font_families name');
+      if not Map.TryGetValue(K, Source) then
+        InvalidJson('font_families name');
       Map.Remove(K);
 {$ENDIF}
-      Result[I].Name:=K; Result[I].Source:=Source;
+      Result[I].Name := K;
+      Result[I].Source := Source;
     end;
-  finally Map.Free end;
+  finally
+    Map.Free
+  end;
 end;
 
 function DecodeControl(N: TNode): TRuneRibbonControl;
-var A, Item: TNode; I: Integer; Editor:TRuneRibbonEditorKind;
+var
+  A, Item: TNode;
+  I: Integer;
+  Editor: TRuneRibbonEditorKind;
 begin
-  Result:=Default(TRuneRibbonControl);
-  Result.Id := SnapshotStr(N,'id'); Result.Parent := SnapshotStr(N,'parent',True);
-  Result.Kind := SnapshotStr(N,'kind'); Result.LabelText := SnapshotStr(N,'label');
-  Editor:=Result.EditorKind;
-  Result.HasText:=not IsNull(SnapshotField(N,'text')); Result.Text:=SnapshotStr(N,'text',True);
-  Result.HasWidth:=SignedNumber(N,'width',Result.Width,True);
-  Result.HasMaxLength:=SignedNumber(N,'max_length',Result.MaxLength,True);
-  Result.HasEditable:=not IsNull(SnapshotField(N,'editable'));
-  if Result.HasEditable then Result.Editable:=Bool(N,'editable');
-  Result.HasFontAvailable:=not IsNull(SnapshotField(N,'font_available'));
-  if Result.HasFontAvailable then Result.FontAvailable:=Bool(N,'font_available');
-  Result.FontSource:=DecodeFontSource(SnapshotStr(N,'font_source',True),True);
-  if Editor<>rekNone then begin
-    if not Result.HasWidth or (Result.Width<24) or (Result.Width>2048) then InvalidJson('editor width');
-    if Result.HasText<>(Editor in [rekEdit,rekCombo,rekFont]) then InvalidJson('editor text');
-    if Result.HasMaxLength<>Result.HasText then InvalidJson('editor max_length');
-    if Result.HasMaxLength and ((Result.MaxLength<1) or (Result.MaxLength>4096)) then InvalidJson('editor max_length');
-    if Result.HasEditable<>(Editor=rekCombo) then InvalidJson('combo editable');
-    if Result.HasFontAvailable<>(Editor=rekFont) then InvalidJson('font availability');
-    if Result.FontAvailable<>(Result.FontSource<>rfsUnavailable) then InvalidJson('font_source');
+  Result := Default (TRuneRibbonControl);
+  Result.Id := SnapshotStr(N, 'id');
+  Result.Parent := SnapshotStr(N, 'parent', True);
+  Result.Kind := SnapshotStr(N, 'kind');
+  Result.LabelText := SnapshotStr(N, 'label');
+  Editor := Result.EditorKind;
+  Result.HasText := not IsNull(SnapshotField(N, 'text'));
+  Result.Text := SnapshotStr(N, 'text', True);
+  Result.HasWidth := SignedNumber(N, 'width', Result.Width, True);
+  Result.HasMaxLength := SignedNumber(N, 'max_length', Result.MaxLength, True);
+  Result.HasEditable := not IsNull(SnapshotField(N, 'editable'));
+  if Result.HasEditable then
+    Result.Editable := Bool(N, 'editable');
+  Result.HasFontAvailable := not IsNull(SnapshotField(N, 'font_available'));
+  if Result.HasFontAvailable then
+    Result.FontAvailable := Bool(N, 'font_available');
+  Result.FontSource := DecodeFontSource(SnapshotStr(N, 'font_source', True), True);
+  if Editor <> rekNone then
+  begin
+    if not Result.HasWidth or (Result.Width < 24) or (Result.Width > 2048) then
+      InvalidJson('editor width');
+    if Result.HasText <> (Editor in [rekEdit, rekCombo, rekFont]) then
+      InvalidJson('editor text');
+    if Result.HasMaxLength <> Result.HasText then
+      InvalidJson('editor max_length');
+    if Result.HasMaxLength and ((Result.MaxLength < 1) or (Result.MaxLength > 4096)) then
+      InvalidJson('editor max_length');
+    if Result.HasEditable <> (Editor = rekCombo) then
+      InvalidJson('combo editable');
+    if Result.HasFontAvailable <> (Editor = rekFont) then
+      InvalidJson('font availability');
+    if Result.FontAvailable <> (Result.FontSource <> rfsUnavailable) then
+      InvalidJson('font_source');
   end;
-  Result.HasMin:=SignedNumber(N,'min',Result.Min,True); Result.HasMax:=SignedNumber(N,'max',Result.Max,True);
-  Result.HasStep:=SignedNumber(N,'step',Result.Step,True); Result.HasValue:=SignedNumber(N,'value',Result.Value,True);
-  Result.Indeterminate:=Bool(N,'indeterminate');
-  Result.ZoomButtons:=Bool(N,'zoom_buttons');
-  Result.Tooltip:=SnapshotStr(N,'tooltip',True); Result.Href:=SnapshotStr(N,'href',True);
-  if (Result.Kind='slider') or (Result.Kind='progress') or (Editor=rekSpin) then begin
-    if not (Result.HasMin and Result.HasMax and Result.HasValue) then InvalidJson('numeric bounds/value');
-    if (Result.Min>=Result.Max) or (Result.Value<Result.Min) or (Result.Value>Result.Max) then InvalidJson('numeric range');
-    if (Result.Kind='slider') or (Editor=rekSpin) then begin
-      if not Result.HasStep or (Result.Step<=0) then InvalidJson('step');
-      if (Result.Value<>Result.Max) and (((Int64(Result.Value)-Result.Min) mod Result.Step)<>0) then InvalidJson('numeric value/step');
-    end else if Result.HasStep then InvalidJson('progress step');
+  Result.HasMin := SignedNumber(N, 'min', Result.Min, True);
+  Result.HasMax := SignedNumber(N, 'max', Result.Max, True);
+  Result.HasStep := SignedNumber(N, 'step', Result.Step, True);
+  Result.HasValue := SignedNumber(N, 'value', Result.Value, True);
+  Result.Indeterminate := Bool(N, 'indeterminate');
+  Result.ZoomButtons := Bool(N, 'zoom_buttons');
+  Result.Tooltip := SnapshotStr(N, 'tooltip', True);
+  Result.Href := SnapshotStr(N, 'href', True);
+  if (Result.Kind = 'slider') or (Result.Kind = 'progress') or (Editor = rekSpin) then
+  begin
+    if not(Result.HasMin and Result.HasMax and Result.HasValue) then
+      InvalidJson('numeric bounds/value');
+    if (Result.Min >= Result.Max) or (Result.Value < Result.Min) or (Result.Value > Result.Max) then
+      InvalidJson('numeric range');
+    if (Result.Kind = 'slider') or (Editor = rekSpin) then
+    begin
+      if not Result.HasStep or (Result.Step <= 0) then
+        InvalidJson('step');
+      if (Result.Value <> Result.Max) and (((Int64(Result.Value) - Result.Min) mod Result.Step) <> 0) then
+        InvalidJson('numeric value/step');
+    end
+    else if Result.HasStep then
+      InvalidJson('progress step');
   end;
-  if (Result.Kind='hyperlink') and (Result.Href='') then InvalidJson('href');
-  Result.Tag := SnapshotStr(N,'tag'); Result.Keytip := SnapshotStr(N,'keytip');
-  Result.ImageMso := SnapshotStr(N,'image_mso',True); Result.Size := SnapshotStr(N,'size');
-  Result.Icon:=SurfaceIcon(SnapshotField(N,'icon'));
-  if (Result.Icon.Kind<>rikNone) and (Result.ImageMso<>'') then InvalidJson('icon and image_mso');
-  Result.HasCollection:=not IsNull(SnapshotField(N,'collection'));
-  Result.Collection:=SurfaceCollection(SnapshotField(N,'collection')); Result.Accent:=SurfaceOptColor(N,'accent',True);
-  Result.Recent:=Bool(N,'recent'); Result.RecentWidth:=SurfaceInt(N,'recent_width');
-  Result.RecentLabel:=SnapshotStr(N,'recent_label',True);
-  Result.Visible := Bool(N,'visible'); Result.Enabled := Bool(N,'enabled');
-  Result.Pressed := Bool(N,'pressed'); Result.SelectedIndex := OptIndex(N,'selected_index',True);
-  Result.Children := Ids(N,'children');
-  A := SnapshotField(N,'items'); SetLength(Result.Items,ArraySize(A,'items'));
-  for I := 0 to High(Result.Items) do begin
-    Item := TJSONArray(A).Items[I]; Result.Items[I].Id := SnapshotStr(Item,'id');
-    Result.Items[I].LabelText := SnapshotStr(Item,'label'); Result.Items[I].Visible := Bool(Item,'visible');
-    Result.Items[I].Enabled := Bool(Item,'enabled');
+  if (Result.Kind = 'hyperlink') and (Result.Href = '') then
+    InvalidJson('href');
+  Result.Tag := SnapshotStr(N, 'tag');
+  Result.Keytip := SnapshotStr(N, 'keytip');
+  Result.ImageMso := SnapshotStr(N, 'image_mso', True);
+  Result.Size := SnapshotStr(N, 'size');
+  Result.Icon := SurfaceIcon(SnapshotField(N, 'icon'));
+  if (Result.Icon.Kind <> rikNone) and (Result.ImageMso <> '') then
+    InvalidJson('icon and image_mso');
+  Result.HasCollection := not IsNull(SnapshotField(N, 'collection'));
+  Result.Collection := SurfaceCollection(SnapshotField(N, 'collection'));
+  Result.Accent := SurfaceOptColor(N, 'accent', True);
+  Result.Recent := Bool(N, 'recent');
+  Result.RecentWidth := SurfaceInt(N, 'recent_width');
+  Result.RecentLabel := SnapshotStr(N, 'recent_label', True);
+  Result.Visible := Bool(N, 'visible');
+  Result.Enabled := Bool(N, 'enabled');
+  Result.Pressed := Bool(N, 'pressed');
+  Result.SelectedIndex := OptIndex(N, 'selected_index', True);
+  Result.Children := Ids(N, 'children');
+  A := SnapshotField(N, 'items');
+  SetLength(Result.Items, ArraySize(A, 'items'));
+  for I := 0 to High(Result.Items) do
+  begin
+    Item := TJSONArray(A).Items[I];
+    Result.Items[I].Id := SnapshotStr(Item, 'id');
+    Result.Items[I].LabelText := SnapshotStr(Item, 'label');
+    Result.Items[I].Visible := Bool(Item, 'visible');
+    Result.Items[I].Enabled := Bool(Item, 'enabled');
   end;
-  if Result.SelectedIndex>=Length(Result.Items) then InvalidJson('selected_index');
-  Result.Callbacks.OnChange:=SnapshotStr(N,'on_change',True); Result.Callbacks.GetText:=SnapshotStr(N,'get_text',True);
-  Result.Callbacks.OnAction := SnapshotStr(N,'on_action',True);
-  Result.Callbacks.OnPreview:=SnapshotStr(N,'on_preview',True);
-  Result.Callbacks.GetValue:=SnapshotStr(N,'get_value',True); Result.Callbacks.GetIndeterminate:=SnapshotStr(N,'get_indeterminate',True);
-  Result.Callbacks.GetLabel := SnapshotStr(N,'get_label',True);
-  Result.Callbacks.GetVisible := SnapshotStr(N,'get_visible',True);
-  Result.Callbacks.GetEnabled := SnapshotStr(N,'get_enabled',True);
-  Result.Callbacks.GetPressed := SnapshotStr(N,'get_pressed',True);
-  Result.Callbacks.GetItemCount := SnapshotStr(N,'get_item_count',True);
-  Result.Callbacks.GetItemLabel := SnapshotStr(N,'get_item_label',True);
-  Result.Callbacks.GetSelectedItemIndex := SnapshotStr(N,'get_selected_item_index',True);
+  if Result.SelectedIndex >= Length(Result.Items) then
+    InvalidJson('selected_index');
+  Result.Callbacks.OnChange := SnapshotStr(N, 'on_change', True);
+  Result.Callbacks.GetText := SnapshotStr(N, 'get_text', True);
+  Result.Callbacks.OnAction := SnapshotStr(N, 'on_action', True);
+  Result.Callbacks.OnPreview := SnapshotStr(N, 'on_preview', True);
+  Result.Callbacks.GetValue := SnapshotStr(N, 'get_value', True);
+  Result.Callbacks.GetIndeterminate := SnapshotStr(N, 'get_indeterminate', True);
+  Result.Callbacks.GetLabel := SnapshotStr(N, 'get_label', True);
+  Result.Callbacks.GetVisible := SnapshotStr(N, 'get_visible', True);
+  Result.Callbacks.GetEnabled := SnapshotStr(N, 'get_enabled', True);
+  Result.Callbacks.GetPressed := SnapshotStr(N, 'get_pressed', True);
+  Result.Callbacks.GetItemCount := SnapshotStr(N, 'get_item_count', True);
+  Result.Callbacks.GetItemLabel := SnapshotStr(N, 'get_item_label', True);
+  Result.Callbacks.GetSelectedItemIndex := SnapshotStr(N, 'get_selected_item_index', True);
 end;
 
 function TRuneRibbon.ReadState: TRuneRibbonSnapshot;
-var Root, Controls, Value: TNode; Obj: TJSONObject; I: Integer; S: string;
+var
+  Root, Controls, Value: TNode;
+  Obj: TJSONObject;
+  I: Integer;
+  S: string;
 begin
-  try S := ReadRuneRibbonJson(FHost,FNameUtf8)
+  try
+    S := ReadRuneRibbonJson(FHost, FNameUtf8)
   except
-    on E: EBridgeLoadError do raise;
-    on E: ERuneBridgeError do raise ERuneRibbonError.CreateStatus('read ribbon',E.Status,string(E.Message));
+    on E: EBridgeLoadError do
+      raise;
+    on E: ERuneBridgeError do
+      raise ERuneRibbonError.CreateStatus('read ribbon', E.Status, string(E.Message));
   end;
   Root := Parse(S);
   try
-    Result.Generation := Number(Root,'generation'); Result.Revision := Number(Root,'revision');
-    Result.FontFamilies:=DecodeFontCatalog(Root); SurfaceRoots(Root,Result);
-    Result.ActiveTab := SnapshotStr(Root,'active_tab',True); Result.Tabs := Ids(Root,'tabs');
-    Controls := Field(Root,'controls'); if not (Controls is TJSONObject) then InvalidJson('controls');
-    Obj := TJSONObject(Controls); SetLength(Result.Controls,Obj.Count);
-    for I := 0 to High(Result.Controls) do begin
+    Result.Generation := Number(Root, 'generation');
+    Result.Revision := Number(Root, 'revision');
+    Result.FontFamilies := DecodeFontCatalog(Root);
+    SurfaceRoots(Root, Result);
+    Result.ActiveTab := SnapshotStr(Root, 'active_tab', True);
+    Result.Tabs := Ids(Root, 'tabs');
+    Controls := Field(Root, 'controls');
+    if not(Controls is TJSONObject) then
+      InvalidJson('controls');
+    Obj := TJSONObject(Controls);
+    SetLength(Result.Controls, Obj.Count);
+    for I := 0 to High(Result.Controls) do
+    begin
 {$IFDEF FPC}
       Value := Obj.Items[I];
 {$ELSE}
@@ -959,361 +1210,697 @@ begin
 {$ENDIF}
       Result.Controls[I] := DecodeControl(Value);
     end;
-  finally Root.Free end;
+  finally
+    Root.Free
+  end;
 end;
 
 function TRuneRibbon.ReadControl(const Id: string): TRuneRibbonControl;
-var State: TRuneRibbonSnapshot;
+var
+  State: TRuneRibbonSnapshot;
 begin
-  State := ReadState; Result := State.Control(Id);
+  State := ReadState;
+  Result := State.Control(Id);
 end;
 
 procedure TRuneRibbon.ApplyJson(const Patch: string);
-var U: UTF8String;
+var
+  U: UTF8String;
 begin
   U := Encoded(Patch);
-  if (Length(U)=0) or (Length(U)>MaxXml) then Bad('patch ribbon','Expected 1..1048576 UTF-8 bytes',RUNE_BAD_RANGE);
-  Checked('patch ribbon',rune_bridge_ribbon_patch_v1(FHost,PAnsiChar(FNameUtf8),PAnsiChar(U)));
+  if (Length(U) = 0) or (Length(U) > MaxXml) then
+    Bad('patch ribbon', 'Expected 1..1048576 UTF-8 bytes', RUNE_BAD_RANGE);
+  Checked('patch ribbon', rune_bridge_ribbon_patch_v1(FHost, PAnsiChar(FNameUtf8), PAnsiChar(U)));
 end;
 
 function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string;
-var I: Integer; B: TRibbonBuilder;
+var
+  I: Integer;
+  B: TRibbonBuilder;
   procedure Add(const Key, Raw: string);
-  begin B.Append(',"'); B.Append(Key); B.Append('":'); B.Append(Raw) end;
+  begin
+    B.Append(',"');
+    B.Append(Key);
+    B.Append('":');
+    B.Append(Raw)
+  end;
+
 begin
   B := TRibbonBuilder.Create;
   try
-    B.Append('{"id":'); B.Append(Quoted(Id));
+    B.Append('{"id":');
+    B.Append(Quoted(Id));
     if (rrText in D.Fields) and (rrSelection in D.Fields) then
-      Bad('patch ribbon editor','Specify committed text or item selection, not both');
-    if rrText in D.Fields then Add('text',Quoted(D.Text));
-    if rrMaxLength in D.Fields then Add('max_length',string(IntToStr(D.MaxLength)));
-    if rrWidth in D.Fields then Add('width',string(IntToStr(D.Width)));
-    if rrEditable in D.Fields then Add('editable',BoolText(D.Editable));
-    if rrLabel in D.Fields then Add('label',Quoted(D.LabelText));
-    if rrTag in D.Fields then Add('tag',Quoted(D.Tag));
-    if rrKeytip in D.Fields then Add('keytip',Quoted(D.Keytip));
+      Bad('patch ribbon editor', 'Specify committed text or item selection, not both');
+    if rrText in D.Fields then
+      Add('text', Quoted(D.Text));
+    if rrMaxLength in D.Fields then
+      Add('max_length', string(IntToStr(D.MaxLength)));
+    if rrWidth in D.Fields then
+      Add('width', string(IntToStr(D.Width)));
+    if rrEditable in D.Fields then
+      Add('editable', BoolText(D.Editable));
+    if rrLabel in D.Fields then
+      Add('label', Quoted(D.LabelText));
+    if rrTag in D.Fields then
+      Add('tag', Quoted(D.Tag));
+    if rrKeytip in D.Fields then
+      Add('keytip', Quoted(D.Keytip));
     if (rrImage in D.Fields) and (rrIcon in D.Fields) then
-      Bad('ribbon icon','Specify rrImage or rrIcon, not both');
-    if rrIcon in D.Fields then Add('icon',SurfaceIconJson(D.Icon));
-    if rrCollection in D.Fields then Add('collection',SurfaceCollectionJson(D.Collection));
-    if rrAccent in D.Fields then Add('accent',SurfaceColorJson(D.Accent));
-    if rrSize in D.Fields then case D.Size of
-      rrsSmall: Add('size','"small"');
-      rrsNormal: Add('size','"normal"');
-      rrsLarge: Add('size','"large"');
-      else Bad('ribbon size','Unknown command size')
-    end;
+      Bad('ribbon icon', 'Specify rrImage or rrIcon, not both');
+    if rrIcon in D.Fields then
+      Add('icon', SurfaceIconJson(D.Icon));
+    if rrCollection in D.Fields then
+      Add('collection', SurfaceCollectionJson(D.Collection));
+    if rrAccent in D.Fields then
+      Add('accent', SurfaceColorJson(D.Accent));
+    if rrSize in D.Fields then
+      case D.Size of
+        rrsSmall:
+          Add('size', '"small"');
+        rrsNormal:
+          Add('size', '"normal"');
+        rrsLarge:
+          Add('size', '"large"');
+      else
+        Bad('ribbon size', 'Unknown command size')
+      end;
     if rrImage in D.Fields then
-      if D.ImageMso='' then Add('image_mso','null') else Add('image_mso',Quoted(D.ImageMso));
-    if rrMin in D.Fields then Add('min',string(IntToStr(D.Min)));
-    if rrMax in D.Fields then Add('max',string(IntToStr(D.Max)));
-    if rrStep in D.Fields then Add('step',string(IntToStr(D.Step)));
-    if rrValue in D.Fields then Add('value',string(IntToStr(D.Value)));
-    if rrIndeterminate in D.Fields then Add('indeterminate',BoolText(D.Indeterminate));
-    if rrZoomButtons in D.Fields then Add('zoom_buttons',BoolText(D.ZoomButtons));
-    if rrHref in D.Fields then Add('href',Quoted(D.Href));
+      if D.ImageMso = '' then
+        Add('image_mso', 'null')
+      else
+        Add('image_mso', Quoted(D.ImageMso));
+    if rrMin in D.Fields then
+      Add('min', string(IntToStr(D.Min)));
+    if rrMax in D.Fields then
+      Add('max', string(IntToStr(D.Max)));
+    if rrStep in D.Fields then
+      Add('step', string(IntToStr(D.Step)));
+    if rrValue in D.Fields then
+      Add('value', string(IntToStr(D.Value)));
+    if rrIndeterminate in D.Fields then
+      Add('indeterminate', BoolText(D.Indeterminate));
+    if rrZoomButtons in D.Fields then
+      Add('zoom_buttons', BoolText(D.ZoomButtons));
+    if rrHref in D.Fields then
+      Add('href', Quoted(D.Href));
     if rrTooltip in D.Fields then
-      if D.Tooltip='' then Add('tooltip','null') else Add('tooltip',Quoted(D.Tooltip));
-    if rrVisible in D.Fields then Add('visible',BoolText(D.Visible));
-    if rrEnabled in D.Fields then Add('enabled',BoolText(D.Enabled));
-    if rrPressed in D.Fields then Add('pressed',BoolText(D.Pressed));
-    if rrItems in D.Fields then begin
+      if D.Tooltip = '' then
+        Add('tooltip', 'null')
+      else
+        Add('tooltip', Quoted(D.Tooltip));
+    if rrVisible in D.Fields then
+      Add('visible', BoolText(D.Visible));
+    if rrEnabled in D.Fields then
+      Add('enabled', BoolText(D.Enabled));
+    if rrPressed in D.Fields then
+      Add('pressed', BoolText(D.Pressed));
+    if rrItems in D.Fields then
+    begin
       B.Append(',"items":[');
-      for I := 0 to High(D.Items) do begin
-        if I <> 0 then B.Append(',');
-        B.Append('{"id":'); B.Append(Quoted(D.Items[I].Id)); Add('label',Quoted(D.Items[I].LabelText));
-        Add('visible',BoolText(D.Items[I].Visible)); Add('enabled',BoolText(D.Items[I].Enabled));
+      for I := 0 to High(D.Items) do
+      begin
+        if I <> 0 then
+          B.Append(',');
+        B.Append('{"id":');
+        B.Append(Quoted(D.Items[I].Id));
+        Add('label', Quoted(D.Items[I].LabelText));
+        Add('visible', BoolText(D.Items[I].Visible));
+        Add('enabled', BoolText(D.Items[I].Enabled));
         B.Append('}');
       end;
       B.Append(']');
     end;
     if rrSelection in D.Fields then
-      if D.SelectedId='' then Add('selected_id','null') else Add('selected_id',Quoted(D.SelectedId));
-    B.Append('}'); Result:=B.Finish;
-  finally B.Free end;
+      if D.SelectedId = '' then
+        Add('selected_id', 'null')
+      else
+        Add('selected_id', Quoted(D.SelectedId));
+    B.Append('}');
+    Result := B.Finish;
+  finally
+    B.Free
+  end;
 end;
 
 procedure TRuneRibbon.ApplyOne(const Id: string; const Delta: TRuneRibbonDelta);
 begin
-  ApplyJson('{"controls":['+DeltaJson(Id,Delta)+']}');
+  ApplyJson('{"controls":[' + DeltaJson(Id, Delta) + ']}');
 end;
 
 procedure TRuneRibbon.Update(const Id: string; const Delta: TRuneRibbonDelta);
 begin
-  ApplyOne(Id,Delta);
+  ApplyOne(Id, Delta);
 end;
 
-procedure TRuneRibbon.UpdateAt(const Id:string; const Delta:TRuneRibbonDelta; const Expected:TRuneRibbonVersion);
+procedure TRuneRibbon.UpdateAt(const Id: string; const Delta: TRuneRibbonDelta; const Expected: TRuneRibbonVersion);
 begin
-  ApplyJson('{"generation":'+string(UIntToStr(Expected.Generation))+',"revision":'+string(UIntToStr(Expected.Revision))+
-    ',"controls":['+DeltaJson(Id,Delta)+']}');
+  ApplyJson('{"generation":' + string(UIntToStr(Expected.Generation)) + ',"revision":' + string(UIntToStr(Expected.Revision)) + ',"controls":[' + DeltaJson(Id, Delta) + ']}');
 end;
 
 procedure TRuneRibbon.SetActiveTab(const Id: string);
 begin
-  ApplyJson('{"active_tab":'+Quoted(Id)+'}');
+  ApplyJson('{"active_tab":' + Quoted(Id) + '}');
 end;
 
 procedure TRuneRibbon.SetLabel(const Id, Value: string);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrLabel]; D.LabelText:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetEnabled(const Id: string; Value: Boolean);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrEnabled]; D.Enabled:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetVisible(const Id: string; Value: Boolean);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrVisible]; D.Visible:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetPressed(const Id: string; Value: Boolean);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrPressed]; D.Pressed:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetFontIcon(const Id, Family, Glyph: string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Font(Family,Glyph); ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetSvgIcon(const Id, Markup: string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon]; D.Icon:=TRuneRibbonIcon.Svg(Markup); ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetSvgIcon(const Id: string; Stream:TStream);
-var D:TRuneRibbonDelta;
+var
+  D: TRuneRibbonDelta;
 begin
-  BeginStreamRead;
-  try D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Svg(Stream);ApplyOne(Id,D)
-  finally FReadingStream:=False end;
+  D.Fields := [rrLabel];
+  D.LabelText := Value;
+  ApplyOne(Id, D)
 end;
 
-procedure TRuneRibbon.SetPngIcon(const Id:string;const Bytes:TBytes);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Bytes);ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetEnabled(const Id: string; Value: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrEnabled];
+  D.Enabled := Value;
+  ApplyOne(Id, D)
+end;
 
-procedure TRuneRibbon.SetPngIcon(const Id:string;Stream:TStream);
-var D:TRuneRibbonDelta;
+procedure TRuneRibbon.SetVisible(const Id: string; Value: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrVisible];
+  D.Visible := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetPressed(const Id: string; Value: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrPressed];
+  D.Pressed := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetFontIcon(const Id, Family, Glyph: string);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrIcon];
+  D.Icon := TRuneRibbonIcon.Font(Family, Glyph);
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetSvgIcon(const Id, Markup: string);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrIcon];
+  D.Icon := TRuneRibbonIcon.Svg(Markup);
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetSvgIcon(const Id: string; Stream: TStream);
+var
+  D: TRuneRibbonDelta;
 begin
   BeginStreamRead;
-  try D.Fields:=[rrIcon];D.Icon:=TRuneRibbonIcon.Png(Stream);ApplyOne(Id,D)
-  finally FReadingStream:=False end;
+  try
+    D.Fields := [rrIcon];
+    D.Icon := TRuneRibbonIcon.Svg(Stream);
+    ApplyOne(Id, D)
+  finally
+    FReadingStream := False
+  end;
+end;
+
+procedure TRuneRibbon.SetPngIcon(const Id: string; const Bytes: TBytes);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrIcon];
+  D.Icon := TRuneRibbonIcon.Png(Bytes);
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetPngIcon(const Id: string; Stream: TStream);
+var
+  D: TRuneRibbonDelta;
+begin
+  BeginStreamRead;
+  try
+    D.Fields := [rrIcon];
+    D.Icon := TRuneRibbonIcon.Png(Stream);
+    ApplyOne(Id, D)
+  finally
+    FReadingStream := False
+  end;
 end;
 
 procedure TRuneRibbon.ClearIcon(const Id: string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIcon]; D.Icon:=Default(TRuneRibbonIcon); ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetSize(const Id: string; Value:TRuneRibbonSize);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrSize]; D.Size:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetEditorText(const Id,NewText:string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrText]; D.Text:=NewText; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetEditorWidth(const Id:string; Width:Integer);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrWidth]; D.Width:=Width; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetMaxLength(const Id:string; MaxLength:Integer);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrMaxLength]; D.MaxLength:=MaxLength; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetComboEditable(const Id:string; Editable:Boolean);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrEditable]; D.Editable:=Editable; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetFontFamily(const Id,Family:string);
-var D:TRuneRibbonDelta; S:TRuneRibbonSnapshot;
+var
+  D: TRuneRibbonDelta;
 begin
-  S:=ReadState;
-  if S.Control(Id).EditorKind<>rekFont then Bad('set ribbon font family',Id,RUNE_BAD_TARGET);
-  D.Fields:=[rrText]; D.Text:=Family; UpdateAt(Id,D,S.Version);
+  D.Fields := [rrIcon];
+  D.Icon := Default (TRuneRibbonIcon);
+  ApplyOne(Id, D)
 end;
 
-procedure TRuneRibbon.SetSpinRange(const Id:string; Min,Max,Step,Value:Integer);
-var D:TRuneRibbonDelta; S:TRuneRibbonSnapshot;
+procedure TRuneRibbon.SetSize(const Id: string; Value: TRuneRibbonSize);
+var
+  D: TRuneRibbonDelta;
 begin
-  S:=ReadState;
-  if S.Control(Id).EditorKind<>rekSpin then Bad('set ribbon spin range',Id,RUNE_BAD_TARGET);
-  D.Fields:=[rrMin,rrMax,rrStep,rrValue]; D.Min:=Min; D.Max:=Max; D.Step:=Step; D.Value:=Value;
-  UpdateAt(Id,D,S.Version);
+  D.Fields := [rrSize];
+  D.Size := Value;
+  ApplyOne(Id, D)
 end;
 
-procedure TRuneRibbon.SetValue(const Id:string; Value:Integer);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrValue]; D.Value:=Value; ApplyOne(Id,D) end;
-
-procedure TRuneRibbon.SetSliderRange(const Id:string; Min,Max,Step,Value:Integer);
-var D:TRuneRibbonDelta;
+procedure TRuneRibbon.SetEditorText(const Id, NewText: string);
+var
+  D: TRuneRibbonDelta;
 begin
-  D.Fields:=[rrMin,rrMax,rrStep,rrValue]; D.Min:=Min; D.Max:=Max; D.Step:=Step; D.Value:=Value;
-  ApplyOne(Id,D);
+  D.Fields := [rrText];
+  D.Text := NewText;
+  ApplyOne(Id, D)
 end;
 
-procedure TRuneRibbon.SetProgressRange(const Id:string; Min,Max,Value:Integer);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrMin,rrMax,rrValue]; D.Min:=Min; D.Max:=Max; D.Value:=Value; ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetEditorWidth(const Id: string; Width: Integer);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrWidth];
+  D.Width := Width;
+  ApplyOne(Id, D)
+end;
 
-procedure TRuneRibbon.SetIndeterminate(const Id:string; Value:Boolean);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrIndeterminate]; D.Indeterminate:=Value; ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetMaxLength(const Id: string; MaxLength: Integer);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrMaxLength];
+  D.MaxLength := MaxLength;
+  ApplyOne(Id, D)
+end;
 
-procedure TRuneRibbon.SetZoomButtons(const Id:string; Value:Boolean);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrZoomButtons]; D.ZoomButtons:=Value; ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetComboEditable(const Id: string; Editable: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrEditable];
+  D.Editable := Editable;
+  ApplyOne(Id, D)
+end;
 
-procedure TRuneRibbon.SetHref(const Id,Value:string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrHref]; D.Href:=Value; ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetFontFamily(const Id, Family: string);
+var
+  D: TRuneRibbonDelta;
+  S: TRuneRibbonSnapshot;
+begin
+  S := ReadState;
+  if S.Control(Id).EditorKind <> rekFont then
+    Bad('set ribbon font family', Id, RUNE_BAD_TARGET);
+  D.Fields := [rrText];
+  D.Text := Family;
+  UpdateAt(Id, D, S.Version);
+end;
 
-procedure TRuneRibbon.SetTooltip(const Id,Value:string);
-var D:TRuneRibbonDelta;
-begin D.Fields:=[rrTooltip]; D.Tooltip:=Value; ApplyOne(Id,D) end;
+procedure TRuneRibbon.SetSpinRange(const Id: string; Min, Max, Step, Value: Integer);
+var
+  D: TRuneRibbonDelta;
+  S: TRuneRibbonSnapshot;
+begin
+  S := ReadState;
+  if S.Control(Id).EditorKind <> rekSpin then
+    Bad('set ribbon spin range', Id, RUNE_BAD_TARGET);
+  D.Fields := [rrMin, rrMax, rrStep, rrValue];
+  D.Min := Min;
+  D.Max := Max;
+  D.Step := Step;
+  D.Value := Value;
+  UpdateAt(Id, D, S.Version);
+end;
+
+procedure TRuneRibbon.SetValue(const Id: string; Value: Integer);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrValue];
+  D.Value := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetSliderRange(const Id: string; Min, Max, Step, Value: Integer);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrMin, rrMax, rrStep, rrValue];
+  D.Min := Min;
+  D.Max := Max;
+  D.Step := Step;
+  D.Value := Value;
+  ApplyOne(Id, D);
+end;
+
+procedure TRuneRibbon.SetProgressRange(const Id: string; Min, Max, Value: Integer);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrMin, rrMax, rrValue];
+  D.Min := Min;
+  D.Max := Max;
+  D.Value := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetIndeterminate(const Id: string; Value: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrIndeterminate];
+  D.Indeterminate := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetZoomButtons(const Id: string; Value: Boolean);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrZoomButtons];
+  D.ZoomButtons := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetHref(const Id, Value: string);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrHref];
+  D.Href := Value;
+  ApplyOne(Id, D)
+end;
+
+procedure TRuneRibbon.SetTooltip(const Id, Value: string);
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrTooltip];
+  D.Tooltip := Value;
+  ApplyOne(Id, D)
+end;
 
 procedure TRuneRibbon.SelectItem(const Id, ItemId: string);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrSelection]; D.SelectedId:=ItemId; ApplyOne(Id,D) end;
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrSelection];
+  D.SelectedId := ItemId;
+  ApplyOne(Id, D)
+end;
 
 procedure TRuneRibbon.SetItems(const Id: string; const Items: TRuneRibbonItems; const SelectedId: string);
-var D: TRuneRibbonDelta;
-begin D.Fields:=[rrItems,rrSelection]; D.Items:=Items; D.SelectedId:=SelectedId; ApplyOne(Id,D) end;
+var
+  D: TRuneRibbonDelta;
+begin
+  D.Fields := [rrItems, rrSelection];
+  D.Items := Items;
+  D.SelectedId := SelectedId;
+  ApplyOne(Id, D)
+end;
 
 procedure TRuneRibbon.Refresh;
-var S: TRuneRibbonSnapshot; B: TRibbonBuilder; I, N: Integer; D: TRuneRibbonDelta;
-    C: TRuneRibbonCallbacks; Provider: TRuneRibbonProvider;
+var
+  S: TRuneRibbonSnapshot;
+  B: TRibbonBuilder;
+  I, N: Integer;
+  D: TRuneRibbonDelta;
+  C: TRuneRibbonCallbacks;
+  Provider: TRuneRibbonProvider;
 begin
   // The provider may unsubscribe or replace itself during its first call.
   // Capture the route for this one transaction; the new route applies on the next Refresh.
-  Provider:=FOnResolve;
-  if not Assigned(Provider) then Exit;
-  if FRefreshing then Bad('refresh ribbon','Refresh is already in progress');
-  FRefreshing:=True;
+  Provider := FOnResolve;
+  if not Assigned(Provider) then
+    Exit;
+  if FRefreshing then
+    Bad('refresh ribbon', 'Refresh is already in progress');
+  FRefreshing := True;
   try
-    S:=ReadState;
-    B:=TRibbonBuilder.Create;
+    S := ReadState;
+    B := TRibbonBuilder.Create;
     try
-      B.Append('{"generation":'); B.Append(string(UIntToStr(S.Generation))); B.Append(',"revision":');
-      B.Append(string(UIntToStr(S.Revision))); B.Append(',"controls":['); N:=0;
-      for I:=0 to High(S.Controls) do begin
-        C:=S.Controls[I].Callbacks;
-        if (C.GetLabel='') and (C.GetVisible='') and (C.GetEnabled='') and (C.GetPressed='') and
-           (C.GetItemCount='') and (C.GetItemLabel='') and (C.GetSelectedItemIndex='') and
-           (C.GetValue='') and (C.GetIndeterminate='') and (C.GetText='') then Continue;
-        D:=Default(TRuneRibbonDelta); Provider(S.Controls[I],D);
-        if D.Fields=[] then Continue;
-        if N<>0 then B.Append(','); Inc(N); B.Append(DeltaJson(S.Controls[I].Id,D));
+      B.Append('{"generation":');
+      B.Append(string(UIntToStr(S.Generation)));
+      B.Append(',"revision":');
+      B.Append(string(UIntToStr(S.Revision)));
+      B.Append(',"controls":[');
+      N := 0;
+      for I := 0 to High(S.Controls) do
+      begin
+        C := S.Controls[I].Callbacks;
+        if (C.GetLabel = '') and (C.GetVisible = '') and (C.GetEnabled = '') and (C.GetPressed = '') and (C.GetItemCount = '') and (C.GetItemLabel = '') and (C.GetSelectedItemIndex = '') and
+          (C.GetValue = '') and (C.GetIndeterminate = '') and (C.GetText = '') then
+          Continue;
+        D := Default (TRuneRibbonDelta);
+        Provider(S.Controls[I], D);
+        if D.Fields = [] then
+          Continue;
+        if N <> 0 then
+          B.Append(',');
+        Inc(N);
+        B.Append(DeltaJson(S.Controls[I].Id, D));
       end;
-      B.Append(']}'); if N>0 then ApplyJson(B.Finish);
-    finally B.Free end;
-  finally FRefreshing:=False end;
+      B.Append(']}');
+      if N > 0 then
+        ApplyJson(B.Finish);
+    finally
+      B.Free
+    end;
+  finally
+    FRefreshing := False
+  end;
 end;
 
 function TRuneRibbon.HandleEvent(const NodeName, EventKind, Payload: string): Boolean;
-var N:TNode; E:TRuneRibbonEvent; Route:TRuneRibbonAction; RawPhase:string;
+var
+  N: TNode;
+  E: TRuneRibbonEvent;
+  Route: TRuneRibbonAction;
+  RawPhase: string;
 begin
-  Result:=False;
-  if NodeName<>FName then Exit;
-  if (EventKind='ribbon_action') or (EventKind='ribbon_select_tab') then Route:=FOnAction
-  else if EventKind='ribbon_preview' then Route:=FOnPreview
-  else if EventKind='ribbon_change' then Route:=FOnChange
-  else if EventKind='ribbon_navigation' then Route:=FOnNavigation
-  else Exit;
-  Result:=True;
-  if not Assigned(Route) then Exit;
-  E:=Default(TRuneRibbonEvent);
-  N:=Parse(Payload);
+  Result := False;
+  if NodeName <> FName then
+    Exit;
+  if (EventKind = 'ribbon_action') or (EventKind = 'ribbon_select_tab') then
+    Route := FOnAction
+  else if EventKind = 'ribbon_preview' then
+    Route := FOnPreview
+  else if EventKind = 'ribbon_change' then
+    Route := FOnChange
+  else if EventKind = 'ribbon_navigation' then
+    Route := FOnNavigation
+  else
+    Exit;
+  Result := True;
+  if not Assigned(Route) then
+    Exit;
+  E := Default (TRuneRibbonEvent);
+  N := Parse(Payload);
   try
-    E.EventKind:=EventKind; E.Id:=Str(N,'id'); E.Kind:=Str(N,'kind');
-    E.Callback:=Str(N,'callback',True); E.Tag:=Str(N,'tag',True); E.ItemId:=Str(N,'item_id',True);
-    E.Generation:=Number(N,'generation'); E.Revision:=Number(N,'revision');
-    E.HasText:=not IsNull(Field(N,'text')); E.Text:=Str(N,'text',True);
-    E.DeclaredChange:=Str(N,'on_change',True);
-    E.FontSource:=DecodeFontSource(Str(N,'font_source',True),True);
-    E.DeclaredAction:=Str(N,'on_action',True); E.DeclaredPreview:=Str(N,'on_preview',True);
-    E.Href:=Str(N,'href',True); E.HasValue:=SignedNumber(N,'value',E.Value);
-    E.SelectedIndex:=OptIndex(N,'selected_index');
-    E.SourceName:=Str(N,'source',True);
-    if E.SourceName='control' then E.Source:=rsoControl else if E.SourceName='qat' then E.Source:=rsoQuickAccess
-    else if E.SourceName='backstage' then E.Source:=rsoBackstage
-    else if E.SourceName='utilities' then E.Source:=rsoUtilities else if E.SourceName<>'' then E.Source:=rsoOther;
-    E.SourceId:=Str(N,'source_id',True); E.Action:=Str(N,'action',True);
-    if E.Action='other_color' then E.SurfaceAction:=rsaOtherColor else if E.Action='pin' then E.SurfaceAction:=rsaPin
-    else if E.Action='move' then E.SurfaceAction:=rsaMove else if E.Action='position' then E.SurfaceAction:=rsaPosition
-    else if E.Action='open' then E.SurfaceAction:=rsaOpen else if E.Action='page' then E.SurfaceAction:=rsaPage
-    else if E.Action='no_color' then E.SurfaceAction:=rsaNoColor else if E.Action='apply_current' then E.SurfaceAction:=rsaApplyCurrent else if E.Action<>'' then E.SurfaceAction:=rsaUnknown;
-    E.ItemTag:=Str(N,'item_tag',True); E.BeforeId:=Str(N,'before_id',True);
-    E.Color:=SurfaceOptColor(N,'color'); E.HasAutomatic:=not IsNull(Field(N,'automatic'));
-    if E.HasAutomatic then E.Automatic:=Bool(N,'automatic');
-    E.HasNoColor:=not IsNull(Field(N,'no_color'));if E.HasNoColor then E.NoColor:=Bool(N,'no_color');
-    if E.NoColor and (E.Automatic or E.Color.HasValue or (E.ItemId<>'')) then InvalidJson('conflicting no_color selection');
-    E.HasPinned:=not IsNull(Field(N,'pinned')); if E.HasPinned then E.Pinned:=Bool(N,'pinned');
-    E.HasQatPosition:=not IsNull(Field(N,'position')); if E.HasQatPosition then begin
-      RawPhase:=Str(N,'position');if RawPhase='above' then E.QatPosition:=rqpAbove
-      else if RawPhase='below' then E.QatPosition:=rqpBelow else InvalidJson('QAT position');
+    E.EventKind := EventKind;
+    E.Id := Str(N, 'id');
+    E.Kind := Str(N, 'kind');
+    E.Callback := Str(N, 'callback', True);
+    E.Tag := Str(N, 'tag', True);
+    E.ItemId := Str(N, 'item_id', True);
+    E.Generation := Number(N, 'generation');
+    E.Revision := Number(N, 'revision');
+    E.HasText := not IsNull(Field(N, 'text'));
+    E.Text := Str(N, 'text', True);
+    E.DeclaredChange := Str(N, 'on_change', True);
+    E.FontSource := DecodeFontSource(Str(N, 'font_source', True), True);
+    E.DeclaredAction := Str(N, 'on_action', True);
+    E.DeclaredPreview := Str(N, 'on_preview', True);
+    E.Href := Str(N, 'href', True);
+    E.HasValue := SignedNumber(N, 'value', E.Value);
+    E.SelectedIndex := OptIndex(N, 'selected_index');
+    E.SourceName := Str(N, 'source', True);
+    if E.SourceName = 'control' then
+      E.Source := rsoControl
+    else if E.SourceName = 'qat' then
+      E.Source := rsoQuickAccess
+    else if E.SourceName = 'backstage' then
+      E.Source := rsoBackstage
+    else if E.SourceName = 'utilities' then
+      E.Source := rsoUtilities
+    else if E.SourceName <> '' then
+      E.Source := rsoOther;
+    E.SourceId := Str(N, 'source_id', True);
+    E.Action := Str(N, 'action', True);
+    if E.Action = 'other_color' then
+      E.SurfaceAction := rsaOtherColor
+    else if E.Action = 'pin' then
+      E.SurfaceAction := rsaPin
+    else if E.Action = 'move' then
+      E.SurfaceAction := rsaMove
+    else if E.Action = 'position' then
+      E.SurfaceAction := rsaPosition
+    else if E.Action = 'open' then
+      E.SurfaceAction := rsaOpen
+    else if E.Action = 'page' then
+      E.SurfaceAction := rsaPage
+    else if E.Action = 'no_color' then
+      E.SurfaceAction := rsaNoColor
+    else if E.Action = 'apply_current' then
+      E.SurfaceAction := rsaApplyCurrent
+    else if E.Action <> '' then
+      E.SurfaceAction := rsaUnknown;
+    E.ItemTag := Str(N, 'item_tag', True);
+    E.BeforeId := Str(N, 'before_id', True);
+    E.Color := SurfaceOptColor(N, 'color');
+    E.HasAutomatic := not IsNull(Field(N, 'automatic'));
+    if E.HasAutomatic then
+      E.Automatic := Bool(N, 'automatic');
+    E.HasNoColor := not IsNull(Field(N, 'no_color'));
+    if E.HasNoColor then
+      E.NoColor := Bool(N, 'no_color');
+    if E.NoColor and (E.Automatic or E.Color.HasValue or (E.ItemId <> '')) then
+      InvalidJson('conflicting no_color selection');
+    E.HasPinned := not IsNull(Field(N, 'pinned'));
+    if E.HasPinned then
+      E.Pinned := Bool(N, 'pinned');
+    E.HasQatPosition := not IsNull(Field(N, 'position'));
+    if E.HasQatPosition then
+    begin
+      RawPhase := Str(N, 'position');
+      if RawPhase = 'above' then
+        E.QatPosition := rqpAbove
+      else if RawPhase = 'below' then
+        E.QatPosition := rqpBelow
+      else
+        InvalidJson('QAT position');
     end;
-    E.HasOpen:=not IsNull(Field(N,'open')); if E.HasOpen then E.Open:=Bool(N,'open');
-    E.ActivePage:=Str(N,'active_page',True); E.HasCount:=SignedNumber(N,'count',E.Count);
-    if not IsNull(Field(N,'undo_ids')) then E.UndoIds:=Ids(N,'undo_ids');
-    if E.HasCount and ((E.Count<0) or (E.Count<>Length(E.UndoIds))) then InvalidJson('undo prefix count');
-    RawPhase:=Str(N,'phase',True);
-    if E.Source=rsoUtilities then begin
-      if (EventKind<>'ribbon_action') or (RawPhase<>'commit') or (E.Id='') or
-         (E.SourceId='') or (E.SourceId=E.Id) or (E.Action<>'') or
-         ((E.Kind<>'button') and (E.Kind<>'toggleButton') and (E.Kind<>'hyperlink')) then
+    E.HasOpen := not IsNull(Field(N, 'open'));
+    if E.HasOpen then
+      E.Open := Bool(N, 'open');
+    E.ActivePage := Str(N, 'active_page', True);
+    E.HasCount := SignedNumber(N, 'count', E.Count);
+    if not IsNull(Field(N, 'undo_ids')) then
+      E.UndoIds := Ids(N, 'undo_ids');
+    if E.HasCount and ((E.Count < 0) or (E.Count <> Length(E.UndoIds))) then
+      InvalidJson('undo prefix count');
+    RawPhase := Str(N, 'phase', True);
+    if E.Source = rsoUtilities then
+    begin
+      if (EventKind <> 'ribbon_action') or (RawPhase <> 'commit') or (E.Id = '') or (E.SourceId = '') or (E.SourceId = E.Id) or (E.Action <> '') or
+        ((E.Kind <> 'button') and (E.Kind <> 'toggleButton') and (E.Kind <> 'hyperlink')) then
         InvalidJson('utilities command');
     end;
-    if EventKind='ribbon_preview' then begin
-      if E.Kind='slider' then begin
-        if not E.HasValue or (RawPhase<>'preview') then InvalidJson('slider preview'); E.Phase:=repPreview;
-      end else if SurfaceKindOf(E.Kind) in [rskGallery,rskColorPalette,rskUndoList] then begin
-        if RawPhase='preview' then E.Phase:=repPreview
-        else if RawPhase='cancel' then begin
-          if (E.ItemId<>'') or E.Color.HasValue or (Length(E.UndoIds)<>0) then InvalidJson('cancelled preview');
-          E.Phase:=repCancel
-        end else InvalidJson('collection preview phase');
-        if (E.Kind='undoList') and (E.Phase=repPreview) and
-           (not E.HasCount or (E.Count=0)) then InvalidJson('undo preview prefix');
-      end else InvalidJson('preview control');
-    end else if EventKind='ribbon_change' then begin
-      if RawPhase<>'commit' then InvalidJson('commit phase');
-      if (E.Kind='slider') or (E.Kind='spinBox') then begin
-        if not E.HasValue or E.HasText then InvalidJson('numeric commit');
-      end else if (E.Kind='editBox') or (E.Kind='comboBox') or (E.Kind='fontComboBox') then begin
-        if not E.HasText or E.HasValue then InvalidJson('text commit');
-        if (E.Kind='fontComboBox') and ((E.Text<>'')<>(E.FontSource<>rfsUnavailable)) then InvalidJson('font commit source');
-        if E.Kind='comboBox' then begin
-          if (E.SelectedIndex>=0)<>(E.ItemId<>'') then InvalidJson('combo item identity');
-        end else if (E.ItemId<>'') or (E.SelectedIndex>=0) then InvalidJson('unexpected editor selection');
-      end else if E.Kind='gallery' then begin if E.ItemId='' then InvalidJson('gallery selection') end
-      else if E.Kind='colorPalette' then begin if not E.HasAutomatic then InvalidJson('palette selection') end
-      else InvalidJson('commit control');
-      E.Phase:=repCommit;
-    end else if EventKind='ribbon_navigation' then begin
-      if (RawPhase<>'commit') or not (E.Source in [rsoQuickAccess,rsoBackstage]) then InvalidJson('navigation');
-      E.Phase:=repCommit;
-    end else if (EventKind='ribbon_action') and (RawPhase='request') and (E.Action='other_color') and (E.Kind='colorPalette') then
-      E.Phase:=repRequest
-    else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.SurfaceAction=rsaApplyCurrent) and
-      (E.SurfaceKind in [rskColorPalette,rskGallery]) then E.Phase:=repCommit
-    else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Kind='undoList') then begin
-      if not E.HasCount or (E.Count=0) then InvalidJson('undo prefix');
-      if E.UndoIds[E.Count-1]<>E.ItemId then InvalidJson('undo terminal entry'); E.Phase:=repCommit;
-    end else if (EventKind='ribbon_action') and (RawPhase='commit') and (E.Source=rsoBackstage) and (E.Kind='page') then begin
-      if E.ItemId='' then InvalidJson('recent item');E.Phase:=repCommit;
-    end else if (EventKind='ribbon_action') and (RawPhase='commit') and
-      (E.Source in [rsoQuickAccess,rsoBackstage,rsoUtilities]) and (E.Action='') and
-      ((E.Kind='button') or (E.Kind='toggleButton') or (E.Kind='hyperlink') or
-       ((E.Source=rsoBackstage) and (E.Kind='dropDown'))) then begin
+    if EventKind = 'ribbon_preview' then
+    begin
+      if E.Kind = 'slider' then
+      begin
+        if not E.HasValue or (RawPhase <> 'preview') then
+          InvalidJson('slider preview');
+        E.Phase := repPreview;
+      end
+      else if SurfaceKindOf(E.Kind) in [rskGallery, rskColorPalette, rskUndoList] then
+      begin
+        if RawPhase = 'preview' then
+          E.Phase := repPreview
+        else if RawPhase = 'cancel' then
+        begin
+          if (E.ItemId <> '') or E.Color.HasValue or (Length(E.UndoIds) <> 0) then
+            InvalidJson('cancelled preview');
+          E.Phase := repCancel
+        end
+        else
+          InvalidJson('collection preview phase');
+        if (E.Kind = 'undoList') and (E.Phase = repPreview) and (not E.HasCount or (E.Count = 0)) then
+          InvalidJson('undo preview prefix');
+      end
+      else
+        InvalidJson('preview control');
+    end
+    else if EventKind = 'ribbon_change' then
+    begin
+      if RawPhase <> 'commit' then
+        InvalidJson('commit phase');
+      if (E.Kind = 'slider') or (E.Kind = 'spinBox') then
+      begin
+        if not E.HasValue or E.HasText then
+          InvalidJson('numeric commit');
+      end
+      else if (E.Kind = 'editBox') or (E.Kind = 'comboBox') or (E.Kind = 'fontComboBox') then
+      begin
+        if not E.HasText or E.HasValue then
+          InvalidJson('text commit');
+        if (E.Kind = 'fontComboBox') and ((E.Text <> '') <> (E.FontSource <> rfsUnavailable)) then
+          InvalidJson('font commit source');
+        if E.Kind = 'comboBox' then
+        begin
+          if (E.SelectedIndex >= 0) <> (E.ItemId <> '') then
+            InvalidJson('combo item identity');
+        end
+        else if (E.ItemId <> '') or (E.SelectedIndex >= 0) then
+          InvalidJson('unexpected editor selection');
+      end
+      else if E.Kind = 'gallery' then
+      begin
+        if E.ItemId = '' then
+          InvalidJson('gallery selection')
+      end
+      else if E.Kind = 'colorPalette' then
+      begin
+        if not E.HasAutomatic then
+          InvalidJson('palette selection')
+      end
+      else
+        InvalidJson('commit control');
+      E.Phase := repCommit;
+    end
+    else if EventKind = 'ribbon_navigation' then
+    begin
+      if (RawPhase <> 'commit') or not(E.Source in [rsoQuickAccess, rsoBackstage]) then
+        InvalidJson('navigation');
+      E.Phase := repCommit;
+    end
+    else if (EventKind = 'ribbon_action') and (RawPhase = 'request') and (E.Action = 'other_color') and (E.Kind = 'colorPalette') then
+      E.Phase := repRequest
+    else if (EventKind = 'ribbon_action') and (RawPhase = 'commit') and (E.SurfaceAction = rsaApplyCurrent) and (E.SurfaceKind in [rskColorPalette, rskGallery]) then
+      E.Phase := repCommit
+    else if (EventKind = 'ribbon_action') and (RawPhase = 'commit') and (E.Kind = 'undoList') then
+    begin
+      if not E.HasCount or (E.Count = 0) then
+        InvalidJson('undo prefix');
+      if E.UndoIds[E.Count - 1] <> E.ItemId then
+        InvalidJson('undo terminal entry');
+      E.Phase := repCommit;
+    end
+    else if (EventKind = 'ribbon_action') and (RawPhase = 'commit') and (E.Source = rsoBackstage) and (E.Kind = 'page') then
+    begin
+      if E.ItemId = '' then
+        InvalidJson('recent item');
+      E.Phase := repCommit;
+    end
+    else if (EventKind = 'ribbon_action') and (RawPhase = 'commit') and (E.Source in [rsoQuickAccess, rsoBackstage, rsoUtilities]) and (E.Action = '') and
+      ((E.Kind = 'button') or (E.Kind = 'toggleButton') or (E.Kind = 'hyperlink') or ((E.Source = rsoBackstage) and (E.Kind = 'dropDown'))) then
+    begin
       { An alias dispatches the target's ordinary action, not a second selection. }
-      if (E.Source=rsoQuickAccess) and (E.SourceId='') then InvalidJson('QAT placement');
-      if (E.Kind='toggleButton') and IsNull(Field(N,'pressed')) then InvalidJson('toggle pressed');
-      if (E.Kind='dropDown') and ((E.SelectedIndex<0) or (E.ItemId='')) then InvalidJson('dropdown selection');
-      E.Phase:=repCommit;
-    end else if RawPhase<>'' then InvalidJson('phase');
-    if (E.Kind='hyperlink') and (E.Href='') then InvalidJson('href');
-    E.HasPressed:=not IsNull(Field(N,'pressed')); if E.HasPressed then E.Pressed:=Bool(N,'pressed');
-  finally N.Free end;
+      if (E.Source = rsoQuickAccess) and (E.SourceId = '') then
+        InvalidJson('QAT placement');
+      if (E.Kind = 'toggleButton') and IsNull(Field(N, 'pressed')) then
+        InvalidJson('toggle pressed');
+      if (E.Kind = 'dropDown') and ((E.SelectedIndex < 0) or (E.ItemId = '')) then
+        InvalidJson('dropdown selection');
+      E.Phase := repCommit;
+    end
+    else if RawPhase <> '' then
+      InvalidJson('phase');
+    if (E.Kind = 'hyperlink') and (E.Href = '') then
+      InvalidJson('href');
+    E.HasPressed := not IsNull(Field(N, 'pressed'));
+    if E.HasPressed then
+      E.Pressed := Bool(N, 'pressed');
+  finally
+    N.Free
+  end;
   Route(E);
 end;
 

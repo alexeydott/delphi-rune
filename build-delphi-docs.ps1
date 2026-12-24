@@ -70,7 +70,7 @@ $sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','RuneProjectionVcl','RuneControllerDemo','RuneControllerVclExample','RuneControllerFmxExample','MfcRibbonToRibbonX')) {
+    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','RuneProjectionVcl','RuneControllerDemo','RuneMvvmExample','RuneControllerVclExample','RuneControllerFmxExample','MfcRibbonToRibbonX')) {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
@@ -110,14 +110,19 @@ $required = [ordered] @{
         'rune_bridge_select_item', 'CheckRune', 'ReadRuneEditJson',
         'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'CheckRuneWindow'
     )
+    RuneViewModel = @('TRuneViewModel','TRuneViewModelChanged','TRuneChoiceItem','TRuneChoiceItems','TRuneChoiceList','CreateChoices','AcceptChoice','ResolveChoices','SelectedKey','Snapshot','Replace','SelectFromUser','RuneChoice','CheckAccess','Changed','DependsOn','SetField','BeginUpdate','EndUpdate','Subscribe','Unsubscribe')
+    RuneBindingJson = @('TRuneBindingJson','TRuneJsonKind','TRuneJsonValue','Field','Child','SetString','SetFlag','SetBit')
+    RuneBindings = @('TRuneBindings','ERuneBindingError','ERuneBindingPostCommitError','TRuneBindingDirection','Caption','EditText','Checked','Enabled','Visible','Command','NotifyCommand','ListChoice','ComboChoice','LoadBoundTree')
+    RuneProjectionAdapters = @('TRuneProjectionLeafState','IRuneProjectionLeafAdapter','TRuneProjectionLeafAdapter','TRuneProjectionAdapters','Capture','Press','ChangeText','ChangeChecked','RegisterAdapter','Clone','Find','BeforeDestruction','CaptureRuneProjectionLeaf','WriteRuneProjectionLeaf','SameRuneProjectionLeafShape','DispatchRuneProjectionLeaf')
+    RuneProjectionSync = @('SyncRuneProjectionValues')
     RuneApplication = @('TRuneApplication','NewDocument','Run','Count','Documents[Index]')
-    RuneHostController = @('TRuneHostEvent','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
+    RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
     RuneControllerQueue = @('IRuneQueuedDelivery','SignalHandler','Cancel','CreateRuneQueuedDelivery')
     RuneControllerBinding = @('TRuneBindingError','TRuneControllerBinding','CreateBinding','Close','WatchErrors','Active')
     RuneControllerVcl = @('TRuneVclBinding','BindRuneVcl')
     RuneControllerFmx = @('TRuneFmxBinding','BindRuneFmx')
     VclToRuneJson = @('TVclRuneProjection','CreateProjection','DispatchRuneEvent','DispatchHostEvent','ToJson','FindWireId','SourceInfo','DiagnosticCount','Diagnostics[Index]','SerializeVclFormToRuneJson','PrepareVclProjectionLayout','LoadVclForm')
-    RuneProjection = @('TRuneProjectionAlign','TRuneProjectionMode','TRuneProjectionAnchor','TRuneProjectionAnchors','TRuneProjectionInsets','EnableResponsiveLayout','SetNodeLayout','SetPadding','SetMargins','RuneProjectionDockAnchors','RuneProjectionInsets','TRuneProjectionKind','TRuneProjectionDiagnostic','TRuneProjectionSource','TRuneProjectionDocument','RuneProjectionId','AddNode','SetSource','FindWireId','SourceInfo','SetCaption','SetEdit','SetChecked','Reject','ToJson','DiagnosticCount','Diagnostics[Index]')
+    RuneProjection = @('TRuneProjectionAlign','TRuneProjectionMode','TRuneProjectionSyncMode','TRuneProjectionRect','TRuneProjectionGeometry','CopyGeometry','ValidateRefreshShape','TRuneProjectionAnchor','TRuneProjectionAnchors','TRuneProjectionInsets','EnableResponsiveLayout','SetNodeLayout','SetPadding','SetMargins','RuneProjectionDockAnchors','RuneProjectionInsets','TRuneProjectionKind','TRuneProjectionDiagnostic','TRuneProjectionSource','TRuneProjectionDocument','RuneProjectionId','AddNode','SetSource','FindWireId','SourceInfo','SetCaption','SetEdit','SetChecked','Reject','ToJson','DiagnosticCount','Diagnostics[Index]')
     RuneEmbedded = @('TRuneEmbedFrameResult','TRuneEmbeddedSession','Close','Unbind','Frame','CommitText','IMEPreedit','RuneEmbedWin32','RuneEmbedXlib')
     RuneEmbeddedWin = @('TRuneEmbeddedWinError','TRuneEmbeddedWin','Bind','Unbind','Close','RequestFrame','ForwardDialogKey')
     RuneEmbeddedVcl = @('TRuneVclHost','AttachHost','DetachHost','Close','RecreateSurface','RequestFrame','OnSurfaceError','AttachmentSerial')
@@ -230,6 +235,9 @@ foreach ($unit in $required.Keys) {
         # DCC64 omits devnotes for dynamic-array aliases, even with source summaries.
         # Check both the actual exported array type and the corresponding source XML-doc.
         if (($unit -eq 'RuneRibbon' -and $symbol -in @('TRuneRibbonItems','TRuneRibbonIds','TRuneRibbonControls','TRuneRibbonUtilityItems')) -or
+            ($unit -eq 'RuneHostController' -and $symbol -in @('TRuneRouteKeys','TRuneNodeVisibilities')) -or
+            ($unit -eq 'RuneProjection' -and $symbol -eq 'TRuneProjectionGeometry') -or
+            ($unit -eq 'RuneViewModel' -and $symbol -eq 'TRuneChoiceItems') -or
             ($unit -eq 'RuneControls' -and $symbol -in @('TRuneControlChoices','TRuneControlSections')) -or
             ($unit -eq 'RuneRichControls' -and $symbol -in @('TRuneRichStrings','TRuneChartValues','TRuneChartCategories','TRuneChartSeriesList','TRuneGraphPorts','TRuneGraphNodes','TRuneGraphEdges','TRuneGraphMoves')) -or
             ($unit -eq 'RuneMfcRibbonAssets' -and $symbol -eq 'TMfcRibbonAssets')) {

@@ -70,28 +70,39 @@ const
   GuideUri = 'atlas:guide/expedition';
 
 function PlanStart: TRuneCivil;
-begin Result := TRuneCivil.Date(2028, 2, 28) end;
+begin
+  Result := TRuneCivil.Date(2028, 2, 28)
+end;
 
 function PlanEnd: TRuneCivil;
-begin Result := TRuneCivil.Date(2028, 3, 1) end;
+begin
+  Result := TRuneCivil.Date(2028, 3, 1)
+end;
 
 function PlanTime: TRuneCivil;
-begin Result := TRuneCivil.Time(8, 30, 0) end;
+begin
+  Result := TRuneCivil.Time(8, 30, 0)
+end;
 
 function PlanContact: TRuneCivil;
-begin Result := TRuneCivil.DateTime(2028, 2, 29, 14, 30, 0) end;
+begin
+  Result := TRuneCivil.DateTime(2028, 2, 29, 14, 30, 0)
+end;
 
 function TravelName(const Key: string): string;
 begin
-  if Key = 'walk' then Exit('on foot');
-  if Key = 'bike' then Exit('by bike');
+  if Key = 'walk' then
+    Exit('on foot');
+  if Key = 'bike' then
+    Exit('by bike');
   raise ERuneProtocolError.Create('Unknown expedition travel key: ' + Key);
 end;
 
 function VisibleCivil(const Value: TRuneCivil): string;
 begin
   Result := Value.Text;
-  if Result = '' then Result := 'not set';
+  if Result = '' then
+    Result := 'not set';
 end;
 
 constructor TFieldLabFrame.Create(AOwner: TComponent);
@@ -107,19 +118,19 @@ begin
 end;
 
 procedure TFieldLabFrame.Configure;
-var Spec: TRuneControlSpec; Archive: TRuneControlChoice;
+var
+  Spec: TRuneControlSpec;
+  Archive: TRuneControlChoice;
 begin
   ConfigureRuneControl(labCard, TRuneControlSpec.Card('Route card', 'Practice route · four waypoints'));
   ConfigureRuneBadge(labBadge, rbtNeutral);
   ConfigureRuneLink(labLink, GuideUri);
   ConfigureRuneControl(labDivider, TRuneControlSpec.Divider(rcoHorizontal));
-  ConfigureRuneControl(labAccordion, TRuneControlSpec.Accordion('Route preparation', False, [
-    TRuneControlSection.Make('map', 'Route map', labPlanBody.Name, True),
+  ConfigureRuneControl(labAccordion, TRuneControlSpec.Accordion('Route preparation', False, [TRuneControlSection.Make('map', 'Route map', labPlanBody.Name, True),
     TRuneControlSection.Make('gear', 'Equipment', labGearBody.Name, False)]));
   Archive := TRuneControlChoice.Make('archive', 'Archive');
   Archive.Enabled := False;
-  ConfigureRuneControl(labSegment, TRuneControlSpec.Segmented('Travel mode', [
-    TRuneControlChoice.Make('walk', 'On foot'), TRuneControlChoice.Make('bike', 'By bike'), Archive], FTravel));
+  ConfigureRuneControl(labSegment, TRuneControlSpec.Segmented('Travel mode', [TRuneControlChoice.Make('walk', 'On foot'), TRuneControlChoice.Make('bike', 'By bike'), Archive], FTravel));
   ConfigureRuneProgressCircle(labCircle, 'Waypoints checked');
   ConfigureRuneControl(labSpinner, TRuneControlSpec.Spinner('Gathering the team', True));
   ConfigureRuneControl(labLoader, TRuneControlSpec.Loader('Checking entries', True));
@@ -142,20 +153,25 @@ begin
 end;
 
 procedure TFieldLabFrame.WriteOutcome(const Notice: string);
-var S: string; B: UTF8String;
+var
+  S: string;
+  B: UTF8String;
 begin
   S := Format('%d/%d · %s · %s', [FChecked, PointCount, TravelName(FTravel), Notice]);
-  if FLocked then S := 'Read only · ' + S;
-  if S = labOutcome.Text then Exit;
+  if FLocked then
+    S := 'Read only · ' + S;
+  if S = labOutcome.Text then
+    Exit;
   B := UTF8String(S);
   CheckRune('publish expedition status', rune_bridge_push_text(FHost, 'labOutcome', PAnsiChar(B)));
   labOutcome.Text := S;
 end;
 
 procedure TFieldLabFrame.PublishCommands(Count: Integer; Locked: Boolean);
-var D: TRuneRibbonModelDelta;
+var
+  D: TRuneRibbonModelDelta;
 begin
-  D := Default(TRuneRibbonModelDelta);
+  D := Default (TRuneRibbonModelDelta);
   D.Fields := [rmfControls];
   SetLength(D.Controls, 2);
   D.Controls[0].Id := 'labStep';
@@ -169,22 +185,39 @@ end;
 
 procedure TFieldLabFrame.PublishProgress(Count: Integer; Locked: Boolean);
   procedure RunIndicator(C: TControl; Running: Boolean);
-  var S: TRuneControlState;
+  var
+    S: TRuneControlState;
   begin
     S := TRuneControl.ReadState(FHost, C.Name);
-    if S.Widget.Running = Running then Exit;
+    if S.Widget.Running = Running then
+      Exit;
     S.Widget.Running := Running;
     TRuneControl.ApplyAt(FHost, S, [rcfRunning]);
   end;
-var S: TRuneControlState; Busy: Boolean;
+
+var
+  S: TRuneControlState;
+  Busy: Boolean;
 begin
   S := TRuneControl.ReadState(FHost, labCircle.Name);
   S.Widget.Progress := Count / PointCount;
   TRuneControl.ApplyAt(FHost, S, [rcfValue]);
   S := TRuneControl.ReadState(FHost, labBadge.Name);
-  if Count = 0 then begin S.Widget.LabelText := 'Draft'; S.Widget.Tone := rbtNeutral end
-  else if Count = PointCount then begin S.Widget.LabelText := 'All waypoints'; S.Widget.Tone := rbtSuccess end
-  else begin S.Widget.LabelText := 'On route'; S.Widget.Tone := rbtAccent end;
+  if Count = 0 then
+  begin
+    S.Widget.LabelText := 'Draft';
+    S.Widget.Tone := rbtNeutral
+  end
+  else if Count = PointCount then
+  begin
+    S.Widget.LabelText := 'All waypoints';
+    S.Widget.Tone := rbtSuccess
+  end
+  else
+  begin
+    S.Widget.LabelText := 'On route';
+    S.Widget.Tone := rbtAccent
+  end;
   TRuneControl.ApplyAt(FHost, S, [rcfLabel, rcfTone]);
   Busy := not Locked and (Count < PointCount);
   RunIndicator(labSpinner, Busy);
@@ -197,7 +230,8 @@ end;
 
 procedure TFieldLabFrame.SetReadOnly(Locked: Boolean);
 begin
-  if Locked = FLocked then Exit;
+  if Locked = FLocked then
+    Exit;
   // The scroll surface, live status and Ribbon controls are outside the disabled
   // subtree. Reviewers can still inspect the entire document and unlock it.
   CheckRune('set expedition read-only', rune_bridge_set_enabled(FHost, 'labCanvas', Ord(not Locked)));
@@ -214,28 +248,36 @@ end;
 
 procedure TFieldLabFrame.NextPoint;
 begin
-  if FLocked or (FChecked >= PointCount) then Exit;
-  try PublishProgress(FChecked + 1, False)
+  if FLocked or (FChecked >= PointCount) then
+    Exit;
+  try
+    PublishProgress(FChecked + 1, False)
   except
     PublishProgress(FChecked, False);
     raise;
   end;
   Inc(FChecked);
-  if FChecked = PointCount then WriteOutcome('All waypoints checked')
-  else WriteOutcome('Next waypoint marked');
+  if FChecked = PointCount then
+    WriteOutcome('All waypoints checked')
+  else
+    WriteOutcome('Next waypoint marked');
 end;
 
 procedure TFieldLabFrame.ClosePanel(const Id: string);
-var S: TRuneControlState;
+var
+  S: TRuneControlState;
 begin
   S := TRuneControl.ReadState(FHost, Id);
-  if not S.Widget.IsOpen then Exit;
+  if not S.Widget.IsOpen then
+    Exit;
   S.Widget.IsOpen := False;
   TRuneControl.ApplyAt(FHost, S, [rcfOpen]);
 end;
 
 procedure TFieldLabFrame.Reset;
-var S: TRuneControlState; I: Integer;
+var
+  S: TRuneControlState;
+  I: Integer;
 begin
   SetReadOnly(False);
   ClosePanel(labDrawer.Name);
@@ -261,111 +303,215 @@ begin
   PublishProgress(0, False);
   FTravel := 'walk';
   FChecked := 0;
-  FStart := PlanStart; FEnd := PlanEnd; FDeparture := PlanTime; FContact := PlanContact;
-  FMapChecked := False; FPackChecked := False; FScoutAssigned := False; FAccepted := False;
+  FStart := PlanStart;
+  FEnd := PlanEnd;
+  FDeparture := PlanTime;
+  FContact := PlanContact;
+  FMapChecked := False;
+  FPackChecked := False;
+  FScoutAssigned := False;
+  FAccepted := False;
   WriteOutcome('Plan reset; document unchanged');
 end;
 
 procedure TFieldLabFrame.Command(const Id: string);
 begin
-  if Id = 'labStep' then NextPoint
-  else if Id = 'labLock' then begin
+  if Id = 'labStep' then
+    NextPoint
+  else if Id = 'labLock' then
+  begin
     SetReadOnly(not FLocked);
-    if FLocked then WriteOutcome('Input locked') else WriteOutcome('Input unlocked');
+    if FLocked then
+      WriteOutcome('Input locked')
+    else
+      WriteOutcome('Input unlocked');
   end
-  else if Id = 'labReset' then Reset
-  else raise ERuneProtocolError.Create('Unknown field journal command: ' + Id);
+  else if Id = 'labReset' then
+    Reset
+  else
+    raise ERuneProtocolError.Create('Unknown field journal command: ' + Id);
 end;
 
 procedure TFieldLabFrame.Act(const Id: string);
 begin
-  if FLocked then Exit;
-  if Id = labCheckMap.Name then begin
-    FMapChecked := True; WriteOutcome('Map checked')
-  end else if Id = labCheckPack.Name then begin
-    FPackChecked := True; WriteOutcome('Kit checked')
-  end else if Id = labDrawerApply.Name then begin
-    FScoutAssigned := True; ClosePanel(labDrawer.Name); WriteOutcome('Contact assigned')
-  end else if Id = labSheetConfirm.Name then begin
+  if FLocked then
+    Exit;
+  if Id = labCheckMap.Name then
+  begin
+    FMapChecked := True;
+    WriteOutcome('Map checked')
+  end
+  else if Id = labCheckPack.Name then
+  begin
+    FPackChecked := True;
+    WriteOutcome('Kit checked')
+  end
+  else if Id = labDrawerApply.Name then
+  begin
+    FScoutAssigned := True;
+    ClosePanel(labDrawer.Name);
+    WriteOutcome('Contact assigned')
+  end
+  else if Id = labSheetConfirm.Name then
+  begin
     ClosePanel(labSheet.Name);
-    if not FMapChecked then WriteOutcome('Check the route map first')
-    else if not FPackChecked then WriteOutcome('Check the kit first')
-    else if not FScoutAssigned then WriteOutcome('Assign a contact first')
-    else if FAccepted then WriteOutcome('Plan already accepted')
-    else begin FAccepted := True; WriteOutcome('Plan accepted · ' + VisibleCivil(FStart) + ' / ' + VisibleCivil(FEnd)) end;
-  end else raise ERuneProtocolError.Create('Unknown expedition body action: ' + Id);
+    if not FMapChecked then
+      WriteOutcome('Check the route map first')
+    else if not FPackChecked then
+      WriteOutcome('Check the kit first')
+    else if not FScoutAssigned then
+      WriteOutcome('Assign a contact first')
+    else if FAccepted then
+      WriteOutcome('Plan already accepted')
+    else
+    begin
+      FAccepted := True;
+      WriteOutcome('Plan accepted · ' + VisibleCivil(FStart) + ' / ' + VisibleCivil(FEnd))
+    end;
+  end
+  else
+    raise ERuneProtocolError.Create('Unknown expedition body action: ' + Id);
 end;
 
 procedure TFieldLabFrame.WriteTrace(const Kind, Id, Action, Key: string; const Version: TRuneControlVersion);
-var J: TJSONObject; Bytes: TBytes;
+var
+  J: TJSONObject;
+  Bytes: TBytes;
 begin
-  if FTrace = nil then Exit;
+  if FTrace = nil then
+    Exit;
   J := TJSONObject.Create;
   try
-    J.AddPair('event', Kind); J.AddPair('id', Id); J.AddPair('source', 'widget');
-    J.AddPair('source_id', Id); J.AddPair('action', Action); J.AddPair('item_id', Key);
+    J.AddPair('event', Kind);
+    J.AddPair('id', Id);
+    J.AddPair('source', 'widget');
+    J.AddPair('source_id', Id);
+    J.AddPair('action', Action);
+    J.AddPair('item_id', Key);
     J.AddPair('generation', TJSONNumber.Create(Version.Generation));
     J.AddPair('revision', TJSONNumber.Create(Version.Revision));
     Bytes := TEncoding.UTF8.GetBytes(J.ToJSON + #10);
     FTrace.WriteBuffer(Bytes[0], Length(Bytes));
-  finally J.Free end;
+  finally
+    J.Free
+  end;
 end;
 
 procedure TFieldLabFrame.OnGesture(const RoutedName, Kind, Payload: string);
-var E: TRuneControlEvent; Msg: string;
+var
+  E: TRuneControlEvent;
+  Msg: string;
 begin
   E := TRuneControl.DecodeEvent(RoutedName, Kind, Payload);
   Inc(FGestures);
   WriteTrace(Kind, E.TargetId, RuneControlActionName(E.Action), E.Key, E.Version);
-  if FLocked then Exit;
-  if RoutedName = labLink.Name then begin
-    if (E.Action <> rcaActivate) or (E.Href <> GuideUri) then raise ERuneProtocolError.Create('Unknown expedition guide');
+  if FLocked then
+    Exit;
+  if RoutedName = labLink.Name then
+  begin
+    if (E.Action <> rcaActivate) or (E.Href <> GuideUri) then
+      raise ERuneProtocolError.Create('Unknown expedition guide');
     Msg := 'Checklist: check the map, check the kit, then assign a contact.'
-  end else if RoutedName = labSegment.Name then begin
-    TravelName(E.Key);  // validate before accepting a new review plan
-    FTravel := E.Key; FAccepted := False; Msg := 'Travel mode changed'
-  end else if RoutedName = labAccordion.Name then begin
-    if E.Key = 'map' then Msg := 'Route map' else if E.Key = 'gear' then Msg := 'Equipment'
-    else raise ERuneProtocolError.Create('Unknown expedition section: ' + E.Key);
-    if E.Expanded then Msg := Msg + ': open' else Msg := Msg + ': closed'
-  end else if RoutedName = labRange.Name then begin
-    FStart := E.StartDate; FEnd := E.EndDate; FAccepted := False;
+  end
+  else if RoutedName = labSegment.Name then
+  begin
+    TravelName(E.Key); // validate before accepting a new review plan
+    FTravel := E.Key;
+    FAccepted := False;
+    Msg := 'Travel mode changed'
+  end
+  else if RoutedName = labAccordion.Name then
+  begin
+    if E.Key = 'map' then
+      Msg := 'Route map'
+    else if E.Key = 'gear' then
+      Msg := 'Equipment'
+    else
+      raise ERuneProtocolError.Create('Unknown expedition section: ' + E.Key);
+    if E.Expanded then
+      Msg := Msg + ': open'
+    else
+      Msg := Msg + ': closed'
+  end
+  else if RoutedName = labRange.Name then
+  begin
+    FStart := E.StartDate;
+    FEnd := E.EndDate;
+    FAccepted := False;
     Msg := 'Dates: ' + VisibleCivil(FStart) + ' / ' + VisibleCivil(FEnd)
-  end else if RoutedName = labTime.Name then begin
-    FDeparture := E.Value; FAccepted := False; Msg := 'Departure: ' + VisibleCivil(FDeparture)
-  end else if RoutedName = labDateTime.Name then begin
-    FContact := E.Value; FAccepted := False; Msg := 'Radio check: ' + VisibleCivil(FContact)
-  end else begin
-    if RoutedName = labHover.Name then Msg := 'Info'
-    else if RoutedName = labDrawer.Name then Msg := 'Duty roster'
-    else if RoutedName = labSheet.Name then Msg := 'Trip plan'
-    else raise ERuneProtocolError.Create('Unknown expedition gesture: ' + RoutedName);
-    if E.IsOpen then Msg := Msg + ': open' else Msg := Msg + ': closed';
+  end
+  else if RoutedName = labTime.Name then
+  begin
+    FDeparture := E.Value;
+    FAccepted := False;
+    Msg := 'Departure: ' + VisibleCivil(FDeparture)
+  end
+  else if RoutedName = labDateTime.Name then
+  begin
+    FContact := E.Value;
+    FAccepted := False;
+    Msg := 'Radio check: ' + VisibleCivil(FContact)
+  end
+  else
+  begin
+    if RoutedName = labHover.Name then
+      Msg := 'Info'
+    else if RoutedName = labDrawer.Name then
+      Msg := 'Duty roster'
+    else if RoutedName = labSheet.Name then
+      Msg := 'Trip plan'
+    else
+      raise ERuneProtocolError.Create('Unknown expedition gesture: ' + RoutedName);
+    if E.IsOpen then
+      Msg := Msg + ': open'
+    else
+      Msg := Msg + ': closed';
   end;
   WriteOutcome(Msg);
 end;
 
 procedure TFieldLabFrame.Bind(Host: PRuneHost; Dispatch: TRuneDispatcher; Ribbon: TRuneRibbon; Trace: TStream);
   procedure Gesture(C: TControl; const Kind: string);
-  var Id, EventKind: string;
-  begin
-    Id := C.Name; EventKind := Kind;
-    Dispatch.RegisterHandler(Id, EventKind, procedure(const P: string) begin OnGesture(Id, EventKind, P) end);
-  end;
-  procedure ChildCommand(C: TControl);
-  var Id: string;
+  var
+    Id, EventKind: string;
   begin
     Id := C.Name;
-    Dispatch.RegisterHandler(Id, 'press', procedure(const P: string) begin Act(Id) end);
+    EventKind := Kind;
+    Dispatch.RegisterHandler(Id, EventKind,
+      procedure(const P: string)
+      begin
+        OnGesture(Id, EventKind, P)
+      end);
   end;
+  procedure ChildCommand(C: TControl);
+  var
+    Id: string;
+  begin
+    Id := C.Name;
+    Dispatch.RegisterHandler(Id, 'press',
+      procedure(const P: string)
+      begin
+        Act(Id)
+      end);
+  end;
+
 begin
-  FHost := Host; FRibbon := Ribbon; FTrace := Trace;
+  FHost := Host;
+  FRibbon := Ribbon;
+  FTrace := Trace;
   Gesture(labLink, 'control_action');
-  Gesture(labAccordion, 'control_change'); Gesture(labSegment, 'control_change');
-  Gesture(labRange, 'control_change'); Gesture(labTime, 'control_change'); Gesture(labDateTime, 'control_change');
-  Gesture(labHover, 'control_change'); Gesture(labDrawer, 'control_change'); Gesture(labSheet, 'control_change');
-  ChildCommand(labCheckMap); ChildCommand(labCheckPack);
-  ChildCommand(labDrawerApply); ChildCommand(labSheetConfirm);
+  Gesture(labAccordion, 'control_change');
+  Gesture(labSegment, 'control_change');
+  Gesture(labRange, 'control_change');
+  Gesture(labTime, 'control_change');
+  Gesture(labDateTime, 'control_change');
+  Gesture(labHover, 'control_change');
+  Gesture(labDrawer, 'control_change');
+  Gesture(labSheet, 'control_change');
+  ChildCommand(labCheckMap);
+  ChildCommand(labCheckPack);
+  ChildCommand(labDrawerApply);
+  ChildCommand(labSheetConfirm);
   WriteOutcome('Route draft');
 end;
 

@@ -11,15 +11,16 @@ interface
 uses
   RuneBridge
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)}
-  , RuneFpcFloatEnv
+    , RuneFpcFloatEnv
 {$ENDIF}
-  ;
+    ;
 
 type
   /// <summary>Native child surface descriptor shared by the typed API and the C ABI.</summary>
   TRuneEmbedSurfaceV1 = RuneBridge.TRuneEmbedSurfaceV1;
   /// <summary>Generation-tagged wake notification; post to the UI loop even if called on the UI thread.</summary>
   TRuneEmbedWakeV1 = RuneBridge.TRuneEmbedWakeV1;
+
   /// <summary>Outcome of one on-demand frame. It is not a measurement of monitor scanout.</summary>
   TRuneEmbedFrameResult = record
     /// <summary>Bit set for a drawn frame, an active animation, or a close request (see RUNE_EMBED_* flags).</summary>
@@ -76,8 +77,7 @@ type
     function TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
   public
     /// <summary>Borrow the loaded host and the current drawable; open the layer without running another message loop.</summary>
-    constructor Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1;
-      AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+    constructor Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
     /// <summary>Close on the owner thread before permitting destruction. A failed close must be retried, not ignored.</summary>
     procedure BeforeDestruction; override;
     /// <summary>Resume a detached session on a replacement native drawable, preserving runtime state.</summary>
@@ -128,23 +128,21 @@ type
     property Generation: Cardinal read FGeneration;
   end;
 
-/// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
-function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
-  AScale: Single): TRuneEmbedSurfaceV1;
+  /// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
+function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 /// <summary>Describe a borrowed Xlib Display* and drawable Window. Use physical dimensions 1..32768 and finite scale of at least 1. A GTK widget pointer is not an XID.</summary>
-function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
-  AScale: Single): TRuneEmbedSurfaceV1;
+function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 
 implementation
 
 uses
   RuneErrors, RuneWireUtf8
 {$IF DEFINED(MSWINDOWS)}
-  , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
+    , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
 {$ELSE}
-  {$IFNDEF FPC}, System.Classes{$ENDIF}
+{$IFNDEF FPC}, System.Classes{$ENDIF}
 {$ENDIF}
-  ;
+    ;
 
 function UIThreadIdentity: NativeUInt; inline;
 begin
@@ -157,10 +155,9 @@ begin
 {$ENDIF}
 end;
 
-function MakeSurface(Kind: Cardinal; Display, Window: NativeUInt;
-  WidthPx, HeightPx: Cardinal; Scale: Single): TRuneEmbedSurfaceV1;
+function MakeSurface(Kind: Cardinal; Display, Window: NativeUInt; WidthPx, HeightPx: Cardinal; Scale: Single): TRuneEmbedSurfaceV1;
 begin
-  Result := Default(TRuneEmbedSurfaceV1);
+  Result := Default (TRuneEmbedSurfaceV1);
   Result.Size := SizeOf(Result);
   Result.Kind := Kind;
   Result.Display := Display;
@@ -170,14 +167,12 @@ begin
   Result.Scale := Scale;
 end;
 
-function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
-  AScale: Single): TRuneEmbedSurfaceV1;
+function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 begin
   Result := MakeSurface(1, 0, AWindow, AWidthPx, AHeightPx, AScale);
 end;
 
-function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal;
-  AScale: Single): TRuneEmbedSurfaceV1;
+function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 begin
   Result := MakeSurface(2, ADisplay, AWindow, AWidthPx, AHeightPx, AScale);
 end;
@@ -223,9 +218,10 @@ begin
     raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_TARGET, 'session is detached');
 end;
 
-constructor TRuneEmbeddedSession.Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1;
-  AWake: TRuneEmbedWakeV1; ACtx: Pointer);
-var Id: UInt64; Gen: Cardinal;
+constructor TRuneEmbeddedSession.Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+var
+  Id: UInt64;
+  Gen: Cardinal;
 begin
   inherited Create;
   FOwnerThread := UIThreadIdentity;
@@ -245,13 +241,14 @@ end;
 
 procedure TRuneEmbeddedSession.BeforeDestruction;
 begin
-  if FSessionId <> 0 then Close;
+  if FSessionId <> 0 then
+    Close;
   inherited;
 end;
 
-procedure TRuneEmbeddedSession.Bind(const ASurface: TRuneEmbedSurfaceV1;
-  AWake: TRuneEmbedWakeV1; ACtx: Pointer);
-var Gen: Cardinal;
+procedure TRuneEmbeddedSession.Bind(const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
+var
+  Gen: Cardinal;
 begin
   EnterCall('embed bind');
   try
@@ -273,7 +270,8 @@ begin
   EnterCall('embed unbind');
   try
     RequireSession('embed unbind', False);
-    if FGeneration = 0 then Exit;
+    if FGeneration = 0 then
+      Exit;
     CheckRune('embed unbind', rune_bridge_embed_unbind_v1(FSessionId));
     FGeneration := 0;
   finally
@@ -285,7 +283,8 @@ procedure TRuneEmbeddedSession.Close;
 begin
   EnterCall('embed close');
   try
-    if FSessionId = 0 then Exit;
+    if FSessionId = 0 then
+      Exit;
     CheckRune('embed close', rune_bridge_embed_close_v1(FSessionId));
     FSessionId := 0;
     FGeneration := 0;
@@ -319,7 +318,8 @@ begin
 end;
 
 function TRuneEmbeddedSession.DispatchInput(var E: TRuneEmbedInputV1): Boolean;
-var Handled: Cardinal;
+var
+  Handled: Cardinal;
 begin
   EnterCall('embed input');
   try
@@ -327,116 +327,166 @@ begin
     E.Size := SizeOf(E);
     Handled := 0;
     CheckRune('embed input', rune_bridge_embed_input_v1(FSessionId, @E, @Handled));
-    if Handled > 1 then raise ERuneProtocolError.Create('embed input returned a non-Boolean handled flag');
+    if Handled > 1 then
+      raise ERuneProtocolError.Create('embed input returned a non-Boolean handled flag');
     Result := Handled <> 0;
   finally
     LeaveCall;
   end;
 end;
 
-function TRuneEmbeddedSession.PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single;
-  Modifiers: Cardinal): Boolean;
-var E: TRuneEmbedInputV1;
+function TRuneEmbeddedSession.PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
+var
+  E: TRuneEmbedInputV1;
 begin
-  E := Default(TRuneEmbedInputV1);
-  E.Kind := Kind; E.Modifiers := Modifiers;
-  E.X := X; E.Y := Y; E.DX := DX; E.DY := DY;
+  E := Default (TRuneEmbedInputV1);
+  E.Kind := Kind;
+  E.Modifiers := Modifiers;
+  E.X := X;
+  E.Y := Y;
+  E.DX := DX;
+  E.DY := DY;
   Result := DispatchInput(E);
 end;
 
 function TRuneEmbeddedSession.FlagEvent(Kind, Code: Cardinal): Boolean;
-var E: TRuneEmbedInputV1;
+var
+  E: TRuneEmbedInputV1;
 begin
-  E := Default(TRuneEmbedInputV1);
-  E.Kind := Kind; E.Code := Code;
+  E := Default (TRuneEmbedInputV1);
+  E.Kind := Kind;
+  E.Code := Code;
   Result := DispatchInput(E);
 end;
 
 function TRuneEmbeddedSession.TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
-var E: TRuneEmbedInputV1;
+var
+  E: TRuneEmbedInputV1;
 begin
   if UInt64(Length(Bytes)) > High(Cardinal) then
     raise ERuneBridgeInputError.CreateStatus('embed input', RUNE_BAD_RANGE, 'UTF-8 length exceeds the ABI');
-  E := Default(TRuneEmbedInputV1);
-  E.Kind := Kind; E.Code := Code; E.Modifiers := Modifiers;
+  E := Default (TRuneEmbedInputV1);
+  E.Kind := Kind;
+  E.Code := Code;
+  E.Modifiers := Modifiers;
   E.TextLen := Cardinal(Length(Bytes));
-  if E.TextLen <> 0 then E.Text := PAnsiChar(Bytes);
+  if E.TextLen <> 0 then
+    E.Text := PAnsiChar(Bytes);
   Result := DispatchInput(E);
 end;
 
 function TRuneEmbeddedSession.PointerMove(AX, AY: Single; AModifiers: Cardinal): Boolean;
-begin Result := PointerEvent(1, AX, AY, 0, 0, AModifiers); end;
+begin
+  Result := PointerEvent(1, AX, AY, 0, 0, AModifiers);
+end;
 
 function TRuneEmbeddedSession.PointerDown(AX, AY: Single; AModifiers: Cardinal): Boolean;
-begin Result := PointerEvent(2, AX, AY, 0, 0, AModifiers); end;
+begin
+  Result := PointerEvent(2, AX, AY, 0, 0, AModifiers);
+end;
 
 function TRuneEmbeddedSession.PointerUp(AX, AY: Single; AModifiers: Cardinal): Boolean;
-begin Result := PointerEvent(3, AX, AY, 0, 0, AModifiers); end;
+begin
+  Result := PointerEvent(3, AX, AY, 0, 0, AModifiers);
+end;
 
 function TRuneEmbeddedSession.PointerLeave: Boolean;
-begin Result := FlagEvent(4, 0); end;
+begin
+  Result := FlagEvent(4, 0);
+end;
 
 function TRuneEmbeddedSession.CaptureLost: Boolean;
-begin Result := FlagEvent(5, 0); end;
+begin
+  Result := FlagEvent(5, 0);
+end;
 
 function TRuneEmbeddedSession.Wheel(AX, AY, ADX, ADY: Single; AModifiers: Cardinal): Boolean;
-begin Result := PointerEvent(6, AX, AY, ADX, ADY, AModifiers); end;
+begin
+  Result := PointerEvent(6, AX, AY, ADX, ADY, AModifiers);
+end;
 
 function TRuneEmbeddedSession.KeyDown(const AKey: UnicodeString; AModifiers: Cardinal): Boolean;
-begin CheckTextInput; Result := TextEvent(7, 0, AModifiers, WireEncode(AKey)); end;
+begin
+  CheckTextInput;
+  Result := TextEvent(7, 0, AModifiers, WireEncode(AKey));
+end;
 
 function TRuneEmbeddedSession.KeyUp(const AKey: UnicodeString; AModifiers: Cardinal): Boolean;
-begin CheckTextInput; Result := TextEvent(8, 0, AModifiers, WireEncode(AKey)); end;
+begin
+  CheckTextInput;
+  Result := TextEvent(8, 0, AModifiers, WireEncode(AKey));
+end;
 
 function TRuneEmbeddedSession.CommitText(const AText: UnicodeString): Boolean;
-var I, J: NativeInt; Text: UnicodeString; C: Word; Bytes: UTF8String;
+var
+  I, J: NativeInt;
+  Text: UnicodeString;
+  C: Word;
+  Bytes: UTF8String;
 begin
   CheckTextInput;
   { Preserve surrogate boundaries when removing control characters. Two invalid
     halves separated by a control must never become a valid scalar. }
   Text := AText;
   J := 0;
-  for I := 1 to Length(AText) do begin
+  for I := 1 to Length(AText) do
+  begin
     C := Ord(AText[I]);
     if (C >= $D800) and (C <= $DBFF) then
-      if (I = Length(AText)) or (Ord(AText[I+1]) < $DC00) or (Ord(AText[I+1]) > $DFFF) then
+      if (I = Length(AText)) or (Ord(AText[I + 1]) < $DC00) or (Ord(AText[I + 1]) > $DFFF) then
         raise ERuneProtocolError.Create('embed commit contains an unpaired UTF-16 high surrogate');
     if (C >= $DC00) and (C <= $DFFF) then
-      if (I = 1) or (Ord(AText[I-1]) < $D800) or (Ord(AText[I-1]) > $DBFF) then
+      if (I = 1) or (Ord(AText[I - 1]) < $D800) or (Ord(AText[I - 1]) > $DBFF) then
         raise ERuneProtocolError.Create('embed commit contains an unpaired UTF-16 low surrogate');
-    if (C < 32) or (C = 127) then Continue;
+    if (C < 32) or (C = 127) then
+      Continue;
     Inc(J);
-    if I <> J then Text[J] := AText[I];
+    if I <> J then
+      Text[J] := AText[I];
   end;
-  if J = 0 then Exit(False);
-  if J <> Length(Text) then SetLength(Text, J);
+  if J = 0 then
+    Exit(False);
+  if J <> Length(Text) then
+    SetLength(Text, J);
   Bytes := UTF8Encode(Text);
   Result := TextEvent(9, 0, 0, Bytes);
 end;
 
 function TRuneEmbeddedSession.IMEPreedit(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
-var Bytes: UTF8String; Code: Cardinal;
+var
+  Bytes: UTF8String;
+  Code: Cardinal;
 begin
   CheckTextInput;
   Bytes := WireEncode(AText);
   if (ACaretUtf8ByteOffset < -1) or (ACaretUtf8ByteOffset > Length(Bytes)) or
-    ((ACaretUtf8ByteOffset >= 0) and (ACaretUtf8ByteOffset < Length(Bytes)) and
-     ((Byte(Bytes[NativeInt(ACaretUtf8ByteOffset)+1]) and $C0) = $80)) then
+    ((ACaretUtf8ByteOffset >= 0) and (ACaretUtf8ByteOffset < Length(Bytes)) and ((Byte(Bytes[NativeInt(ACaretUtf8ByteOffset) + 1]) and $C0) = $80)) then
     raise ERuneBridgeInputError.CreateStatus('embed preedit', RUNE_BAD_RANGE, 'caret must be -1 or a UTF-8 byte boundary');
-  if ACaretUtf8ByteOffset < 0 then Code := 0 else Code := Cardinal(ACaretUtf8ByteOffset)+1;
+  if ACaretUtf8ByteOffset < 0 then
+    Code := 0
+  else
+    Code := Cardinal(ACaretUtf8ByteOffset) + 1;
   Result := TextEvent(10, Code, 0, Bytes);
 end;
 
 function TRuneEmbeddedSession.IMECancel: Boolean;
-begin Result := FlagEvent(11, 0); end;
+begin
+  Result := FlagEvent(11, 0);
+end;
 
 procedure TRuneEmbeddedSession.SetFocused(AValue: Boolean);
-begin FlagEvent(12, Ord(AValue)); end;
+begin
+  FlagEvent(12, Ord(AValue));
+end;
 
 procedure TRuneEmbeddedSession.SetVisible(AValue: Boolean);
-begin FlagEvent(13, Ord(AValue)); end;
+begin
+  FlagEvent(13, Ord(AValue));
+end;
 
 procedure TRuneEmbeddedSession.SystemThemeChanged(ADark: Boolean);
-begin FlagEvent(14, Ord(ADark)); end;
+begin
+  FlagEvent(14, Ord(ADark));
+end;
 
 end.

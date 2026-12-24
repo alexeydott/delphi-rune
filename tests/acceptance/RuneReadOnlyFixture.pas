@@ -4,7 +4,6 @@ unit RuneReadOnlyFixture;
 
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
-
 /// <summary>Check publication of read-only fields and rejection of protected edit text by the FMX exporter.</summary>
 procedure TestRuneFieldPolicies;
 /// <summary>Check that an authored single-line UTF-16 limit is exported separately from text.</summary>
@@ -57,19 +56,22 @@ begin
       IntegerN := False;
       FloatOK := False;
       for Child in J.GetValue<TJSONArray>('children') do
-        if Child.GetValue<string>('name') = N.Name then begin
+        if Child.GetValue<string>('name') = N.Name then
+        begin
           ReadOnlyN := Child.GetValue<Boolean>('read_only', False);
           IntegerN := Child.GetValue<Boolean>('input.integer', False);
-        end else if Child.GetValue<string>('name') = FloatN.Name then
-          FloatOK := not Child.GetValue<Boolean>('input.integer', False)
-            and (Child.GetValue<Double>('input.value') = 1.5)
+        end
+        else if Child.GetValue<string>('name') = FloatN.Name then
+          FloatOK := not Child.GetValue<Boolean>('input.integer', False) and (Child.GetValue<Double>('input.value') = 1.5)
         else if Child.GetValue<string>('name') = D.Name then
           ReadOnlyD := Child.GetValue<Boolean>('read_only', False);
-      if not (IntegerN and FloatOK) then
+      if not(IntegerN and FloatOK) then
         raise Exception.Create('FMX integer/float number modes were lost');
-      if not (ReadOnlyN and ReadOnlyD) then
+      if not(ReadOnlyN and ReadOnlyD) then
         raise Exception.Create('ReadOnly number/date flag was lost by the FMX exporter');
-    finally J.Free end;
+    finally
+      J.Free
+    end;
     E := TEdit.Create(F);
     E.Name := 'PrivateField';
     E.Parent := F;
@@ -88,7 +90,9 @@ begin
     end;
     if not Rejected then
       raise Exception.Create('Password edit was accepted for a plain-text snapshot');
-  finally F.Free end;
+  finally
+    F.Free
+  end;
 end;
 
 procedure TestRuneEditLength;
@@ -111,9 +115,12 @@ begin
       Item := J.GetValue<TJSONArray>('children').Items[0] as TJSONObject;
       if (Item.GetValue<Integer>('max_length', 0) <> 2) or (Item.GetValue<string>('text') <> E.Text) then
         raise Exception.Create('The single-line FMX length budget or text was lost');
-    finally J.Free end;
-  finally F.Free end;
+    finally
+      J.Free
+    end;
+  finally
+    F.Free
+  end;
 end;
 
 end.
-

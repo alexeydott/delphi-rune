@@ -607,9 +607,17 @@ FP mode inside Delphi/FPC callbacks or promise protection for other renderers.
 `--gui` needs a running Wayland or X11 display (for a normal WSL graphical
 session, use WSLg). Headless rendering requires no display. The Windows FMX
 designer, Delphi-specific RTTI dispatch, and Win32 Autopilot are not part of
-the FPC demo. The packaged Linux binaries were built on Ubuntu 26.04 WSL2;
-the `.so` requires glibc 2.43. Rebuild on the intended older Linux distribution
-if distributing to one. The native Linux acceptance uses a private X11/Xvfb
+the FPC demo. Local Ubuntu 26.04 WSL2 test builds and release archives do
+not necessarily have the same libc baseline. For example, the local WSL2
+build referenced GLIBC_2.43; the Ubuntu 24.04 v0.5.0 release library's
+highest referenced GLIBC version was 2.39. A symbol-version scan is not a
+guarantee of compatibility with every distribution. Check the exact
+combined private SDK's `native_binaries.linux-x64.glibc_required` and
+`needed_libraries` in `PROVENANCE.json` (see the [SDK runtime guide](PRIVATE-SDK.md)).
+A native-only release tarball contains `build-metadata.json` instead. Inspect
+its actual ELF with `readelf --version-info librune_bridge.so` for symbol
+versions and `readelf -d librune_bridge.so` for its direct libraries. Build on
+the intended baseline if you need to support an older target. The native Linux acceptance uses a private X11/Xvfb
 display; this does not verify a particular Wayland or WSLg compositor.
 
 To repeat acceptance with Python 3, Xvfb, xauth, X11 utilities, libX11 and
@@ -868,7 +876,7 @@ The optional `USER_DEFINES_INC` symbol allows a consumer to include local `user_
 
 A tree can hold at most 8,388,608 decoded image pixels across all image controls. A static FMX `TImage` can carry a bounded PNG as `image_png_hex` in a snapshot. Later `rune_bridge_set_image_png` accepts borrowed binary PNG data and only publishes successfully decoded pixels. `rune_bridge_validate_png` uses that decoder without publishing. `rune_bridge_set_value` updates a checkbox (0/1) or progress (0..1). Native checkbox input emits `change` with `checked`. `rune_bridge_run_window_checked` lets Delphi veto window closure.
 
-`rune_bridge_patch_visibility` accepts an array such as `[{"name":"AtlasPage","visible":false},{"name":"ControlsPage","visible":true}]`. It checks every name before applying up to 256 unique flags as one transaction, without callbacks or resetting the tree. Fixed snapshots keep their rendered coordinates. In an opted-in FMX window, hiding a space-reserving dock releases its space and showing it restores the live layout. A visibility patch does not change headless geometry; hidden descendants cannot receive user input but retain their data and edit revisions.
+`rune_bridge_patch_visibility` accepts an array such as `[{"name":"AtlasPage","visible":false},{"name":"ControlsPage","visible":true}]`. It checks every name before applying up to 32,768 unique flags as one transaction, without callbacks or resetting the tree. Fixed snapshots keep their rendered coordinates. In an opted-in FMX window, hiding a space-reserving dock releases its space and showing it restores the live layout. A visibility patch does not change headless geometry; hidden descendants cannot receive user input but retain their data and edit revisions.
 
 See `RuneBridge.pas` for the ABI and status constants. In particular,
 `0` means applied, `1` means no callback was registered, and `2` means a

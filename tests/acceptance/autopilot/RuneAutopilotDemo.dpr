@@ -6,7 +6,6 @@ program RuneAutopilotDemo;
 {$IFNDEF AUTOPILOT}
 {$MESSAGE FATAL 'Instrumented test only. Use RuneGuiDemo.dpr for production.'}
 {$ENDIF}
-
 {$IFDEF RUNE_PROJECT_MANIFEST}
 {$R *.res}
 {$ENDIF}
@@ -53,5 +52,5 @@ begin
       TFile.WriteAllText('atlas-fixture.error.txt', E.ClassName + ': ' + E.Message, TEncoding.UTF8);
     end;
   end;
-end.
 
+end.

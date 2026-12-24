@@ -3,7 +3,6 @@
 program RuneGuiDemo;
 
 {$APPTYPE GUI}
-
 {$IFDEF RUNE_PROJECT_MANIFEST}
 {$R *.res}
 {$ENDIF}
@@ -13,8 +12,8 @@ uses
   RuneDemoRenderMode in '..\shared\RuneDemoRenderMode.pas',
   RuneAtlasPresenter in 'RuneAtlasPresenter.pas',
   RuneAtlasDocument in 'RuneAtlasDocument.pas',
-  RuneAtlasView in 'RuneAtlasView.pas' {AtlasForm},
-  RuneControlsView in 'RuneControlsView.pas' {ControlsPage: TFrame},
+  RuneAtlasView in 'RuneAtlasView.pas' {AtlasForm} ,
+  RuneControlsView in 'RuneControlsView.pas' {ControlsPage: TFrame} ,
   RuneControlsGallery in 'RuneControlsGallery.pas',
   RuneBridge in '..\..\..\delphi\RuneBridge.pas',
   FmxToRuneJson in '..\..\..\delphi\FmxToRuneJson.pas',
@@ -26,7 +25,10 @@ var
   SelfTesting: Boolean;
 
 procedure ReportSelftestError(const MessageText: string);
-var H: THandle; B: TBytes; Count: DWORD;
+var
+  H: THandle;
+  B: TBytes;
+  Count: DWORD;
 begin
   H := GetStdHandle(STD_ERROR_HANDLE);
   B := TEncoding.UTF8.GetBytes(MessageText + sLineBreak);
@@ -48,57 +50,89 @@ begin
   ShowWindow(AppWindow, SW_HIDE);
   ExStyle := GetWindowLongPtr(AppWindow, GWL_EXSTYLE);
   SetLastError(ERROR_SUCCESS);
-  if (SetWindowLongPtr(AppWindow, GWL_EXSTYLE,
-    (ExStyle and not LONG_PTR(WS_EX_APPWINDOW)) or WS_EX_TOOLWINDOW) = 0) and
-    (GetLastError <> ERROR_SUCCESS) then
+  if (SetWindowLongPtr(AppWindow, GWL_EXSTYLE, (ExStyle and not LONG_PTR(WS_EX_APPWINDOW)) or WS_EX_TOOLWINDOW) = 0) and (GetLastError <> ERROR_SUCCESS) then
     RaiseLastOSError;
 end;
 
 procedure RunDemo;
 var
-  Atlas:TAtlasPresenter; Trace:THandleStream; TracePath,Arg:string; Mode:TDemoRenderer;
-  H:THandle; I:Integer;
+  Atlas: TAtlasPresenter;
+  Trace: THandleStream;
+  TracePath, Arg: string;
+  Mode: TDemoRenderer;
+  H: THandle;
+  I: Integer;
 begin
-  Mode:=drDefault; TracePath:=''; I:=1;
+  Mode := drDefault;
+  TracePath := '';
+  I := 1;
   try
-    while I<=ParamCount do begin
-      Arg:=ParamStr(I);
-      if SameText(Arg,'--selftest') then begin
-        if SelfTesting then raise EArgumentException.Create('Duplicate selftest switch');
-        SelfTesting:=True;
-      end else if SameText(Arg,'--trace') then begin
+    while I <= ParamCount do
+    begin
+      Arg := ParamStr(I);
+      if SameText(Arg, '--selftest') then
+      begin
+        if SelfTesting then
+          raise EArgumentException.Create('Duplicate selftest switch');
+        SelfTesting := True;
+      end
+      else if SameText(Arg, '--trace') then
+      begin
         Inc(I);
-        if (TracePath<>'') or (I>ParamCount) then raise EArgumentException.Create('Expected a new absolute trace filename');
-        TracePath:=ParamStr(I);
-        if (TracePath='') or not TPath.IsPathRooted(TracePath) or (ExpandFileName(TracePath)<>TracePath) then
+        if (TracePath <> '') or (I > ParamCount) then
+          raise EArgumentException.Create('Expected a new absolute trace filename');
+        TracePath := ParamStr(I);
+        if (TracePath = '') or not TPath.IsPathRooted(TracePath) or (ExpandFileName(TracePath) <> TracePath) then
           raise EArgumentException.Create('Trace must be an absolute filename');
-      end else if not TryRendererSwitch(Arg,Mode) then raise EArgumentException.Create('Unknown switch: '+Arg);
+      end
+      else if not TryRendererSwitch(Arg, Mode) then
+        raise EArgumentException.Create('Unknown switch: ' + Arg);
       Inc(I);
     end;
-    if SelfTesting and (TracePath <> '') then raise EArgumentException.Create('Selftest does not create trace files');
+    if SelfTesting and (TracePath <> '') then
+      raise EArgumentException.Create('Selftest does not create trace files');
     { Native video surfaces require the GPU compositor. Select Auto only for
       this application, never overwrite a caller's explicit environment policy.
       A command-line switch has priority. The core library default is unchanged. }
-    if Mode<>drDefault then ConfigureRuneRenderer(Mode)
-    else if System.SysUtils.GetEnvironmentVariable('RUNE_CPU_FIRST')='' then
+    if Mode <> drDefault then
+      ConfigureRuneRenderer(Mode)
+    else if System.SysUtils.GetEnvironmentVariable('RUNE_CPU_FIRST') = '' then
       ConfigureRuneRenderer(drAuto);
-  except on E:EArgumentException do begin ExitCode:=2; Exit end end;
+  except
+    on E: EArgumentException do
+    begin
+      ExitCode := 2;
+      Exit
+    end
+  end;
   Application.Initialize;
   HideFmxTaskbarWindow;
-  H:=INVALID_HANDLE_VALUE; Trace:=nil;
+  H := INVALID_HANDLE_VALUE;
+  Trace := nil;
   try
-    if TracePath<>'' then begin
-      H:=CreateFileW(PWideChar(TracePath),GENERIC_WRITE,FILE_SHARE_READ,nil,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
-      if H=INVALID_HANDLE_VALUE then begin ExitCode:=2; Exit end;
-      Trace:=THandleStream.Create(H);
+    if TracePath <> '' then
+    begin
+      H := CreateFileW(PWideChar(TracePath), GENERIC_WRITE, FILE_SHARE_READ, nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+      if H = INVALID_HANDLE_VALUE then
+      begin
+        ExitCode := 2;
+        Exit
+      end;
+      Trace := THandleStream.Create(H);
     end;
-    Atlas:=TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)),'atlas-samples'),Trace);
+    Atlas := TAtlasPresenter.Create(TPath.Combine(ExtractFilePath(ParamStr(0)), 'atlas-samples'), Trace);
     try
-      if SelfTesting then Atlas.VerifyWorksheets else Atlas.Run;
-    finally Atlas.Free end;
+      if SelfTesting then
+        Atlas.VerifyWorksheets
+      else
+        Atlas.Run;
+    finally
+      Atlas.Free
+    end;
   finally
     Trace.Free;
-    if H<>INVALID_HANDLE_VALUE then CloseHandle(H);
+    if H <> INVALID_HANDLE_VALUE then
+      CloseHandle(H);
   end;
 end;
 
@@ -108,11 +142,12 @@ begin
   except
     on E: Exception do
     begin
-      if SelfTesting then ReportSelftestError(E.ClassName + ': ' + E.Message)
-      else MessageBoxW(0, PWideChar(E.ClassName + ': ' + E.Message),
-        'Rune FMX - error', MB_OK or MB_ICONERROR);
+      if SelfTesting then
+        ReportSelftestError(E.ClassName + ': ' + E.Message)
+      else
+        MessageBoxW(0, PWideChar(E.ClassName + ': ' + E.Message), 'Rune FMX - error', MB_OK or MB_ICONERROR);
       ExitCode := 1;
     end;
   end;
-end.
 
+end.

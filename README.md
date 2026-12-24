@@ -2,9 +2,11 @@
 
 Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. The current version is **0.5.0** ([release notes](docs/releases/v0.5.0.md)). Use the Pascal units and native library from the **same build**.
 
+The 0.5.0 reissue adds model binding and projection protocols that the initial 0.5.0 binaries did not support. Use the Pascal units and native library from this reissue together. The old native contract is intentionally rejected even though the product version remains 0.5.0; see the [contract identifiers in the release notes](docs/releases/v0.5.0.md#compatibility).
+
 ## Licensing
 
-The project's own Rust and Pascal source, including the bridge, SDK wrappers, tests and examples, is available under [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires a separate agreement with the copyright holder: [contact alexeydott](COMMERCIAL-LICENSE.md). The same terms apply to the corresponding compiled project code. This is not a blanket license for the repository or its dependencies. See [NOTICE](NOTICE) for scope and [third-party notices](THIRD_PARTY_NOTICES.md) for preserved upstream terms and resources. The repository and SDK distribution are private.
+The project's own Rust and Pascal source, including the bridge, SDK wrappers, tests and examples, is available under [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires a separate agreement with the copyright holder: [contact alexeydott](COMMERCIAL-LICENSE.md). The same terms apply to the corresponding compiled project code. This is not a blanket license for the repository or its dependencies. See [NOTICE](NOTICE) for scope and [third-party notices](THIRD_PARTY_NOTICES.md) for preserved upstream terms and resources.
 
 PolyForm permits noncommercial use and changes, personal projects without an anticipated commercial application, and use by the specified categories of nonprofit or public institutions. Its distribution and notice conditions still apply. Read the actual license for the precise permissions and obligations. For other use, request a separate agreement rather than assuming that a downloaded DLL or SDK grants commercial rights.
 
@@ -12,7 +14,8 @@ PolyForm permits noncommercial use and changes, personal projects without an ant
 
 - **Ribbon interfaces.** Load the supported [Office RibbonX markup](docs/RIBBON-UI.md) from a string or stream, or convert an MFC Ribbon Designer resource. Delphi can activate tabs, change commands, populate galleries and update an undo history. User actions return to Pascal handlers. Office is not required.
 - **FireMonkey forms rendered by Rune.** Design a form in RAD Studio as a `.fmx` resource. The [FMX adapter](delphi/FmxToRuneJson.pas) projects the loaded form's supported controls, alignment and anchors into the Rune window. It does not run a second FMX window or translate arbitrary FMX styles and resize handlers.
-- **VCL and Lazarus form projection.** Load trusted compiled `.dfm` or `.lfm` forms and project a supported control tree into a Rune window. Existing Pascal handlers receive typed control events. See [form projection](docs/PROJECTION.md) for the supported subset and layout limitations.
+- **VCL and Lazarus form projection.** Load trusted compiled `.dfm` or `.lfm` forms and project a supported control tree into a Rune window. Existing Pascal handlers receive typed control events, and explicitly registered adapters can map selected custom leaves. See [form projection](docs/PROJECTION.md) for the supported subset and layout limitations.
+- **Pascal view models.** Bind edits, checkboxes, captions, keyed lists, searchable dropdowns and buttons to published model properties and typed commands. Validators and computed state live in Delphi/FPC rather than in widget callbacks. See [MVVM](docs/MVVM.md) and the [draft editor](examples/pascal/RuneMvvmExample/README.md).
 - **Pascal application controllers.** A `TRuneHostController` owns one native host, loads a tree, manages Ribbon and control events, and keeps exceptions on the Pascal side. `TRuneApplication` optionally owns document controllers; VCL, FMX and LCL bindings use their existing application loops without replacing global handlers. See the [controller guide](docs/HOST-CONTROLLER.md).
 - **Mixed native and Rune interfaces.** Embed a Rune-rendered Ribbon or control tree in a real VCL, FMX (Windows native presentation, GDI+ parent canvas), or Lazarus GTK2/X11 child surface. Native editors and controls continue to use their own toolkit; the same Pascal model handles both sets of events. See [embedded controls](docs/EMBEDDED-CONTROLS.md) for scope and GPU requirements.
 - **Desktop controls.** Use text editors, trees, editable tables, dialogs, charts, Markdown and node graphs. The bridge also supports animations, per-window themes and headless PNG export. The [control matrix](tests/RUNE-CAPABILITY-MATRIX.md) lists supported operations and limits.
@@ -33,6 +36,7 @@ The native library is built with Rust 1.99.1; Pascal consumers of a prebuilt lib
 | --- | --- |
 | Extracted private SDK | Compile the [headless first client](docs/PRIVATE-SDK.md#start-without-an-ide-project). A successful run verifies the exact library, one Pascal callback and the light theme. |
 | Source checkout | Build for [Win64](docs/DEVELOPMENT.md#build-and-run-on-win64) or [Linux x86-64](docs/DEVELOPMENT.md#linux--free-pascal), then run the [Pascal counter](docs/HOST-CONTROLLER.md#build-and-run-the-example). |
+| Shared screen state with several controls | Run the [draft editor](examples/pascal/RuneMvvmExample/README.md) and follow the [model-binding guide](docs/MVVM.md). |
 | Existing VCL application | Follow the [migration guide](docs/VCL-MIGRATION.md): keep native controls with an embedded Rune surface, or project a supported DFM into a separate Rune window. |
 
 ## Examples

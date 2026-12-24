@@ -56,7 +56,7 @@ pub use layout::{Anchors, Insets};
 pub use model::{EditChangePayload, EditPatchPayload, EditState, ListItemNode, UiNode};
 
 use serde::de::DeserializeOwned;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::ffi::CString;
 use std::ffi::{c_char, c_void, CStr};
@@ -168,7 +168,7 @@ struct VisibilityPatch {
     visible: bool,
 }
 
-/// Set up to 256 visibility flags together via JSON [{"name":"Page","visible":true}].
+/// Set up to 32,768 unique visibility flags together via JSON [{"name":"Page","visible":true}].
 /// No callback or view-epoch reset occurs. Hidden descendants cannot accept user input.
 /// # Safety
 /// A live host and readable NUL-terminated UTF-8 JSON string are required.
@@ -180,26 +180,47 @@ pub unsafe extern "C" fn rune_bridge_patch_visibility(
     call(|| {
         let h = unsafe { host_ref(host)? };
         let patch: Vec<VisibilityPatch> = unsafe { json(patch_json_utf8)? };
-        if patch.len() > 256 {
+        if patch.len() > 32_768 {
             return Err(OUT_OF_RANGE);
         }
-        let mut names = HashSet::new();
-        if patch.iter().any(|entry| {
-            entry.name.is_empty() || entry.name.contains('\0') || !names.insert(&entry.name)
-        }) {
-            return Err(INVALID_SCHEMA);
+        let mut plan = HashMap::with_capacity(patch.len());
+        for entry in patch {
+            if entry.name.is_empty() || entry.name.contains('\0') || plan.insert(entry.name, entry.visible).is_some() {
+                return Err(INVALID_SCHEMA);
+            }
         }
         h.change_if(true, move |s| {
-            // Validate the entire batch before touching any target. The same
-            // worker owns both passes; visibility never changes name resolution.
+            if plan.is_empty() {
+                return Ok(false);
+            }
+            fn check(n: &UiNode, plan: &HashMap<String, bool>, found: &mut usize, changed: &mut bool) {
+                if let Some(&v) = plan.get(&n.name) {
+                    *found += 1;
+                    *changed |= n.visible != v;
+                }
+                for child in &n.children {
+                    if *found == plan.len() { break; }
+                    check(child, plan, found, changed);
+                }
+            }
+            fn apply(n: &mut UiNode, plan: &mut HashMap<String, bool>) {
+                if let Some(v) = plan.remove(&n.name) { n.visible = v; }
+                for child in &mut n.children {
+                    if plan.is_empty() { break; }
+                    apply(child, plan);
+                }
+            }
+            // All targets are checked in one owner-thread walk; no mutation on an
+            // invalid late name, no repeated root search for each dense projection.
+            let root = s.tree.as_mut().ok_or(UNKNOWN_CONTROL)?;
+            let mut found = 0;
             let mut changed = false;
-            for entry in &patch {
-                changed |= s.node(&entry.name, false)?.visible != entry.visible;
+            check(root, &plan, &mut found, &mut changed);
+            if found != plan.len() {
+                return Err(UNKNOWN_CONTROL);
             }
             if changed {
-                for entry in patch {
-                    s.node(&entry.name, false)?.visible = entry.visible;
-                }
+                apply(root, &mut plan);
                 s.invalidate_control_scope();
             }
             Ok(changed)
@@ -263,7 +284,7 @@ pub unsafe extern "C" fn rune_bridge_set_image_png(
         h.change_content(move |s| s.set_image(&name, raster))
     })
 }
-/// Patch one typed input without reporting user interaction. Failed validation is atomic.
+/// Patch one typed input quietly. A complete combo options+selected snapshot is atomic and idempotent.
 /// # Safety
 /// Live host and two readable NUL-terminated UTF-8 strings are required.
 #[no_mangle]
@@ -275,8 +296,18 @@ pub unsafe extern "C" fn rune_bridge_patch_input(
     call(|| {
         let h = unsafe { host_ref(host)? };
         let name = unsafe { string(name)? };
-        let patch = unsafe { json::<serde_json::Value>(patch)? };
-        h.change_content(move |s| s.node(&name, false)?.patch_input(&patch, false).map(|_| ()))
+        let raw_patch = unsafe { string(patch)? };
+        let patch: serde_json::Value = serde_json::from_str(&raw_patch).map_err(|_| INVALID_SCHEMA)?;
+        if patch.get("options").is_some() {
+            serde_json::from_str::<extended_inputs::ComboOwnerSnapshot>(&raw_patch)
+                .map_err(|_| INVALID_SCHEMA)?;
+        }
+        h.change_if(false, move |s| {
+            let node = s.node(&name, false)?;
+            let before = node.input_token;
+            node.patch_input(&patch, false)?;
+            Ok(before != node.input_token)
+        })
     })
 }
 /// Set checkbox (0 or 1) or progress (0..1) without emitting a user event.

@@ -19,7 +19,7 @@ type
   TRuneVclHost = class(TCustomControl)
   private
     FHost: PRuneHost;
-    FAttachmentSerial:UInt64;
+    FAttachmentSerial: UInt64;
     FWin: TRuneEmbeddedWin;
     FOnCloseRequested: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
@@ -53,7 +53,7 @@ type
     /// <summary>The borrowed host; nil until attached or after successful Close.</summary>
     property Host: PRuneHost read FHost;
     /// <summary>Monotonic identity of the last successful host attachment; native HWND recreation retains it.</summary>
-    property AttachmentSerial:UInt64 read FAttachmentSerial;
+    property AttachmentSerial: UInt64 read FAttachmentSerial;
     /// <summary>Borrowed session for diagnostics; nil before attachment. Do not close or free it directly.</summary>
     property Session: TRuneEmbeddedSession read GetSession;
     /// <summary>Number of explicit frame calls made by this UI scheduler, not presented or scanned frames.</summary>
@@ -104,12 +104,14 @@ end;
 procedure TRuneVclHost.CreateWnd;
 begin
   inherited;
-  if FWin <> nil then FWin.Bind(Handle);
+  if FWin <> nil then
+    FWin.Bind(Handle);
 end;
 
 procedure TRuneVclHost.DestroyWnd;
 begin
-  if (FWin <> nil) and (FWin.Child <> 0) then FWin.Unbind;
+  if (FWin <> nil) and (FWin.Child <> 0) then
+    FWin.Unbind;
   inherited;
 end;
 
@@ -118,11 +120,16 @@ var
   W: HWND;
   Candidate: TRuneEmbeddedWin;
 begin
-  if AHost = nil then raise EArgumentNilException.Create('Rune host');
-  if FHost = AHost then Exit;
-  if FWin <> nil then raise ERuneError.Create('Close the current embedded session before replacing its host');
-  if (Parent = nil) and (ParentWindow = 0) then raise ERuneError.Create('Set a parent before attaching the Rune host');
-  if FAttachmentSerial=High(UInt64) then raise ERuneError.Create('VCL host attachment serial exhausted');
+  if AHost = nil then
+    raise EArgumentNilException.Create('Rune host');
+  if FHost = AHost then
+    Exit;
+  if FWin <> nil then
+    raise ERuneError.Create('Close the current embedded session before replacing its host');
+  if (Parent = nil) and (ParentWindow = 0) then
+    raise ERuneError.Create('Set a parent before attaching the Rune host');
+  if FAttachmentSerial = High(UInt64) then
+    raise ERuneError.Create('VCL host attachment serial exhausted');
   HandleNeeded;
   W := Handle;
   Candidate := TRuneEmbeddedWin.Create(AHost);
@@ -141,7 +148,8 @@ end;
 
 procedure TRuneVclHost.Close;
 begin
-  if FWin = nil then Exit;
+  if FWin = nil then
+    Exit;
   FWin.Close;
   FreeAndNil(FWin);
   FHost := nil;
@@ -160,22 +168,30 @@ end;
 
 procedure TRuneVclHost.RecreateSurface;
 begin
-  if HandleAllocated then RecreateWnd;
+  if HandleAllocated then
+    RecreateWnd;
 end;
 
 function TRuneVclHost.GetSession: TRuneEmbeddedSession;
 begin
-  if FWin = nil then Result := nil else Result := FWin.Session;
+  if FWin = nil then
+    Result := nil
+  else
+    Result := FWin.Session;
 end;
 
 procedure TRuneVclHost.RequestFrame;
 begin
-  if FWin <> nil then FWin.RequestFrame;
+  if FWin <> nil then
+    FWin.RequestFrame;
 end;
 
 function TRuneVclHost.GetFrameCalls: UInt64;
 begin
-  if FWin = nil then Result := 0 else Result := FWin.FrameCalls;
+  if FWin = nil then
+    Result := 0
+  else
+    Result := FWin.FrameCalls;
 end;
 
 function TRuneVclHost.GetTimerArmed: Boolean;
@@ -185,13 +201,20 @@ end;
 
 procedure TRuneVclHost.HandleClose(Sender: TObject);
 begin
-  if Assigned(FOnCloseRequested) then FOnCloseRequested(Self);
+  if Assigned(FOnCloseRequested) then
+    FOnCloseRequested(Self);
 end;
 
 procedure TRuneVclHost.HandleError(Sender: TObject; const AMessage: string);
 begin
-  if Assigned(FOnError) then FOnError(Self, AMessage)
-  else try raise ERuneError.Create(AMessage) except Application.HandleException(Self) end;
+  if Assigned(FOnError) then
+    FOnError(Self, AMessage)
+  else
+    try
+      raise ERuneError.Create(AMessage)
+    except
+      Application.HandleException(Self)
+    end;
 end;
 
 procedure TRuneVclHost.CNKeyDown(var M: TWMKeyDown);
@@ -201,14 +224,13 @@ begin
   // VCL normally moves focus BEFORE DispatchMessage reaches the subclassed HWND.
   // Give the focused Rune island one chance, then invoke native traversal/default
   // actions. Do not forward the same physical keydown again to a second dispatcher.
-  if (FWin <> nil) and Focused and (M.CharCode in [VK_TAB, VK_LEFT, VK_RIGHT, VK_UP,
-    VK_DOWN, VK_RETURN, VK_ESCAPE]) and (GetKeyState(VK_CONTROL) >= 0) and
-    (GetKeyState(VK_MENU) >= 0) then
+  if (FWin <> nil) and Focused and (M.CharCode in [VK_TAB, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE]) and (GetKeyState(VK_CONTROL) >= 0) and (GetKeyState(VK_MENU) >= 0) then
   begin
     if not FWin.ForwardDialogKey(M.CharCode) then
     begin
       Form := GetParentForm(Self);
-      if Form <> nil then Form.Perform(CM_DIALOGKEY, M.CharCode, M.KeyData);
+      if Form <> nil then
+        Form.Perform(CM_DIALOGKEY, M.CharCode, M.KeyData);
     end;
     M.Result := 1;
   end

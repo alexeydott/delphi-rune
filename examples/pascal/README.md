@@ -2,6 +2,8 @@
 
 Start with the [controller counter](RuneControllerDemo/RuneControllerDemo.dpr) to create a window and handle a button in Pascal. It runs with Delphi on Windows or Free Pascal on Linux. Pass `--headless-out counter.png` to render the same scene without opening a window. For direct C ABI calls from Pascal, see [RuneSdkExample.dpr](RuneSdkExample.dpr).
 
+For a stateful screen, start with the [MVVM draft editor](RuneMvvmExample/README.md). The same model, edit, checkbox, status and guarded Apply command run on Delphi/Win64 and FPC/Linux; `--selftest` exercises the native document without opening a window.
+
 ## Forms and native controls
 
 | Task | Windows (Delphi) | Linux (Free Pascal) |

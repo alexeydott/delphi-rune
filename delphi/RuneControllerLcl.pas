@@ -3,11 +3,11 @@
 unit RuneControllerLcl;
 
 {$mode objfpc}{$H+}
+
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
-
 {$if not (defined(LINUX) and defined(CPU64) and defined(LCLgtk2))}
-  {$fatal RuneControllerLcl requires 64-bit Linux Lazarus GTK2/X11}
+{$fatal RuneControllerLcl requires 64-bit Linux Lazarus GTK2/X11}
 {$ENDIF}
 
 uses Classes, SysUtils, RuneHostController, RuneEmbeddedLcl, RuneLclDispatchQueue;
@@ -31,7 +31,7 @@ type
     FLease: TRuneHostLease;
     FNativeSerial: UInt64;
     FLeased: Boolean;
-    FThreadId:TThreadID;
+    FThreadId: TThreadID;
     FDelivery: IRuneLclQueuedDelivery;
     procedure CheckThread;
     procedure DeliverPendingError;
@@ -56,7 +56,7 @@ type
     property Active: Boolean read FLeased;
   end;
 
-/// <summary>Attach a prepared controller to a toolkit-owned LCL slot. The slot owns the returned binding component.</summary>
+  /// <summary>Attach a prepared controller to a toolkit-owned LCL slot. The slot owns the returned binding component.</summary>
 function BindRuneLcl(AController: TRuneHostController; ASlot: TRuneEmbeddedLclControl): TRuneLclBinding;
 
 implementation
@@ -64,20 +64,25 @@ implementation
 uses Forms, RuneBridge, RuneErrors;
 
 function BindRuneLcl(AController: TRuneHostController; ASlot: TRuneEmbeddedLclControl): TRuneLclBinding;
-begin Result := TRuneLclBinding.Create(AController, ASlot) end;
+begin
+  Result := TRuneLclBinding.Create(AController, ASlot)
+end;
 
 constructor TRuneLclBinding.Create(AController: TRuneHostController; ASlot: TRuneEmbeddedLclControl);
-var Borrowed: PRuneHost;
+var
+  Borrowed: PRuneHost;
 begin
   // No component field access or insertion into the owner's component list from a wrong thread.
   if GetCurrentThreadId <> MainThreadID then
-    raise ERuneBridgeThreadError.CreateStatus('BindRuneLcl',RUNE_WRONG_THREAD,'The LCL control belongs to the main UI thread');
-  if AController = nil then raise EArgumentNilException.Create('AController');
-  if ASlot = nil then raise EArgumentNilException.Create('ASlot');
+    raise ERuneBridgeThreadError.CreateStatus('BindRuneLcl', RUNE_WRONG_THREAD, 'The LCL control belongs to the main UI thread');
+  if AController = nil then
+    raise EArgumentNilException.Create('AController');
+  if ASlot = nil then
+    raise EArgumentNilException.Create('ASlot');
   if (csDestroying in AController.ComponentState) or (csDestroying in ASlot.ComponentState) then
-    raise ERuneBridgeBusyError.CreateStatus('BindRuneLcl',RUNE_BUSY,'A component is being destroyed');
+    raise ERuneBridgeBusyError.CreateStatus('BindRuneLcl', RUNE_BUSY, 'A component is being destroyed');
   if ASlot.HostAttached then
-    raise ERuneBridgeBusyError.CreateStatus('BindRuneLcl',RUNE_BUSY,'The LCL slot already hosts a Rune session');
+    raise ERuneBridgeBusyError.CreateStatus('BindRuneLcl', RUNE_BUSY, 'The LCL slot already hosts a Rune session');
   inherited Create(ASlot);
   FThreadId := GetCurrentThreadId;
   FSlot := ASlot;
@@ -90,8 +95,8 @@ begin
     FSlot.FreeNotification(Self);
     FController.FreeNotification(Self);
     FDelivery := CreateRuneLclQueuedDelivery(@DeliverPendingError);
-    FController.SetDetachHandler(FLease,@ControllerClosing);
-    FController.SetDeferredErrorSignal(FLease,FDelivery.SignalHandler);
+    FController.SetDetachHandler(FLease, @ControllerClosing);
+    FController.SetDeferredErrorSignal(FLease, FDelivery.SignalHandler);
   except
     Close;
     raise;
@@ -100,88 +105,115 @@ end;
 
 procedure TRuneLclBinding.CheckThread;
 begin
-  if (FThreadId<>0) and (FThreadId<>GetCurrentThreadId) then
-    raise ERuneBridgeThreadError.CreateStatus('Rune LCL binding',RUNE_WRONG_THREAD,'Use the LCL owner thread');
+  if (FThreadId <> 0) and (FThreadId <> GetCurrentThreadId) then
+    raise ERuneBridgeThreadError.CreateStatus('Rune LCL binding', RUNE_WRONG_THREAD, 'Use the LCL owner thread');
 end;
 
 procedure TRuneLclBinding.DeliverPendingError;
-var Handler:TRuneLclControllerError;
+var
+  Handler: TRuneLclControllerError;
 begin
-  if not FLeased then Exit;
-  if FController.CallbackActive then begin
+  if not FLeased then
+    Exit;
+  if FController.CallbackActive then
+  begin
     FController.DeferErrorSignal(FLease);
     Exit;
   end;
-  Handler:=FOnError;
+  Handler := FOnError;
   try
     FController.CheckCallbackError;
   except
-    on E:Exception do
-      if Assigned(Handler) then Handler(Self,E)
-      else Application.HandleException(Self);
+    on E: Exception do
+      if Assigned(Handler) then
+        Handler(Self, E)
+      else
+        Application.HandleException(Self);
   end;
   // Handler may have closed/freed the binding or form. Never touch Self here.
 end;
 
-procedure TRuneLclBinding.WatchErrors(Recipient:TComponent; Handler:TRuneLclControllerError);
+procedure TRuneLclBinding.WatchErrors(Recipient: TComponent; Handler: TRuneLclControllerError);
 begin
   CheckThread;
-  if Assigned(Handler) <> (Recipient<>nil) then
+  if Assigned(Handler) <> (Recipient <> nil) then
     raise EArgumentException.Create('Supply the error recipient and its method together');
-  if Assigned(Handler) and (TMethod(Handler).Data<>Pointer(Recipient)) then
+  if Assigned(Handler) and (TMethod(Handler).Data <> Pointer(Recipient)) then
     raise EArgumentException.Create('The error method must belong to its recipient component');
-  if (Recipient<>nil) and (csDestroying in Recipient.ComponentState) then
+  if (Recipient <> nil) and (csDestroying in Recipient.ComponentState) then
     raise EArgumentException.Create('The error recipient is being destroyed');
-  if (FErrorOwner<>nil) and (FErrorOwner<>FSlot) and (FErrorOwner<>FController) then
+  if (FErrorOwner <> nil) and (FErrorOwner <> FSlot) and (FErrorOwner <> FController) then
     FErrorOwner.RemoveFreeNotification(Self);
-  FErrorOwner:=Recipient;
-  FOnError:=Handler;
-  if (Recipient<>nil) and (Recipient<>FSlot) and (Recipient<>FController) then Recipient.FreeNotification(Self);
+  FErrorOwner := Recipient;
+  FOnError := Handler;
+  if (Recipient <> nil) and (Recipient <> FSlot) and (Recipient <> FController) then
+    Recipient.FreeNotification(Self);
 end;
 
-procedure TRuneLclBinding.ControllerClosing(Sender:TObject);
-begin Close end;
+procedure TRuneLclBinding.ControllerClosing(Sender: TObject);
+begin
+  Close
+end;
 
 procedure TRuneLclBinding.RemoveObservers;
 begin
-  if FErrorOwner<>nil then WatchErrors(nil,nil);
-  if FController<>nil then FController.RemoveFreeNotification(Self);
-  if FSlot<>nil then FSlot.RemoveFreeNotification(Self);
-  FSlot:=nil; FController:=nil;
+  if FErrorOwner <> nil then
+    WatchErrors(nil, nil);
+  if FController <> nil then
+    FController.RemoveFreeNotification(Self);
+  if FSlot <> nil then
+    FSlot.RemoveFreeNotification(Self);
+  FSlot := nil;
+  FController := nil;
 end;
 
 procedure TRuneLclBinding.Close;
 begin
   CheckThread;
-  if FLeased then begin
+  if FLeased then
+  begin
     if FController.CallbackActive then
-      raise ERuneBridgeBusyError.CreateStatus('Close Rune LCL binding',RUNE_BUSY,'Defer closing until the Rune callback returns');
+      raise ERuneBridgeBusyError.CreateStatus('Close Rune LCL binding', RUNE_BUSY, 'Defer closing until the Rune callback returns');
     // A user may have detached the raw slot. Even reuse of the same heap address cannot match a later attachment serial.
-    if (FNativeSerial<>0) and (FSlot<>nil) and FSlot.HostAttached and (FSlot.AttachmentSerial=FNativeSerial) then
+    if (FNativeSerial <> 0) and (FSlot <> nil) and FSlot.HostAttached and (FSlot.AttachmentSerial = FNativeSerial) then
       FSlot.DetachHost;
-    FNativeSerial:=0;
-    FController.SetDeferredErrorSignal(FLease,nil);
-    if FDelivery<>nil then FDelivery.Cancel;
-    FDelivery:=nil;
+    FNativeSerial := 0;
+    FController.SetDeferredErrorSignal(FLease, nil);
+    if FDelivery <> nil then
+      FDelivery.Cancel;
+    FDelivery := nil;
     FController.EndAttach(FLease);
-    FLeased:=False;
+    FLeased := False;
   end;
   RemoveObservers;
 end;
 
-procedure TRuneLclBinding.Notification(AComponent:TComponent; Operation:TOperation);
+procedure TRuneLclBinding.Notification(AComponent: TComponent; Operation: TOperation);
 begin
-  if Operation=opRemove then begin
-    if AComponent=FErrorOwner then begin FErrorOwner:=nil; FOnError:=nil end;
-    if FLeased and ((AComponent=FSlot) or (AComponent=FController)) then Close;
+  if Operation = opRemove then
+  begin
+    if AComponent = FErrorOwner then
+    begin
+      FErrorOwner := nil;
+      FOnError := nil
+    end;
+    if FLeased and ((AComponent = FSlot) or (AComponent = FController)) then
+      Close;
   end;
   inherited;
 end;
 
 procedure TRuneLclBinding.BeforeDestruction;
-begin Close; inherited end;
+begin
+  Close;
+  inherited
+end;
 
 destructor TRuneLclBinding.Destroy;
-begin if FLeased then Close; inherited end;
+begin
+  if FLeased then
+    Close;
+  inherited
+end;
 
 end.

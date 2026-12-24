@@ -3,7 +3,6 @@
 program RuneRenderStress;
 
 {$APPTYPE GUI}
-
 {$IFDEF RUNE_PROJECT_MANIFEST}
 {$R *.res}
 {$ENDIF}
@@ -24,14 +23,19 @@ var
   Line: string;
   Bytes: UTF8String;
 begin
-  if IsError then Slot := STD_ERROR_HANDLE else Slot := STD_OUTPUT_HANDLE;
+  if IsError then
+    Slot := STD_ERROR_HANDLE
+  else
+    Slot := STD_OUTPUT_HANDLE;
   Output := GetStdHandle(Slot);
   if (Output = 0) or (Output = INVALID_HANDLE_VALUE) then
   begin
     // A shell may already own a console; do not create one for Explorer.
-    if AttachConsole(DWORD(-1)) then Output := GetStdHandle(Slot);
+    if AttachConsole(DWORD(-1)) then
+      Output := GetStdHandle(Slot);
   end;
-  if (Output = 0) or (Output = INVALID_HANDLE_VALUE) then Exit(False);
+  if (Output = 0) or (Output = INVALID_HANDLE_VALUE) then
+    Exit(False);
   Line := Value + sLineBreak;
   if GetConsoleMode(Output, Mode) then
     Result := WriteConsoleW(Output, PChar(Line), Length(Line), Written, nil)
@@ -48,11 +52,11 @@ const
   ButtonRune = 1002;
 var
   Config: TTaskDialogConfig;
-  Buttons: array[0..1] of TTaskDialogButton;
+  Buttons: array [0 .. 1] of TTaskDialogButton;
   Chosen: Integer;
 begin
   Result := smChoose;
-  Config := Default(TTaskDialogConfig);
+  Config := Default (TTaskDialogConfig);
   Buttons[0].nButtonID := ButtonFmx;
   Buttons[0].pszButtonText := 'FMX only';
   Buttons[1].nButtonID := ButtonRune;
@@ -69,14 +73,17 @@ begin
   Chosen := 0;
   if TaskDialogIndirect(Config, @Chosen, nil, nil) >= 0 then
     case Chosen of
-      ButtonFmx: Result := smFmx;
-      ButtonRune: Result := smRune;
+      ButtonFmx:
+        Result := smFmx;
+      ButtonRune:
+        Result := smRune;
     end
   else
-    case MessageBoxW(0, 'Yes = FMX only; No = Rune only.',
-      'Rune Render Stress - select mode', MB_YESNOCANCEL or MB_ICONQUESTION) of
-      IDYES: Result := smFmx;
-      IDNO: Result := smRune;
+    case MessageBoxW(0, 'Yes = FMX only; No = Rune only.', 'Rune Render Stress - select mode', MB_YESNOCANCEL or MB_ICONQUESTION) of
+      IDYES:
+        Result := smFmx;
+      IDNO:
+        Result := smRune;
     end;
 end;
 
@@ -86,10 +93,10 @@ type
 var
   SetContext: TSetDpiContext;
 begin
-  SetContext := TSetDpiContext(GetProcAddress(GetModuleHandle('user32.dll'),
-    'SetProcessDpiAwarenessContext'));
+  SetContext := TSetDpiContext(GetProcAddress(GetModuleHandle('user32.dll'), 'SetProcessDpiAwarenessContext'));
   // Respect an existing manifest or older Windows lacking PMv2.
-  if Assigned(SetContext) then SetContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  if Assigned(SetContext) then
+    SetContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 end;
 
 procedure Run;
@@ -99,7 +106,8 @@ var
   I: Integer;
 begin
   SetLength(Args, ParamCount);
-  for I := 1 to ParamCount do Args[I - 1] := ParamStr(I);
+  for I := 1 to ParamCount do
+    Args[I - 1] := ParamStr(I);
   Options := TStressOptions.Parse(Args);
   if Options.Help then
   begin
@@ -109,10 +117,15 @@ begin
   end;
   EnablePerMonitorDpi;
   if Options.Mode = smChoose then
-    if Length(Args) = 0 then Options.Mode := ChooseMode else Options.Mode := smRune;
+    if Length(Args) = 0 then
+      Options.Mode := ChooseMode
+    else
+      Options.Mode := smRune;
   case Options.Mode of
-    smFmx: RunStressFmx(Options);
-    smRune: RunStressRune(Options);
+    smFmx:
+      RunStressFmx(Options);
+    smRune:
+      RunStressRune(Options);
   end;
 end;
 
@@ -123,17 +136,15 @@ begin
     on E: EArgumentException do
     begin
       if not WriteDiagnostic(E.Message + sLineBreak + StressUsage, True) then
-        MessageBoxW(0, PChar(E.Message + sLineBreak + StressUsage),
-          'Rune Render Stress - error', MB_OK or MB_ICONERROR);
+        MessageBoxW(0, PChar(E.Message + sLineBreak + StressUsage), 'Rune Render Stress - error', MB_OK or MB_ICONERROR);
       ExitCode := 2;
     end;
     on E: Exception do
     begin
       if not WriteDiagnostic(E.ClassName + ': ' + E.Message, True) then
-        MessageBoxW(0, PChar(E.ClassName + ': ' + E.Message),
-          'Rune Render Stress - error', MB_OK or MB_ICONERROR);
+        MessageBoxW(0, PChar(E.ClassName + ': ' + E.Message), 'Rune Render Stress - error', MB_OK or MB_ICONERROR);
       ExitCode := 1;
     end;
   end;
-end.
 
+end.

@@ -1,0 +1,21 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{6BCE5157-4F36-4B14-97B3-EC16A802B1A0}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>None</FrameworkType>
+    <MainSource>RuneClaimedHostTests.dpr</MainSource><ProjectName>RuneClaimedHostTests</ProjectName>
+    <AppType>Application</AppType><Config Condition="'$(Config)'==''">Release</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_UnitSearchPath>..\..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>..\..\..\.tmp\mvvm-wave\host\$(Platform)\$(Config)</DCC_ExeOutput>
+    <DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput><BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+    <DCC_RangeChecking>true</DCC_RangeChecking>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32' Or '$(Platform)'=='Win64'">
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

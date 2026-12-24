@@ -270,7 +270,7 @@ function Write-RuneWin64Manifest([string]$Out) {
     foreach($name in @('rune_bridge.dll','RuneGuiDemo.exe','RuneHeadlessDemo.exe',
         'RuneRenderStress.exe','RuneRenderStressRust.exe','RuneCompareFmx.exe',
         'RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','RuneControlGallery.exe','RuneHybridVcl.exe','RuneHybridFmx.exe','RuneControllerDemo.exe','RuneProjectionVcl.exe','MfcRibbonToRibbonX.exe',
+        'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','RuneControlGallery.exe','RuneHybridVcl.exe','RuneHybridFmx.exe','RuneControllerDemo.exe','RuneMvvmExample.exe','RuneProjectionVcl.exe','MfcRibbonToRibbonX.exe',
         'headless_preview.png','fmx_preview.png','Inter-Regular.ttf','README.md')){
         $path=Join-Path $Out $name
         if(Test-Path -LiteralPath $path -PathType Leaf){$items+=Get-Item -LiteralPath $path}

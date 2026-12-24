@@ -92,13 +92,18 @@ begin
   ShowSample('GalleryAlpine');
 end;
 
-procedure TControlsGallery.ExecuteCommand(const Id:string);
+procedure TControlsGallery.ExecuteCommand(const Id: string);
 begin
-  if Id='galleryCaption' then UpdateCaption
-  else if Id='moveA' then PlaceIn(dzA,True)
-  else if Id='moveB' then PlaceIn(dzB,True)
-  else if Id='resetDrag' then ResetDrag
-  else raise ERuneProtocolError.Create('Unknown Atlas gallery command: '+Id);
+  if Id = 'galleryCaption' then
+    UpdateCaption
+  else if Id = 'moveA' then
+    PlaceIn(dzA, True)
+  else if Id = 'moveB' then
+    PlaceIn(dzB, True)
+  else if Id = 'resetDrag' then
+    ResetDrag
+  else
+    raise ERuneProtocolError.Create('Unknown Atlas gallery command: ' + Id);
 end;
 
 procedure TControlsGallery.BindDrag(Dispatch: TRuneDispatcher);

@@ -84,7 +84,7 @@ def run(root, lib, out):
             for item in (root / "delphi").iterdir():
                 if item.is_file() and item.suffix.lower() in (".pas", ".inc"):
                     shutil.copyfile(item, cwd / "delphi" / item.name)
-            for entry in ("RuneSdkExample.dpr", "RuneControllerDemo/RuneControllerDemo.dpr"):
+            for entry in ("RuneSdkExample.dpr", "RuneControllerDemo/RuneControllerDemo.dpr", "RuneMvvmExample/RuneMvvmExample.dpr"):
                 dest = cwd / "examples/pascal" / entry
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(raw / "pascal" / entry, dest)
@@ -96,6 +96,15 @@ def run(root, lib, out):
                 dpr.write_bytes(b"{$fatal RUNE_DOC_STALE}\n" + dpr.read_bytes())
                 if msg in execute("Pascal compiler failure with existing executable", cwd, quick, False, "RUNE_DOC_STALE"):
                     raise RuntimeError("The stale Pascal executable ran")
+            mvvm = block(root, "examples/pascal/RuneMvvmExample/README.md", "sh", "RuneMvvmExample.dpr")
+            if layout == "checkout":
+                mvvm = mvvm.replace("$PWD/bin/linux-x64/", "$PWD/build/linux-x64/")
+            witness = "PASS: draft model, native edit readback and native Apply command"
+            execute(layout + " MVVM source-only starter", cwd, mvvm, True, witness)
+            mvvm_dpr = cwd / "examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr"
+            mvvm_dpr.write_bytes(b"{$fatal RUNE_DOC_MVVM_STALE}\n" + mvvm_dpr.read_bytes())
+            if witness in execute(layout + " MVVM compiler failure", cwd, mvvm, False, "RUNE_DOC_MVVM_STALE"):
+                raise RuntimeError("Stale MVVM binary ran after a failed compilation")
             counter = block(root, "docs/HOST-CONTROLLER.md", "sh", "RuneControllerDemo.dpr")
             execute(layout + " headless counter", cwd, counter, True)
             png = cwd / "out/counter.png"

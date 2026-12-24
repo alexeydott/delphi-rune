@@ -9,10 +9,7 @@ uses
   cthreads, cwstring, SysUtils, Classes, Math, RuneBridge, RuneErrors;
 
 const
-  Scene: UTF8String =
-    '{"name":"Root","kind":"form","w":180,"h":96,"children":[' +
-    '{"name":"Switch","kind":"input","x":16,"y":16,"w":100,"h":34,' +
-    '"input":{"type":"switch","checked":false}}]}';
+  Scene: UTF8String = '{"name":"Root","kind":"form","w":180,"h":96,"children":[' + '{"name":"Switch","kind":"input","x":16,"y":16,"w":100,"h":34,' + '"input":{"type":"switch","checked":false}}]}';
 
 procedure Require(OK: Boolean; const Detail: string);
 begin
@@ -30,8 +27,7 @@ begin
     Require((Stream.Size > 32) and (Stream.Size < 262144), 'invalid PNG size');
     SetLength(Result, Stream.Size);
     Stream.ReadBuffer(Result[0], Length(Result));
-    Require((Result[0] = $89) and (Result[1] = Ord('P')) and
-      (Result[2] = Ord('N')) and (Result[3] = Ord('G')), 'invalid PNG signature');
+    Require((Result[0] = $89) and (Result[1] = Ord('P')) and (Result[2] = Ord('N')) and (Result[3] = Ord('G')), 'invalid PNG signature');
   finally
     Stream.Free;
   end;
@@ -42,11 +38,9 @@ begin
   Result := (Length(A) = Length(B)) and CompareMem(@A[0], @B[0], Length(A));
 end;
 
-function Preview(Host: PRuneHost; const Name: UTF8String; Width: Cardinal = 180;
-  Height: Cardinal = 96): TBytes;
+function Preview(Host: PRuneHost; const Name: UTF8String; Width: Cardinal = 180; Height: Cardinal = 96): TBytes;
 begin
-  CheckRune('extended PNG', rune_bridge_render_headless_png(
-    Host, Width, Height, PAnsiChar(Name)));
+  CheckRune('extended PNG', rune_bridge_render_headless_png(Host, Width, Height, PAnsiChar(Name)));
   Result := ReadFile(string(Name));
 end;
 
@@ -54,22 +48,16 @@ end;
 // and set while a tab is hidden, then check stale & read-only rejection pixel-for-pixel.
 procedure TestTabAndGrid(Host: PRuneHost);
 const
-  TabGrid: UTF8String =
-    '{"kind":"form","name":"Root","w":288,"h":190,"children":[{"kind":"tabs","name":"Tabs",' +
+  TabGrid: UTF8String = '{"kind":"form","name":"Root","w":288,"h":190,"children":[{"kind":"tabs","name":"Tabs",' +
     '"w":288,"h":190,"data_nav":{"active":"grid","tab_header":{"position":"top","height":32},' +
-    '"entries":[{"key":"grid","label":"Data","page":"BodyA"},{"key":"notes","label":"Notes","page":"BodyB"}]},' +
-    '"children":[{"kind":"layout","name":"BodyA","y":32,"w":288,"h":158,"children":[' +
-    '{"kind":"table","name":"Inventory","w":286,"h":155,"data_nav":{"title":"Stock",' +
-    '"columns":[{"key":"label","label":"Item","width":160,"editable":true},{"key":"qty","label":"Qty","width":78}],' +
-    '"rows":[{"key":"shelf.1","cells":["Paper","3"]},{"key":"shelf.2","cells":["Brush","12"]}]}}]},' +
-    '{"kind":"layout","name":"BodyB","y":32,"w":288,"h":158,"children":[' +
+    '"entries":[{"key":"grid","label":"Data","page":"BodyA"},{"key":"notes","label":"Notes","page":"BodyB"}]},' + '"children":[{"kind":"layout","name":"BodyA","y":32,"w":288,"h":158,"children":[' +
+    '{"kind":"table","name":"Inventory","w":286,"h":155,"data_nav":{"title":"Stock",' + '"columns":[{"key":"label","label":"Item","width":160,"editable":true},{"key":"qty","label":"Qty","width":78}],'
+    + '"rows":[{"key":"shelf.1","cells":["Paper","3"]},{"key":"shelf.2","cells":["Brush","12"]}]}}]},' + '{"kind":"layout","name":"BodyB","y":32,"w":288,"h":158,"children":[' +
     '{"kind":"rect","name":"NoteBox","x":7,"y":7,"w":145,"h":84,"fill":"#764611"}]}]}]}';
   ToGrid: UTF8String = '{"op":"select","key":"grid"}';
   ToNotes: UTF8String = '{"op":"select","key":"notes"}';
-  Edit: UTF8String =
-    '{"op":"edit_cells","edits":[{"row":"shelf.2","column":"label","previous":"Brush","value":"Журнал"}]}';
-  ReadOnlyEdit: UTF8String =
-    '{"op":"edit_cells","edits":[{"row":"shelf.1","column":"label","previous":"Paper","value":"MustNotStick"},' +
+  Edit: UTF8String = '{"op":"edit_cells","edits":[{"row":"shelf.2","column":"label","previous":"Brush","value":"Журнал"}]}';
+  ReadOnlyEdit: UTF8String = '{"op":"edit_cells","edits":[{"row":"shelf.1","column":"label","previous":"Paper","value":"MustNotStick"},' +
     '{"row":"shelf.2","column":"qty","previous":"12","value":"999"}]}';
 var
   Original, InNotes, Updated, Same: TBytes;
@@ -105,12 +93,10 @@ begin
     try
       CheckRune('typed input snapshot', rune_bridge_load_tree(Host, PAnsiChar(Scene)));
       Before := Preview(Host, 'switch-before.png');
-      CheckRune('typed input write',
-        rune_bridge_patch_input(Host, 'Switch', '{"checked":true}'));
+      CheckRune('typed input write', rune_bridge_patch_input(Host, 'Switch', '{"checked":true}'));
       After := Preview(Host, 'switch-after.png');
       Require(not EqualBytes(Before, After), 'typed write did not affect the rendered control');
-      Require(rune_bridge_patch_input(Host, 'Switch', '{"checked":"yes"}') < 0,
-        'invalid typed write was accepted');
+      Require(rune_bridge_patch_input(Host, 'Switch', '{"checked":"yes"}') < 0, 'invalid typed write was accepted');
       AfterRejected := Preview(Host, 'switch-after-rejected.png');
       Require(EqualBytes(After, AfterRejected), 'rejected write changed the rendered control');
       TestTabAndGrid(Host);
@@ -133,5 +119,5 @@ begin
       Halt(1);
     end;
   end;
-end.
 
+end.

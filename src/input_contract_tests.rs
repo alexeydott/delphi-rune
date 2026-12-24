@@ -189,3 +189,84 @@ fn edit_max_length_utf16_checks_exact_owner_writes_and_direct_user_calls_atomica
         assert_eq!(push("long \u{1f600} text"),OK);
     }
 }
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn dynamic_combo_owner_snapshot_is_atomic_quiet_and_invalidates_old_gestures() {
+    let _window_test = crate::host::WINDOW_TEST_LOCK
+        .lock().unwrap_or_else(|e| e.into_inner());
+    let mut ctx = CallbackContext {
+        host: Cell::new(null_mut()),
+        events: Default::default(),
+        reply_code: Cell::new(None),
+    };
+    let h = Host(rune_host_create(Some(callback), (&mut ctx as *mut CallbackContext).cast()));
+    ctx.host.set(h.0);
+    let a = json!({"key":"a","label":"Same","enabled":true});
+    let b = json!({"key":"b","label":"Same","enabled":true});
+    let off = json!({"key":"off","label":"Disabled","enabled":false});
+    let original = json!({"name":"F","kind":"form","children":[
+        {"name":"Combo","kind":"input","input":{"type":"combo","options":[a.clone(),b.clone(),off.clone()],"selected":"a"}},
+        {"name":"Radio","kind":"input","input":{"type":"radio","options":[a.clone()],"selected":"a"}}
+    ]});
+    assert_eq!(h.load(&original.to_string()), OK);
+    let scope = unsafe { &*h.0 }.open_gui().unwrap();
+    let gui = scope.client();
+    let initial = gui.snapshot(None).unwrap().unwrap().stamp;
+    let patch = |name: &str, value: Value| unsafe {
+        rune_bridge_patch_input(h.0, c(name).as_ptr(), c(&value.to_string()).as_ptr())
+    };
+    let same = json!({"options":[a.clone(),b.clone(),off.clone()],"selected":"a"});
+    assert_eq!(patch("Combo",same.clone()), OK);
+    assert!(gui.snapshot(Some(initial)).unwrap().is_none(), "identical full snapshot must not invalidate content");
+    for invalid in [
+        json!({"options":[a.clone(),a.clone()],"selected":"a"}),
+        json!({"options":[a.clone()],"selected":"missing"}),
+        json!({"options":[a.clone()]}),
+        json!({"options":[{"key":"a","label":"Same","detail":"not a combo field"}],"selected":"a"}),
+        json!({"options":[{"key":" ","label":"Same"}],"selected":null}),
+        json!({"options":[{"key":"a","label":"x".repeat(4097)}],"selected":null}),
+        json!({"options":[{"key":"x".repeat(513),"label":"Same"}],"selected":null}),
+        json!({"options":[a.clone()],"selected":17}),
+    ] {
+        assert_eq!(patch("Combo", invalid), INVALID_SCHEMA);
+        assert!(gui.snapshot(Some(initial)).unwrap().is_none());
+    }
+    // serde Value alone would collapse these conflicting actual JSON fields.
+    for duplicate in [
+        r#"{"options":[{"key":"a","label":"A"}],"selected":"a","selected":null}"#,
+        r#"{"options":[],"options":[{"key":"a","label":"A"}],"selected":"a"}"#,
+        r#"{"options":[{"key":"a","label":"A","label":"B"}],"selected":"a"}"#,
+    ] {
+        assert_eq!(unsafe {
+            rune_bridge_patch_input(h.0, c("Combo").as_ptr(), c(duplicate).as_ptr())
+        }, INVALID_SCHEMA);
+        assert!(gui.snapshot(Some(initial)).unwrap().is_none());
+    }
+    assert_eq!(patch("Radio",same.clone()), INVALID_SCHEMA);
+    assert_eq!(gui.input_change(initial,"Combo",0,same.clone()), Err(INVALID_SCHEMA));
+    assert_eq!(gui.input_change(initial,"Combo",0,json!({"selected":"off"})),Err(UNKNOWN_CONTROL));
+    assert!(ctx.events.borrow().is_empty());
+    // Rename and reorder, with the same selected key. A still-visible old option closure is stale.
+    let replacement=json!({"options":[{"key":"b","label":"Renamed","enabled":true},a.clone(),off.clone()],"selected":"a"});
+    assert_eq!(patch("Combo",replacement.clone()),OK);
+    let after=gui.snapshot(None).unwrap().unwrap();
+    let node=after.tree.children.iter().find(|n| n.name=="Combo").unwrap();
+    assert_eq!(node.input_token,1);
+    assert!(matches!(node.input.as_ref(),Some(crate::extended_inputs::Input::Combo{options,selected}) if options[0].key=="b" && options[0].label=="Renamed" && selected.as_deref()==Some("a")));
+    assert_eq!(gui.input_change(initial,"Combo",0,json!({"selected":"b"})),Err(STALE));
+    assert_eq!(patch("Combo",replacement),OK);
+    assert!(gui.snapshot(Some(after.stamp)).unwrap().is_none());
+    assert_eq!(gui.input_change(after.stamp,"Combo",1,json!({"selected":"b"})),Ok(()));
+    assert_eq!(ctx.events.borrow().len(),1);
+    let changed=gui.snapshot(None).unwrap().unwrap().stamp;
+    assert_eq!(gui.input_change(after.stamp,"Combo",1,json!({"selected":"b"})),Ok(()));
+    assert!(gui.snapshot(Some(changed)).unwrap().is_none());
+    // Disabled keys remain selectable by explicit owner assignment only.
+    assert_eq!(patch("Combo",json!({"options":[off.clone()],"selected":"off"})),OK);
+    assert_eq!(patch("Combo",json!({"options":[],"selected":null})),OK);
+    let last=gui.snapshot(None).unwrap().unwrap();
+    let node=last.tree.children.iter().find(|n| n.name=="Combo").unwrap();
+    assert!(matches!(node.input.as_ref(),Some(crate::extended_inputs::Input::Combo{options,selected}) if options.is_empty() && selected.is_none()));
+    assert_eq!(ctx.events.borrow().len(),1);
+}

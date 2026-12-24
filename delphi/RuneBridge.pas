@@ -38,8 +38,7 @@ type
   /// Do not let a Delphi exception cross this ABI. Reentrant patch calls are allowed;
   /// destroy or window reentry is not.
   /// </remarks>
-  TRuneEventCallback = procedure(AUserData: Pointer;
-    AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
+  TRuneEventCallback = procedure(AUserData: Pointer; AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
 
   /// <summary>C ABI surface descriptor. Borrowed native handles are never destroyed by Rune.</summary>
   TRuneEmbedSurfaceV1 = record
@@ -60,8 +59,10 @@ type
     /// <summary>Must be zero.</summary>
     Reserved: Cardinal;
   end;
+
   /// <summary>Borrowed pointer to a surface descriptor, valid for this call only.</summary>
   PRuneEmbedSurfaceV1 = ^TRuneEmbedSurfaceV1;
+
   /// <summary>C ABI input descriptor. Text is borrowed UTF-8 with explicit byte length, not a C string.</summary>
   TRuneEmbedInputV1 = record
     /// <summary>Set to SizeOf(TRuneEmbedInputV1).</summary>
@@ -87,6 +88,7 @@ type
     /// <summary>Must be zero.</summary>
     Reserved: Cardinal;
   end;
+
   /// <summary>Borrowed pointer to a single toolkit input event.</summary>
   PRuneEmbedInputV1 = ^TRuneEmbedInputV1;
   /// <summary>Writable session identifier for a successful open.</summary>
@@ -101,6 +103,7 @@ type
 
   /// <summary>Logical transport state, independent of OS window visibility and physical presentation.</summary>
   TRuneAnimationPhase = (rapIdle, rapPlaying, rapPaused, rapAtTarget, rapStopped);
+
   /// <summary>One atomic sample of the logical timeline; positions are normalized from zero to one.</summary>
   TRuneAnimationState = record
     /// <summary>Idle until the first transport command; AtTarget does not certify screen presentation.</summary>
@@ -140,7 +143,7 @@ type
   end;
 
 const
-  {$I RuneSdkContract.inc}
+{$I RuneSdkContract.inc}
   /// <summary>Native library import name; retain the platform binary alongside the examples.</summary>
 {$IFDEF LINUX}
   RUNE_BRIDGE_DLL = 'rune_bridge';
@@ -198,27 +201,27 @@ const
   RUNE_WRONG_THREAD = -10;
   /// <summary>The requested embedding kind/backend is unavailable on this platform.</summary>
   RUNE_UNSUPPORTED = -11;
-/// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
-function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+  /// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
+function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
+{$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Bind a detached session to a new surface on its owner thread. A fresh generation fences stale posted wakes.</summary>
-function rune_bridge_embed_bind_v1(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_embed_bind_v1(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl;
+{$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Detach before the toolkit destroys its surface. Success fences this generation and releases its native context.</summary>
-function rune_bridge_embed_unbind_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_embed_unbind_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Close on the opening thread; do not destroy the host or callback context after a failed close.</summary>
-function rune_bridge_embed_close_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_embed_close_v1(ASession: UInt64): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Update native drawable size (0..32768 physical pixels per dimension) and scale (at least 1 pixel per DIP). Zero width or height suspends drawing.</summary>
-function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_embed_resize_v1(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Render on demand. Flags describe draw, animation and host close; $FFFFFFFF means no next timer.</summary>
-function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
-function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
 /// <remarks>The alpha loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
 function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
 /// <summary>Read a versioned widget snapshot. Sizes include the final NUL; the usual two-pass buffer contract applies.</summary>
-function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
 /// <summary>Apply a generation/revision-checked UTF-8 property patch to one widget. No application callback is emitted.</summary>
 function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
 /// <summary>Copy a native control snapshot into owned Unicode text, validating length, UTF-8 and retryable sizing.</summary>
@@ -236,11 +239,9 @@ function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): I
 /// <summary>Atomically patch a named ribbon with NUL-terminated UTF-8 JSON. Programmatic updates do not emit user events.</summary>
 function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
 /// <summary>Read the current ribbon snapshot as UTF-8 JSON; nil/zero queries the required size including the terminator.</summary>
-function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
 /// <summary>Read an owned Unicode snapshot of the named ribbon, retrying boundedly if it grows between calls.</summary>
 function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
-
 
 /// <summary>Atomically change geometry, type size and display-label text on existing named nodes without remounting them.</summary>
 /// <param name="AHost">A live host with the current tree loaded.</param>
@@ -249,7 +250,6 @@ function ReadRuneRibbonJson(AHost: PRuneHost; const AName: UTF8String): string;
 /// Dimensions are nonnegative; positions are signed. Size and absolute position cannot exceed 1048576; font_size is in (0, 256].</param>
 /// <returns>RUNE_OK for a change or a no-op; invalid batches change nothing. Use CheckRune for a typed exception.</returns>
 function rune_bridge_patch_layout_v1(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-
 
 /// <summary>Apply a content-only JSON batch of up to 256 named rectangle fill changes.</summary>
 /// <param name="AHost">A live host whose tree contains all target rectangles.</param>
@@ -265,7 +265,7 @@ function rune_bridge_patch_fill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): In
 /// <param name="Size">Byte count, at most 16 MiB. Registration lives until process exit.</param>
 /// <param name="Family">UTF-8, NUL-terminated real family name. CSS aliases are not accepted.</param>
 /// <returns>Zero on success. A changed font with an already registered family is rejected. Deploy the library paired with these units. Native error statuses refer to the font operation, not a feature probe.</returns>
-function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
+function rune_bridge_register_font_v1(Data: Pointer; Size: NativeUInt; Family: PAnsiChar): Integer; cdecl;
 
 /// <summary>Initialize the matching bridge for this Pascal module on first use; a subsequent call with an empty path is a no-op.</summary>
 /// <param name="APath">Optional absolute filename or directory. An absent path falls back to
@@ -292,8 +292,7 @@ function TryLoadRuneBridge(const APath: string; out AError: string): Boolean; ov
 
 /// <summary>Like TryLoadRuneBridge, with the exact positive loader or OS error code on failure.</summary>
 /// <remarks>On success, AError is empty and AErrorCode is zero.</remarks>
-function TryLoadRuneBridge(const APath: string; out AError: string;
-  out AErrorCode: Integer): Boolean; overload;
+function TryLoadRuneBridge(const APath: string; out AError: string; out AErrorCode: Integer): Boolean; overload;
 
 /// <summary>Return the absolute filename that was loaded, without triggering a load.</summary>
 /// <remarks>Empty before success and when using RUNE_BRIDGE_STATIC.</remarks>
@@ -305,11 +304,10 @@ function RuneBridgeLoadedPath: string;
 /// destruction.
 /// </remarks>
 /// <returns>A live host handle, or nil on failure.</returns>
-function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Show (1) or dismiss (0) a named Rune overlay declared by a snapshot trigger. Calls do not emit user events.</summary>
 /// <remarks>The trigger and all ancestors must be visible and enabled to open. Opening replaces the current popup or toast in its own slot. Hidden owners and reloaded trees retire open overlays.</remarks>
-function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Try to consume an idle host and join its command worker. Nil always returns RUNE_OK.</summary>
 /// <remarks>
 /// Close all embedded sessions and the standalone window first; wait for every call and callback to return. Destroy
@@ -317,7 +315,7 @@ function rune_bridge_set_overlay_open(AHost: PRuneHost; AName: PAnsiChar; AOpen:
 /// callback has returned or the target window/session has closed. No cross-thread lifetime synchronization is implied.
 /// </remarks>
 /// <returns>RUNE_OK consumes a non-nil handle; RUNE_BUSY leaves it valid and owned by the caller.</returns>
-function rune_host_destroy(AHost: PRuneHost): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_host_destroy(AHost: PRuneHost): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>
 /// Synchronously replace the control snapshot from an AJsonUtf8 NUL-terminated JSON
 /// object.
@@ -326,8 +324,8 @@ function rune_host_destroy(AHost: PRuneHost): Integer; cdecl; {$IFDEF RUNE_BRIDG
 /// Loads in FIFO order. Names must be unique; a successful load resets the tree's
 /// edits and selections to the snapshot.
 /// </remarks>
-function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-/// <summary>Apply up to 256 visibility flags as a single transaction without reloading the tree.</summary>
+function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Apply up to 32,768 visibility flags as a single transaction without reloading the tree.</summary>
 /// <remarks>
 /// Pass a NUL-terminated UTF-8 JSON array of unique name/visible objects.
 /// Unknown or invalid entries leave all flags unchanged. In a responsive FMX
@@ -335,16 +333,16 @@ function rune_bridge_load_tree(AHost: PRuneHost; AJsonUtf8: PAnsiChar): Integer;
 /// geometry is unchanged. Hidden descendants cannot receive user input; their
 /// data and edit revisions are kept. No user event is emitted.
 /// </remarks>
-function rune_bridge_patch_visibility(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_patch_visibility(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Replace a label, button, checkbox caption or edit text without emitting a user event.</summary>
 /// <remarks>
 /// Control name and text are NUL-terminated UTF-8. An edit update creates a newer
 /// revision; use patch_edit for explicit revision and caret handling. A checkbox caption update preserves the checked value.
 /// </remarks>
-function rune_bridge_push_text(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_push_text(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Replace the list's rows from an UTF-8 JSON array with stable, unique keys.</summary>
 /// <remarks>The first selected row is the primary selection. No select event is emitted.</remarks>
-function rune_bridge_patch_list_items(AHost: PRuneHost; AListName, AItemsJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_patch_list_items(AHost: PRuneHost; AListName, AItemsJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>
 /// Apply a Delphi edit patch with rev and text, and optional caret, force, error and
 /// reset_undo.
@@ -355,46 +353,46 @@ function rune_bridge_patch_list_items(AHost: PRuneHost; AListName, AItemsJsonUtf
 /// visible text. Remote patches never echo a change event.
 /// </remarks>
 /// <returns>RUNE_OK if applied, RUNE_STALE if ignored, or a negative error status.</returns>
-function rune_bridge_patch_edit(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_patch_edit(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Atomically patch a typed Rune field using its kind-specific JSON; never echoes a user change.</summary>
-function rune_bridge_patch_input(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+/// <remarks>A complete ComboBox {options, selected} snapshot replaces both fields atomically; an equal
+/// snapshot leaves the popup and input token unchanged. A changed snapshot retires old popup gestures.
+/// The existing selection-only input patch intentionally overrides unfinished interaction state.</remarks>
+function rune_bridge_patch_input(AHost: PRuneHost; AControlName, APatchJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Apply a typed data/navigation patch with no user callback. The edit_cells operation compares previous values before atomically applying changes to writable columns.</summary>
-function rune_bridge_data_nav(AHost: PRuneHost; AName, AAction: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_data_nav(AHost: PRuneHost; AName, AAction: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Render the current fixed-geometry snapshot to a PNG after all earlier commands.</summary>
 /// <remarks>
 /// The output path is NUL-terminated UTF-8. This operation does not create a window,
 /// redo FMX alignment, or accept user input.
 /// </remarks>
-function rune_bridge_render_headless_png(AHost: PRuneHost; AWidth, AHeight: Cardinal; AOutPathUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_render_headless_png(AHost: PRuneHost; AWidth, AHeight: Cardinal; AOutPathUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Deliver a synthetic event to the configured callback without changing host state.</summary>
 /// <remarks>
 /// Test helper only. It does not simulate native input, verify hit testing, or
 /// validate that the target belongs to the current view.
 /// </remarks>
-function rune_bridge_emit_test_event(AHost: PRuneHost; AControlName, AEventKind, APayloadUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_emit_test_event(AHost: PRuneHost; AControlName, AEventKind, APayloadUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Apply local UTF-8 edit input and emit a change event with text, rev and caret.</summary>
 /// <remarks>
 /// ACaret is the zero-based number of Unicode scalar values before the caret, not
 /// UTF-16 code units. The resulting offset is clamped to text length.
 /// </remarks>
-function rune_bridge_edit_input(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar;
-  ACaret: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_edit_input(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar; ACaret: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read edit state as UTF-8 JSON into a caller-owned buffer.</summary>
 /// <remarks>
 /// Query with ABuffer=nil and ACapacity=0. ARequired must point to a writable
 /// Cardinal; it receives the byte count including the terminating NUL. Retry if the
 /// state grows. Output ranges must not overlap.
 /// </remarks>
-function rune_bridge_get_edit(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_get_edit(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;
+{$ENDIF}
 /// <summary>Emit a press event on a visible, enabled target through the current host callback.</summary>
 /// <remarks>
 /// The payload is an empty JSON object. Native pointer and keyboard hit testing are
 /// separate window responsibilities.
 /// </remarks>
-function rune_bridge_press(AHost: PRuneHost; AControlName: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_press(AHost: PRuneHost; AControlName: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Select an enabled row by zero-based index and emit a select event.</summary>
 /// <remarks>
 /// AIndex, the emitted index and wire selected_index use positions in the
@@ -402,9 +400,7 @@ function rune_bridge_press(AHost: PRuneHost; AControlName: PAnsiChar): Integer; 
 /// identifies the source row; resolve it with FindRuneListItemIndex before
 /// assigning FMX ItemIndex. Hidden or disabled ancestry blocks the action.
 /// </remarks>
-function rune_bridge_select_item(AHost: PRuneHost; AListName: PAnsiChar;
-  AIndex: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_select_item(AHost: PRuneHost; AListName: PAnsiChar; AIndex: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>
 /// Require RUNE_OK, or raise a typed ERuneBridgeError with the operation and native status.
 /// </summary>
@@ -426,22 +422,21 @@ function ReadRuneEditJson(AHost: PRuneHost; const AName: UTF8String): string;
 
 /// <summary>Replace an image control's pixels from a borrowed static PNG; nil/zero clears the image.</summary>
 /// <remarks>The bridge validates bounded dimensions/bytes before publishing; failure leaves the prior image.</remarks>
-function rune_bridge_set_image_png(AHost: PRuneHost; AName: PAnsiChar; AData: PByte; ALength: NativeUInt): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_set_image_png(AHost: PRuneHost; AName: PAnsiChar; AData: PByte; ALength: NativeUInt): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Validate a borrowed static PNG for this renderer without changing any control.</summary>
-function rune_bridge_validate_png(AData: PByte; ALength: NativeUInt): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_validate_png(AData: PByte; ALength: NativeUInt): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Replace a vector canvas scene atomically without remounting its host or emitting an event.</summary>
 /// <remarks>Use the canvas schema: size, paths with finite points, optional RGBA fill/stroke and stroke width.</remarks>
-function rune_bridge_patch_canvas(AHost:PRuneHost; AName,ASceneJsonUtf8:PAnsiChar):Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_patch_canvas(AHost: PRuneHost; AName, ASceneJsonUtf8: PAnsiChar): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Set normalized progress, a motion destination (0..1), or a checkbox (0 or 1), without a user change.</summary>
-function rune_bridge_set_value(AHost: PRuneHost; AName: PAnsiChar; AValue: Single): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_set_value(AHost: PRuneHost; AName: PAnsiChar; AValue: Single): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Run a Rune window with an owning-thread close query. The context must outlive the call.</summary>
 /// <remarks>
 /// Like rune_bridge_run_window, this projects the loaded layout into the current
 /// logical client area. A resize is not a tree reload and needs no Delphi callback.
 /// </remarks>
-function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
+{$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Run a native Rune window from the current host snapshot until it closes.</summary>
 /// <remarks>
 /// Load a tree first. ATitleUtf8 is NUL-terminated UTF-8; width and height are
@@ -457,16 +452,13 @@ function rune_bridge_run_window_checked(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
 /// callback.
 /// </remarks>
 /// <returns>RUNE_OK after normal closure, or a negative status if the window did not complete.</returns>
-function rune_bridge_run_window(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
+function rune_bridge_run_window(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Change whether a control can be interacted with without reloading the tree.</summary>
 /// <remarks>
 /// AControlName is NUL-terminated UTF-8. Pass 1 to enable or 0 to disable. Disabling
 /// a parent disables descendant interactions. Does not emit an event.
 /// </remarks>
-function rune_bridge_set_enabled(AHost: PRuneHost; AControlName: PAnsiChar;
-  AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL;{$ENDIF}
-
+function rune_bridge_set_enabled(AHost: PRuneHost; AControlName: PAnsiChar; AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Raise ERuneWindowError if the blocking window call did not complete successfully.</summary>
 procedure CheckRuneWindow(Code: Integer);
 
@@ -488,12 +480,12 @@ implementation
 uses
   RuneWireUtf8
 {$IFDEF MSWINDOWS}
-  ,{$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
+    , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
 {$ENDIF}
 {$IFNDEF RUNE_BRIDGE_STATIC}
-  ,{$IFDEF FPC}SyncObjs{$IFDEF LINUX}, BaseUnix{$ENDIF}{$ELSE}System.SyncObjs{$ENDIF}
+    , {$IFDEF FPC}SyncObjs{$IFDEF LINUX}, BaseUnix{$ENDIF}{$ELSE}System.SyncObjs{$ENDIF}
 {$ENDIF}
-  ;
+    ;
 
 type
   TNativeAnimationInfo = record
@@ -501,46 +493,32 @@ type
     Position, Target: Single;
     RemainingMs: Cardinal;
   end;
+
   TNativeThemeSet = function(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
   TNativeThemeGet = function(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
   TNativeJsonWrite = function(AHost: PRuneHost; AName, AValue: PAnsiChar): Integer; cdecl;
-  TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-    ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  TNativeJsonRead = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   TNativeLayoutPatch = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
   TNativeFill = function(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-  TNativeAnimation = function(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal;
-    Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
+  TNativeAnimation = function(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}
-function NativeThemeSet(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_set_theme_v1';
-function NativeThemeGet(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_get_theme_v1';
-function NativeRibbonLoad(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_load_v1';
-function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_patch_v1';
-function NativeRibbonGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_get_v1';
-function NativeControlPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_control_patch_v1';
-function NativeControlGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_control_get_v1';
-function NativeLayoutPatch(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_patch_layout_v1';
-function NativeFill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_patch_fill';
-function NativeAnimation(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal;
-  Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_animation_v1';
+function NativeThemeSet(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_set_theme_v1';
+function NativeThemeGet(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_get_theme_v1';
+function NativeRibbonLoad(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_load_v1';
+function NativeRibbonPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_patch_v1';
+function NativeRibbonGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_ribbon_get_v1';
+function NativeControlPatch(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_control_patch_v1';
+function NativeControlGet(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_control_get_v1';
+function NativeLayoutPatch(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_patch_layout_v1';
+function NativeFill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_patch_fill';
+function NativeAnimation(Host: PRuneHost; Name: PAnsiChar; Op: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_animation_v1';
 {$ENDIF}
-
 {$I RuneBridge.Imports.inc}
 {$I RuneBridge.Contract.inc}
 {$IFNDEF RUNE_BRIDGE_STATIC}
 {$I RuneBridge.Loader.inc}
 {$ELSE}
+
 function DoLoadBridge(const APath: string; out AError: string): Integer;
 begin
   AError := '';
@@ -574,8 +552,7 @@ begin
   Result := TryLoadRuneBridge(APath, AError, Code);
 end;
 
-function TryLoadRuneBridge(const APath: string; out AError: string;
-  out AErrorCode: Integer): Boolean;
+function TryLoadRuneBridge(const APath: string; out AError: string; out AErrorCode: Integer): Boolean;
 begin
   AErrorCode := DoLoadBridge(APath, AError);
   Result := AErrorCode = 0;
@@ -595,6 +572,7 @@ begin
 end;
 
 {$IFNDEF MSWINDOWS}
+
 function IsStrictUtf8(const Data: TBytes; Len: Integer): Boolean;
 var
   I, Following, J: Integer;
@@ -605,31 +583,41 @@ begin
   while I < Len do
   begin
     Lead := Data[I];
-    if Lead <= $7F then begin Inc(I); Continue; end;
-    case Lead of
-      $C2..$DF: Following := 1;
-      $E0..$EF: Following := 2;
-      $F0..$F4: Following := 3;
-    else Exit;
+    if Lead <= $7F then
+    begin
+      Inc(I);
+      Continue;
     end;
-    if Following >= Len - I then Exit;
-    Next := Data[I+1];
+    case Lead of
+      $C2 .. $DF:
+        Following := 1;
+      $E0 .. $EF:
+        Following := 2;
+      $F0 .. $F4:
+        Following := 3;
+    else
+      Exit;
+    end;
+    if Following >= Len - I then
+      Exit;
+    Next := Data[I + 1];
     // Reject overlong encodings, encoded surrogate values, and > U+10FFFF.
-    if ((Lead = $E0) and (Next < $A0)) or ((Lead = $ED) and (Next > $9F)) or
-       ((Lead = $F0) and (Next < $90)) or ((Lead = $F4) and (Next > $8F)) then Exit;
+    if ((Lead = $E0) and (Next < $A0)) or ((Lead = $ED) and (Next > $9F)) or ((Lead = $F0) and (Next < $90)) or ((Lead = $F4) and (Next > $8F)) then
+      Exit;
     for J := 1 to Following do
-      if (Data[I+J] and $C0) <> $80 then Exit;
+      if (Data[I + J] and $C0) <> $80 then
+        Exit;
     Inc(I, Following + 1);
   end;
   Result := True;
 end;
 {$ENDIF}
-
 {$IF DEFINED(FPC) AND DEFINED(LINUX)}
+
 function EnterRuneFpcFloatScope: TFPUExceptionMask;
 begin
   Result := GetExceptionMask;
-  SetExceptionMask([Low(TFPUException)..High(TFPUException)]);
+  SetExceptionMask([Low(TFPUException) .. High(TFPUException)]);
   ClearExceptions(False);
 end;
 
@@ -641,7 +629,8 @@ end;
 {$ENDIF}
 
 function rune_bridge_set_theme_v1(AHost: PRuneHost; Requested: Cardinal): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeThemeSet;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeThemeSet; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeThemeSet(AHost, Requested);
@@ -652,7 +641,8 @@ begin
 end;
 
 function rune_bridge_get_theme_v1(AHost: PRuneHost; Requested, Effective, Source: PCardinal): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeThemeGet;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeThemeGet; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeThemeGet(AHost, Requested, Effective, Source);
@@ -663,30 +653,32 @@ begin
 end;
 
 function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeJsonWrite; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeControlPatch(AHost, AName, APatch);
 {$ELSE}
   Proc := TNativeJsonWrite(RequireBridgeProc(rbControlPatchV1));
-  Result := Proc(AHost,AName,APatch);
+  Result := Proc(AHost, AName, APatch);
 {$ENDIF}
 end;
 
-function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonRead;{$ENDIF}
+function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeJsonRead; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
-  Result := NativeControlGet(AHost,AName,ABuffer,ACapacity,ARequired);
+  Result := NativeControlGet(AHost, AName, ABuffer, ACapacity, ARequired);
 {$ELSE}
   Proc := TNativeJsonRead(RequireBridgeProc(rbControlGetV1));
-  Result := Proc(AHost,AName,ABuffer,ACapacity,ARequired);
+  Result := Proc(AHost, AName, ABuffer, ACapacity, ARequired);
 {$ENDIF}
 end;
 
 function rune_bridge_ribbon_load_v1(AHost: PRuneHost; AName, AXml: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeJsonWrite; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeRibbonLoad(AHost, AName, AXml);
@@ -697,7 +689,8 @@ begin
 end;
 
 function rune_bridge_ribbon_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonWrite;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeJsonWrite; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeRibbonPatch(AHost, AName, APatch);
@@ -707,9 +700,9 @@ begin
 {$ENDIF}
 end;
 
-function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeJsonRead;{$ENDIF}
+function rune_bridge_ribbon_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeJsonRead; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeRibbonGet(AHost, AName, ABuffer, ACapacity, ARequired);
@@ -720,7 +713,8 @@ begin
 end;
 
 function rune_bridge_patch_layout_v1(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeLayoutPatch;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeLayoutPatch; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeLayoutPatch(AHost, APatchJsonUtf8);
@@ -730,24 +724,27 @@ begin
 {$ENDIF}
 end;
 
-type TNativePrivateFont = function(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
+type
+  TNativePrivateFont = function(Data: Pointer; Size: NativeUInt; Family: PAnsiChar): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}
-function NativePrivateFont(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
-  external RUNE_BRIDGE_DLL name 'rune_bridge_register_font_v1';
+function NativePrivateFont(Data: Pointer; Size: NativeUInt; Family: PAnsiChar): Integer; cdecl; external RUNE_BRIDGE_DLL name 'rune_bridge_register_font_v1';
 {$ENDIF}
-function rune_bridge_register_font_v1(Data:Pointer; Size:NativeUInt; Family:PAnsiChar):Integer;cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc:TNativePrivateFont;{$ENDIF}
+
+function rune_bridge_register_font_v1(Data: Pointer; Size: NativeUInt; Family: PAnsiChar): Integer; cdecl;
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativePrivateFont; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
-  Result:=NativePrivateFont(Data,Size,Family);
+  Result := NativePrivateFont(Data, Size, Family);
 {$ELSE}
-  Proc:=TNativePrivateFont(RequireBridgeProc(rbRegisterFontV1));
-  Result := Proc(Data,Size,Family);
+  Proc := TNativePrivateFont(RequireBridgeProc(rbRegisterFontV1));
+  Result := Proc(Data, Size, Family);
 {$ENDIF}
 end;
 
 function rune_bridge_patch_fill(AHost: PRuneHost; APatchJsonUtf8: PAnsiChar): Integer; cdecl;
-{$IFNDEF RUNE_BRIDGE_STATIC}var Proc: TNativeFill;{$ENDIF}
+{$IFNDEF RUNE_BRIDGE_STATIC}var
+  Proc: TNativeFill; {$ENDIF}
 begin
 {$IFDEF RUNE_BRIDGE_STATIC}
   Result := NativeFill(AHost, APatchJsonUtf8);
@@ -757,10 +754,9 @@ begin
 {$ENDIF}
 end;
 
-
 class function TRuneAnimation.Bind(AHost: PRuneHost; const AName: string): TRuneAnimation;
 begin
-  if (AHost = nil) or (AName = '') or (Pos(#0,AName) > 0) then
+  if (AHost = nil) or (AName = '') or (Pos(#0, AName) > 0) then
     raise ERuneAnimationError.CreateStatus('bind animation', RUNE_BAD_ARGUMENT, 'A live host and nonempty name without NUL are required');
   Result.FHost := AHost;
   try
@@ -772,8 +768,9 @@ begin
 end;
 
 procedure TRuneAnimation.Invoke(Command: Cardinal; Value: Single; DurationMs: Cardinal; Info: Pointer);
-var Code: Integer;
-{$IFNDEF RUNE_BRIDGE_STATIC}Proc: TNativeAnimation;{$ENDIF}
+var
+  Code: Integer;
+{$IFNDEF RUNE_BRIDGE_STATIC}Proc: TNativeAnimation; {$ENDIF}
 begin
   if (FHost = nil) or (Length(FName) = 0) then
     raise ERuneAnimationError.CreateStatus('animation', RUNE_BAD_ARGUMENT, 'Unbound animation');
@@ -788,24 +785,35 @@ begin
 end;
 
 procedure TRuneAnimation.PlayTo(Target: Single; DurationMs: Cardinal);
-begin Invoke(1,Target,DurationMs,nil) end;
+begin
+  Invoke(1, Target, DurationMs, nil)
+end;
 
 procedure TRuneAnimation.Pause;
-begin Invoke(2,0,0,nil) end;
+begin
+  Invoke(2, 0, 0, nil)
+end;
 
 procedure TRuneAnimation.Resume;
-begin Invoke(3,0,0,nil) end;
+begin
+  Invoke(3, 0, 0, nil)
+end;
 
 procedure TRuneAnimation.Seek(Position: Single);
-begin Invoke(4,Position,0,nil) end;
+begin
+  Invoke(4, Position, 0, nil)
+end;
 
 procedure TRuneAnimation.Stop;
-begin Invoke(5,0,0,nil) end;
+begin
+  Invoke(5, 0, 0, nil)
+end;
 
 function TRuneAnimation.ReadState: TRuneAnimationState;
-var V: TNativeAnimationInfo;
+var
+  V: TNativeAnimationInfo;
 begin
-  Invoke(0,0,0,@V);
+  Invoke(0, 0, 0, @V);
   if V.Phase > Cardinal(Ord(High(TRuneAnimationPhase))) then
     raise ERuneAnimationError.CreateStatus('animation state', RUNE_BAD_DATA, 'Unknown native phase');
   Result.Phase := TRuneAnimationPhase(V.Phase);
@@ -816,13 +824,15 @@ end;
 
 procedure CheckRuneWindow(Code: Integer);
 begin
-  if Code <> RUNE_OK then raise ERuneWindowError.CreateStatus('Rune window', Code);
+  if Code <> RUNE_OK then
+    raise ERuneWindowError.CreateStatus('Rune window', Code);
 end;
 
 procedure CheckRune(const Operation: string; Code: Integer);
 begin
   case Code of
-    RUNE_OK: Exit;
+    RUNE_OK:
+      Exit;
     RUNE_BAD_ARGUMENT, RUNE_BAD_UTF8, RUNE_BAD_DATA, RUNE_BAD_TARGET, RUNE_BAD_RANGE:
       raise ERuneBridgeInputError.CreateStatus(Operation, Code);
     RUNE_BUSY:
@@ -840,8 +850,7 @@ begin
   end;
 end;
 
-function ReadRuneJson(ARead: TNativeJsonRead; AHost: PRuneHost; const AName: UTF8String;
-  const Op: string): string;
+function ReadRuneJson(ARead: TNativeJsonRead; AHost: PRuneHost; const AName: UTF8String; const Op: string): string;
 const
   MaxReadAttempts = 8;
   // The host accepts 16 MiB text. JSON may expand each input byte to 6
@@ -858,8 +867,7 @@ var
 {$ENDIF}
 begin
   if (Length(AName) = 0) or (Pos(#0, string(AName)) > 0) then
-    raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_ARGUMENT,
-      'a nonempty, NUL-free control name is required');
+    raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_ARGUMENT, 'a nonempty, NUL-free control name is required');
   Required := 0;
   CheckRune(Op + '(size)', ARead(AHost, PAnsiChar(AName), nil, 0, @Required));
   for Attempt := 1 to MaxReadAttempts do
@@ -869,7 +877,8 @@ begin
     Size := Required;
     SetLength(Data, Integer(Size));
     Code := ARead(AHost, PAnsiChar(AName), PAnsiChar(@Data[0]), Size, @Required);
-    if Code <> RUNE_BUFFER_TOO_SMALL then Break;
+    if Code <> RUNE_BUFFER_TOO_SMALL then
+      Break;
     if Required <= Size then
       raise ERuneProtocolError.Create(Op + ' rejected a buffer without giving a larger size');
     if Attempt = MaxReadAttempts then
@@ -878,18 +887,18 @@ begin
   CheckRune(Op, Code);
   if (Required < 2) or (Required > Size) then
     raise ERuneProtocolError.Create(Op + ' returned an inconsistent byte count');
-  if Data[Required-1] <> 0 then
+  if Data[Required - 1] <> 0 then
     raise ERuneProtocolError.Create(Op + ' result is not NUL terminated');
-  for I := 0 to Integer(Required)-2 do
-    if Data[I] = 0 then raise ERuneProtocolError.Create(Op + ' result contains an embedded NUL');
+  for I := 0 to Integer(Required) - 2 do
+    if Data[I] = 0 then
+      raise ERuneProtocolError.Create(Op + ' result contains an embedded NUL');
   Utf8Length := Integer(Required) - 1;
 {$IFDEF MSWINDOWS}
-  WideLength := MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-    PAnsiChar(@Data[0]), Utf8Length, nil, 0);
-  if WideLength <= 0 then raise ERuneProtocolError.Create(Op + ' returned invalid UTF-8');
+  WideLength := MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, PAnsiChar(@Data[0]), Utf8Length, nil, 0);
+  if WideLength <= 0 then
+    raise ERuneProtocolError.Create(Op + ' returned invalid UTF-8');
   SetLength(Result, WideLength);
-  if MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-    PAnsiChar(@Data[0]), Utf8Length, PWideChar(Result), WideLength) <> WideLength then
+  if MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, PAnsiChar(@Data[0]), Utf8Length, PWideChar(Result), WideLength) <> WideLength then
     raise ERuneProtocolError.Create('Could not decode ' + Op);
 {$ELSE}
   if not IsStrictUtf8(Data, Utf8Length) then
@@ -898,7 +907,6 @@ begin
   Result := UTF8Decode(Utf8);
 {$ENDIF}
 end;
-
 
 function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
 begin
@@ -916,23 +924,28 @@ begin
 end;
 
 initialization
+
 {$IFDEF RUNE_BRIDGE_STATIC}
 {$IFDEF MSWINDOWS}
-  try
-    CheckDirectBridgeContract;
-  except
-    on E: EBridgeLoadError do begin
-      ReportDirectContractFailure(E);
-      raise
-    end
-  end;
+try
+  CheckDirectBridgeContract;
+except
+  on E: EBridgeLoadError do
+  begin
+    ReportDirectContractFailure(E);
+    raise
+  end
+end;
 {$ELSE}
   CheckDirectBridgeContract;
 {$ENDIF}
 {$ELSE}
-  BridgeLock := TCriticalSection.Create;
+BridgeLock := TCriticalSection.Create;
+
 finalization
-  // The native module remains resident until the process exits (handles, callbacks, workers).
-  BridgeLock.Free;
+
+// The native module remains resident until the process exits (handles, callbacks, workers).
+BridgeLock.Free;
 {$ENDIF}
+
 end.

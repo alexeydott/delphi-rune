@@ -4,9 +4,8 @@ unit RuneEmbeddedFmx;
 
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
-
 {$IF NOT (DEFINED(MSWINDOWS) AND DEFINED(CPUX64))}
-  {$MESSAGE FATAL 'RuneEmbeddedFmx requires Delphi FireMonkey for Windows x64'}
+{$MESSAGE FATAL 'RuneEmbeddedFmx requires Delphi FireMonkey for Windows x64'}
 {$ENDIF}
 
 uses System.Classes, Winapi.Windows, FMX.Types, FMX.Controls, FMX.Forms,
@@ -55,9 +54,9 @@ type
     property OnCloseRequested: TNotifyEvent read FOnCloseRequested write SetOnCloseRequested;
   end;
 
-/// <summary>Opt in to a GDI+ FireMonkey parent before Application.Initialize, leaving the Rune child GPU-rendered.</summary>
-/// <remarks>This intentionally changes global FMX canvas policy for this process. Call it only from the application's
-/// startup code. The default legacy Direct2D parent can lose its scene-painted controls beside an active Rune child.</remarks>
+  /// <summary>Opt in to a GDI+ FireMonkey parent before Application.Initialize, leaving the Rune child GPU-rendered.</summary>
+  /// <remarks>This intentionally changes global FMX canvas policy for this process. Call it only from the application's
+  /// startup code. The default legacy Direct2D parent can lose its scene-painted controls beside an active Rune child.</remarks>
 procedure ConfigureRuneFmxHostCanvas;
 
 implementation
@@ -78,50 +77,61 @@ type
 
 procedure ConfigureRuneFmxHostCanvas;
 begin
-  GlobalUseDirect2D:=False;
-  GlobalUseGPUCanvas:=False;
+  GlobalUseDirect2D := False;
+  GlobalUseGPUCanvas := False;
 end;
 
-procedure TRuneFmxPresentation.WMWindowPosChanged(var M:TWMWindowPosChanged);
+procedure TRuneFmxPresentation.WMWindowPosChanged(var M: TWMWindowPosChanged);
 begin
   inherited;
-  if HandleAllocated and (Control is TRuneFmxHost) then TRuneFmxHost(Control).ViewChanged;
+  if HandleAllocated and (Control is TRuneFmxHost) then
+    TRuneFmxHost(Control).ViewChanged;
 end;
 
-procedure TRuneFmxPresentation.WMShow(var M:TWMShowWindow);
+procedure TRuneFmxPresentation.WMShow(var M: TWMShowWindow);
 begin
   inherited;
-  if HandleAllocated and (Control is TRuneFmxHost) then TRuneFmxHost(Control).ViewChanged;
+  if HandleAllocated and (Control is TRuneFmxHost) then
+    TRuneFmxHost(Control).ViewChanged;
 end;
 
-procedure TRuneFmxPresentation.WMPaint(var M:TWMPaint);
-var P:TPaintStruct;
+procedure TRuneFmxPresentation.WMPaint(var M: TWMPaint);
+var
+  P: TPaintStruct;
 begin
   // If bound, RuneEmbeddedWin's subclass already intercepted this paint.
   // Before binding there is deliberately no synthetic renderer or GDI background.
-  BeginPaint(Handle,P);EndPaint(Handle,P);M.Result:=0;
-  if Control is TRuneFmxHost then TRuneFmxHost(Control).ViewChanged;
+  BeginPaint(Handle, P);
+  EndPaint(Handle, P);
+  M.Result := 0;
+  if Control is TRuneFmxHost then
+    TRuneFmxHost(Control).ViewChanged;
 end;
 
-procedure TRuneFmxPresentation.WMErase(var M:TMessage);
-begin M.Result:=1 end;
+procedure TRuneFmxPresentation.WMErase(var M: TMessage);
+begin
+  M.Result := 1
+end;
 
 procedure TRuneFmxPresentation.DestroyHandle;
 begin
-  if HandleAllocated and (Control is TRuneFmxHost) then TRuneFmxHost(Control).ViewDestroying(Handle);
+  if HandleAllocated and (Control is TRuneFmxHost) then
+    TRuneFmxHost(Control).ViewDestroying(Handle);
   inherited;
 end;
 
-constructor TRuneFmxHost.Create(AOwner:TComponent);
+constructor TRuneFmxHost.Create(AOwner: TComponent);
 begin
   inherited;
-  ControlType:=FMX.Controls.TControlType.Platform;
-  CanFocus:=True;TabStop:=True;
+  ControlType := FMX.Controls.TControlType.Platform;
+  CanFocus := True;
+  TabStop := True;
 end;
 
 procedure TRuneFmxHost.BeforeDestruction;
 begin
-  if FAdapter<>nil then FAdapter.Close;
+  if FAdapter <> nil then
+    FAdapter.Close;
   inherited;
 end;
 
@@ -131,80 +141,119 @@ begin
   inherited;
 end;
 
-function TRuneFmxHost.DefinePresentationName:string;
+function TRuneFmxHost.DefinePresentationName: string;
 begin
-  Result:=TPresentationProxyFactory.GeneratePresentationName(TRuneFmxHost,FMX.Controls.TControlType.Platform);
+  Result := TPresentationProxyFactory.GeneratePresentationName(TRuneFmxHost, FMX.Controls.TControlType.Platform);
 end;
 
 procedure TRuneFmxHost.ViewChanged;
-var P:TRuneFmxPresentation; Wnd,ParentWnd:HWND;
+var
+  P: TRuneFmxPresentation;
+  Wnd, ParentWnd: HWND;
 begin
-  if (FAdapter=nil) or (csDestroying in ComponentState) or (csDesigning in ComponentState) or
-     not (Presentation is TRuneFmxPresentation) then Exit;
-  P:=TRuneFmxPresentation(Presentation);
-  if (P.Form=nil) or not P.HandleAllocated then Exit;
-  Wnd:=P.Handle;
-  ParentWnd:=WindowHandleToPlatform(P.Form.Handle).Wnd;
+  if (FAdapter = nil) or (csDestroying in ComponentState) or (csDesigning in ComponentState) or not(Presentation is TRuneFmxPresentation) then
+    Exit;
+  P := TRuneFmxPresentation(Presentation);
+  if (P.Form = nil) or not P.HandleAllocated then
+    Exit;
+  Wnd := P.Handle;
+  ParentWnd := WindowHandleToPlatform(P.Form.Handle).Wnd;
   // Stock FMX may temporarily park an HWND under an invisible container. Never attach Rune to it.
-  if (ParentWnd=0) or not Winapi.Windows.IsChild(ParentWnd,Wnd) then Exit;
-  if (FAdapter.Child<>Wnd) then FAdapter.Bind(Wnd);
+  if (ParentWnd = 0) or not Winapi.Windows.IsChild(ParentWnd, Wnd) then
+    Exit;
+  if (FAdapter.Child <> Wnd) then
+    FAdapter.Bind(Wnd);
 end;
 
-procedure TRuneFmxHost.ViewDestroying(AWindow:HWND);
+procedure TRuneFmxHost.ViewDestroying(AWindow: HWND);
 begin
-  if (FAdapter<>nil) and (FAdapter.Child=AWindow) then FAdapter.Unbind;
+  if (FAdapter <> nil) and (FAdapter.Child = AWindow) then
+    FAdapter.Unbind;
 end;
 
 procedure TRuneFmxHost.DoRootChanged;
 begin
-  if FAdapter<>nil then FAdapter.Unbind;
+  if FAdapter <> nil then
+    FAdapter.Unbind;
   inherited;
   ViewChanged;
 end;
 
 procedure TRuneFmxHost.Loaded;
-begin inherited;ViewChanged end;
-
-procedure TRuneFmxHost.AttachHost(AHost:PRuneHost);
-var Actual:TCanvas; Kind,Original:TClass;
 begin
-  if AHost=nil then raise EArgumentNilException.Create('AHost');
-  if FAdapter<>nil then raise ERuneError.Create('Call DetachHost before attaching another Rune host');
-  Actual:=Canvas;
-  if Actual<>nil then Kind:=TCanvasClass(Actual.ClassType) else Kind:=TCanvasManager.DefaultCanvas;
-  Original:=Kind;
+  inherited;
+  ViewChanged
+end;
+
+procedure TRuneFmxHost.AttachHost(AHost: PRuneHost);
+var
+  Actual: TCanvas;
+  Kind, Original: TClass;
+begin
+  if AHost = nil then
+    raise EArgumentNilException.Create('AHost');
+  if FAdapter <> nil then
+    raise ERuneError.Create('Call DetachHost before attaching another Rune host');
+  Actual := Canvas;
+  if Actual <> nil then
+    Kind := TCanvasClass(Actual.ClassType)
+  else
+    Kind := TCanvasManager.DefaultCanvas;
+  Original := Kind;
   // RAD 23 hides TCanvasGdiPlus in an implementation section; accept derived canvases via the class chain.
-  while (Kind<>nil) and not Kind.ClassNameIs('TCanvasGdiPlus') do Kind:=Kind.ClassParent;
-  if (Original<>nil) and (Kind=nil) then
-    raise ERuneError.CreateFmt('Unsupported FireMonkey parent canvas %s for an embedded Rune surface. '+
-      'Call ConfigureRuneFmxHostCanvas before Application.Initialize to select GDI+.',[Original.ClassName]);
-  if FAttachmentSerial=High(UInt64) then raise ERuneError.Create('No more FMX attachment identities are available');
-  FAdapter:=TRuneEmbeddedWin.Create(AHost);
+  while (Kind <> nil) and not Kind.ClassNameIs('TCanvasGdiPlus') do
+    Kind := Kind.ClassParent;
+  if (Original <> nil) and (Kind = nil) then
+    raise ERuneError.CreateFmt('Unsupported FireMonkey parent canvas %s for an embedded Rune surface. ' + 'Call ConfigureRuneFmxHostCanvas before Application.Initialize to select GDI+.',
+      [Original.ClassName]);
+  if FAttachmentSerial = High(UInt64) then
+    raise ERuneError.Create('No more FMX attachment identities are available');
+  FAdapter := TRuneEmbeddedWin.Create(AHost);
   try
-    FAdapter.OnError:=FOnError;FAdapter.OnCloseRequested:=FOnCloseRequested;
+    FAdapter.OnError := FOnError;
+    FAdapter.OnCloseRequested := FOnCloseRequested;
     ViewChanged;
     Inc(FAttachmentSerial);
-  except FreeAndNil(FAdapter);raise end;
+  except
+    FreeAndNil(FAdapter);
+    raise
+  end;
 end;
 
 procedure TRuneFmxHost.DetachHost;
 begin
-  if FAdapter<>nil then FAdapter.Close;
+  if FAdapter <> nil then
+    FAdapter.Close;
   FreeAndNil(FAdapter);
 end;
 
 procedure TRuneFmxHost.RequestFrame;
-begin if FAdapter<>nil then FAdapter.RequestFrame end;
+begin
+  if FAdapter <> nil then
+    FAdapter.RequestFrame
+end;
 
-procedure TRuneFmxHost.SetOnError(Value:TRuneEmbeddedWinError);
-begin FOnError:=Value;if FAdapter<>nil then FAdapter.OnError:=Value end;
+procedure TRuneFmxHost.SetOnError(Value: TRuneEmbeddedWinError);
+begin
+  FOnError := Value;
+  if FAdapter <> nil then
+    FAdapter.OnError := Value
+end;
 
-procedure TRuneFmxHost.SetOnCloseRequested(Value:TNotifyEvent);
-begin FOnCloseRequested:=Value;if FAdapter<>nil then FAdapter.OnCloseRequested:=Value end;
+procedure TRuneFmxHost.SetOnCloseRequested(Value: TNotifyEvent);
+begin
+  FOnCloseRequested := Value;
+  if FAdapter <> nil then
+    FAdapter.OnCloseRequested := Value
+end;
 
 initialization
-  TPresentationProxyFactory.Current.Register(TRuneFmxHost,FMX.Controls.TControlType.Platform,TWinPresentationProxy<TRuneFmxPresentation>);
-  RegisterFmxClasses([TRuneFmxHost]);
+
+TPresentationProxyFactory.Current.Register(TRuneFmxHost, FMX.Controls.TControlType.Platform, TWinPresentationProxy<TRuneFmxPresentation>);
+RegisterFmxClasses([TRuneFmxHost]);
+
 finalization
-  TPresentationProxyFactory.Current.Unregister(TRuneFmxHost,FMX.Controls.TControlType.Platform,TWinPresentationProxy<TRuneFmxPresentation>);
+
+TPresentationProxyFactory.Current.Unregister(TRuneFmxHost, FMX.Controls.TControlType.Platform, TWinPresentationProxy<TRuneFmxPresentation>);
+
 end.

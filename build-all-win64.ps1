@@ -23,7 +23,7 @@ try {
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneControlGallery\RuneControlGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneControlGallery\Win64\Release\dcu')
-    foreach($name in @('RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneProjectionVcl')){
+    foreach($name in @('RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneMvvmExample','RuneProjectionVcl')){
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "examples\pascal\$name\$name.dproj") $stage (Join-Path $root "target\demo-mcp\$name\Win64\Release\dcu")
     }
     Update-RuneWin64Notices $stage
@@ -35,6 +35,9 @@ try {
     $priorRibbonLib=$env:RUNE_BRIDGE_LIB_PATH
     try {
         $env:RUNE_BRIDGE_LIB_PATH=Join-Path $stage 'rune_bridge.dll'
+        & (Join-Path $root 'tests/acceptance/mvvm/Test-RuneMvvmWin64.ps1') -DelphiRoot $DelphiRoot -Library $env:RUNE_BRIDGE_LIB_PATH
+        $modelTest=Start-Process -FilePath (Join-Path $stage 'RuneMvvmExample.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
+        if($modelTest.ExitCode -ne 0){throw "Delphi MVVM selftest failed: $($modelTest.ExitCode)"}
         $ribbonTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($ribbonTest.ExitCode -ne 0){throw "Ribbon Delphi selftest failed: $($ribbonTest.ExitCode)"}
         $galleryTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonGallery.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru

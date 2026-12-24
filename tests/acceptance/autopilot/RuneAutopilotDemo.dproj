@@ -8,7 +8,6 @@
     <AppType>Application</AppType>
     <Config Condition="'$(Config)'==''">Debug</Config>
     <Platform Condition="'$(Platform)'==''">Win64</Platform>
-    <AUTOPILOT_BRIDGE Condition="'$(AUTOPILOT_BRIDGE)'==''">D:\tools\delphi-autopilot\Source\Bridge</AUTOPILOT_BRIDGE>
     <DCC_Define>AUTOPILOT;$(DCC_Define)</DCC_Define>
     <DCC_UnitSearchPath>..\..\..\delphi;..\..\..\examples\pascal\RuneGuiDemo;..\..\..\examples\pascal\shared;$(AUTOPILOT_BRIDGE);$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <DCC_Namespace>System;Winapi;System.Win;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
@@ -26,4 +25,10 @@
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
   </ItemGroup>
   <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+  <Target Name="CheckAutopilotBridge" BeforeTargets="_PasCoreCompile">
+    <Error Condition="'$(AUTOPILOT_BRIDGE)'==''"
+           Text="AUTOPILOT_BRIDGE is required. Set it in the environment or pass /p:AUTOPILOT_BRIDGE=&quot;path-to-autopilot/Source/Bridge&quot;." />
+    <Error Condition="'$(AUTOPILOT_BRIDGE)'!='' And !Exists('$(AUTOPILOT_BRIDGE)\Autopilot.Bridge.Fmx.pas')"
+           Text="AUTOPILOT_BRIDGE does not contain Autopilot.Bridge.Fmx.pas. Select the installed Autopilot Source/Bridge directory." />
+  </Target>
 </Project>

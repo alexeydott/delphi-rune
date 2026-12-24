@@ -30,7 +30,7 @@ class RetailGuideTest(unittest.TestCase):
         return (self.out / self.source.name).read_text(encoding="utf-8")
 
     def test_archive_without_pin_and_explicit_pin(self):
-        self.assertEqual(len(guides.stage(self.root, self.out)), 16)
+        self.assertEqual(len(guides.stage(self.root, self.out)), 17)
         self.assertIn("source repository: `docs/PRIVATE-SDK.md#start`", self.read())
         self.assertIn("[ordinary](THEMES.md#test)", self.read())
         self.assertEqual(self.read().count("[literal](absent.pas)"), 2)
@@ -67,7 +67,8 @@ class RetailGuideTest(unittest.TestCase):
 
     def test_real_guides_on_both_build_paths(self):
         names = guides.stage(ROOT, self.out)
-        self.assertEqual(len(set(names)), 16)
+        self.assertEqual(len(set(names)), 17)
+        self.assertIn("MVVM.md", names)
         self.assertTrue(all((self.out / n).is_file() for n in names))
         # Independently follow every relative Markdown file link in the built docs, not just
         # the known B8 examples. Current retained guide anchors have plain-English headings.

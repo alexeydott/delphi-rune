@@ -214,9 +214,9 @@ SUBJECTS={"rune_bridge","rune-compare-native","rune-animation-native","rusigns-n
 PASCAL_RETAIL=set("""RuneGuiDemo.exe RuneHeadlessDemo.exe RuneRenderStress.exe RuneCompareFmx.exe
 RuneCompareBridge.exe RuneSignsFmx.exe RuneSignsBridge.exe RuneAnimationFmx.exe RuneAnimationBridge.exe
 RuneRibbonDemo.exe RuneRibbonGallery.exe RuneThemeDemo.exe RuneControlGallery.exe RuneHybridVcl.exe
-RuneHybridFmx.exe RuneControllerDemo.exe RuneProjectionVcl.exe MfcRibbonToRibbonX.exe rune-fpc-demo
+RuneHybridFmx.exe RuneControllerDemo.exe RuneMvvmExample.exe RuneProjectionVcl.exe MfcRibbonToRibbonX.exe rune-fpc-demo
 rune-theme-demo rune-control-gallery rune-ribbon-demo rune-ribbon-gallery mfc-ribbon-to-ribbonx
-rune-controller-demo RuneHybridLcl RuneProjectionLcl""".split())
+rune-controller-demo rune-mvvm-example RuneHybridLcl RuneProjectionLcl""".split())
 WIN_NAMES={"rune-compare-native":"RuneCompareNative.exe","rune-animation-native":"RuneAnimationNative.exe",
            "rusigns-native":"RuneSignsNative.exe"}
 

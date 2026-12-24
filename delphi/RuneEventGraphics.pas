@@ -41,7 +41,8 @@ begin
 end;
 
 function FindOptions(AControl: TControl): TEventGraphicsOptions;
-var I: Integer;
+var
+  I: Integer;
 begin
   for I := 0 to AControl.ComponentCount - 1 do
     if AControl.Components[I] is TEventGraphicsOptions then
@@ -58,10 +59,11 @@ begin
     raise ERuneSerializationError.Create('Missing event/graphic control');
   Parsed := TJSONObject.ParseJSONValue(Options);
   try
-    if not (Parsed is TJSONObject) then
+    if not(Parsed is TJSONObject) then
       raise ERuneSerializationError.CreateFmt('Invalid Rune event/graphics object on %s', [AControl.Name]);
     Settings := FindOptions(AControl);
-    if Settings = nil then Settings := TEventGraphicsOptions.Create(AControl);
+    if Settings = nil then
+      Settings := TEventGraphicsOptions.Create(AControl);
     Settings.FValue.Free;
     Settings.FValue := TJSONObject(Parsed);
     Parsed := nil;
@@ -77,7 +79,8 @@ var
 begin
   Result := False;
   Settings := FindOptions(AControl);
-  if Settings = nil then Exit;
+  if Settings = nil then
+    Exit;
   Rules := TJSONObject(Settings.FValue.Clone);
   ANode.AddPair('event_graphics', Rules);
   if Rules.GetValue('canvas') <> nil then

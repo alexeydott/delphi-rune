@@ -119,6 +119,13 @@ jobs:
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-layout.py --exe "$scratch/units/input-test/ProjectionLclLayout" --lib "$library" --dpi 144 --out "$scratch/layout-144"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe "$scratch/units/input-test/ProjectionLclInteractions" --lib "$library" --out "$scratch/projection-lcl-interactions"
           /usr/bin/python3 -B tests/acceptance/projection/lcl/verify-interactions.py --exe "$scratch/units/input-test/ProjectionLclInteractions" --lib "$library" --dpi 144 --out "$scratch/projection-lcl-interactions-144"
+          xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/RuneProjectionSyncTests"
+          for dpi in 96 144; do
+            for probe in RuneProjectionAdapterTests RuneProjectionDockTests; do
+              xvfb-run -a -s "-screen 0 1280x900x24 -dpi $dpi" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/$probe"
+            done
+          done
+          xvfb-run -a -s "-screen 0 1280x900x24 -dpi 96" env RUNE_BRIDGE_LIB_PATH="$library" "$scratch/units/input-test/RuneProjectionDockTests" --large-batch
           /usr/bin/python3 -B tests/acceptance/sdk_fpc_quickstart_paths.py --lib "$library" --out "$scratch/quick-start-paths"
       - name: Verify real Linux animation-frame diagnostics
         if: runner.os == 'Linux'
@@ -217,6 +224,10 @@ jobs:
             if [[ "$archive" == "$win" ]]; then target=x86_64-pc-windows-msvc; else target=x86_64-unknown-linux-gnu; fi
             python3 -B "$GITHUB_WORKSPACE/ci/distribution_notices.py" verify-platform "$archive" | python3 -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if (m["source"], m["version"], m["target"]) == tuple(sys.argv[1:]) else "release archive does not match the tagged source/version/target")' "$expected_sha" "${TAG#v}" "$target"
           done
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release $TAG: validated artifacts are held for manual replacement; no release assets were changed."
+            exit 0
+          fi
           notes="$GITHUB_WORKSPACE/docs/releases/$TAG.md"
           if [[ -f "$notes" ]]; then
             gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --notes-file "$notes" --title "Delphi Rune $TAG" -- "$win" "$linux" SHA256SUMS-win64.txt SHA256SUMS-linux-x64.txt

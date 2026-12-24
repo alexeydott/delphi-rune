@@ -1644,6 +1644,7 @@
         "color"
       ],
       "rules": "Replace the typed input atomically. User commits carry the routed control name and data; owner replacement does not synthesize interaction.",
+      "combo_owner_snapshot": "patch_input accepts an owner-only object containing both options and selected (exact existing key or null). Reject duplicate JSON fields in the full snapshot and option objects. Validate the whole candidate before replacement; at most 4096 options, distinct nonblank keys up to 512 UTF-8 bytes and labels up to 4096 UTF-8 bytes, no NUL. Disabled keys may be retained by the owner but are not user-selectable. Changed snapshots retire stale gestures; identical snapshots do not change the revision or emit callbacks. Selection-only patches retain their original behavior.",
       "fields": {
         "slider": [
           "min",
@@ -1718,7 +1719,8 @@
           "name",
           "visible"
         ],
-        "max_entries": 256
+        "max_entries": 32768,
+        "semantics": "Exact target names; empty batch is quiet. Validate all names and values before mutation; duplicates and empty or NUL names are invalid, unknown names return UNKNOWN_CONTROL. Over-limit returns OUT_OF_RANGE. One changed batch retires affected input scope and geometry without remounting the tree."
       },
       "patch_fill": {
         "top": "array",

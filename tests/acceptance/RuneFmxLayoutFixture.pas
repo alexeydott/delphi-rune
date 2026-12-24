@@ -4,7 +4,6 @@ unit RuneFmxLayoutFixture;
 
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
-
 procedure TestRuneResponsiveSerializer;
 procedure WriteRuneFmxLayoutOracle(const AFileName: string);
 
@@ -22,12 +21,9 @@ const
   WideHeight = 690;
   NarrowWidth = 650;
   NarrowHeight = 440;
-  AnchorBoth: TAnchors = [TAnchorKind.akLeft, TAnchorKind.akTop,
-    TAnchorKind.akRight, TAnchorKind.akBottom];
-  Names: array[TAlignLayout] of string = (
-    'none', 'top', 'left', 'right', 'bottom', 'most_top', 'most_bottom',
-    'most_left', 'most_right', 'client', 'contents', 'center', 'vert_center',
-    'horz_center', 'horizontal', 'vertical', 'scale', 'fit', 'fit_left', 'fit_right');
+  AnchorBoth: TAnchors = [TAnchorKind.akLeft, TAnchorKind.akTop, TAnchorKind.akRight, TAnchorKind.akBottom];
+  Names: array [TAlignLayout] of string = ('none', 'top', 'left', 'right', 'bottom', 'most_top', 'most_bottom', 'most_left', 'most_right', 'client', 'contents', 'center', 'vert_center', 'horz_center',
+    'horizontal', 'vertical', 'scale', 'fit', 'fit_left', 'fit_right');
 
 type
   TOracleForm = class(TForm)
@@ -45,7 +41,8 @@ type
 
 procedure Require(OK: Boolean; const Msg: string);
 begin
-  if not OK then raise Exception.Create(Msg);
+  if not OK then
+    raise Exception.Create(Msg);
 end;
 
 function TFixedLayout.GetAdjustType: TAdjustType;
@@ -66,12 +63,10 @@ begin
   ClientWidth := W;
   ClientHeight := H;
   Realign;
-  Require((not Visible) and (ClientWidth = W) and (ClientHeight = H),
-    'FMX client size did not resolve on the hidden reference form');
+  Require((not Visible) and (ClientWidth = W) and (ClientHeight = H), 'FMX client size did not resolve on the hidden reference form');
 end;
 
-function NewLayout(AOwner: TComponent; AParent: TFmxObject; const AName: string;
-  X, Y, W, H: Single; Mode: TAlignLayout = TAlignLayout.None): TLayout;
+function NewLayout(AOwner: TComponent; AParent: TFmxObject; const AName: string; X, Y, W, H: Single; Mode: TAlignLayout = TAlignLayout.None): TLayout;
 begin
   Result := TLayout.Create(AOwner);
   Result.Name := AName;
@@ -156,10 +151,12 @@ begin
 end;
 
 function Snapshot(F: TOracleForm; AResponsive: Boolean): TJSONObject;
-var V: TJSONValue;
+var
+  V: TJSONValue;
 begin
   V := TJSONObject.ParseJSONValue(SerializeFormToRuneJson(F, AResponsive), True, True);
-  if V is TJSONObject then Exit(TJSONObject(V));
+  if V is TJSONObject then
+    Exit(TJSONObject(V));
   V.Free;
   raise Exception.Create('Invalid FMX snapshot');
 end;
@@ -170,13 +167,15 @@ var
   E: TJSONValue;
 begin
   Result := nil;
-  if Root.GetValue<string>('name', '') = Id then Exit(Root);
+  if Root.GetValue<string>('name', '') = Id then
+    Exit(Root);
   if Root.TryGetValue<TJSONArray>('children', A) then
     for E in A do
       if E is TJSONObject then
       begin
         Result := FindNode(TJSONObject(E), Id);
-        if Result <> nil then Exit;
+        if Result <> nil then
+          Exit;
       end;
 end;
 
@@ -187,7 +186,8 @@ begin
 end;
 
 function Number(O: TJSONObject; const Key: string): Double;
-var V: TJSONValue;
+var
+  V: TJSONValue;
 begin
   V := O.Values[Key];
   Require(V is TJSONNumber, 'Missing numeric field ' + Key);
@@ -195,7 +195,8 @@ begin
 end;
 
 function Flag(O: TJSONObject; const Key: string): Boolean;
-var V: TJSONValue;
+var
+  V: TJSONValue;
 begin
   V := O.Values[Key];
   Require(V is TJSONBool, 'Missing Boolean field ' + Key);
@@ -204,8 +205,7 @@ end;
 
 procedure Near(Expected, Actual: Double; const What: string);
 begin
-  Require(SameValue(Expected, Actual, 0.02),
-    Format('%s: expected %g, got %g', [What, Expected, Actual]));
+  Require(SameValue(Expected, Actual, 0.02), Format('%s: expected %g, got %g', [What, Expected, Actual]));
 end;
 
 procedure TestRuneResponsiveSerializer;
@@ -223,13 +223,11 @@ begin
     try
       L := Snapshot(F, False);
       try
-        Require(Flag(R, 'fmx_layout') and (L.Values['fmx_layout'] = nil),
-          'Legacy and responsive roots are not distinguishable');
+        Require(Flag(R, 'fmx_layout') and (L.Values['fmx_layout'] = nil), 'Legacy and responsive roots are not distinguishable');
         Near(RefWidth, Number(R, 'w'), 'reference width');
         Near(RefHeight, Number(R, 'h'), 'reference height');
         Near(17, Number(R.Values['padding'] as TJSONObject, 'left'), 'form padding');
-        Near(11, Number(Node(R, 'ExtraDock').Values['margins'] as TJSONObject, 'right'),
-          'designer margin must be preserved');
+        Near(11, Number(Node(R, 'ExtraDock').Values['margins'] as TJSONObject, 'right'), 'designer margin must be preserved');
         for Mode := Low(TAlignLayout) to High(TAlignLayout) do
         begin
           Id := 'Mode' + IntToStr(Ord(Mode));
@@ -238,31 +236,26 @@ begin
           case Mode of
             TAlignLayout.Top, TAlignLayout.Left, TAlignLayout.Right, TAlignLayout.Bottom:
               FixedName := Names[Mode];
-            TAlignLayout.Client, TAlignLayout.Contents: FixedName := 'client';
-          else FixedName := 'none';
+            TAlignLayout.Client, TAlignLayout.Contents:
+              FixedName := 'client';
+          else
+            FixedName := 'none';
           end;
-          Require(Node(L, Id).GetValue<string>('align') = FixedName,
-            'Legacy layout changed for mode ' + Names[Mode]);
+          Require(Node(L, Id).GetValue<string>('align') = FixedName, 'Legacy layout changed for mode ' + Names[Mode]);
           Near(Number(Node(L, Id), 'x'), Number(C, 'x'), 'reference x ' + Id);
           Near(Number(Node(L, Id), 'w'), Number(C, 'w'), 'reference width ' + Id);
         end;
         A := Node(R, 'DistanceToFarEdges').Values['anchors'] as TJSONObject;
-        Require(not Flag(A, 'left') and not Flag(A, 'top') and Flag(A, 'right') and Flag(A, 'bottom'),
-          'Far-only anchors lost real authored flags');
-        Require((FindNode(R, '@/8/3') <> nil) and (FindRuneControl(F, '@/8/3') <> nil),
-          'Stable anonymous control ID missing from logical FMX tree');
+        Require(not Flag(A, 'left') and not Flag(A, 'top') and Flag(A, 'right') and Flag(A, 'bottom'), 'Far-only anchors lost real authored flags');
+        Require((FindNode(R, '@/8/3') <> nil) and (FindRuneControl(F, '@/8/3') <> nil), 'Stable anonymous control ID missing from logical FMX tree');
         A := Node(R, 'ProportionalCenter').Values['anchors'] as TJSONObject;
-        Require(not (Flag(A, 'left') or Flag(A, 'top') or Flag(A, 'right') or Flag(A, 'bottom')),
-          'An explicit empty anchor set was defaulted');
-        Require(Node(R, 'CustomGrid').GetValue<string>('layout_children') = 'fixed',
-          'Custom grid children must not be interpreted by generic layout');
-        Require(Node(R, 'Remaining').Values['layout_children'] = nil,
-          'Ordinary controls incorrectly freeze descendants');
+        Require(not(Flag(A, 'left') or Flag(A, 'top') or Flag(A, 'right') or Flag(A, 'bottom')), 'An explicit empty anchor set was defaulted');
+        Require(Node(R, 'CustomGrid').GetValue<string>('layout_children') = 'fixed', 'Custom grid children must not be interpreted by generic layout');
+        Require(Node(R, 'Remaining').Values['layout_children'] = nil, 'Ordinary controls incorrectly freeze descendants');
         Fxd := Node(R, 'FixedStyle').Values['layout_adjust'] as TJSONObject;
         Near(137, Number(Fxd, 'width'), 'fixed style width');
         Near(21, Number(Fxd, 'height'), 'fixed style height');
-        Require(Node(L, 'FixedStyle').Values['layout_adjust'] = nil,
-          'Legacy snapshot unexpectedly got fixed-style metadata');
+        Require(Node(L, 'FixedStyle').Values['layout_adjust'] = nil, 'Legacy snapshot unexpectedly got fixed-style metadata');
 
         Host := rune_host_create(nil, nil);
         Require(Host <> nil, 'Failed to create Rune test host');
@@ -279,15 +272,11 @@ begin
       F.SetViewport(WideWidth, WideHeight);
       W := Snapshot(F, True);
       try
-        Near(WideWidth - RefWidth, Number(Node(W, 'DistanceToFarEdges'), 'x') -
-          Number(Node(R, 'DistanceToFarEdges'), 'x'), 'native FMX right anchor moved');
-        Near(WideHeight - RefHeight, Number(Node(W, 'DistanceToFarEdges'), 'y') -
-          Number(Node(R, 'DistanceToFarEdges'), 'y'), 'native FMX bottom anchor moved');
-        Near(WideWidth - RefWidth, Number(Node(W, 'TwoEdgeStretch'), 'w') -
-          Number(Node(R, 'TwoEdgeStretch'), 'w'), 'native FMX both anchors stretched');
-        Near((Number(Node(R, 'ProportionalCenter'), 'x') + 32.5) *
-          Number(Node(W, 'Remaining'), 'w') / Number(Node(R, 'Remaining'), 'w') - 32.5,
-          Number(Node(W, 'ProportionalCenter'), 'x'), 'native FMX no-edge center ratio');
+        Near(WideWidth - RefWidth, Number(Node(W, 'DistanceToFarEdges'), 'x') - Number(Node(R, 'DistanceToFarEdges'), 'x'), 'native FMX right anchor moved');
+        Near(WideHeight - RefHeight, Number(Node(W, 'DistanceToFarEdges'), 'y') - Number(Node(R, 'DistanceToFarEdges'), 'y'), 'native FMX bottom anchor moved');
+        Near(WideWidth - RefWidth, Number(Node(W, 'TwoEdgeStretch'), 'w') - Number(Node(R, 'TwoEdgeStretch'), 'w'), 'native FMX both anchors stretched');
+        Near((Number(Node(R, 'ProportionalCenter'), 'x') + 32.5) * Number(Node(W, 'Remaining'), 'w') / Number(Node(R, 'Remaining'), 'w') - 32.5, Number(Node(W, 'ProportionalCenter'), 'x'),
+          'native FMX no-edge center ratio');
         Require(FindNode(W, '@/8/3') <> nil, 'Resize changed an anonymous ID');
         Near(137, Number(Node(W, 'FixedStyle'), 'w'), 'native FMX fixed style width');
       finally
@@ -308,11 +297,13 @@ var
   F: TOracleForm;
 
   procedure AddCase(const Name: string; W, H: Integer; HideExtraDock: Boolean = False);
-  var Entry: TJSONObject;
+  var
+    Entry: TJSONObject;
   begin
     F := BuildOracle;
     try
-      if HideExtraDock then FindRuneControl(F, 'ExtraDock').Visible := False;
+      if HideExtraDock then
+        FindRuneControl(F, 'ExtraDock').Visible := False;
       F.SetViewport(W, H);
       Entry := TJSONObject.Create;
       Cases.AddElement(Entry);

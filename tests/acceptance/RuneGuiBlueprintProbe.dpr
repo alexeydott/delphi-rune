@@ -3,7 +3,6 @@
 program RuneGuiBlueprintProbe;
 
 {$APPTYPE CONSOLE}
-
 {$IFDEF RUNE_PROJECT_MANIFEST}
 {$R *.res}
 {$ENDIF}
@@ -41,12 +40,11 @@ type
 
 procedure TFixture.Pressed(Sender: TObject);
 begin
-  if not (Sender is TButton) or (TButton(Sender).Name <> 'ArbitraryAction') then
+  if not(Sender is TButton) or (TButton(Sender).Name <> 'ArbitraryAction') then
     raise Exception.Create('Wrong live FMX sender for generic Rune press');
   Inc(FPressCount);
   FLabel.Text := Format('Handled by Delphi %d', [FPressCount]);
-  CheckRune('owner label patch', rune_bridge_push_text(FHost, 'ArbitraryLabel',
-    PAnsiChar(UTF8String(FLabel.Text))));
+  CheckRune('owner label patch', rune_bridge_push_text(FHost, 'ArbitraryLabel', PAnsiChar(UTF8String(FLabel.Text))));
 end;
 
 procedure TFixture.Changed(const Payload: string);
@@ -55,18 +53,21 @@ var
 begin
   Parsed := TJSONObject.ParseJSONValue(Payload);
   try
-    if not (Parsed is TJSONObject) then raise Exception.Create('Bad change payload');
+    if not(Parsed is TJSONObject) then
+      raise Exception.Create('Bad change payload');
     Inc(FChangeCount);
     FEdit.Text := TJSONObject(Parsed).GetValue<string>('text');
     SetLength(FChanges, FChangeCount);
-    FChanges[FChangeCount-1] := FEdit.Text;
+    FChanges[FChangeCount - 1] := FEdit.Text;
   finally
     Parsed.Free;
   end;
 end;
 
 procedure TFixture.BuildFromDelphi(Offset: Integer);
-var Marker: TRectangle; Btn: TButton;
+var
+  Marker: TRectangle;
+  Btn: TButton;
 begin
   FOffset := Offset;
   Name := 'IndependentForm';
@@ -99,14 +100,18 @@ begin
 end;
 
 procedure TFixture.Run(const ReportPath: string);
-var Tree, Caption: UTF8String; Report: TJSONObject;
-    Changes: TJSONArray; Value: string;
+var
+  Tree, Caption: UTF8String;
+  Report: TJSONObject;
+  Changes: TJSONArray;
+  Value: string;
 begin
   FDispatcher := TRuneDispatcher.Create(Self);
   try
     FDispatcher.RegisterHandler('ArbitraryDraft', 'change', Changed);
     FHost := rune_host_create(@RuneEventTrampoline, FDispatcher);
-    if not Assigned(FHost) then raise Exception.Create('Host creation failed');
+    if not Assigned(FHost) then
+      raise Exception.Create('Host creation failed');
     try
       Tree := UTF8String(SerializeFormToRuneJson(Self));
       CheckRune('load independent Delphi blueprint', rune_bridge_load_tree(FHost, PAnsiChar(Tree)));
@@ -128,7 +133,8 @@ begin
     Report.AddPair('edit_text', FEdit.Text);
     Changes := TJSONArray.Create;
     Report.AddPair('observed_edits', Changes);
-    for Value in FChanges do Changes.Add(Value);
+    for Value in FChanges do
+      Changes.Add(Value);
     TFile.WriteAllText(ReportPath, Report.ToJSON, TEncoding.UTF8);
   finally
     Report.Free;
@@ -138,13 +144,17 @@ end;
 var
   Fixture: TFixture;
   Offset: Integer;
+
 begin
   try
     if ParamCount <> 2 then
       raise EArgumentException.Create('Usage: RuneGuiBlueprintProbe base|moved report.json');
-    if SameText(ParamStr(1), 'base') then Offset := 0
-    else if SameText(ParamStr(1), 'moved') then Offset := 135
-    else raise EArgumentException.Create('Expected base or moved Delphi blueprint');
+    if SameText(ParamStr(1), 'base') then
+      Offset := 0
+    else if SameText(ParamStr(1), 'moved') then
+      Offset := 135
+    else
+      raise EArgumentException.Create('Expected base or moved Delphi blueprint');
     Application.Initialize;
     Fixture := TFixture.CreateNew(nil);
     try
@@ -160,5 +170,5 @@ begin
       ExitCode := 1;
     end;
   end;
-end.
 
+end.

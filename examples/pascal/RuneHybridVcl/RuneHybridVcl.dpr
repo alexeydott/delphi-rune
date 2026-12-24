@@ -7,16 +7,21 @@ program RuneHybridVcl;
 
 uses
   System.SysUtils, Vcl.Forms, RuneHybridVclForm in 'RuneHybridVclForm.pas'
-  {$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
+{$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
 
 var
   Form: THybridVclForm;
+
 begin
   Application.Initialize;
   Application.MainFormOnTaskbar := True;
   Application.Title := 'delphi-rune | Hybrid VCL';
   Application.CreateForm(THybridVclForm, Form);
-  {$IFDEF AUTOPILOT}Autopilot.Bridge.Vcl.StartBridge; try{$ENDIF}
-  Application.Run;
-  {$IFDEF AUTOPILOT}finally Autopilot.Bridge.Vcl.StopBridge end;{$ENDIF}
+{$IFDEF AUTOPILOT}Autopilot.Bridge.Vcl.StartBridge;
+  try {$ENDIF}
+    Application.Run;
+{$IFDEF AUTOPILOT} finally
+    Autopilot.Bridge.Vcl.StopBridge
+  end; {$ENDIF}
+
 end.

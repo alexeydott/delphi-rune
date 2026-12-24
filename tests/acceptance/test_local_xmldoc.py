@@ -1,6 +1,7 @@
 """Tests for local compiler documentation and the retail/SDK boundary."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -56,8 +57,10 @@ class LocalHelpTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, audit.FPC_SOURCE_ONLY["RuneEmbeddedLcl"])
                 audit.check_note(audit.source_note(source, name), "RuneEmbeddedLcl." + name)
-        detached = source.replace("    procedure VisibleChanged; override;",
-                                  "    procedure OtherHook;\n    procedure VisibleChanged; override;")
+        detached, count = re.subn(
+            r"(?mi)^([ \t]*)procedure\s+VisibleChanged\s*;\s*override\s*;",
+            lambda m: m[1] + "procedure OtherHook;\n" + m[0], source)
+        self.assertEqual(1, count, "the negative test must detach an actual declaration")
         with self.assertRaisesRegex(ValueError, "VisibleChanged"):
             audit.source_note(detached, "VisibleChanged")
 

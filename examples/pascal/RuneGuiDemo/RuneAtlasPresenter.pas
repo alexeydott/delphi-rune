@@ -5,7 +5,8 @@ unit RuneAtlasPresenter;
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
-uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneFieldLab, RuneObservatory, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView, RuneControlsGallery, RuneEventGraphicsDemo;
+uses System.SysUtils, System.Classes, RuneRibbon, RuneAtlasRibbon, RuneInputGallery, RuneDataShowcase, RuneFieldLab, RuneObservatory, RuneBridge, RuneEventDispatch, RuneAtlasDocument, RuneAtlasView,
+  RuneControlsGallery, RuneEventGraphicsDemo;
 
 type
   /// <summary>Delphi controller for the editable Field Atlas. Rune owns only presentation and input.</summary>
@@ -26,9 +27,9 @@ type
     FGallery: TControlsGallery;
     FEvents: TEventGraphicsDemo;
     FPage: TPage;
-    FLayoutAccent, FManualWidthKnown:Boolean;
-    FIndexRatio,FProofRatio,FManualIndex,FManualProof:Single;
-    FWorkingView:string;
+    FLayoutAccent, FManualWidthKnown: Boolean;
+    FIndexRatio, FProofRatio, FManualIndex, FManualProof: Single;
+    FWorkingView: string;
     FDoc: TAtlasDocument;
     FIndex: Integer;
     FDraft: TAtlasCard;
@@ -39,11 +40,11 @@ type
     procedure UpdateSheetTools(const Key: string);
     procedure RibbonEvent(const E: TRuneRibbonEvent);
     procedure TraceEvent(const E: TRuneRibbonEvent);
-    procedure ShowSheet(const Key:string);
-    procedure ReplaceArtwork(const Bytes:TBytes);
-    procedure SetWorkspace(const Key:string);
-    procedure SplitMoved(First:Boolean; const Payload:string);
-    procedure FileFeedback(const Text:string);
+    procedure ShowSheet(const Key: string);
+    procedure ReplaceArtwork(const Bytes: TBytes);
+    procedure SetWorkspace(const Key: string);
+    procedure SplitMoved(First: Boolean; const Payload: string);
+    procedure FileFeedback(const Text: string);
     procedure CloseFile;
     procedure SwitchPage(ARequestedPage: TPage);
     procedure SelectFeature(const APayload: string);
@@ -152,7 +153,7 @@ begin
   Result := TJSONObject(V);
 end;
 
-constructor TAtlasPresenter.Create(const Assets: string; Trace:TStream);
+constructor TAtlasPresenter.Create(const Assets: string; Trace: TStream);
 var
   Tree: UTF8String;
   InitialMessage: string;
@@ -167,16 +168,17 @@ var
     AFrame.Align := TAlignLayout.Contents;
 
   end;
+
 begin
   inherited Create;
-  FTrace:=Trace;
+  FTrace := Trace;
   FAssets := TPath.GetFullPath(Assets);
   FView := TAtlasForm.Create(nil);
   // TVertScrollBox.TagString is public, not a streamed RAD 23 published property.
-  FView.Inspector.TagString:='rune-fmx/scroll-width';
+  FView.Inspector.TagString := 'rune-fmx/scroll-width';
   ConfigureRuneRibbon(FView.AtlasRibbon);
-  ConfigureRuneSplitPane(FView.Workspace,0.18,sdHorizontal,'Index and document');
-  ConfigureRuneSplitPane(FView.ProofInspector,0.70,sdHorizontal,'Proof and editor');
+  ConfigureRuneSplitPane(FView.Workspace, 0.18, sdHorizontal, 'Index and document');
+  ConfigureRuneSplitPane(FView.ProofInspector, 0.70, sdHorizontal, 'Proof and editor');
   ConfigureRuneTabStrip(FView.FeatureTabs);
   FView.FeatureTabs.TabIndex := 0;
   GalleryView := TControlsView.Create(FView);
@@ -206,9 +208,11 @@ begin
     raise ERuneBridgeError.CreateStatus('create atlas host', RUNE_RUNTIME_ERROR);
   Tree := UTF8Encode(AtlasAppearanceTree(SerializeFormToRuneJson(FView, True)));
   CheckRune('load atlas design', rune_bridge_load_tree(FHost, PAnsiChar(Tree)));
-  FRibbon:=TAtlasRibbon.Create(FHost,'AtlasRibbon');
+  FRibbon := TAtlasRibbon.Create(FHost, 'AtlasRibbon');
   FRibbon.LoadAssets(FAssets);
-  FIndexRatio:=0.18; FProofRatio:=0.70; FWorkingView:='balanced';
+  FIndexRatio := 0.18;
+  FProofRatio := 0.70;
+  FWorkingView := 'balanced';
   FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
   FMessage := FView.lblStatus.Text;
   Bind;
@@ -261,7 +265,9 @@ procedure TAtlasPresenter.Bind;
   end;
 
 begin
-  FRibbon.OnAction:=RibbonEvent; FRibbon.OnChange:=RibbonEvent; FRibbon.OnNavigation:=RibbonEvent;
+  FRibbon.OnAction := RibbonEvent;
+  FRibbon.OnChange := RibbonEvent;
+  FRibbon.OnNavigation := RibbonEvent;
   FRibbon.BindTo(FDispatch);
   Field('edtPath');
   Field('edtTitle');
@@ -273,8 +279,16 @@ begin
       Select(P)
     end);
   FDispatch.RegisterHandler('FeatureTabs', 'select', SelectFeature);
-  FDispatch.RegisterHandler('Workspace','split',procedure(const P:string) begin SplitMoved(True,P) end);
-  FDispatch.RegisterHandler('ProofInspector','split',procedure(const P:string) begin SplitMoved(False,P) end);
+  FDispatch.RegisterHandler('Workspace', 'split',
+    procedure(const P: string)
+    begin
+      SplitMoved(True, P)
+    end);
+  FDispatch.RegisterHandler('ProofInspector', 'split',
+    procedure(const P: string)
+    begin
+      SplitMoved(False, P)
+    end);
 end;
 
 procedure TAtlasPresenter.SwitchPage(ARequestedPage: TPage);
@@ -310,216 +324,369 @@ begin
   if (FPage = apFeatures) and FObservatorySelected and (ARequestedPage <> apFeatures) then
     FObservatory.Leave;
   CheckRune('switch demo page', rune_bridge_patch_visibility(FHost, PAnsiChar(Wire)));
-  if (FPage=apAtlas) <> (ARequestedPage=apAtlas) then
-    FRibbon.SetContextVisible('pictureTools',ARequestedPage=apAtlas);
+  if (FPage = apAtlas) <> (ARequestedPage = apAtlas) then
+    FRibbon.SetContextVisible('pictureTools', ARequestedPage = apAtlas);
   FPage := ARequestedPage;
 end;
 
 procedure TAtlasPresenter.SelectFeature(const APayload: string);
-var Payload: TJSONObject; Key: string; I: Integer;
+var
+  Payload: TJSONObject;
+  Key: string;
+  I: Integer;
 begin
   Payload := Event(APayload);
   try
     if not Payload.TryGetValue<string>('key', Key) then
       raise ERuneProtocolError.Create('Missing demo feature key');
     for I := 0 to FView.FeatureTabs.TabCount - 1 do
-      if FView.FeatureTabs.Tabs[I].Name = Key then begin
+      if FView.FeatureTabs.Tabs[I].Name = Key then
+      begin
         // Keep the hidden Delphi blueprint ready for re-serialization. Rune already switched pages.
         UpdateSheetTools(Key);
         FView.FeatureTabs.TabIndex := I;
-        FRibbon.SelectItem('featureSheet',Key);
+        FRibbon.SelectItem('featureSheet', Key);
         Exit;
       end;
     raise ERuneProtocolError.Create('Unknown demo feature key');
-  finally Payload.Free end;
+  finally
+    Payload.Free
+  end;
 end;
 
-procedure TAtlasPresenter.FileFeedback(const Text:string);
-var D:TRuneRibbonModelDelta; I:Integer; Brief:string;
-const Ids:array[0..1] of string=('fileFeedback','mediaFeedback');
+procedure TAtlasPresenter.FileFeedback(const Text: string);
+var
+  D: TRuneRibbonModelDelta;
+  I: Integer;
+  Brief: string;
+const
+  Ids: array [0 .. 1] of string = ('fileFeedback', 'mediaFeedback');
 begin
   // File owns a modal scope; the same feedback must also be visible from any ordinary QAT tab.
   Status(Text);
-  Brief:=Copy(Text,1,240);
-  if (Brief<>'') and (Ord(Brief[Length(Brief)])>=$D800) and (Ord(Brief[Length(Brief)])<=$DBFF) then
-    SetLength(Brief,Length(Brief)-1);
-  D:=Default(TRuneRibbonModelDelta); D.Fields:=[rmfControls]; SetLength(D.Controls,Length(Ids));
-  for I:=0 to High(Ids) do with D.Controls[I] do begin
-    Id:=Ids[I]; Delta.Fields:=[rrLabel]; Delta.LabelText:=Brief;
-  end;
+  Brief := Copy(Text, 1, 240);
+  if (Brief <> '') and (Ord(Brief[Length(Brief)]) >= $D800) and (Ord(Brief[Length(Brief)]) <= $DBFF) then
+    SetLength(Brief, Length(Brief) - 1);
+  D := Default (TRuneRibbonModelDelta);
+  D.Fields := [rmfControls];
+  SetLength(D.Controls, Length(Ids));
+  for I := 0 to High(Ids) do
+    with D.Controls[I] do
+    begin
+      Id := Ids[I];
+      Delta.Fields := [rrLabel];
+      Delta.LabelText := Brief;
+    end;
   FRibbon.ApplyModel(D);
 end;
 
 procedure TAtlasPresenter.CloseFile;
-var D:TRuneRibbonModelDelta;
+var
+  D: TRuneRibbonModelDelta;
 begin
-  D:=Default(TRuneRibbonModelDelta); D.Fields:=[rmfBackstageOpen]; D.BackstageOpen:=False;
+  D := Default (TRuneRibbonModelDelta);
+  D.Fields := [rmfBackstageOpen];
+  D.BackstageOpen := False;
   FRibbon.ApplyModel(D);
 end;
 
 procedure TAtlasPresenter.UpdateSheetTools(const Key: string);
-const Groups: array[0..3] of string = ('observatoryActions','fieldActions','sheetTools','motion');
-var ShowRich: Boolean; D: TRuneRibbonModelDelta; I: Integer;
+const
+  Groups: array [0 .. 3] of string = ('observatoryActions', 'fieldActions', 'sheetTools', 'motion');
+var
+  ShowRich: Boolean;
+  D: TRuneRibbonModelDelta;
+  I: Integer;
 begin
   ShowRich := Key = 'TabObservatory';
-  if ShowRich = FObservatorySelected then Exit;
-  if not ShowRich then FObservatory.Leave;
-  D := Default(TRuneRibbonModelDelta);
+  if ShowRich = FObservatorySelected then
+    Exit;
+  if not ShowRich then
+    FObservatory.Leave;
+  D := Default (TRuneRibbonModelDelta);
   D.Fields := [rmfControls];
   SetLength(D.Controls, Length(Groups));
-  for I := Low(Groups) to High(Groups) do begin
-    D.Controls[I].Id := Groups[I]; D.Controls[I].Delta.Fields := [rrVisible];
+  for I := Low(Groups) to High(Groups) do
+  begin
+    D.Controls[I].Id := Groups[I];
+    D.Controls[I].Delta.Fields := [rrVisible];
     D.Controls[I].Delta.Visible := (I = 0) = ShowRich;
   end;
   FRibbon.ApplyModel(D);
   FObservatorySelected := ShowRich;
 end;
 
-procedure TAtlasPresenter.ShowSheet(const Key:string);
-var I:Integer;
+procedure TAtlasPresenter.ShowSheet(const Key: string);
+var
+  I: Integer;
 begin
-  for I:=0 to FView.FeatureTabs.TabCount-1 do if FView.FeatureTabs.Tabs[I].Name=Key then begin
-    if FView.FeatureTabs.TabIndex<>I then begin
-      SetRuneActiveTab(FHost,'FeatureTabs',Key); FView.FeatureTabs.TabIndex:=I;
+  for I := 0 to FView.FeatureTabs.TabCount - 1 do
+    if FView.FeatureTabs.Tabs[I].Name = Key then
+    begin
+      if FView.FeatureTabs.TabIndex <> I then
+      begin
+        SetRuneActiveTab(FHost, 'FeatureTabs', Key);
+        FView.FeatureTabs.TabIndex := I;
+      end;
+      UpdateSheetTools(Key);
+      if FRibbon.ReadControl('featureSheet').SelectedItemId <> Key then
+        FRibbon.SelectItem('featureSheet', Key);
+      Exit;
     end;
-    UpdateSheetTools(Key);
-    if FRibbon.ReadControl('featureSheet').SelectedItemId<>Key then FRibbon.SelectItem('featureSheet',Key);
-    Exit;
-  end;
-  raise ERuneProtocolError.Create('Unknown Atlas worksheet: '+Key);
+  raise ERuneProtocolError.Create('Unknown Atlas worksheet: ' + Key);
 end;
 
-procedure TAtlasPresenter.SetWorkspace(const Key:string);
-var IndexRatio,ProofRatio:Single;
+procedure TAtlasPresenter.SetWorkspace(const Key: string);
+var
+  IndexRatio, ProofRatio: Single;
 begin
-  IndexRatio:=0.18; ProofRatio:=0.70;
-  if Key='indexOnly' then IndexRatio:=1
-  else if Key='proofOnly' then begin IndexRatio:=0; ProofRatio:=1 end
-  else if Key='inspectorOnly' then begin IndexRatio:=0; ProofRatio:=0 end
-  else if (Key='custom') and FManualWidthKnown then begin IndexRatio:=FManualIndex; ProofRatio:=FManualProof end
-  else if Key<>'balanced' then raise ERuneProtocolError.Create('Unknown Atlas pane: '+Key);
+  IndexRatio := 0.18;
+  ProofRatio := 0.70;
+  if Key = 'indexOnly' then
+    IndexRatio := 1
+  else if Key = 'proofOnly' then
+  begin
+    IndexRatio := 0;
+    ProofRatio := 1
+  end
+  else if Key = 'inspectorOnly' then
+  begin
+    IndexRatio := 0;
+    ProofRatio := 0
+  end
+  else if (Key = 'custom') and FManualWidthKnown then
+  begin
+    IndexRatio := FManualIndex;
+    ProofRatio := FManualProof
+  end
+  else if Key <> 'balanced' then
+    raise ERuneProtocolError.Create('Unknown Atlas pane: ' + Key);
   try
-    if FIndexRatio<>IndexRatio then SetRuneSplitRatio(FHost,'Workspace',IndexRatio);
-    if FProofRatio<>ProofRatio then SetRuneSplitRatio(FHost,'ProofInspector',ProofRatio);
+    if FIndexRatio <> IndexRatio then
+      SetRuneSplitRatio(FHost, 'Workspace', IndexRatio);
+    if FProofRatio <> ProofRatio then
+      SetRuneSplitRatio(FHost, 'ProofInspector', ProofRatio);
   except
-    SetRuneSplitRatio(FHost,'Workspace',FIndexRatio); SetRuneSplitRatio(FHost,'ProofInspector',FProofRatio);
-    FRibbon.SelectItem('workingView',FWorkingView); raise;
+    SetRuneSplitRatio(FHost, 'Workspace', FIndexRatio);
+    SetRuneSplitRatio(FHost, 'ProofInspector', FProofRatio);
+    FRibbon.SelectItem('workingView', FWorkingView);
+    raise;
   end;
-  FIndexRatio:=IndexRatio; FProofRatio:=ProofRatio; FWorkingView:=Key;
+  FIndexRatio := IndexRatio;
+  FProofRatio := ProofRatio;
+  FWorkingView := Key;
 end;
 
-procedure TAtlasPresenter.SplitMoved(First:Boolean; const Payload:string);
-var J:TJSONObject; Ratio:Single; Key:string; Items:TRuneRibbonItems; I:Integer;
-const Epsilon=0.0001;
+procedure TAtlasPresenter.SplitMoved(First: Boolean; const Payload: string);
+var
+  J: TJSONObject;
+  Ratio: Single;
+  Key: string;
+  Items: TRuneRibbonItems;
+  I: Integer;
+const
+  Epsilon = 0.0001;
 begin
-  J:=Event(Payload);
-  try Ratio:=J.GetValue<Double>('ratio') finally J.Free end;
-  if not ((Ratio>=0) and (Ratio<=1)) then raise ERuneProtocolError.Create('Invalid Atlas splitter position');
-  if First then FIndexRatio:=Ratio else FProofRatio:=Ratio;
-  if Abs(FIndexRatio-1)<Epsilon then Key:='indexOnly'
-  else if (FIndexRatio<Epsilon) and (Abs(FProofRatio-1)<Epsilon) then Key:='proofOnly'
-  else if (FIndexRatio<Epsilon) and (FProofRatio<Epsilon) then Key:='inspectorOnly'
-  else if (Abs(FIndexRatio-0.18)<Epsilon) and (Abs(FProofRatio-0.70)<Epsilon) then Key:='balanced'
-  else Key:='custom';
-  if Key='custom' then begin
-    FManualIndex:=FIndexRatio; FManualProof:=FProofRatio;
-    if not FManualWidthKnown then begin
-      Items:=FRibbon.ReadControl('workingView').Items;
-      for I:=0 to High(Items) do if Items[I].Id='custom' then Items[I].Enabled:=True;
-      FRibbon.SetItems('workingView',Items,Key); FManualWidthKnown:=True; FWorkingView:=Key;
+  J := Event(Payload);
+  try
+    Ratio := J.GetValue<Double>('ratio')
+  finally
+    J.Free
+  end;
+  if not((Ratio >= 0) and (Ratio <= 1)) then
+    raise ERuneProtocolError.Create('Invalid Atlas splitter position');
+  if First then
+    FIndexRatio := Ratio
+  else
+    FProofRatio := Ratio;
+  if Abs(FIndexRatio - 1) < Epsilon then
+    Key := 'indexOnly'
+  else if (FIndexRatio < Epsilon) and (Abs(FProofRatio - 1) < Epsilon) then
+    Key := 'proofOnly'
+  else if (FIndexRatio < Epsilon) and (FProofRatio < Epsilon) then
+    Key := 'inspectorOnly'
+  else if (Abs(FIndexRatio - 0.18) < Epsilon) and (Abs(FProofRatio - 0.70) < Epsilon) then
+    Key := 'balanced'
+  else
+    Key := 'custom';
+  if Key = 'custom' then
+  begin
+    FManualIndex := FIndexRatio;
+    FManualProof := FProofRatio;
+    if not FManualWidthKnown then
+    begin
+      Items := FRibbon.ReadControl('workingView').Items;
+      for I := 0 to High(Items) do
+        if Items[I].Id = 'custom' then
+          Items[I].Enabled := True;
+      FRibbon.SetItems('workingView', Items, Key);
+      FManualWidthKnown := True;
+      FWorkingView := Key;
     end;
   end;
   // Rune already positioned the divider. Never feed an owner geometry patch back into a drag.
-  if Key<>FWorkingView then begin FRibbon.SelectItem('workingView',Key); FWorkingView:=Key end;
+  if Key <> FWorkingView then
+  begin
+    FRibbon.SelectItem('workingView', Key);
+    FWorkingView := Key
+  end;
 end;
 
-procedure TAtlasPresenter.ReplaceArtwork(const Bytes:TBytes);
-var Old:TBytes; WasPending:Boolean;
+procedure TAtlasPresenter.ReplaceArtwork(const Bytes: TBytes);
+var
+  Old: TBytes;
+  WasPending: Boolean;
 begin
-  Old:=FDraft.Png; WasPending:=FPending;
-  if (Length(Bytes)=Length(Old)) and (Length(Bytes)>0) and CompareMem(@Bytes[0],@Old[0],Length(Bytes)) then Exit;
+  Old := FDraft.Png;
+  WasPending := FPending;
+  if (Length(Bytes) = Length(Old)) and (Length(Bytes) > 0) and CompareMem(@Bytes[0], @Old[0], Length(Bytes)) then
+    Exit;
   try
-    Image('imgCard',Bytes); Image('imgMini',Bytes); FDraft.Png:=Bytes;
+    Image('imgCard', Bytes);
+    Image('imgMini', Bytes);
+    FDraft.Png := Bytes;
     FRibbon.SyncArtwork(Bytes);
-    MarkPending; Status(DraftChangedStatus);
+    MarkPending;
+    Status(DraftChangedStatus);
   except
-    FDraft.Png:=Old; FPending:=WasPending;
-    Image('imgCard',Old); Image('imgMini',Old); FRibbon.SyncArtwork(Old); UpdatePendingButtons;
+    FDraft.Png := Old;
+    FPending := WasPending;
+    Image('imgCard', Old);
+    Image('imgMini', Old);
+    FRibbon.SyncArtwork(Old);
+    UpdatePendingButtons;
     raise;
   end;
 end;
 
-procedure TAtlasPresenter.TraceEvent(const E:TRuneRibbonEvent);
-var J:TJSONObject; B:TBytes;
+procedure TAtlasPresenter.TraceEvent(const E: TRuneRibbonEvent);
+var
+  J: TJSONObject;
+  B: TBytes;
 begin
-  if FTrace=nil then Exit;
-  J:=TJSONObject.Create;
+  if FTrace = nil then
+    Exit;
+  J := TJSONObject.Create;
   try
-    J.AddPair('event',E.EventKind); J.AddPair('id',E.Id); J.AddPair('source',E.SourceName);
-    J.AddPair('source_id',E.SourceId); J.AddPair('action',E.Action);
-    J.AddPair('item_id',E.ItemId); J.AddPair('revision',TJSONNumber.Create(E.Revision));
-    J.AddPair('generation',TJSONNumber.Create(E.Generation));
-    B:=TEncoding.UTF8.GetBytes(J.ToJSON+#10); FTrace.WriteBuffer(B[0],Length(B));
-  finally J.Free end;
+    J.AddPair('event', E.EventKind);
+    J.AddPair('id', E.Id);
+    J.AddPair('source', E.SourceName);
+    J.AddPair('source_id', E.SourceId);
+    J.AddPair('action', E.Action);
+    J.AddPair('item_id', E.ItemId);
+    J.AddPair('revision', TJSONNumber.Create(E.Revision));
+    J.AddPair('generation', TJSONNumber.Create(E.Generation));
+    B := TEncoding.UTF8.GetBytes(J.ToJSON + #10);
+    FTrace.WriteBuffer(B[0], Length(B));
+  finally
+    J.Free
+  end;
 end;
 
-procedure TAtlasPresenter.RibbonEvent(const E:TRuneRibbonEvent);
-var M,Previous:TRuneThemeMode; Key:string;
+procedure TAtlasPresenter.RibbonEvent(const E: TRuneRibbonEvent);
+var
+  M, Previous: TRuneThemeMode;
+  Key: string;
 begin
   // Only copied, committed native inputs reach the document. No callbacks are fabricated when reflecting state.
   TraceEvent(E);
-  if E.EventKind='ribbon_navigation' then Exit;
-  if E.Phase in [repPreview,repCancel] then Exit;
+  if E.EventKind = 'ribbon_navigation' then
+    Exit;
+  if E.Phase in [repPreview, repCancel] then
+    Exit;
   try
-    if E.EventKind='ribbon_select_tab' then begin
-      if (E.Id='atlas') or (E.Id='picture') then SwitchPage(apAtlas)
-      else if E.Id='controls' then SwitchPage(apControls)
-      else if E.Id='layout' then SwitchPage(apLayout)
-      else if E.Id='features' then SwitchPage(apFeatures)
-      else raise ERuneProtocolError.Create('Unknown Atlas tab: '+E.Id);
+    if E.EventKind = 'ribbon_select_tab' then
+    begin
+      if (E.Id = 'atlas') or (E.Id = 'picture') then
+        SwitchPage(apAtlas)
+      else if E.Id = 'controls' then
+        SwitchPage(apControls)
+      else if E.Id = 'layout' then
+        SwitchPage(apLayout)
+      else if E.Id = 'features' then
+        SwitchPage(apFeatures)
+      else
+        raise ERuneProtocolError.Create('Unknown Atlas tab: ' + E.Id);
       Exit;
     end;
-    for M:=Low(M) to High(M) do if E.Id=DemoThemeIds[M] then begin
-      Previous:=GetRuneTheme(FHost).Requested;
-      try
-        if Previous<>M then SetRuneTheme(FHost,M); FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
-      except
-        SetRuneTheme(FHost,Previous); FRibbon.PublishTheme(Previous); raise;
+    for M := Low(M) to High(M) do
+      if E.Id = DemoThemeIds[M] then
+      begin
+        Previous := GetRuneTheme(FHost).Requested;
+        try
+          if Previous <> M then
+            SetRuneTheme(FHost, M);
+          FRibbon.PublishTheme(GetRuneTheme(FHost).Requested);
+        except
+          SetRuneTheme(FHost, Previous);
+          FRibbon.PublishTheme(Previous);
+          raise;
+        end;
+        Exit;
       end;
+    if E.Id = 'studyGallery' then
+    begin
+      Key := E.ItemId;
+      if (Key = '') and (E.SurfaceAction = rsaApplyCurrent) then
+        Key := FRibbon.ReadControl(E.Id).Collection.SelectedId;
+      if Key <> '' then
+        ReplaceArtwork(FRibbon.Original(Key));
       Exit;
     end;
-    if E.Id='studyGallery' then begin
-      Key:=E.ItemId;
-      if (Key='') and (E.SurfaceAction=rsaApplyCurrent) then Key:=FRibbon.ReadControl(E.Id).Collection.SelectedId;
-      if Key<>'' then ReplaceArtwork(FRibbon.Original(Key)); Exit;
-    end;
-    if E.Id='workingView' then SetWorkspace(E.ItemId)
-    else if E.Id='featureSheet' then ShowSheet(E.ItemId)
-    else if E.Id='openPicture' then FRibbon.SetActiveTab('picture')
-    else if E.Id='returnAtlas' then FRibbon.SetActiveTab('atlas')
-    else if E.Id='btnLayoutAccent' then ToggleLayoutAccent
-    else if MatchStr(E.Id,['galleryCaption','moveA','moveB','resetDrag']) then FGallery.ExecuteCommand(E.Id)
-    else if E.Id='resetInputs' then begin ShowSheet('TabInputs'); FInputs.Reset end
-    else if MatchStr(E.Id,['labStep','labLock','labReset']) then begin
-      ShowSheet('TabFieldLab'); FFieldLab.Command(E.Id);
+    if E.Id = 'workingView' then
+      SetWorkspace(E.ItemId)
+    else if E.Id = 'featureSheet' then
+      ShowSheet(E.ItemId)
+    else if E.Id = 'openPicture' then
+      FRibbon.SetActiveTab('picture')
+    else if E.Id = 'returnAtlas' then
+      FRibbon.SetActiveTab('atlas')
+    else if E.Id = 'btnLayoutAccent' then
+      ToggleLayoutAccent
+    else if MatchStr(E.Id, ['galleryCaption', 'moveA', 'moveB', 'resetDrag']) then
+      FGallery.ExecuteCommand(E.Id)
+    else if E.Id = 'resetInputs' then
+    begin
+      ShowSheet('TabInputs');
+      FInputs.Reset
     end
-    else if MatchStr(E.Id,['obsCommit','obsReadOnly','obsReset']) then begin
-      ShowSheet('TabObservatory'); FObservatory.Command(E.Id);
+    else if MatchStr(E.Id, ['labStep', 'labLock', 'labReset']) then
+    begin
+      ShowSheet('TabFieldLab');
+      FFieldLab.Command(E.Id);
     end
-    else if E.Id='resetData' then begin ShowSheet('TabData'); FData.ResetView end
-    else if MatchStr(E.Id,['showToast','showModal']) then begin
+    else if MatchStr(E.Id, ['obsCommit', 'obsReadOnly', 'obsReset']) then
+    begin
+      ShowSheet('TabObservatory');
+      FObservatory.Command(E.Id);
+    end
+    else if E.Id = 'resetData' then
+    begin
+      ShowSheet('TabData');
+      FData.ResetView
+    end
+    else if MatchStr(E.Id, ['showToast', 'showModal']) then
+    begin
       ShowSheet('TabOverlays');
-      if E.Id='showToast' then CheckRune('notification',rune_bridge_set_overlay_open(FHost,'ovpToast',1))
-      else CheckRune('publish dialog',rune_bridge_set_overlay_open(FHost,'ovpDialog',1));
+      if E.Id = 'showToast' then
+        CheckRune('notification', rune_bridge_set_overlay_open(FHost, 'ovpToast', 1))
+      else
+        CheckRune('publish dialog', rune_bridge_set_overlay_open(FHost, 'ovpDialog', 1));
     end
-    else if MatchStr(E.Id,['eventDraw','eventMove','egPlay','egPause','egResume','egSeek','egStop','egPose']) then begin
-      ShowSheet('TabEvents'); FEvents.ExecuteCommand(E.Id);
+    else if MatchStr(E.Id, ['eventDraw', 'eventMove', 'egPlay', 'egPause', 'egResume', 'egSeek', 'egStop', 'egPose']) then
+    begin
+      ShowSheet('TabEvents');
+      FEvents.ExecuteCommand(E.Id);
     end
-    else if E.Id='ctxImport' then Command('btnImport')
-    else if MatchStr(E.Id,['btnNew','btnOpen','btnSave','btnImport','btnExport','btnApply','btnRevert','btnAdd']) then Command(E.Id)
-    else raise ERuneProtocolError.Create('Unknown Atlas command: '+E.Id);
+    else if E.Id = 'ctxImport' then
+      Command('btnImport')
+    else if MatchStr(E.Id, ['btnNew', 'btnOpen', 'btnSave', 'btnImport', 'btnExport', 'btnApply', 'btnRevert', 'btnAdd']) then
+      Command(E.Id)
+    else
+      raise ERuneProtocolError.Create('Unknown Atlas command: ' + E.Id);
   except
-    on Err:Exception do Status('Action failed: '+Err.Message);
+    on Err: Exception do
+      Status('Action failed: ' + Err.Message);
   end;
 end;
 
@@ -622,7 +789,7 @@ begin
     A.Free
   end;
   CheckRune('list', rune_bridge_patch_list_items(FHost, 'lstCards', PAnsiChar(Bytes)));
-  SetLabel('lblCount', 'Cards: '+IntToStr(FDoc.Count));
+  SetLabel('lblCount', 'Cards: ' + IntToStr(FDoc.Count));
   SetLabel('lblProgress', Format('Ready: %d / %d', [Ready, FDoc.Count]));
   CheckRune('progress', rune_bridge_set_value(FHost, 'progressReady', Ready / FDoc.Count));
 end;
@@ -643,9 +810,10 @@ end;
 
 procedure TAtlasPresenter.UpdatePendingButtons;
 begin
-  if FPublishedPending=FPending then Exit;
+  if FPublishedPending = FPending then
+    Exit;
   FRibbon.PublishPending(FPending);
-  FPublishedPending:=FPending;
+  FPublishedPending := FPending;
 end;
 
 procedure TAtlasPresenter.MarkPending;
@@ -861,8 +1029,10 @@ begin
     RunCommand(Id);
   except
     on E: Exception do
-      if MatchStr(Id,['btnOpen','btnNew','btnSave','btnImport','btnExport']) then FileFeedback('Action failed: '+E.Message)
-      else Status('Action failed: '+E.Message);
+      if MatchStr(Id, ['btnOpen', 'btnNew', 'btnSave', 'btnImport', 'btnExport']) then
+        FileFeedback('Action failed: ' + E.Message)
+      else
+        Status('Action failed: ' + E.Message);
   end;
 end;
 
@@ -871,18 +1041,24 @@ var
   Path: string;
   Data: TBytes;
   NewDoc: TAtlasDocument;
-  Prev:TAtlasCard;
-  PreviousFile:TRuneRibbonBackstage;
+  Prev: TAtlasCard;
+  PreviousFile: TRuneRibbonBackstage;
   NeedsOverwrite: Boolean;
   Dest: UTF8String;
 begin
   if Id = 'btnNew' then
   begin
-    if not PermitDiscard then begin FileFeedback('The current atlas remains open.'); Exit end;
+    if not PermitDiscard then
+    begin
+      FileFeedback('The current atlas remains open.');
+      Exit
+    end;
     NewDoc := TAtlasDocument.Create;
     NewDoc.Add('Untitled');
     UseDocument(NewDoc, '');
-    CloseFile; FRibbon.SetActiveTab('atlas'); SwitchPage(apAtlas);
+    CloseFile;
+    FRibbon.SetActiveTab('atlas');
+    SwitchPage(apAtlas);
     ClearPath;
     FileFeedback('New atlas. On the Illustration tab, choose a sample or import a PNG.');
     Exit
@@ -914,16 +1090,18 @@ begin
     Status('Edits reverted.');
     Exit
   end;
-  if not MatchStr(Id,['btnOpen','btnSave','btnImport','btnExport']) then
-    raise ERuneProtocolError.Create('Unknown Atlas file command: '+Id);
+  if not MatchStr(Id, ['btnOpen', 'btnSave', 'btnImport', 'btnExport']) then
+    raise ERuneProtocolError.Create('Unknown Atlas file command: ' + Id);
   Path := Filename(Id, NeedsOverwrite);
   if Path = '' then
   begin
     FileFeedback('Canceled. Nothing changed.');
     Exit
   end;
-  if NeedsOverwrite and not Ask('Replace ' + ExtractFileName(Path) + '?') then begin
-    FileFeedback('Replacement canceled. The original file was kept.'); Exit;
+  if NeedsOverwrite and not Ask('Replace ' + ExtractFileName(Path) + '?') then
+  begin
+    FileFeedback('Replacement canceled. The original file was kept.');
+    Exit;
   end;
   if Id = 'btnOpen' then
   begin
@@ -931,10 +1109,13 @@ begin
     if not PermitDiscard then
     begin
       NewDoc.Free;
-      FileFeedback('The current atlas remains open.'); Exit
+      FileFeedback('The current atlas remains open.');
+      Exit
     end;
     UseDocument(NewDoc, Path);
-    CloseFile; FRibbon.SetActiveTab('atlas'); SwitchPage(apAtlas);
+    CloseFile;
+    FRibbon.SetActiveTab('atlas');
+    SwitchPage(apAtlas);
     ClearPath;
     FileFeedback('Opened: ' + ExtractFileName(Path));
     Exit
@@ -972,13 +1153,15 @@ begin
   begin
     // Export the normal document chrome, not the inactive Ribbon face under File.
     // Transient popup layers are not part of the design-size preview.
-    PreviousFile:=FRibbon.ReadState.Backstage;
-    if PreviousFile.Open then CloseFile;
-    Dest:=UTF8String(Path);
+    PreviousFile := FRibbon.ReadState.Backstage;
+    if PreviousFile.Open then
+      CloseFile;
+    Dest := UTF8String(Path);
     try
-      CheckRune('export snapshot',rune_bridge_render_headless_png(FHost,FView.ClientWidth,FView.ClientHeight,PAnsiChar(Dest)));
+      CheckRune('export snapshot', rune_bridge_render_headless_png(FHost, FView.ClientWidth, FView.ClientHeight, PAnsiChar(Dest)));
     except
-      if PreviousFile.Open then FRibbon.NavigateBackstage(PreviousFile.ActivePage,True);
+      if PreviousFile.Open then
+        FRibbon.NavigateBackstage(PreviousFile.ActivePage, True);
       raise;
     end;
     ClearPath;
@@ -988,14 +1171,23 @@ begin
 end;
 
 procedure TAtlasPresenter.VerifyWorksheets;
-var Baseline: string; Index: Integer; Pending, Modified: Boolean; Starter: TAtlasDocument;
+var
+  Baseline: string;
+  Index: Integer;
+  Pending, Modified: Boolean;
+  Starter: TAtlasDocument;
 begin
-  Baseline := FDoc.Json; Index := FIndex; Pending := FPending; Modified := FModified;
+  Baseline := FDoc.Json;
+  Index := FIndex;
+  Pending := FPending;
+  Modified := FModified;
   Starter := TAtlasDocument.Load(TPath.Combine(FAssets, 'sample.atlas.json'));
   try
     if (Starter.Count < 1) or (Starter.Json <> Baseline) then
       raise ERuneProtocolError.Create('Field Atlas did not load the packaged starter');
-  finally Starter.Free end;
+  finally
+    Starter.Free
+  end;
   VerifyFieldLab(FHost, FRibbon, FFieldLab);
   VerifyObservatory(FHost, FRibbon, FObservatory);
   FDispatch.CheckCallbackError;

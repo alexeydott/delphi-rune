@@ -59,6 +59,26 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError)):
                     pas.check(changed, self.current)
 
+    def test_pascal_import_array_index_ignores_only_trivia(self):
+        import re
+        import sdk_pascal_contract as pas
+        src = pas.sources(ROOT)
+        pattern = r"array\s*\[\s*TBridgeSymbol\s*\]\s+of"
+        for spelling in ("array[TBridgeSymbol] of", "array [TBridgeSymbol] of",
+                         "ARRAY [\n tBrIdGeSyMbOl \n ] OF"):
+            with self.subTest(spelling=spelling):
+                changed = dict(src)
+                changed["RuneBridge.Imports.inc"], count = re.subn(
+                    pattern, spelling, changed["RuneBridge.Imports.inc"], flags=re.I)
+                self.assertGreaterEqual(count, 1)
+                pas.check(changed, self.current)
+        changed = dict(src)
+        changed["RuneBridge.Imports.inc"] = re.sub(
+            r"(BridgeExport\s*:\s*array\s*\[\s*)TBridgeSymbol",
+            r"\g<1>OtherSymbol", changed["RuneBridge.Imports.inc"], flags=re.I)
+        with self.assertRaisesRegex(ValueError, "missing Pascal import table"):
+            pas.check(changed, self.current)
+
     def test_invalid_fingerprint_inputs_are_not_normalized_away(self):
         for raw in [b'{"x":[{"a":1,"a":2}]}',b'{"x":1.0}',b'{"x":1e4}',
                     b'{"x":NaN}',b'{"x":Infinity}',b"\xef\xbb\xbf{}",b'{"x":"\xff"}']:

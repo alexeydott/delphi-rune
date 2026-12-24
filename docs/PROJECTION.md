@@ -51,12 +51,9 @@ The helper creates and transfers a generation-bound projection to the controller
 The caller still owns `Blueprint`. An applicable accepted Rune event invokes the
 authored native handler once; an invalid, stale or blocked event cannot be routed
 a second time. Explicit controller event registrations and Ribbon handlers keep
-their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an exception or a lost required receiver policy also vetoes it. If the still-live adapter has observed destruction of its blueprint, it allows the source vote on the next close request; stale events remain rejected and the application's query still runs. Source destruction during a query vetoes that request. Explicit controller teardown is not a user close request. For owner-driven
-visible changes, patch the current Rune model using `SetText`, `SetChecked`, `SetEnabled`, or
-other appropriate control APIs; native property animation is not automatically
-mirrored. For a one-shot JSON string without event ownership, use
+their precedence. The helper does not replace `OnControlEvent`. A native close request first asks the projected source's close-query handler and then the controller's own close-query handler, if registered. Both can veto closure; an exception or a lost required receiver policy also vetoes it. If the still-live adapter has observed destruction of its blueprint, it allows the source vote on the next close request; stale events remain rejected and the application's query still runs. Source destruction during a query vetoes that request. Explicit controller teardown is not a user close request. In the default `psExplicit` mode, call `Doc.RefreshProjection` after changing the blueprint, or issue explicit `SetText`, `SetChecked`, `SetEnabled` and other view updates. To refresh the supported source values automatically after an accepted authored event, pass `psAfterSourceEvent`. Native property animation is not observed in either mode. For a one-shot JSON string without event ownership, use
 `SerializeVclFormToRuneJson` or `SerializeLclFormToRuneJson`; the typed projection
-classes remain available for diagnostics and direct dispatch. An event rejected by the source does not roll back an edit already made in Rune; the application must publish the accepted value. A stale event target with a changed ancestor must not dispatch.
+classes remain available for diagnostics and direct dispatch. An event rejected by the source does not run its authored handler or trigger an immediate automatic refresh. Its input origin may remain dirty for the next accepted reconciliation; explicitly refresh to restore the source value immediately. A stale event target with a changed ancestor must not dispatch.
 
 For responsive projection use `rpmResponsive` explicitly. On VCL, call
 `PrepareVclProjectionLayout(Blueprint)` before `LoadVclForm(Doc, Blueprint, '',
@@ -66,17 +63,109 @@ itself does not create HWNDs or mutate layout; it rejects unprepared responsive
 sources. See [the VCL migration guide](VCL-MIGRATION.md) for the opt-in prepared, stock single-line `TEdit.AutoSize=True` case: single border, fixed measured height, undocked with one vertical anchor. It uses the native edit's existing height at the source DPI, not a Rune text measurement. Changing the source font, border or DPI requires a fresh prepared snapshot. This exception does not apply to labels, containers or GTK2. Custom native resize or alignment handlers are not projected. On LCL,
 `LoadLclForm(Doc, Blueprint, '', rpmResponsive)` calculates the supported reference
 layout read-only from Lazarus's authored anchor baseline, without realizing or
-showing the form. Nonzero LCL BorderSpacing, linked AnchorSide targets, custom
+showing the form. For programmatically constructed LCL forms, set a container's intended
+reference bounds before attaching anchored children, as an authored LFM would;
+Lazarus's initial container size is part of the anchor baseline, not automatically
+corrected by projection. Nonzero LCL BorderSpacing, linked AnchorSide targets, custom
 ChildSizing and constraints are rejected. GTK2 intrinsic sizing also requires a real widget: in a compiled Lazarus 4.4 form, a stock `TEdit.AutoSize=True` was 21 px tall while hidden at both 96 and 144 DPI, but measured 25 and 32 px after GTK mapped it. A responsive reader must not use that stale height or display the hidden form to measure it. Set `AutoSize=False` and give the edit an explicit height, use fixed projection for the current source bounds, or keep the actual editor native alongside Rune if native measurement is required. Fixed mode remains the default in the
 SDK helpers.
 
-The exact supported class family is the common form/panel/label/button/edit/
-two-state-checkbox subset. Password or nonnormal echo, unsupported native
+The built-in exact supported class family is the common form/panel/label/button/edit/
+two-state-checkbox subset. Explicit [custom leaf adapters](#register-a-custom-leaf-adapter) can opt in additional trusted exact classes; there is no blanket support for toolkit subclasses. Password or nonnormal echo, unsupported native
 filters, hidden/disabled ancestor interactions, invalid IDs or event payloads
 and unsupported control classes are rejected explicitly. Neither mode
-reproduces arbitrary native styles, control subclasses, tab ordering or
+reproduces arbitrary native styles, undocumented subclass behavior, tab ordering or
 unsupported native layout policies. Review your form's event assignments as well as its control classes. Rebuild the snapshot if the trusted blueprint
-structure or source properties change. There is no arbitrary DFM/LFM parser.
+structure, projected layout or unsupported properties change. For supported scalar state use refresh instead. There is no arbitrary DFM/LFM parser.
+
+### Refresh the existing form, or replace its event logic?
+
+```pascal
+// RuneProjection supplies rpmFixed and psAfterSourceEvent.
+LoadVclForm(Doc, Blueprint, '', rpmFixed, psAfterSourceEvent);
+// On Lazarus call LoadLclForm with the same final two arguments.
+// A timer or service completion changed the hidden source on the GUI thread:
+Blueprint.StatusLabel.Caption := 'Ready';
+Doc.RefreshProjection;
+```
+
+The source remains authoritative. Refresh covers text on labels, buttons and checkboxes, edit text, checkbox state and supported child Enabled/Visible values. The hidden source form's Visible flag never hides the Rune root. Refresh checks the original control identities; it does not replace the canonical geometry or attach handlers to a replacement object with an old ID. In responsive mode it can accept the separately validated visibility-driven reflow below. A source value accepted unchanged by the edit buffer is not echoed merely to repaint it. Other scalar updates are sequential; only the visibility group is submitted atomically. This is not a transaction covering every changed control and property. Routed explicit controller events are not source events and do not trigger the automatic pass. Automatic synchronization compares source changes and reconciles the originating edit or checkbox. It is not a poll for unrelated raw changes made directly to Rune. Those may remain until the source changes or you call `Doc.RefreshProjection`. Do not mix manual view writes and automatic source synchronization for the same state.
+
+With `rpmResponsive`, source visibility changes can reflow supported anchors and docked siblings in the existing Rune window. For example, hide a native side panel and call `Doc.RefreshProjection`: the remaining client expands without replacing the document. Initially hidden docks are accepted when their authored geometry and docking configuration are representable. Rune retains the original reference rectangle and visibility; it calculates the actual layout at the current window size. The adapter checks the candidate source geometry against the predicted visibility-only reflow, including retained toolkit rectangles of hidden objects. Changing the layout policies, arbitrarily moving or resizing a control, changing source DPI or rebuilding the source hierarchy is not part of this synchronization. A rejected snapshot preflight sends no partial scalar updates. Restore the accepted structure/layout (or prepare and load a new valid snapshot) before refreshing. `rpmFixed` remains a fixed snapshot; it does not reflow docked space.
+
+All supported child visibility changes are passed as one validated `SetVisibilityBatch` operation (at most 32,768 distinct IDs). No generation is replaced. Hidden controls cannot accept current input; showing the same legacy-only node does not create a new generation or guarantee a new historical event identity. Sequential writes of other scalar properties are not part of that atomic native operation. An exception during those writes does not undo earlier successful writes.
+
+If an authored Save handler has already saved data and its post-event refresh then fails (for example, a sibling became protected or moved), **do not press Save again**. Fix the source and call `Doc.RefreshProjection` or reload. The business operation has already happened; a display error cannot roll it back.
+
+For a model-owned screen, call the layout-only `SerializeVclFormToRuneJson`/`SerializeLclFormToRuneJson` and then `Bindings.LoadBoundTree`. The [MVVM migration guide](MVVM.md#migrate-an-existing-form) shows what happens to the old handlers and how to keep validation.
+
+## Register a custom leaf adapter
+
+Use a custom adapter when an existing **trusted** VCL or LCL class has a small set of behavior that fits an ordinary Rune label, button, single-line edit or two-state checkbox. This is an explicit per-projection mapping, not a way to translate native painting, arbitrary RTTI, native layouts, data-bound grids or third-party controls automatically. Keep the real widget in a [hybrid application](EMBEDDED-CONTROLS.md) if its native behavior is essential.
+
+For example, an application's custom `TOrderAction` is a leaf control with known display text and its own command. In a Delphi/FPC unit use `RuneProjection`, `RuneProjectionAdapters`, `RuneHostController`, together with either `System.Classes, Vcl.Controls, Vcl.Forms, VclToRuneJson` or `Classes, Controls, Forms, LclToRuneJson` (in FPC use Unicode Delphi mode). The example deliberately uses a separate field for plain presentation text and a typed application action rather than reading arbitrary published state.
+
+```pascal
+type
+  TOrderAction = class(TCustomControl)
+  public
+    DisplayText: UnicodeString;
+    procedure Apply;
+  end;
+  TOrderActionAdapter = class(TRuneProjectionLeafAdapter)
+  public
+    function Capture(Source: TComponent; out State: TRuneProjectionLeafState;
+      out UnsupportedProperty, Reason: UnicodeString): Boolean; override;
+    function Press(Source: TComponent): Boolean; override;
+  end;
+
+procedure TOrderAction.Apply;
+begin
+  // The application's own command. Replace this demonstration state change.
+  DisplayText := 'Applied';
+end;
+
+function TOrderActionAdapter.Capture(Source: TComponent;
+  out State: TRuneProjectionLeafState;
+  out UnsupportedProperty, Reason: UnicodeString): Boolean;
+begin
+  State := Default(TRuneProjectionLeafState);
+  UnsupportedProperty := '';
+  Reason := '';
+  State.Kind := rpkButton;
+  State.Text := TOrderAction(Source).DisplayText;
+  Result := True;
+end;
+
+function TOrderActionAdapter.Press(Source: TComponent): Boolean;
+begin
+  TOrderAction(Source).Apply;
+  Result := True;
+end;
+
+procedure LoadOrder(Doc: TRuneHostController; Blueprint: TForm);
+var Adapters: TRuneProjectionAdapters;
+begin
+  Adapters := TRuneProjectionAdapters.Create;
+  try
+    Adapters.RegisterAdapter(TOrderAction, TOrderActionAdapter.Create);
+    {$IFDEF FPC}
+    LoadLclForm(Doc, Blueprint, 'Order', rpmFixed, psAfterSourceEvent, Adapters);
+    {$ELSE}
+    LoadVclForm(Doc, Blueprint, 'Order', rpmFixed, psAfterSourceEvent, Adapters);
+    {$ENDIF}
+  finally
+    Adapters.Free;
+  end;
+end;
+```
+
+The caller owns the hidden, normally constructed blueprint. For this sample, its named `TOrderAction` leaf has `TabStop=True`, an explicit size and no assigned native input-processing handlers, and the application's code initializes its display field. Its Rune command forwards to the existing typed application method. A real adapter must validate **its own class's** unsupported modes, business and input constraints before reading captured values; the trivial sample has no such optional modes. Invalid configuration returns False with metadata-only property/reason. Do not include protected control values in errors.
+
+- Registration is **exact-class**, never inheritance-based. It cannot override a built-in stock adapter, and duplicate registrations fail. Pass the recipe to the matching `LoadVclForm`/`LoadLclForm`, serializer or projection constructor. If preparing a responsive VCL form, pass the same recipe to `PrepareVclProjectionLayout`. Native container subclasses and arbitrary native painting remain outside this API.
+- Interface references are copied into the active projection. The temporary registry is freeable after load; the active adapter remains live until its generation retires. Keep adapters stateless/immutable, GUI-thread-only and do not keep borrowed source component pointers. The form and its controls remain externally owned. Retired, replaced or reparented objects cannot inherit stale event routes.
+- The toolkit checks native interaction and geometry restrictions. Registered ordinary `TEdit` descendants can use the edit kind only with their actual native ReadOnly and MaxLength and without native character filters. Password/hidden echo is rejected before calling a custom capture getter. Other `TCustomEdit` subclasses are not inspectable by this path. Use explicit native size for responsive adapted edits; the stock VCL prepared AutoSize exception is not a custom measurement API. Custom leaf native mouse, hover, keyboard, focus and docking handlers are not replayed. Non-label interactive leaves must be tab stops.
+- `Capture` is a pure read of trusted application objects, never a GUI mutation or method invocation by string. The supplied `Press`, `ChangeText`, and `ChangeChecked` hooks are typed; return True on accepted or identical input, False on rejection (no fallback dispatch). Override only the hooks appropriate for the leaf. Don't destroy or reparent controls or their owner from a callback. With `psAfterSourceEvent` supported captured values synchronize from the source. Changing static fields such as kind, read-only mode, max length or placeholder requires a new validated snapshot.
 
 ### Which native input handlers survive projection?
 

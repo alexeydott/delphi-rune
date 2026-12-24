@@ -1,5 +1,5 @@
 """Independent three-process GUI benchmark: one isolated owned window per balanced trial.
-Example: python -B run_compare.py run --project-root D:/projects/externals/rune-fmx --bin <verified-bin> --out <new-folder>
+Example: python -B run_compare.py run --project-root <checkout-root> --bin <verified-bin> --out <new-folder>
 """
 
 import argparse

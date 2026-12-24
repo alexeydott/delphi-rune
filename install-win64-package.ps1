@@ -17,11 +17,11 @@ if(-not $stage.StartsWith($target,[StringComparison]::OrdinalIgnoreCase) -or
 if(@(Get-ChildItem -LiteralPath $stage -Recurse -Force -Attributes ReparsePoint).Count){throw 'Stage contains a filesystem link.'}
 $names=@('RuneGuiDemo.exe','RuneHeadlessDemo.exe','RuneRenderStress.exe','RuneRenderStressRust.exe',
     'RuneCompareFmx.exe','RuneCompareBridge.exe','RuneCompareNative.exe','RuneSignsFmx.exe','RuneSignsBridge.exe','RuneSignsNative.exe',
-    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','RuneControlGallery.exe','RuneHybridVcl.exe','RuneHybridFmx.exe','RuneControllerDemo.exe','RuneProjectionVcl.exe','MfcRibbonToRibbonX.exe')
+    'RuneAnimationFmx.exe','RuneAnimationBridge.exe','RuneAnimationNative.exe','RuneRibbonDemo.exe','RuneRibbonGallery.exe','RuneThemeDemo.exe','RuneControlGallery.exe','RuneHybridVcl.exe','RuneHybridFmx.exe','RuneControllerDemo.exe','RuneMvvmExample.exe','RuneProjectionVcl.exe','MfcRibbonToRibbonX.exe')
 if(@(Get-Process -Name ($names|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_)}) -ErrorAction SilentlyContinue).Count){
     throw 'Close the Rune demo applications before installation.'
 }
-$requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDITORS-PASCAL.md','docs/RIBBON-SURFACES.md','docs/RIBBON-COMMANDS-PASCAL.md','docs/RIBBON-MFC-RESOURCES.md','docs/CONTROLS-WAVE4.md','docs/CONTROLS-PASCAL.md','docs/CONTROLS-WAVE5.md','docs/CONTROLS-RICH-PASCAL.md','docs/OBSERVATORY.md','docs/THEMES.md','docs/EMBEDDED-CONTROLS.md','docs/HOST-CONTROLLER.md','docs/PROJECTION.md','docs/VCL-MIGRATION.md')
+$requiredGuides=@('docs/RIBBON-UI.md','docs/RIBBON-EDITORS.md','docs/RIBBON-EDITORS-PASCAL.md','docs/RIBBON-SURFACES.md','docs/RIBBON-COMMANDS-PASCAL.md','docs/RIBBON-MFC-RESOURCES.md','docs/CONTROLS-WAVE4.md','docs/CONTROLS-PASCAL.md','docs/CONTROLS-WAVE5.md','docs/CONTROLS-RICH-PASCAL.md','docs/OBSERVATORY.md','docs/THEMES.md','docs/EMBEDDED-CONTROLS.md','docs/HOST-CONTROLLER.md','docs/PROJECTION.md','docs/VCL-MIGRATION.md','docs/MVVM.md')
 Assert-RuneRetailDocs $stage
 foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-Regular.ttf','ru-signs-font/RuSignsFont-Regular.ttf','ru-signs-font/signs-catalog.json','ribbon-samples/ribbon-sample-inspection.xml','ribbon-samples/ribbon-sample-publication.xml','ribbon-samples/ribbon-sample-drafting.xml','ribbon-samples/ribbon-sample-records.xml','ribbon-samples/ribbon-sample-icons.xml','ribbon-samples/ribbon-sample-surfaces.xml','ribbon-samples/ribbon-sample-mfc-fbx.xml','ribbon-samples/ribbon-sample-mfc-bim.xml','ribbon-samples/ribbon-sample-mfc-gadgets.xml','ribbon-samples/ribbon-sample-mfc-tulip.xml')){
     if(-not(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Stage missing $name"}
@@ -29,7 +29,7 @@ foreach($name in $names+$requiredGuides+@('rune_bridge.dll','README.md','Inter-R
 # Fail before archiving or publishing anything if this stage mismatches the Atlas source.
 & python -B (Join-Path $root 'ci/atlas_assets.py') --verify-stage (Join-Path $stage 'atlas-samples')
 if($LASTEXITCODE -ne 0){throw 'Refusing a missing, stale or incomplete Field Atlas resource set.'}
-foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','RuneControlGallery','RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneProjectionVcl','MfcRibbonToRibbonX')){
+foreach($name in @('RuneGuiDemo','RuneHeadlessDemo','RuneRenderStress','RuneCompareFmx','RuneCompareBridge','RuneSignsFmx','RuneSignsBridge','RuneAnimationFmx','RuneAnimationBridge','RuneRibbonDemo','RuneRibbonGallery','RuneThemeDemo','RuneControlGallery','RuneHybridVcl','RuneHybridFmx','RuneControllerDemo','RuneMvvmExample','RuneProjectionVcl','MfcRibbonToRibbonX')){
     Assert-RuneDelphiManifest (Join-Path $stage "$name.exe")
 }
 Assert-RuneBridgeVersion $root (Join-Path $stage 'rune_bridge.dll')

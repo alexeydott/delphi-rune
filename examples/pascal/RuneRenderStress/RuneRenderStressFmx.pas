@@ -21,9 +21,9 @@ type
   private
     FGrid, FPending: TStressGrid;
     FFrameTimes: TQueue<Int64>;
-    FControls: array[TStressAction] of TControl;
+    FControls: array [TStressAction] of TControl;
     FSummary, FStatus: TLabel;
-    FBackend,FLastTitle:string;
+    FBackend, FLastTitle: string;
     FRowsText, FColsText: TEdit;
     FScroll: TScrollBar;
     FGridPaint: TPaintBox;
@@ -74,7 +74,7 @@ type
     procedure Configure(const Options: TStressOptions);
   end;
 
-/// <summary>Run only the Delphi FireMonkey implementation.</summary>
+  /// <summary>Run only the Delphi FireMonkey implementation.</summary>
 procedure RunStressFmx(const Options: TStressOptions);
 
 implementation
@@ -114,7 +114,8 @@ begin
   for Action := Low(TStressAction) to High(TStressAction) do
   begin
     case Action of
-      saCpu, saAuto: Continue;
+      saCpu, saAuto:
+        Continue;
       saSummary, saRowsLabel, saColsLabel:
         begin
           LabelControl := TLabel.Create(Self);
@@ -131,8 +132,10 @@ begin
           Edit.StyledSettings := Edit.StyledSettings - [TStyledSetting.Size];
           Edit.TextSettings.Font.Size := 12;
 
-          if Action = saRowsValue then Edit.TextPrompt := 'Rows'
-          else Edit.TextPrompt := 'Cols';
+          if Action = saRowsValue then
+            Edit.TextPrompt := 'Rows'
+          else
+            Edit.TextPrompt := 'Cols';
           Edit.KeyboardType := TVirtualKeyboardType.NumberPad;
           Edit.OnKeyDown := InputKey;
           FControls[Action] := Edit;
@@ -206,13 +209,19 @@ end;
 
 destructor TStressFmxForm.Destroy;
 begin
-  if Assigned(FLoadTimer) then FLoadTimer.Enabled := False;
-  if Assigned(FSampleTimer) then FSampleTimer.Enabled := False;
-  if Assigned(FCommitTimer) then FCommitTimer.Enabled := False;
-  if Assigned(FGridPaint) then FGridPaint.OnPaint := nil;
-  if Assigned(FScroll) then FScroll.OnChange := nil;
+  if Assigned(FLoadTimer) then
+    FLoadTimer.Enabled := False;
+  if Assigned(FSampleTimer) then
+    FSampleTimer.Enabled := False;
+  if Assigned(FCommitTimer) then
+    FCommitTimer.Enabled := False;
+  if Assigned(FGridPaint) then
+    FGridPaint.OnPaint := nil;
+  if Assigned(FScroll) then
+    FScroll.OnChange := nil;
   OnResize := nil;
-  if FTraceFile <> 0 then CloseHandle(FTraceFile);
+  if FTraceFile <> 0 then
+    CloseHandle(FTraceFile);
   FTraceFile := 0;
   FreeAndNil(FFrameTimes);
   inherited;
@@ -225,8 +234,7 @@ begin
   FLoading := Options.Load;
   if Options.TracePath <> '' then
   begin
-    FTraceFile := CreateFile(PChar(Options.TracePath), GENERIC_WRITE, FILE_SHARE_READ,
-      nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+    FTraceFile := CreateFile(PChar(Options.TracePath), GENERIC_WRITE, FILE_SHARE_READ, nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
     if FTraceFile = INVALID_HANDLE_VALUE then
     begin
       FTraceFile := 0;
@@ -240,13 +248,15 @@ begin
   FLoadTimer.Enabled := FLoading;
   UpdateGrid;
 end;
+
 procedure TStressFmxForm.Relayout(Sender: TObject);
 var
   Action: TStressAction;
   R: TRectF;
   TopY: Single;
 begin
-  if not Assigned(FGridPaint) then Exit;
+  if not Assigned(FGridPaint) then
+    Exit;
   for Action := Low(TStressAction) to High(TStressAction) do
     if FControls[Action] <> nil then
     begin
@@ -258,10 +268,8 @@ begin
   FSummary.ShowHint := True;
   TopY := StressScrollTop(ClientWidth);
   FStatus.SetBounds(StressMargin, TopY - 24, Max(1, ClientWidth - 28), 22);
-  FGridPaint.SetBounds(StressMargin, TopY, Max(1, ClientWidth - 28 - ScrollWidth),
-    Max(1, ClientHeight - TopY - 20));
-  FScroll.SetBounds(ClientWidth - StressMargin - ScrollWidth, TopY, ScrollWidth,
-    FGridPaint.Height);
+  FGridPaint.SetBounds(StressMargin, TopY, Max(1, ClientWidth - 28 - ScrollWidth), Max(1, ClientHeight - TopY - 20));
+  FScroll.SetBounds(ClientWidth - StressMargin - ScrollWidth, TopY, ScrollWidth, FGridPaint.Height);
   SyncScroll;
   FGridPaint.Repaint;
 end;
@@ -290,7 +298,8 @@ var
   Limit: UInt64;
 begin
   Limit := MaximumTop;
-  if FTopRow > Limit then FTopRow := Limit;
+  if FTopRow > Limit then
+    FTopRow := Limit;
   FUpdatingScroll := True;
   try
     FScroll.Enabled := Limit > 0;
@@ -310,8 +319,10 @@ var
   Limit: UInt64;
 begin
   Limit := MaximumTop;
-  if Row > Limit then Row := Limit;
-  if FTopRow = Row then Exit;
+  if Row > Limit then
+    Row := Limit;
+  if FTopRow = Row then
+    Exit;
   FTopRow := Row;
   SyncScroll;
   FGridPaint.Repaint;
@@ -330,46 +341,53 @@ procedure TStressFmxForm.ScrollChange(Sender: TObject);
 var
   Target: UInt64;
 begin
-  if FUpdatingScroll then Exit;
+  if FUpdatingScroll then
+    Exit;
   Target := UInt64(Max(Int64(0), Round(Double(MaximumTop) * EnsureRange(FScroll.Value, 0.0, 1.0))));
   SetTopRow(Target);
 end;
 
-procedure TStressFmxForm.GridWheel(Sender: TObject; Shift: TShiftState;
-  WheelDelta: Integer; var Handled: Boolean);
+procedure TStressFmxForm.GridWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; var Handled: Boolean);
 var
   Delta: Int64;
 begin
-  if WheelDelta = 0 then Exit;
+  if WheelDelta = 0 then
+    Exit;
   Delta := 3 * Max(Int64(1), Abs(Int64(WheelDelta)) div WHEEL_DELTA);
-  if WheelDelta > 0 then Delta := -Delta;
+  if WheelDelta > 0 then
+    Delta := -Delta;
   MoveRows(Delta);
   Handled := True;
 end;
 
-procedure TStressFmxForm.GridMouseDown(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Single);
+procedure TStressFmxForm.GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
 begin
   FGridPaint.SetFocus;
 end;
 
-procedure TStressFmxForm.GridKeys(Sender: TObject; var Key: Word;
-  var KeyChar: WideChar; Shift: TShiftState);
+procedure TStressFmxForm.GridKeys(Sender: TObject; var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
 var
   Page: Integer;
 begin
   Page := Max(1, Floor(FGridPaint.Height / StressRowPitch));
   case Key of
-    vkHome: SetTopRow(0);
-    vkEnd: SetTopRow(MaximumTop);
-    vkUp: MoveRows(-1);
-    vkDown: MoveRows(1);
-    vkPrior: MoveRows(-Page);
-    vkNext: MoveRows(Page);
+    vkHome:
+      SetTopRow(0);
+    vkEnd:
+      SetTopRow(MaximumTop);
+    vkUp:
+      MoveRows(-1);
+    vkDown:
+      MoveRows(1);
+    vkPrior:
+      MoveRows(-Page);
+    vkNext:
+      MoveRows(Page);
   else
     Exit;
   end;
-  Key := 0; KeyChar := #0;
+  Key := 0;
+  KeyChar := #0;
 end;
 
 procedure TStressFmxForm.ActionClick(Sender: TObject);
@@ -403,8 +421,7 @@ procedure TStressFmxForm.ApplyDimensions;
 var
   Candidate: TStressGrid;
 begin
-  if not TryStressDimension(Trim(FRowsText.Text), Candidate.Rows) or
-     not TryStressDimension(Trim(FColsText.Text), Candidate.Cols) then
+  if not TryStressDimension(Trim(FRowsText.Text), Candidate.Rows) or not TryStressDimension(Trim(FColsText.Text), Candidate.Cols) then
   begin
     FStatus.Text := 'Enter positive whole numbers (UInt32).';
     Exit;
@@ -413,11 +430,12 @@ begin
   CommitGrid(Self);
 end;
 
-procedure TStressFmxForm.InputKey(Sender: TObject; var Key: Word;
-  var KeyChar: WideChar; Shift: TShiftState);
+procedure TStressFmxForm.InputKey(Sender: TObject; var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
 begin
-  if Key <> vkReturn then Exit;
-  Key := 0; KeyChar := #0;
+  if Key <> vkReturn then
+    Exit;
+  Key := 0;
+  KeyChar := #0;
   ApplyDimensions;
 end;
 
@@ -436,14 +454,16 @@ function TStressFmxForm.IsShown: Boolean;
 var
   Wnd: HWND;
 begin
-  if not Visible then Exit(False);
+  if not Visible then
+    Exit(False);
   Wnd := FmxHandleToHWND(Handle);
   Result := (Wnd <> 0) and IsWindowVisible(Wnd) and not IsIconic(Wnd);
 end;
 
 procedure TStressFmxForm.TickLoad(Sender: TObject);
 begin
-  if not FLoading then Exit;
+  if not FLoading then
+    Exit;
   if not IsShown then
   begin
     if FLoadTimer.Interval <> IdleInterval then
@@ -462,8 +482,9 @@ var
 begin
   FFps := NewFps;
   NewTitle := 'Rune Render Stress - FMX | FPS (painted): ' + IntToStr(NewFps) + ' | ' + FBackend;
-  if FLastTitle=NewTitle then Exit;
-  FLastTitle:=NewTitle;
+  if FLastTitle = NewTitle then
+    Exit;
+  FLastTitle := NewTitle;
   // SetWindowText invalidates the titlebar, not the measured client workload.
   if Visible and (FmxHandleToHWND(Handle) <> 0) then
     SetWindowText(FmxHandleToHWND(Handle), PChar(NewTitle))
@@ -482,7 +503,8 @@ var
   Written: Cardinal;
   Failure: DWORD;
 begin
-  if FTraceFile = 0 then Exit;
+  if FTraceFile = 0 then
+    Exit;
   Bytes := UTF8String(Line + #10);
   if not WriteFile(FTraceFile, Bytes[1], Length(Bytes), Written, nil) then
     Failure := GetLastError
@@ -492,36 +514,36 @@ begin
     Exit;
   CloseHandle(FTraceFile);
   FTraceFile := 0;
-  if Fatal then RaiseLastOSError(Failure);
+  if Fatal then
+    RaiseLastOSError(Failure);
   FStatus.Text := 'Native FMX | trace write failed: ' + SysErrorMessage(Failure);
 end;
 
 procedure TStressFmxForm.TraceScene;
 begin
-  if FTraceFile = 0 then Exit;
-  TraceLine('scene,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' +
-    UIntToStr(FGrid.Rows) + ',' + UIntToStr(FGrid.Cols) + ',' + UIntToStr(FGrid.Cells) + ',' +
+  if FTraceFile = 0 then
+    Exit;
+  TraceLine('scene,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' + UIntToStr(FGrid.Rows) + ',' + UIntToStr(FGrid.Cols) + ',' + UIntToStr(FGrid.Cells) + ',' +
     LowerCase(BoolToStr(FLoading, True)));
 end;
 
 procedure TStressFmxForm.TraceView(First, EndExclusive: UInt64; Slots: Integer);
 begin
-  if FTraceFile = 0 then Exit;
+  if FTraceFile = 0 then
+    Exit;
   if (FTraceViewWidth <> FGridPaint.Width) or (FTraceViewHeight <> FGridPaint.Height) then
   begin
     FTraceViewWidth := FGridPaint.Width;
     FTraceViewHeight := FGridPaint.Height;
-    TraceLine('grid_extent,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' +
-      FloatToStr(FTraceViewWidth, TFormatSettings.Invariant) + ',' +
-      FloatToStr(FTraceViewHeight, TFormatSettings.Invariant));
+    TraceLine('grid_extent,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' + FloatToStr(FTraceViewWidth, TFormatSettings.Invariant) + ',' + FloatToStr(FTraceViewHeight,
+      TFormatSettings.Invariant));
   end;
-  if (FTraceFile = 0) or
-     ((FViewFirst = First) and (FViewEnd = EndExclusive) and (FViewSlots = Slots)) then Exit;
+  if (FTraceFile = 0) or ((FViewFirst = First) and (FViewEnd = EndExclusive) and (FViewSlots = Slots)) then
+    Exit;
   FViewFirst := First;
   FViewEnd := EndExclusive;
   FViewSlots := Slots;
-  TraceLine('grid_view,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' +
-    UIntToStr(First) + ',' + UIntToStr(EndExclusive) + ',' + IntToStr(Slots));
+  TraceLine('grid_view,' + IntToStr(TraceMicros(TStopwatch.GetTimeStamp)) + ',' + UIntToStr(First) + ',' + UIntToStr(EndExclusive) + ',' + IntToStr(Slots));
 end;
 
 procedure TStressFmxForm.SampleFps(Sender: TObject);
@@ -534,8 +556,7 @@ begin
     FFrameTimes.Dequeue;
   UpdateCaption(FFrameTimes.Count);
   if FTraceFile <> 0 then
-    TraceLine(Format('fps,%d,%d,%d,%d', [TraceMicros(AtTime),
-      TraceMicros(WindowStart), FFrameTimes.Count, FPaintSequence]));
+    TraceLine(Format('fps,%d,%d,%d,%d', [TraceMicros(AtTime), TraceMicros(WindowStart), FFrameTimes.Count, FPaintSequence]));
   FSampleTimer.Enabled := FFrameTimes.Count > 0;
 end;
 
@@ -545,7 +566,8 @@ var
   Logical: UInt64;
   Pitch, Gap: Single;
 begin
-  if (FSlotWidth = Width) and (FSlotScale = Scale) and (FSlotCols = FGrid.Cols) then Exit;
+  if (FSlotWidth = Width) and (FSlotScale = Scale) and (FSlotCols = FGrid.Cols) then
+    Exit;
   FSlotWidth := Width;
   FSlotScale := Scale;
   FSlotCols := FGrid.Cols;
@@ -554,15 +576,20 @@ begin
   Count := Integer(Min(UInt64(Max(1, Floor(Width * Scale))), UInt64(FGrid.Cols)));
   SetLength(FSlots, Count);
   Pitch := Width / Count;
-  if Pitch * Scale < 3 then Gap := 0 else Gap := Min(1.8, Pitch * 0.25);
+  if Pitch * Scale < 3 then
+    Gap := 0
+  else
+    Gap := Min(1.8, Pitch * 0.25);
   for I := 0 to Count - 1 do
   begin
     Logical := (UInt64(I) * UInt64(FGrid.Cols)) div UInt64(Count);
     FSlots[I].Palette := Integer(Logical and 3);
     FSlots[I].Left := StressRowMargin + I * Pitch;
     FSlots[I].Right := StressRowMargin + (I + 1) * Pitch - Gap;
-    if Gap = 0 then FSlots[I].Radius := 0
-    else FSlots[I].Radius := Min(3, (Pitch - Gap) / 2);
+    if Gap = 0 then
+      FSlots[I].Radius := 0
+    else
+      FSlots[I].Radius := Min(3, (Pitch - Gap) / 2);
   end;
 end;
 
@@ -571,7 +598,8 @@ var
   Count, I: Integer;
 begin
   Count := Integer(EndExclusive - First);
-  if (First = FLabelsFirst) and (Count = Length(FRowLabels)) then Exit;
+  if (First = FLabelsFirst) and (Count = Length(FRowLabels)) then
+    Exit;
   FLabelsFirst := First;
   SetLength(FRowLabels, Count);
   for I := 0 to Count - 1 do
@@ -587,43 +615,50 @@ var
   AtTime, Start: Int64;
   Saved: TCanvasSaveState;
 begin
-  if not IsShown then Exit;
+  if not IsShown then
+    Exit;
   ViewRect := TRectF.Create(0, 0, FGridPaint.Width, FGridPaint.Height);
   Saved := Canvas.SaveState;
   try
     Canvas.IntersectClipRect(ViewRect);
-  Canvas.Fill.Kind := TBrushKind.Solid;
-  Canvas.Fill.Color := StressBackground;
-  Canvas.FillRect(ViewRect, 1);
-  First := FTopRow;
-  EndRow := Min(UInt64(FGrid.Rows), First + UInt64(Max(1, Ceil(ViewRect.Height / StressRowPitch))));
-  RowWidth := Max(1, ViewRect.Width - 2 * StressRowMargin);
-  PrepareSlots(RowWidth, Max(0.1, Canvas.Scale));
-  PrepareLabels(First, EndRow);
-  Canvas.Font.Size := 13;
-  for Row := 0 to High(FRowLabels) do
-  begin
-    Y := Row * StressRowPitch;
-    for SlotIndex := 0 to High(FSlots) do
+    Canvas.Fill.Kind := TBrushKind.Solid;
+    Canvas.Fill.Color := StressBackground;
+    Canvas.FillRect(ViewRect, 1);
+    First := FTopRow;
+    EndRow := Min(UInt64(FGrid.Rows), First + UInt64(Max(1, Ceil(ViewRect.Height / StressRowPitch))));
+    RowWidth := Max(1, ViewRect.Width - 2 * StressRowMargin);
+    PrepareSlots(RowWidth, Max(0.1, Canvas.Scale));
+    PrepareLabels(First, EndRow);
+    Canvas.Font.Size := 13;
+    for Row := 0 to High(FRowLabels) do
     begin
-      Cell := TRectF.Create(FSlots[SlotIndex].Left, Y, FSlots[SlotIndex].Right,
-        Y + StressCellHeight);
-      Canvas.Fill.Color := StressColor(First + UInt64(Row), UInt64(FSlots[SlotIndex].Palette), FPhase);
-      if FSlots[SlotIndex].Radius = 0 then Canvas.FillRect(Cell, 1)
-      else Canvas.FillRect(Cell, FSlots[SlotIndex].Radius, FSlots[SlotIndex].Radius, AllCorners, 1);
+      Y := Row * StressRowPitch;
+      for SlotIndex := 0 to High(FSlots) do
+      begin
+        Cell := TRectF.Create(FSlots[SlotIndex].Left, Y, FSlots[SlotIndex].Right, Y + StressCellHeight);
+        Canvas.Fill.Color := StressColor(First + UInt64(Row), UInt64(FSlots[SlotIndex].Palette), FPhase);
+        if FSlots[SlotIndex].Radius = 0 then
+          Canvas.FillRect(Cell, 1)
+        else
+          Canvas.FillRect(Cell, FSlots[SlotIndex].Radius, FSlots[SlotIndex].Radius, AllCorners, 1);
+      end;
+      Canvas.Fill.Color := $FFE4E9EF;
+      Canvas.FillText(TRectF.Create(12, Y, Min(312, FGridPaint.Width), Y + 16), FRowLabels[Row], False, 1, [], TTextAlign.Leading, TTextAlign.Center);
     end;
-    Canvas.Fill.Color := $FFE4E9EF;
-    Canvas.FillText(TRectF.Create(12, Y, Min(312, FGridPaint.Width), Y + 16),
-      FRowLabels[Row], False, 1, [], TTextAlign.Leading, TTextAlign.Center);
-  end;
   finally
     Canvas.RestoreState(Saved);
   end;
-  if Canvas is TCustomCanvasD2D then begin
-    if TCustomCanvasD2D.Direct3DHardware then FBackend:='GPU D2D'
-    else FBackend:='Software GPU WARP';
-  end else if Canvas.ClassName.ToLower.Contains('gdip') then FBackend:='CPU GDI+'
-  else FBackend:=Canvas.ClassName;
+  if Canvas is TCustomCanvasD2D then
+  begin
+    if TCustomCanvasD2D.Direct3DHardware then
+      FBackend := 'GPU D2D'
+    else
+      FBackend := 'Software GPU WARP';
+  end
+  else if Canvas.ClassName.ToLower.Contains('gdip') then
+    FBackend := 'CPU GDI+'
+  else
+    FBackend := Canvas.ClassName;
   // This is a completed FMX client paint, not a timer tick or scanout estimate.
   AtTime := TStopwatch.GetTimeStamp;
   Start := AtTime - TStopwatch.Frequency;
@@ -636,7 +671,8 @@ begin
     TraceLine(Format('frame,%d,Painted,%d', [FPaintSequence, TraceMicros(AtTime)]));
     TraceView(First, EndRow, Length(FSlots));
   end;
-  if not FSampleTimer.Enabled then FSampleTimer.Enabled := True;
+  if not FSampleTimer.Enabled then
+    FSampleTimer.Enabled := True;
 end;
 
 procedure RunStressFmx(const Options: TStressOptions);
@@ -653,4 +689,3 @@ begin
 end;
 
 end.
-

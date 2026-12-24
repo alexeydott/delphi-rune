@@ -3,7 +3,6 @@
 program RuneRobustnessTests;
 
 {$APPTYPE CONSOLE}
-
 {$IFDEF RUNE_PROJECT_MANIFEST}
 {$R *.res}
 {$ENDIF}
@@ -29,14 +28,13 @@ const
   DispatchCases = 384;
   WireCases = 512;
   LayoutCases = 128;
-  FixtureTree =
-    '{"name":"Root","kind":"form","w":80,"h":60,"children":[' +
-    '{"name":"Edit","kind":"edit","w":80,"h":20,"text":""},' +
+  FixtureTree = '{"name":"Root","kind":"form","w":80,"h":60,"children":[' + '{"name":"Edit","kind":"edit","w":80,"h":20,"text":""},' +
     '{"name":"List","kind":"list","y":24,"w":80,"h":35,"items":[{"key":"r1","text":""}]}]}';
 
-var Seed, State: Cardinal;
-    Stage: string;
-    CaseNo: Integer;
+var
+  Seed, State: Cardinal;
+  Stage: string;
+  CaseNo: Integer;
 
 function Pick(Range: Cardinal): Cardinal;
 begin
@@ -46,18 +44,25 @@ end;
 
 procedure Require(OK: Boolean; const Msg: string);
 begin
-  if not OK then raise Exception.Create(Msg);
+  if not OK then
+    raise Exception.Create(Msg);
 end;
 
 function SampleText: string;
 begin
   case Pick(7) of
-    0: Result := '';
-    1: Result := 'ASCII \ " slash /';
-    2: Result := #$041B#$0438#$0434#$0438#$044F#$0020#$D83D#$DE00;
-    3: Result := 'Combining e'#$0301;
-    4: Result := 'A'#9'B'#13#10'C';
-    5: Result := #$00E9#$0020#$03B1;
+    0:
+      Result := '';
+    1:
+      Result := 'ASCII \ " slash /';
+    2:
+      Result := #$041B#$0438#$0434#$0438#$044F#$0020#$D83D#$DE00;
+    3:
+      Result := 'Combining e'#$0301;
+    4:
+      Result := 'A'#9'B'#13#10'C';
+    5:
+      Result := #$00E9#$0020#$03B1;
   else
     Result := 'item ' + UIntToStr(Pick(999999));
   end;
@@ -70,35 +75,46 @@ begin
 end;
 
 function TextOnHost(Host: PRuneHost): string;
-var Value: TJSONValue;
+var
+  Value: TJSONValue;
 begin
   Value := TJSONObject.ParseJSONValue(ReadRuneEditJson(Host, 'Edit'));
   try
     Require(Value is TJSONObject, 'edit readback is not a JSON object');
     Result := TJSONObject(Value).GetValue<string>('text');
-  finally Value.Free; end;
+  finally
+    Value.Free;
+  end;
 end;
 
 procedure TestStatuses;
-var Code, CaseIndex: Integer; CaughtError: Boolean;
+var
+  Code, CaseIndex: Integer;
+  CaughtError: Boolean;
 begin
   Stage := 'native status typing';
   for CaseIndex := 1 to StatusCases do
   begin
-        CaseNo := CaseIndex;
-    if CaseNo <= 11 then Code := CaseNo - 9
-    else Code := Integer(Pick(2001)) - 1000;
+    CaseNo := CaseIndex;
+    if CaseNo <= 11 then
+      Code := CaseNo - 9
+    else
+      Code := Integer(Pick(2001)) - 1000;
     CaughtError := False;
-    try CheckRune('status test', Code);
+    try
+      CheckRune('status test', Code);
     except
       on E: ERuneBridgeError do
       begin
         CaughtError := True;
         Require((E.Operation = 'status test') and (E.Status = Code), 'lost status or operation');
         case Code of
-          -1,-2,-3,-5,-6: Require(E is ERuneBridgeInputError, 'missing bad-input category');
-          -4: Require(E is ERuneBridgeIOError, 'missing I/O category');
-          -8: Require(E is ERuneBridgeBufferError, 'missing buffer category');
+          - 1, -2, -3, -5, -6:
+            Require(E is ERuneBridgeInputError, 'missing bad-input category');
+          -4:
+            Require(E is ERuneBridgeIOError, 'missing I/O category');
+          -8:
+            Require(E is ERuneBridgeBufferError, 'missing buffer category');
         else
           Require(E.ClassType = ERuneBridgeError, 'incorrect default category');
         end;
@@ -107,18 +123,22 @@ begin
     Require(CaughtError = (Code <> RUNE_OK), 'CheckRune success contract changed');
   end;
   CaughtError := False;
-  try CheckRuneWindow(RUNE_RUNTIME_ERROR);
+  try
+    CheckRuneWindow(RUNE_RUNTIME_ERROR);
   except
-    on E: ERuneWindowError do CaughtError := (E.Operation = 'Rune window') and
-      (E.Status = RUNE_RUNTIME_ERROR);
+    on E: ERuneWindowError do
+      CaughtError := (E.Operation = 'Rune window') and (E.Status = RUNE_RUNTIME_ERROR);
   end;
   Require(CaughtError, 'window failure is not distinguishable');
 end;
 
 function NativeEvent(Host: PRuneHost; const Id, Kind, Payload: string): Integer;
-var A, B, C: UTF8String;
+var
+  A, B, C: UTF8String;
 begin
-  A := Bytes(Id); B := Bytes(Kind); C := Bytes(Payload);
+  A := Bytes(Id);
+  B := Bytes(Kind);
+  C := Bytes(Payload);
   Result := rune_bridge_emit_test_event(Host, PAnsiChar(A), PAnsiChar(B), PAnsiChar(C));
 end;
 
@@ -129,7 +149,7 @@ var
   Payload, Last, A, B, Stem: string;
   HitA, HitB, CaseIndex: Integer;
   Rejected: Boolean;
-  BadUtf8: array[0..1] of AnsiChar;
+  BadUtf8: array [0 .. 1] of AnsiChar;
 begin
   Stage := 'event routing and recovery';
   D := TRuneDispatcher.Create(nil);
@@ -148,17 +168,23 @@ begin
         HitB := 0;
         Last := '';
         D.RegisterHandler(A, 'c',
-          procedure(const S: string) begin Inc(HitA); Last := S; end);
+          procedure(const S: string)
+          begin
+            Inc(HitA);
+            Last := S;
+          end);
         D.RegisterHandler(B, 'b:c',
-          procedure(const S: string) begin Inc(HitB); Last := S; end);
+          procedure(const S: string)
+          begin
+            Inc(HitB);
+            Last := S;
+          end);
         CheckRune('synthetic event A', NativeEvent(Host, LowerCase(A), 'C', Payload));
         D.CheckCallbackError;
-        Require((HitA = 1) and (HitB = 0) and (Last = Payload),
-          'ASCII alias, separated event key or UTF-8 payload mismatch');
+        Require((HitA = 1) and (HitB = 0) and (Last = Payload), 'ASCII alias, separated event key or UTF-8 payload mismatch');
         CheckRune('synthetic event B', NativeEvent(Host, LowerCase(B), 'B:C', Payload));
         D.CheckCallbackError;
-        Require((HitA = 1) and (HitB = 1) and (Last = Payload),
-          'the second registry pair did not behave independently');
+        Require((HitA = 1) and (HitB = 1) and (Last = Payload), 'the second registry pair did not behave independently');
         D.RegisterHandler(A, 'c', nil);
         D.Dispatch(A, 'c', Payload);
         D.RegisterHandler(B, 'b:c', nil);
@@ -168,36 +194,49 @@ begin
       // Unicode case folding here is Delphi's invariant alias policy only.
       Require(RuneIdKey(#$0401) = RuneIdKey(#$0451), 'Cyrillic invariant case');
       D.RegisterHandler('e'#$0301, 'press',
-        procedure(const S: string) begin Inc(HitA); end);
+        procedure(const S: string)
+        begin
+          Inc(HitA);
+        end);
       D.RegisterHandler(#$00E9, 'press',
-        procedure(const S: string) begin Inc(HitB); end);
+        procedure(const S: string)
+        begin
+          Inc(HitB);
+        end);
       D.Dispatch('E'#$0301, 'PRESS', '');
       D.Dispatch(#$00C9, 'PRESS', '');
-      Require(HitB=1,'non-ASCII case variants must not alias an unrelated registered control');
+      Require(HitB = 1, 'non-ASCII case variants must not alias an unrelated registered control');
       D.Dispatch(#$00E9, 'PRESS', '');
       Require((HitA = 2) and (HitB = 2), 'distinct Unicode spellings were collated together');
 
       D.RegisterHandler('BridgeFailure', 'press',
-        procedure(const S: string) begin CheckRune('sample invalid target', RUNE_BAD_TARGET); end);
+        procedure(const S: string)
+        begin
+          CheckRune('sample invalid target', RUNE_BAD_TARGET);
+        end);
       D.RegisterHandler('AppFailure', 'press',
-        procedure(const S: string) begin raise EInvalidOpException.Create('app sentinel'); end);
+        procedure(const S: string)
+        begin
+          raise EInvalidOpException.Create('app sentinel');
+        end);
       Rejected := False;
-      try D.Dispatch('AppFailure', 'press', '');
-      except on E: ERuneDispatchError do
-        Rejected := (E.ControlName = 'AppFailure') and (E.EventKind = 'press') and
-          (E.CauseClass = 'EInvalidOpException') and (E.CauseMessage = 'app sentinel') and
-          not E.HasBridgeStatus;
+      try
+        D.Dispatch('AppFailure', 'press', '');
+      except
+        on E: ERuneDispatchError do
+          Rejected := (E.ControlName = 'AppFailure') and (E.EventKind = 'press') and (E.CauseClass = 'EInvalidOpException') and (E.CauseMessage = 'app sentinel') and not E.HasBridgeStatus;
       end;
       Require(Rejected, 'direct dispatch lost the original application exception');
 
       CheckRune('first error crossing C callback', NativeEvent(Host, 'BridgeFailure', 'press', '{}'));
       CheckRune('second error crossing C callback', NativeEvent(Host, 'AppFailure', 'press', '{}'));
       Rejected := False;
-      try D.CheckCallbackError;
-      except on E: ERuneDispatchError do
-        Rejected := (E.ControlName = 'BridgeFailure') and (E.EventKind = 'press') and
-          E.HasBridgeStatus and (E.BridgeStatus = RUNE_BAD_TARGET) and
-          (E.BridgeOperation = 'sample invalid target') and (E.CauseClass = 'ERuneBridgeInputError');
+      try
+        D.CheckCallbackError;
+      except
+        on E: ERuneDispatchError do
+          Rejected := (E.ControlName = 'BridgeFailure') and (E.EventKind = 'press') and E.HasBridgeStatus and (E.BridgeStatus = RUNE_BAD_TARGET) and (E.BridgeOperation = 'sample invalid target') and
+            (E.CauseClass = 'ERuneBridgeInputError');
       end;
       Require(Rejected, 'first callback failure or typed underlying status was lost');
       D.CheckCallbackError;
@@ -207,31 +246,40 @@ begin
       // The buffer is valid allocated memory with a NUL; only its text is malformed.
       RuneEventTrampoline(D, PAnsiChar(@BadUtf8[0]), 'press', nil);
       Rejected := False;
-      try D.CheckCallbackError;
-      except on E: ERuneDispatchError do Rejected := E.CauseClass = 'ERuneProtocolError'; end;
+      try
+        D.CheckCallbackError;
+      except
+        on E: ERuneDispatchError do
+          Rejected := E.CauseClass = 'ERuneProtocolError';
+      end;
       Require(Rejected, 'invalid callback UTF-8 was accepted');
-      try D.Dispatch('bad'#0'name', 'press', '');
-      except on ERuneDispatchError do Exit; end;
+      try
+        D.Dispatch('bad'#0'name', 'press', '');
+      except
+        on ERuneDispatchError do
+          Exit;
+      end;
       Require(False, 'embedded NUL in a Delphi dispatch ID was accepted');
-    finally rune_host_destroy(Host); end;
-  finally D.Free; end;
+    finally
+      rune_host_destroy(Host);
+    end;
+  finally
+    D.Free;
+  end;
 end;
 
 procedure TestWire;
 const
-  FixedRejected: array[0..4] of UTF8String = (
-    '{', '{"name":"f","kind":"unknown"}', '{"name":"","kind":"form"}',
-    '{"name":"f","kind":"form","children":[{"name":"E","kind":"edit"},{"name":"e","kind":"edit"}]}',
-    '{"name":"f","kind":"form","w":"not numeric"}'
-  );
+  FixedRejected: array [0 .. 4] of UTF8String = ('{', '{"name":"f","kind":"unknown"}', '{"name":"","kind":"form"}',
+    '{"name":"f","kind":"form","children":[{"name":"E","kind":"edit"},{"name":"e","kind":"edit"}]}', '{"name":"f","kind":"form","w":"not numeric"}');
 var
   Host: PRuneHost;
   Payload, Raw: UTF8String;
   Wanted: string;
   Got, Expected, I, CaseIndex: Integer;
-  Buf: array[0..7] of Byte;
+  Buf: array [0 .. 7] of Byte;
   Required: Cardinal;
-  InvalidUtf8: array[0..1] of AnsiChar;
+  InvalidUtf8: array [0 .. 1] of AnsiChar;
   Rejected: Boolean;
 begin
   Stage := 'ABI structured input fuzz';
@@ -243,48 +291,53 @@ begin
     InvalidUtf8[1] := #0;
     for CaseIndex := 1 to WireCases do
     begin
-        CaseNo := CaseIndex;
+      CaseNo := CaseIndex;
       Wanted := SampleText;
       Payload := Bytes(Wanted);
-      Require(rune_bridge_edit_input(Host, 'Edit', PAnsiChar(Payload), Pick(20)) =
-        RUNE_NO_CALLBACK, 'valid Unicode edit did not complete without a callback');
+      Require(rune_bridge_edit_input(Host, 'Edit', PAnsiChar(Payload), Pick(20)) = RUNE_NO_CALLBACK, 'valid Unicode edit did not complete without a callback');
       Require(TextOnHost(Host) = Wanted, 'valid Unicode/empty text did not round-trip');
       case Pick(8) of
-        0: begin
-          Raw := FixedRejected[Pick(Length(FixedRejected))];
-          Expected := RUNE_BAD_DATA;
-          Got := rune_bridge_load_tree(Host, PAnsiChar(Raw));
-        end;
-        1: begin
-          Raw := UTF8String('{"rev":' + UIntToStr(Pick(10000)) + ',"text":null}');
-          Expected := RUNE_BAD_DATA;
-          Got := rune_bridge_patch_edit(Host, 'Edit', PAnsiChar(Raw));
-        end;
-        2: begin
-          Expected := RUNE_BAD_DATA;
-          Got := rune_bridge_patch_list_items(Host, 'List',
-            '[{"key":"same","text":"a"},{"key":"same","text":"b"}]');
-        end;
-        3: begin
-          Expected := RUNE_BAD_TARGET;
-          Got := rune_bridge_push_text(Host, 'edit', 'wrong case must not alias');
-        end;
-        4: begin
-          Expected := RUNE_BAD_UTF8;
-          Got := rune_bridge_push_text(Host, 'Edit', @InvalidUtf8[0]);
-        end;
-        5: begin
-          Expected := RUNE_BAD_RANGE;
-          Got := rune_bridge_select_item(Host, 'List', 1 + Pick(1000));
-        end;
-        6: begin
-          FillChar(Buf, SizeOf(Buf), $A5);
-          Expected := RUNE_BUFFER_TOO_SMALL;
-          Got := rune_bridge_get_edit(Host, 'Edit', @Buf[0], Pick(7), @Required);
-          Require(Required > SizeOf(Buf), 'short-buffer call did not report required size');
-          for I := Low(Buf) to High(Buf) do
-            Require(Buf[I] = $A5, 'short-buffer call changed its output');
-        end;
+        0:
+          begin
+            Raw := FixedRejected[Pick(Length(FixedRejected))];
+            Expected := RUNE_BAD_DATA;
+            Got := rune_bridge_load_tree(Host, PAnsiChar(Raw));
+          end;
+        1:
+          begin
+            Raw := UTF8String('{"rev":' + UIntToStr(Pick(10000)) + ',"text":null}');
+            Expected := RUNE_BAD_DATA;
+            Got := rune_bridge_patch_edit(Host, 'Edit', PAnsiChar(Raw));
+          end;
+        2:
+          begin
+            Expected := RUNE_BAD_DATA;
+            Got := rune_bridge_patch_list_items(Host, 'List', '[{"key":"same","text":"a"},{"key":"same","text":"b"}]');
+          end;
+        3:
+          begin
+            Expected := RUNE_BAD_TARGET;
+            Got := rune_bridge_push_text(Host, 'edit', 'wrong case must not alias');
+          end;
+        4:
+          begin
+            Expected := RUNE_BAD_UTF8;
+            Got := rune_bridge_push_text(Host, 'Edit', @InvalidUtf8[0]);
+          end;
+        5:
+          begin
+            Expected := RUNE_BAD_RANGE;
+            Got := rune_bridge_select_item(Host, 'List', 1 + Pick(1000));
+          end;
+        6:
+          begin
+            FillChar(Buf, SizeOf(Buf), $A5);
+            Expected := RUNE_BUFFER_TOO_SMALL;
+            Got := rune_bridge_get_edit(Host, 'Edit', @Buf[0], Pick(7), @Required);
+            Require(Required > SizeOf(Buf), 'short-buffer call did not report required size');
+            for I := Low(Buf) to High(Buf) do
+              Require(Buf[I] = $A5, 'short-buffer call changed its output');
+          end;
       else
         Expected := RUNE_BAD_ARGUMENT;
         Got := rune_bridge_load_tree(Host, nil);
@@ -293,18 +346,22 @@ begin
       Require(TextOnHost(Host) = Wanted, 'rejected input changed the existing tree');
     end;
 
-    CheckRune('near-high revision', rune_bridge_patch_edit(Host, 'Edit',
-      '{"rev":18446744073709551614,"text":"limit"}'));
-    Require(rune_bridge_edit_input(Host, 'Edit', 'not applied', 2) = RUNE_BAD_RANGE,
-      'oversized revision did not fail cleanly');
+    CheckRune('near-high revision', rune_bridge_patch_edit(Host, 'Edit', '{"rev":18446744073709551614,"text":"limit"}'));
+    Require(rune_bridge_edit_input(Host, 'Edit', 'not applied', 2) = RUNE_BAD_RANGE, 'oversized revision did not fail cleanly');
     Require(TextOnHost(Host) = 'limit', 'overflow attempt changed saved edit state');
     CheckRune('recover valid snapshot', rune_bridge_load_tree(Host, PAnsiChar(FixtureTree)));
     Require(TextOnHost(Host) = '', 'reload did not recover edit state');
     Rejected := False;
-    try ReadRuneEditJson(Host, UTF8String('Edit'#0'other'));
-    except on E: ERuneBridgeInputError do Rejected := E.Status = RUNE_BAD_ARGUMENT; end;
+    try
+      ReadRuneEditJson(Host, UTF8String('Edit'#0'other'));
+    except
+      on E: ERuneBridgeInputError do
+        Rejected := E.Status = RUNE_BAD_ARGUMENT;
+    end;
     Require(Rejected, 'wrapper accepted a truncated NUL name');
-  finally rune_host_destroy(Host); end;
+  finally
+    rune_host_destroy(Host);
+  end;
 end;
 
 type
@@ -319,7 +376,9 @@ type
   end;
 
 procedure TFixture.Fallback(Sender: TObject);
-begin Inc(FClickCount); end;
+begin
+  Inc(FClickCount);
+end;
 
 procedure TFixture.btnAmbiguous_press;
 begin
@@ -390,9 +449,11 @@ begin
             Item := TListBoxItem.Create(List);
             Item.Parent := List;
             Item.Text := SampleText;
-            if I = 1 then Item.Text := ''; // required text field, including empty rows
+            if I = 1 then
+              Item.Text := ''; // required text field, including empty rows
           end;
-          if Pick(2) = 0 then List.ItemIndex := 0;
+          if Pick(2) = 0 then
+            List.ItemIndex := 0;
           Require(FindRuneControl(F, 'namedlabel') = LabelControl, 'named control lookup mismatch');
           Require(FindRuneControl(F, '@/0/1') = Edit, 'unnamed control path mismatch');
           Snapshot := Bytes(SerializeFormToRuneJson(F, Pick(2) = 0));
@@ -402,13 +463,17 @@ begin
           if Edit.ReadOnly then
           begin
             Require(C = RUNE_BAD_TARGET, 'read-only TEdit accepted user input');
-            CheckRune('application can refresh read-only TEdit', rune_bridge_push_text(
-              Host, '@/0/1', 'new application value'));
+            CheckRune('application can refresh read-only TEdit', rune_bridge_push_text(Host, '@/0/1', 'new application value'));
           end
-          else Require(C = RUNE_NO_CALLBACK, 'writable TEdit rejected user input');
-        finally Panel.Free; end;
+          else
+            Require(C = RUNE_NO_CALLBACK, 'writable TEdit rejected user input');
+        finally
+          Panel.Free;
+        end;
       end;
-    finally rune_host_destroy(Host); end;
+    finally
+      rune_host_destroy(Host);
+    end;
 
     Stage := 'dispatch ambiguity and RTTI signatures';
     Btn := TButton.Create(F);
@@ -420,8 +485,12 @@ begin
       D.Dispatch('btnFallback', 'press', '{}');
       Require(F.FClickCount = 1, 'RTTI var signature did not fall back to FMX OnClick');
       Rejected := False;
-      try D.Dispatch('btnAmbiguous', 'press', '{}');
-      except on E: ERuneDispatchError do Rejected := Pos('Ambiguous RTTI', E.Message) <> 0; end;
+      try
+        D.Dispatch('btnAmbiguous', 'press', '{}');
+      except
+        on E: ERuneDispatchError do
+          Rejected := Pos('Ambiguous RTTI', E.Message) <> 0;
+      end;
       Require(Rejected, 'eligible RTTI overloads must not be chosen arbitrarily');
 
       Duplicate := TButton.Create(Btn);
@@ -432,10 +501,16 @@ begin
         D.Dispatch('btnFallback', 'press', '{}');
         Require(F.FClickCount = 1, 'ambiguous live control caused an unexpected click');
         Rejected := False;
-        try SerializeFormToRuneJson(F);
-        except on ERuneSerializationError do Rejected := True; end;
+        try
+          SerializeFormToRuneJson(F);
+        except
+          on ERuneSerializationError do
+            Rejected := True;
+        end;
         Require(Rejected, 'duplicate control IDs did not fail with a serialization error');
-      finally Duplicate.Free; end;
+      finally
+        Duplicate.Free;
+      end;
 
       Stage := 'delayed FMX click availability';
       Require(not F.Visible, 'test requires a hidden FMX blueprint');
@@ -475,7 +550,9 @@ begin
       InactivePage.Enabled := False;
       D.Dispatch('btnFallback', 'press', '{}');
       Require(F.FClickCount = 3, 'disabled authored tab allowed a delayed click');
-    finally D.Free; end;
+    finally
+      D.Free;
+    end;
 
     Stage := 'bounded Delphi FMX nesting';
     Nest := TLayout.Create(F);
@@ -487,14 +564,21 @@ begin
       Nest := Panel;
     end;
     Rejected := False;
-    try SerializeFormToRuneJson(F, True);
-    except on ERuneSerializationError do Rejected := True; end;
+    try
+      SerializeFormToRuneJson(F, True);
+    except
+      on ERuneSerializationError do
+        Rejected := True;
+    end;
     Require(Rejected, 'unsupported over-deep FMX snapshot was accepted');
-  finally F.Free; end;
+  finally
+    F.Free;
+  end;
 end;
 
 procedure Run;
-var S: UInt64;
+var
+  S: UInt64;
 begin
   Seed := DefaultSeed;
   if (ParamCount = 2) and (ParamStr(1) = '--layout-oracle') then
@@ -528,18 +612,18 @@ begin
   TestRuneRibbonProjection;
   Stage := 'FMX data visibility';
   TestRuneVisibleData;
-  Writeln(Format('Delphi robustness PASS seed=$%.8x: %d status, %d dispatch, %d wire, %d FMX cases, plus fixed regressions.',
-    [Seed, StatusCases, DispatchCases, WireCases, LayoutCases]));
+  Writeln(Format('Delphi robustness PASS seed=$%.8x: %d status, %d dispatch, %d wire, %d FMX cases, plus fixed regressions.', [Seed, StatusCases, DispatchCases, WireCases, LayoutCases]));
 end;
 
 begin
-  try Run;
+  try
+    Run;
   except
     on E: Exception do
     begin
-      Writeln(ErrOutput, Format('seed=$%.8x case=%d (%s): %s: %s',
-        [Seed, CaseNo, Stage, E.ClassName, E.Message]));
+      Writeln(ErrOutput, Format('seed=$%.8x case=%d (%s): %s: %s', [Seed, CaseNo, Stage, E.ClassName, E.Message]));
       ExitCode := 1;
     end;
   end;
+
 end.

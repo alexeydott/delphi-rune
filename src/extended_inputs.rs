@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Choice {
     pub key: String,
@@ -15,6 +15,15 @@ pub(crate) struct Choice {
     #[serde(default = "yes")]
     pub enabled: bool,
 }
+/// Complete owner patch. Parsing the original JSON into this type catches repeated
+/// top-level fields and repeated option fields before Value can collapse them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ComboOwnerSnapshot {
+    options: Vec<Choice>,
+    selected: Value,
+}
+
 fn yes() -> bool {
     true
 }
@@ -257,6 +266,36 @@ impl UiNode {
         let input = self.input.as_mut().ok_or(UNKNOWN_CONTROL)?;
         if local && self.read_only && matches!(input, Input::Number { .. } | Input::Date { .. }) {
             return Err(UNKNOWN_CONTROL);
+        }
+        // A full dynamic ComboBox snapshot is an owner-only transaction. Validate
+        // the candidate before touching either options or selection/token.
+        if patch.get("options").is_some() {
+            if local {
+                return Err(INVALID_SCHEMA);
+            }
+            let Input::Combo { options, selected } = input else {
+                return Err(INVALID_SCHEMA);
+            };
+            let full: ComboOwnerSnapshot = serde_json::from_value(patch.clone()).map_err(|_| INVALID_SCHEMA)?;
+            let new_selected = match full.selected {
+                Value::Null => None,
+                Value::String(key) => Some(key),
+                _ => return Err(INVALID_SCHEMA),
+            };
+            let candidate = Input::Combo {
+                options: full.options,
+                selected: new_selected,
+            };
+            candidate.validate()?;
+            let Input::Combo { options: new_options, selected: new_selected } = candidate else {
+                unreachable!()
+            };
+            if *options != new_options || *selected != new_selected {
+                *options = new_options;
+                *selected = new_selected;
+                self.input_token = self.input_token.wrapping_add(1);
+            }
+            return Ok(input.value());
         }
         input.patch(patch, local)?;
         // An explicit patch wins even when the committed value is unchanged: it cancels

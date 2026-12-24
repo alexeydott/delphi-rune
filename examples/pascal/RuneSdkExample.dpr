@@ -17,22 +17,24 @@ uses
 const
   AcceptId: UTF8String = 'Accept';
   PressKind: UTF8String = 'press';
-  Scene: UTF8String = '{"kind":"form","name":"Root","w":200,"h":80,' +
-    '"children":[{"kind":"button","name":"Accept","text":"Accept","x":10,"y":12,"w":120,"h":40}]}';
+  Scene: UTF8String = '{"kind":"form","name":"Root","w":200,"h":80,' + '"children":[{"kind":"button","name":"Accept","text":"Accept","x":10,"y":12,"w":120,"h":40}]}';
 
 type
   PObservation = ^TObservation;
+
   TObservation = record
     PressCount: Integer;
     CallbackFailed: Boolean;
   end;
 
-// Native pointers are borrowed only during this call. Never unwind across C.
+  // Native pointers are borrowed only during this call. Never unwind across C.
 procedure OnEvent(Context: Pointer; Id, Kind, Payload: PAnsiChar); cdecl;
-var State: PObservation;
+var
+  State: PObservation;
 begin
   State := PObservation(Context);
-  if State = nil then Exit;
+  if State = nil then
+    Exit;
   try
     if (UTF8String(Id) = AcceptId) and (UTF8String(Kind) = PressKind) then
       Inc(State^.PressCount);
@@ -42,19 +44,27 @@ begin
 end;
 
 {$IFDEF FPC}
+
 function ExistingAbsolutePosixFile(const FilenameBytes: RawByteString): Boolean;
-var Info: Stat;
+var
+  Info: Stat;
 begin
   Result := False;
-  if Length(FilenameBytes) = 0 then Exit;
-  if FilenameBytes[1] <> '/' then Exit;
-  if fpStat(PAnsiChar(FilenameBytes), Info) <> 0 then Exit;
+  if Length(FilenameBytes) = 0 then
+    Exit;
+  if FilenameBytes[1] <> '/' then
+    Exit;
+  if fpStat(PAnsiChar(FilenameBytes), Info) <> 0 then
+    Exit;
   Result := fpS_ISREG(Info.st_mode);
 end;
 {$ENDIF}
 
 procedure Run;
-var Host: PRuneHost; State: TObservation; LibraryFile: string;
+var
+  Host: PRuneHost;
+  State: TObservation;
+  LibraryFile: string;
 {$IFDEF FPC}
   ArgumentBytes: RawByteString;
 {$ENDIF}
@@ -74,9 +84,7 @@ begin
 {$IFDEF FPC}
   if not ExistingAbsolutePosixFile(ArgumentBytes) then
 {$ELSE}
-  if not (((Length(LibraryFile) >= 3) and (LibraryFile[2] = ':') and
-      CharInSet(LibraryFile[3], ['/', '\'])) or (Copy(LibraryFile, 1, 2) = '\\')) or
-    not FileExists(LibraryFile) then
+  if not(((Length(LibraryFile) >= 3) and (LibraryFile[2] = ':') and CharInSet(LibraryFile[3], ['/', '\'])) or (Copy(LibraryFile, 1, 2) = '\\')) or not FileExists(LibraryFile) then
 {$ENDIF}
     raise Exception.Create('An existing absolute SDK library filename is required');
 {$IFNDEF FPC}
@@ -88,13 +96,13 @@ begin
   State.PressCount := 0;
   State.CallbackFailed := False;
   Host := rune_host_create(@OnEvent, @State);
-  if Host = nil then raise Exception.Create('Cannot create a Rune host');
+  if Host = nil then
+    raise Exception.Create('Cannot create a Rune host');
   try
     SetRuneTheme(Host, rtmLight);
     CheckRune('load button', rune_bridge_load_tree(Host, PAnsiChar(Scene)));
     CheckRune('press button', rune_bridge_press(Host, 'Accept'));
-    if State.CallbackFailed or (State.PressCount <> 1)
-      or (GetRuneTheme(Host).Requested <> rtmLight) then
+    if State.CallbackFailed or (State.PressCount <> 1) or (GetRuneTheme(Host).Requested <> rtmLight) then
       raise Exception.Create('Expected one press and the selected light theme');
     Writeln('OK: one Accept/press callback, light theme');
   finally
@@ -104,21 +112,33 @@ end;
 
 procedure RunWithNativeFloatEnvironment;
 {$IFDEF FPC}
-var Saved: TRuneFpcFloatEnvironment;
+var
+  Saved: TRuneFpcFloatEnvironment;
 begin
   Saved := EnterRuneFpcFloatEnvironment;
-  try Run finally LeaveRuneFpcFloatEnvironment(Saved) end;
+  try
+    Run
+  finally
+    LeaveRuneFpcFloatEnvironment(Saved)
+  end;
 {$ELSE}
-var Saved: TFPUExceptionMask;
+
+var
+  Saved: TFPUExceptionMask;
 begin
   Saved := GetExceptionMask;
-  SetExceptionMask([Low(TFPUException)..High(TFPUException)]);
-  try Run finally SetExceptionMask(Saved) end;
+  SetExceptionMask([Low(TFPUException) .. High(TFPUException)]);
+  try
+    Run
+  finally
+    SetExceptionMask(Saved)
+  end;
 {$ENDIF}
 end;
 
 begin
-  try RunWithNativeFloatEnvironment;
+  try
+    RunWithNativeFloatEnvironment;
   except
     on E: Exception do
     begin
@@ -126,4 +146,5 @@ begin
       ExitCode := 1;
     end;
   end;
+
 end.

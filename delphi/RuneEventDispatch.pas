@@ -45,8 +45,7 @@ type
     /// <summary>Register or replace the handler for one control and event pair.</summary>
     /// <remarks>ASCII letters match independently of case; non-ASCII ID characters must match exactly. An unassigned handler removes
     /// the pair. Registration takes precedence over RTTI and FMX click fallback.</remarks>
-    procedure RegisterHandler(const AControlName, AEventKind: string;
-      const AHandler: TRuneEventProc);
+    procedure RegisterHandler(const AControlName, AEventKind: string; const AHandler: TRuneEventProc);
     /// <summary>Dispatch a Delphi event on the thread that owns the dispatcher.</summary>
     /// <remarks>
     /// First tries a registered handler; then a public or published instance
@@ -64,15 +63,14 @@ type
     procedure CheckCallbackError;
   end;
 
-/// <summary>Translate a Rust callback's borrowed UTF-8 data and dispatch it in Delphi.</summary>
-/// <param name="AUserData">A live TRuneDispatcher pointer, or nil for no dispatch.</param>
-/// <param name="AControlName">The borrowed NUL-terminated UTF-8 control ID.</param>
-/// <param name="AEventKind">The borrowed NUL-terminated UTF-8 event kind.</param>
-/// <param name="APayloadUtf8">Borrowed UTF-8 event data, or nil for an empty payload.</param>
-/// <remarks>The callback never lets a Delphi exception unwind into Rust. Check
-/// failures using CheckCallbackError after returning to Delphi.</remarks>
-procedure RuneEventTrampoline(AUserData: Pointer;
-  AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
+  /// <summary>Translate a Rust callback's borrowed UTF-8 data and dispatch it in Delphi.</summary>
+  /// <param name="AUserData">A live TRuneDispatcher pointer, or nil for no dispatch.</param>
+  /// <param name="AControlName">The borrowed NUL-terminated UTF-8 control ID.</param>
+  /// <param name="AEventKind">The borrowed NUL-terminated UTF-8 event kind.</param>
+  /// <param name="APayloadUtf8">Borrowed UTF-8 event data, or nil for an empty payload.</param>
+  /// <remarks>The callback never lets a Delphi exception unwind into Rust. Check
+  /// failures using CheckCallbackError after returning to Delphi.</remarks>
+procedure RuneEventTrampoline(AUserData: Pointer; AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
 
 implementation
 
@@ -86,14 +84,16 @@ begin
   if (AForm <> nil) and (FOwnerThread <> MainThreadID) then
     raise ERuneDispatchError.Create('FMX dispatcher must be created on the main thread');
   FForm := AForm;
-  if FForm <> nil then FForm.FreeNotification(Self);
+  if FForm <> nil then
+    FForm.FreeNotification(Self);
   FHandlers := TDictionary<string, TRuneEventProc>.Create(TStringComparer.Ordinal);
   FRttiCtx := TRttiContext.Create;
 end;
 
 destructor TRuneDispatcher.Destroy;
 begin
-  if FForm <> nil then FForm.RemoveFreeNotification(Self);
+  if FForm <> nil then
+    FForm.RemoveFreeNotification(Self);
   FCallbackError.Free;
   FHandlers.Free;
   FRttiCtx.Free;
@@ -103,7 +103,8 @@ end;
 procedure TRuneDispatcher.Notification(AComponent: TComponent; Operation: TOperation);
 begin
   inherited;
-  if (Operation = opRemove) and (AComponent = FForm) then FForm := nil;
+  if (Operation = opRemove) and (AComponent = FForm) then
+    FForm := nil;
 end;
 
 procedure TRuneDispatcher.RequireOwnerThread;
@@ -116,10 +117,11 @@ procedure TRuneDispatcher.SaveCallbackError(const AControlName, AKind: string; A
 begin
   TMonitor.Enter(Self);
   try
-    if (FCallbackError = nil) and
-      (TInterlocked.CompareExchange(FCallbackRecordingFailed, 0, 0) = 0) then
+    if (FCallbackError = nil) and (TInterlocked.CompareExchange(FCallbackRecordingFailed, 0, 0) = 0) then
       FCallbackError := ERuneDispatchError.CreateCause(AControlName, AKind, ACause);
-  finally TMonitor.Exit(Self); end;
+  finally
+    TMonitor.Exit(Self);
+  end;
 end;
 
 class procedure TRuneDispatcher.ValidateNames(const AName, AKind: string);
@@ -134,33 +136,34 @@ begin
   Result := RuneControlKey(AName) + #0 + RuneControlKey(AKind);
 end;
 
-procedure TRuneDispatcher.RegisterHandler(const AControlName, AEventKind: string;
-  const AHandler: TRuneEventProc);
-var Key: string;
+procedure TRuneDispatcher.RegisterHandler(const AControlName, AEventKind: string; const AHandler: TRuneEventProc);
+var
+  Key: string;
 begin
   RequireOwnerThread;
   ValidateNames(AControlName, AEventKind);
   Key := MakeKey(AControlName, AEventKind);
-  if Assigned(AHandler) then FHandlers.AddOrSetValue(Key, AHandler)
-  else FHandlers.Remove(Key);
+  if Assigned(AHandler) then
+    FHandlers.AddOrSetValue(Key, AHandler)
+  else
+    FHandlers.Remove(Key);
 end;
 
 function CanInvokeRuneMethod(Method: TRttiMethod; out Arity: Integer): Boolean;
-var Params: TArray<TRttiParameter>;
+var
+  Params: TArray<TRttiParameter>;
 begin
   Result := False;
   Arity := 0;
   // Classic name-only RTTI cannot prove the signature. Never infer that
   // an unknown parameter list means no parameters.
-  if not Method.HasExtendedInfo or (Method.MethodKind <> mkProcedure) or
-    Method.IsClassMethod or Method.IsStatic or
-    not (Method.Visibility in [mvPublic, mvPublished]) then Exit;
+  if not Method.HasExtendedInfo or (Method.MethodKind <> mkProcedure) or Method.IsClassMethod or Method.IsStatic or not(Method.Visibility in [mvPublic, mvPublished]) then
+    Exit;
   Params := Method.GetParameters;
   Arity := Length(Params);
-  if Arity = 0 then Exit(True);
-  Result := (Arity = 1) and (Params[0].ParamType <> nil) and
-    (Params[0].ParamType.Handle = TypeInfo(string)) and
-    (Params[0].Flags * [pfVar, pfOut, pfArray, pfAddress, pfReference] = []);
+  if Arity = 0 then
+    Exit(True);
+  Result := (Arity = 1) and (Params[0].ParamType <> nil) and (Params[0].ParamType.Handle = TypeInfo(string)) and (Params[0].Flags * [pfVar, pfOut, pfArray, pfAddress, pfReference] = []);
 end;
 
 function TRuneDispatcher.TryInvokeRtti(const AName, AKind, APayload: string): Boolean;
@@ -172,7 +175,8 @@ var
   Arity, CandidateArity: Integer;
 begin
   Result := False;
-  if (FForm = nil) or not IsValidIdent(AName) or not IsValidIdent(AKind) then Exit;
+  if (FForm = nil) or not IsValidIdent(AName) or not IsValidIdent(AKind) then
+    Exit;
   MethodName := RuneControlKey(AName + '_' + AKind);
   T := FRttiCtx.GetType(FForm.ClassType);
   while T <> nil do
@@ -184,7 +188,8 @@ begin
       if RuneControlKey(Method.Name) = MethodName then
       begin
         NameFound := True;
-        if not CanInvokeRuneMethod(Method, Arity) then Continue;
+        if not CanInvokeRuneMethod(Method, Arity) then
+          Continue;
         if Candidate <> nil then
           raise ERuneDispatchError.CreateEvent(AName, AKind, 'Ambiguous RTTI handler overloads');
         Candidate := Method;
@@ -192,12 +197,15 @@ begin
       end;
     if Candidate <> nil then
     begin
-      if CandidateArity = 0 then Candidate.Invoke(FForm, [])
-      else Candidate.Invoke(FForm, [TValue.From<string>(APayload)]);
+      if CandidateArity = 0 then
+        Candidate.Invoke(FForm, [])
+      else
+        Candidate.Invoke(FForm, [TValue.From<string>(APayload)]);
       Exit(True);
     end;
     // Respect Delphi's nearest declaring type when a name is shadowed.
-    if NameFound then Exit;
+    if NameFound then
+      Exit;
     T := T.BaseType;
   end;
 end;
@@ -211,8 +219,7 @@ begin
   Node := Control;
   while Node is TControl do
   begin
-    if ((Node = Control) or Node.Stored) and
-      (not TControl(Node).Enabled or not TControl(Node).Visible) then
+    if ((Node = Control) or Node.Stored) and (not TControl(Node).Enabled or not TControl(Node).Visible) then
       Exit(False);
     Node := Node.Parent;
   end;
@@ -220,10 +227,12 @@ begin
 end;
 
 function TRuneDispatcher.TryInvokeControlOnClick(const AName, AKind: string): Boolean;
-var C: TControl;
+var
+  C: TControl;
 begin
   Result := False;
-  if (FForm = nil) or (RuneControlKey(AKind) <> 'press') then Exit;
+  if (FForm = nil) or (RuneControlKey(AKind) <> 'press') then
+    Exit;
   C := FindRuneControl(FForm, AName);
   if (C <> nil) and IsLiveClickTarget(C) and Assigned(C.OnClick) then
   begin
@@ -233,7 +242,8 @@ begin
 end;
 
 procedure TRuneDispatcher.Dispatch(const AControlName, AEventKind, APayload: string);
-var Handler: TRuneEventProc;
+var
+  Handler: TRuneEventProc;
 begin
   try
     RequireOwnerThread;
@@ -244,9 +254,12 @@ begin
       TryInvokeControlOnClick(AControlName, AEventKind);
   except
     on E: ERuneDispatchError do
-      if (E.ControlName <> '') or (E.EventKind <> '') then raise
-      else raise ERuneDispatchError.CreateCause(AControlName, AEventKind, E);
-    else raise ERuneDispatchError.CreateCause(AControlName, AEventKind, ExceptObject);
+      if (E.ControlName <> '') or (E.EventKind <> '') then
+        raise
+      else
+        raise ERuneDispatchError.CreateCause(AControlName, AEventKind, E);
+    else
+      raise ERuneDispatchError.CreateCause(AControlName, AEventKind, ExceptObject);
   end;
 end;
 
@@ -261,22 +274,28 @@ begin
     Pending := FCallbackError;
     FCallbackError := nil;
     RecordingFailed := TInterlocked.Exchange(FCallbackRecordingFailed, 0) <> 0;
-  finally TMonitor.Exit(Self); end;
-  if Pending <> nil then raise Pending;
+  finally
+    TMonitor.Exit(Self);
+  end;
+  if Pending <> nil then
+    raise Pending;
   if RecordingFailed then
     raise ERuneDispatchError.Create('Rune event handler failed and its details could not be retained');
 end;
 
 function DecodeCallbackUtf8(Value: PAnsiChar): string;
-var Size: Integer;
+var
+  Size: Integer;
 begin
-  if Value = nil then Exit('');
+  if Value = nil then
+    Exit('');
   Size := MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, Value, -1, nil, 0);
-  if Size <= 0 then raise ERuneProtocolError.Create('Invalid UTF-8 in the Rune callback');
-  if Size = 1 then Exit('');
+  if Size <= 0 then
+    raise ERuneProtocolError.Create('Invalid UTF-8 in the Rune callback');
+  if Size = 1 then
+    Exit('');
   SetLength(Result, Size);
-  if MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, Value, -1,
-    PWideChar(Result), Size) <> Size then
+  if MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, Value, -1, PWideChar(Result), Size) <> Size then
     raise ERuneProtocolError.Create('Could not decode the Rune callback');
   SetLength(Result, Size - 1);
 end;
@@ -288,13 +307,13 @@ end;
 /// <param name="AEventKind">The borrowed NUL-terminated UTF-8 event kind.</param>
 /// <param name="APayloadUtf8">Borrowed UTF-8 event data, or nil for an empty payload.</param>
 /// <remarks>No Delphi exception may cross the C callback. Check errors with CheckCallbackError.</remarks>
-procedure RuneEventTrampoline(AUserData: Pointer;
-  AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
+procedure RuneEventTrampoline(AUserData: Pointer; AControlName, AEventKind, APayloadUtf8: PAnsiChar); cdecl;
 var
   D: TRuneDispatcher;
   ControlName, EventKind, Payload: string;
 begin
-  if AUserData = nil then Exit;
+  if AUserData = nil then
+    Exit;
   D := TRuneDispatcher(AUserData);
   // Even an exception while constructing diagnostic text must not unwind
   // through Rust. The owner will get a typed fallback after the call.

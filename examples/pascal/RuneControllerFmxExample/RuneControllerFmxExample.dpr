@@ -28,12 +28,9 @@ type
   end;
 
 const
-  Scene = '{"kind":"form","name":"Shell","w":700,"h":150,"fmx_layout":true,'+
-    '"children":[{"kind":"ribbon","name":"Tools","x":0,"y":0,"w":700,"h":132,"align":"top"}]}';
-  Markup = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">'+
-    '<ribbon><tabs><tab id="home" label="Home"><group id="doc" label="Document">'+
-    '<button id="apply" label="Apply" size="large" onAction="Apply"/>'+
-    '</group></tab></tabs></ribbon></customUI>';
+  Scene = '{"kind":"form","name":"Shell","w":700,"h":150,"fmx_layout":true,' + '"children":[{"kind":"ribbon","name":"Tools","x":0,"y":0,"w":700,"h":132,"align":"top"}]}';
+  Markup = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">' + '<ribbon><tabs><tab id="home" label="Home"><group id="doc" label="Document">' +
+    '<button id="apply" label="Apply" size="large" onAction="Apply"/>' + '</group></tab></tabs></ribbon></customUI>';
 
 constructor TDocumentForm.Create(AOwner: TComponent);
 begin
@@ -44,7 +41,7 @@ begin
   FSlot.Parent := Self;
   FSlot.Align := TAlignLayout.Top;
   FSlot.Height := 150;
-  FSlot.OnHostError := SurfaceError;  // A later frame can fail after BindRuneFmx returns.
+  FSlot.OnHostError := SurfaceError; // A later frame can fail after BindRuneFmx returns.
   FRetry := TButton.Create(Self);
   FRetry.Parent := Self;
   FRetry.Align := TAlignLayout.Bottom;
@@ -71,13 +68,18 @@ procedure TDocumentForm.BindView(Sender: TObject);
 begin
   // Only from form setup or an explicit toolkit button, never from a Rune callback.
   try
-    if FBinding <> nil then begin FBinding.Close; FreeAndNil(FBinding) end;
+    if FBinding <> nil then
+    begin
+      FBinding.Close;
+      FreeAndNil(FBinding)
+    end;
     FSurfaceError := '';
     FRetry.Visible := False;
     UpdateCaption;
     FBinding := BindRuneFmx(FRune, FSlot); // Slot-owned; keep the same document and model.
   except
-    on E: ERuneError do SurfaceError(Self, E.Message);
+    on E: ERuneError do
+      SurfaceError(Self, E.Message);
   end;
 end;
 
@@ -91,7 +93,8 @@ end;
 procedure TDocumentForm.UpdateCaption;
 begin
   Caption := 'FMX document: ' + FDocument.Text;
-  if FSurfaceError <> '' then Caption := Caption + ' | Rune view unavailable: ' + FSurfaceError;
+  if FSurfaceError <> '' then
+    Caption := Caption + ' | Rune view unavailable: ' + FSurfaceError;
 end;
 
 procedure TDocumentForm.Edited(Sender: TObject);
@@ -106,7 +109,9 @@ begin
     FDocument.Text := 'Applied in Rune';
 end;
 
-var Document: TDocumentForm;
+var
+  Document: TDocumentForm;
+
 begin
   ConfigureRuneFmxHostCanvas; // Explicit application opt-in, before any FMX initialization.
   Application.Initialize;
@@ -118,4 +123,5 @@ begin
   finally
     Document.Free;
   end;
+
 end.

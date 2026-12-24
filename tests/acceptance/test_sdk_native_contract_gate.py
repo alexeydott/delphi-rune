@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes as C
 import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"ci"))
 import native_release_paths as native_paths
 import verify_native_contract as gate
+import verify_external_sdk_final as external_gate
 
 
 class NativeSdkGate(unittest.TestCase):
@@ -73,6 +75,58 @@ class NativeSdkGate(unittest.TestCase):
             f=native_paths.flags("x86_64-pc-windows-msvc",roots)
             self.assertIn("target-feature=+crt-static",f)
             self.assertTrue(any(x.startswith("--remap-path-prefix=") for x in f))
+
+    def test_unrelated_publisher_paths_and_unaligned_unicode(self):
+        # Deliberately invented malicious fixtures, unrelated to this workstation.
+        checker = external_gate.PublishingPaths(
+            [r"Q:\Unusual Folder\some-private-cut", "/opt/company build/private-sdk"])
+        paths = (
+            r"Z:\Users\invented-account\project",
+            "q:/pRoJeCtS/foreign/worktree",
+            "/mnt/q/foreign-source",
+            "/home/invented-account/worktree",
+            "/Users/invented-account/project",
+            "/private/var/folders/az/random",
+            "/workspaces/foreign-project",
+            r"q:\Unusual Folder\SOME-PRIVATE-CUT\leaf",
+            "/opt/company build/private-sdk/leaf",
+            "/tmp/external/.tmp/external-sdk-final/sdk",
+        )
+        for path in paths:
+            self.assertTrue(checker.text_contains(path), path)
+            for encoding in ("utf-8", "utf-16-le"):
+                for offset in (0, 1):
+                    body = b"\x00" * (17 + offset) + path.encode(encoding) + b"\x00\x00"
+                    self.assertTrue(checker.contains(body), (path, encoding, offset))
+                    # Deliberately tiny reads split both root prefixes and UTF-16 code units.
+                    with self.assertRaisesRegex(AssertionError, "private publishing path in fixture"):
+                        checker.check_stream(io.BytesIO(body), "fixture", block_size=13)
+        for safe in ("/rune-build/bridge/src/lib.rs", "/rustc/00001234",
+                     "/rune-build/home/.cargo/registry/src/lib.rs",
+                     "/rune-build/home/user_config/settings.toml",
+                     "/rune-build/bridge/home/example/file",
+                     "/rune-build/rune/crates/example/users/subdir/file",
+                     "/rune-build/bridge/mnt/q/relative-content",
+                     r"C:\Windows\System32", "libX11-xcb.so.1",
+                     "relative/target/source"):
+            self.assertFalse(checker.text_contains(safe), safe)
+            for encoding in ("utf-8", "utf-16-le"):
+                self.assertFalse(checker.contains(b"\xff" + safe.encode(encoding)), safe)
+        # Keep detecting independently rooted paths even with arbitrary
+        # preceding binary bytes, or after another legitimate virtual path.
+        for prior in (b"\xff\x97", b"PREFIX", b"/rune-build/bridge/source.rs\x00"):
+            for encoding in ("utf-8", "utf-16-le"):
+                leak = "/home/invented-account/worktree".encode(encoding)
+                self.assertTrue(checker.contains(prior + leak), (prior, encoding))
+        self.assertTrue(checker.text_contains(
+            "/rune-build/home/user_config/file; /home/invented-account/private"))
+        self.assertTrue(checker.text_contains(
+            "/rune-build/unknown/home/invented-account/private"))
+        self.assertTrue(checker.text_contains(
+            "/rune-build/bridge/.tmp/external-sdk-final/sdk"))
+        for bad in ("relative/path", "/", "Q:\\"):
+            with self.assertRaisesRegex(AssertionError, "specific absolute path"):
+                external_gate.PublishingPaths([bad])
 
     @classmethod
     def setUpClass(cls):

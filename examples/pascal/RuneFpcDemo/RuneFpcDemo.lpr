@@ -14,18 +14,15 @@ const
   DemoTitle = 'Rune FPC - Notebook';
   MaxNotes = 100;
   // Direct JSON: this sample uses neither FireMonkey nor Lazarus.
-  Blueprint =
-    '{"name":"Notebook","kind":"form","w":760,"h":440,"children":[' +
+  Blueprint = '{"name":"Notebook","kind":"form","w":760,"h":440,"children":[' +
     '{"name":"Header","kind":"rect","align":"top","x":18,"y":18,"w":724,"h":62,"radius":9,"fill":"@tab","children":[@buttons@' +
     '{"name":"Title","kind":"label","x":16,"y":9,"w":400,"h":30,"font_size":23,"text":"Pascal notebook"},' +
     '{"name":"Subtitle","kind":"label","x":16,"y":38,"w":420,"h":17,"font_size":12,"text":"Free Pascal data / Rune Linux UI"}]},' +
     '{"name":"Workspace","kind":"layout","align":"client","x":18,"y":93,"w":724,"h":282,"children":[' +
     '{"name":"Editor","kind":"rect","align":"left","x":0,"y":0,"w":250,"h":282,"radius":8,"fill":"@panel","children":[' +
     '{"name":"EditorTitle","kind":"label","x":16,"y":12,"w":175,"h":25,"font_size":18,"text":"New note"},' +
-    '{"name":"Draft","kind":"edit","x":16,"y":57,"w":218,"h":35,"placeholder":"Type a short note"},' +
-    '{"name":"Save","kind":"button","x":16,"y":107,"w":65,"h":33,"text":"Save"},' +
-    '{"name":"New","kind":"button","x":89,"y":107,"w":63,"h":33,"text":"New"},' +
-    '{"name":"Delete","kind":"button","x":160,"y":107,"w":74,"h":33,"enabled":false,"text":"Delete"}]},' +
+    '{"name":"Draft","kind":"edit","x":16,"y":57,"w":218,"h":35,"placeholder":"Type a short note"},' + '{"name":"Save","kind":"button","x":16,"y":107,"w":65,"h":33,"text":"Save"},' +
+    '{"name":"New","kind":"button","x":89,"y":107,"w":63,"h":33,"text":"New"},' + '{"name":"Delete","kind":"button","x":160,"y":107,"w":74,"h":33,"enabled":false,"text":"Delete"}]},' +
     '{"name":"Directory","kind":"rect","align":"client","x":262,"y":0,"w":462,"h":282,"radius":8,"fill":"@panel","children":[' +
     '{"name":"ListTitle","kind":"label","x":14,"y":10,"w":110,"h":25,"font_size":18,"text":"Notes"},' +
     '{"name":"Notes","kind":"list","x":14,"y":45,"w":434,"h":224,"item_height":42,"anchors":{"left":true,"right":true,"top":true,"bottom":true}}]}]},' +
@@ -62,7 +59,7 @@ type
     procedure CheckCallback;
     procedure WriteReport(const FileName: UnicodeString);
   public
-    constructor Create(Mode:TRuneThemeMode);
+    constructor Create(Mode: TRuneThemeMode);
     destructor Destroy; override;
     procedure RunHeadless(const FileName: UnicodeString);
     procedure RunGui(const ReportFile: UnicodeString);
@@ -70,20 +67,26 @@ type
 
 procedure Require(OK: Boolean; const Detail: UnicodeString);
 begin
-  if not OK then raise ERuneError.Create('FPC demo: ' + Detail);
+  if not OK then
+    raise ERuneError.Create('FPC demo: ' + Detail);
 end;
 
 function RequiredField(Obj: TJSONData; const Key: UTF8String): TJSONData;
 begin
-  if Obj.JSONType <> jtObject then raise ERuneProtocolError.Create('Expected a JSON object');
+  if Obj.JSONType <> jtObject then
+    raise ERuneProtocolError.Create('Expected a JSON object');
   Result := Obj.FindPath(Key);
-  if Result = nil then raise ERuneProtocolError.Create('Missing event field: ' + UTF8Decode(Key));
+  if Result = nil then
+    raise ERuneProtocolError.Create('Missing event field: ' + UTF8Decode(Key));
 end;
 
 procedure NotebookCallback(Context: Pointer; Name, Kind, Data: PAnsiChar); cdecl;
-var Notebook: TNotebook; E: TObject;
+var
+  Notebook: TNotebook;
+  E: TObject;
 begin
-  if Context = nil then Exit;
+  if Context = nil then
+    Exit;
   Notebook := TNotebook(Context);
   // Never send a Pascal exception into Rust, even if diagnostic reporting fails.
   try
@@ -95,8 +98,7 @@ begin
         Notebook.FFailed := True;
         E := ExceptObject;
         if E is Exception then
-          Notebook.FFailure := UnicodeString(E.ClassName) + ': ' +
-            UTF8Decode(UTF8String(Exception(E).Message));
+          Notebook.FFailure := UnicodeString(E.ClassName) + ': ' + UTF8Decode(UTF8String(Exception(E).Message));
       end;
     end;
   except
@@ -104,7 +106,7 @@ begin
   end;
 end;
 
-constructor TNotebook.Create(Mode:TRuneThemeMode);
+constructor TNotebook.Create(Mode: TRuneThemeMode);
 begin
   inherited Create;
   FOwner := GetCurrentThreadID;
@@ -113,21 +115,24 @@ begin
   AddInitial('First note');
   AddInitial('Second note');
   FHost := rune_host_create(@NotebookCallback, Self);
-  if FHost = nil then raise ERuneBridgeError.CreateStatus('create notebook host', RUNE_RUNTIME_ERROR);
-  SetRuneTheme(FHost,Mode);
+  if FHost = nil then
+    raise ERuneBridgeError.CreateStatus('create notebook host', RUNE_RUNTIME_ERROR);
+  SetRuneTheme(FHost, Mode);
   Bind;
 end;
 
 destructor TNotebook.Destroy;
 begin
-  if FHost <> nil then rune_host_destroy(FHost);
+  if FHost <> nil then
+    rune_host_destroy(FHost);
   inherited;
 end;
 
 procedure TNotebook.Bind;
-var Json: UTF8String;
+var
+  Json: UTF8String;
 begin
-  Json := UTF8Encode(WithDemoThemes(Blueprint,490,15,True));
+  Json := UTF8Encode(WithDemoThemes(Blueprint, 490, 15, True));
   CheckRune('load notebook view', rune_bridge_load_tree(FHost, PAnsiChar(Json)));
   SyncDemoThemeButtons(FHost);
   UpdateRows;
@@ -135,7 +140,8 @@ begin
 end;
 
 procedure TNotebook.AddInitial(const Text: UnicodeString);
-var Item: TNote;
+var
+  Item: TNote;
 begin
   Item.Id := FNextId;
   Item.Text := Text;
@@ -145,7 +151,8 @@ begin
 end;
 
 procedure TNotebook.PatchLabel(const Id: UTF8String; const Text: UnicodeString);
-var Bytes: UTF8String;
+var
+  Bytes: UTF8String;
 begin
   Bytes := UTF8Encode(Text);
   CheckRune('patch label', rune_bridge_push_text(FHost, PAnsiChar(Id), PAnsiChar(Bytes)));
@@ -176,10 +183,14 @@ begin
     end;
     Bytes := Rows.AsJSON;
     CheckRune('update notebook list', rune_bridge_patch_list_items(FHost, 'Notes', PAnsiChar(Bytes)));
-  finally Rows.Free; end;
+  finally
+    Rows.Free;
+  end;
   CheckRune('delete availability', rune_bridge_set_enabled(FHost, 'Delete', Ord(FSelected >= 0)));
-  if FSelected < 0 then PatchLabel('EditorTitle', 'New note')
-  else PatchLabel('EditorTitle', 'Edit note');
+  if FSelected < 0 then
+    PatchLabel('EditorTitle', 'New note')
+  else
+    PatchLabel('EditorTitle', 'Edit note');
 end;
 
 procedure TNotebook.PatchDraft(ResetUndo: Boolean; const Error: UnicodeString);
@@ -193,16 +204,22 @@ begin
     Obj.Add('text', UTF8Encode(FDraft));
     Obj.Add('force', True);
     // Let Rust clamp the large caret index to the Unicode-scalar length.
-    if Error = '' then Obj.Add('caret', Length(FDraft));
-    if ResetUndo then Obj.Add('reset_undo', True);
-    if Error <> '' then Obj.Add('error', UTF8Encode(Error));
+    if Error = '' then
+      Obj.Add('caret', Length(FDraft));
+    if ResetUndo then
+      Obj.Add('reset_undo', True);
+    if Error <> '' then
+      Obj.Add('error', UTF8Encode(Error));
     Bytes := Obj.AsJSON;
     CheckRune('replace note draft', rune_bridge_patch_edit(FHost, 'Draft', PAnsiChar(Bytes)));
-  finally Obj.Free; end;
+  finally
+    Obj.Free;
+  end;
 end;
 
 procedure TNotebook.Save;
-var Note: UnicodeString;
+var
+  Note: UnicodeString;
 begin
   Note := Trim(FDraft);
   if Note = '' then
@@ -222,7 +239,8 @@ begin
     AddInitial(Note);
     FSelected := High(FNotes);
   end
-  else FNotes[FSelected].Text := Note;
+  else
+    FNotes[FSelected].Text := Note;
   FDraft := Note;
   Inc(FSaves);
   UpdateRows;
@@ -241,10 +259,13 @@ begin
 end;
 
 procedure TNotebook.DeleteSelected;
-var I: Integer;
+var
+  I: Integer;
 begin
-  if FSelected < 0 then Exit;
-  for I := FSelected to High(FNotes) - 1 do FNotes[I] := FNotes[I+1];
+  if FSelected < 0 then
+    Exit;
+  for I := FSelected to High(FNotes) - 1 do
+    FNotes[I] := FNotes[I + 1];
   SetLength(FNotes, Length(FNotes) - 1);
   Inc(FDeletes);
   FSelected := -1;
@@ -255,7 +276,9 @@ begin
 end;
 
 procedure TNotebook.Select(const Key: UTF8String);
-var Id, I: Integer; ResetUndo: Boolean;
+var
+  Id, I: Integer;
+  ResetUndo: Boolean;
 begin
   if not TryStrToInt(AnsiString(Key), Id) then
     raise ERuneDispatchError.CreateEvent('Notes', 'select', 'Invalid note key');
@@ -283,27 +306,37 @@ begin
     raise ERuneDispatchError.Create('Callback did not run on the Free Pascal owning thread');
   ControlId := UTF8Decode(Id);
   EventKind := UTF8Decode(Kind);
-  if HandleDemoTheme(FHost,ControlId,EventKind) then Exit;
+  if HandleDemoTheme(FHost, ControlId, EventKind) then
+    Exit;
   if (ControlId = 'Draft') and (EventKind = 'change') then
   begin
     Event := GetJSON(Payload);
     try
       FDraft := RequiredField(Event, 'text').AsUnicodeString;
       Inc(FChanges);
-    finally Event.Free; end;
-    if FStatus <> 'Draft changed. Save to keep it.' then SetStatus('Draft changed. Save to keep it.');
+    finally
+      Event.Free;
+    end;
+    if FStatus <> 'Draft changed. Save to keep it.' then
+      SetStatus('Draft changed. Save to keep it.');
   end
   else if (ControlId = 'Notes') and (EventKind = 'select') then
   begin
     Event := GetJSON(Payload);
-    try Select(RequiredField(Event, 'key').AsString);
-    finally Event.Free; end;
+    try
+      Select(RequiredField(Event, 'key').AsString);
+    finally
+      Event.Free;
+    end;
   end
   else if EventKind = 'press' then
   begin
-    if ControlId = 'Save' then Save
-    else if ControlId = 'New' then NewDraft
-    else if ControlId = 'Delete' then DeleteSelected;
+    if ControlId = 'Save' then
+      Save
+    else if ControlId = 'New' then
+      NewDraft
+    else if ControlId = 'Delete' then
+      DeleteSelected;
   end;
 end;
 
@@ -325,7 +358,7 @@ begin
   try
     Rows := TJSONArray.Create;
     Obj.Add('notes', Rows);
-    Obj.Add('theme',UTF8Encode(DemoThemeCaptions[GetRuneTheme(FHost).Requested]));
+    Obj.Add('theme', UTF8Encode(DemoThemeCaptions[GetRuneTheme(FHost).Requested]));
     for I := 0 to High(FNotes) do
     begin
       Row := TJSONObject.Create;
@@ -342,18 +375,25 @@ begin
     Obj.Add('new_count', FNew);
     Bytes := Obj.AsJSON;
     Stream := TFileStream.Create(UTF8Encode(FileName), fmCreate);
-    try Stream.WriteBuffer(Bytes[1], Length(Bytes));
-    finally Stream.Free; end;
-  finally Obj.Free; end;
+    try
+      Stream.WriteBuffer(Bytes[1], Length(Bytes));
+    finally
+      Stream.Free;
+    end;
+  finally
+    Obj.Free;
+  end;
 end;
 
 procedure TNotebook.RunGui(const ReportFile: UnicodeString);
-var Status: Integer;
+var
+  Status: Integer;
 begin
   Status := rune_bridge_run_window(FHost, PAnsiChar(UTF8String(DemoTitle)), DemoWidth, DemoHeight);
   CheckCallback;
   CheckRuneWindow(Status);
-  if ReportFile <> '' then WriteReport(ReportFile);
+  if ReportFile <> '' then
+    WriteReport(ReportFile);
 end;
 
 procedure TNotebook.RunHeadless(const FileName: UnicodeString);
@@ -364,19 +404,19 @@ var
   OutputFile: UTF8String;
   Rejected: Boolean;
 begin
-  CheckRune('Unicode input', rune_bridge_edit_input(FHost, 'Draft',
-    PAnsiChar(UTF8Encode(Sample)), 2));
+  CheckRune('Unicode input', rune_bridge_edit_input(FHost, 'Draft', PAnsiChar(UTF8Encode(Sample)), 2));
   CheckCallback;
   Require((FChanges = 1) and (FDraft = Sample), 'Unicode change callback');
   Value := GetJSON(UTF8Encode(ReadRuneEditJson(FHost, 'Draft')));
   try
-    Require((RequiredField(Value, 'text').AsUnicodeString = Sample) and
-      (RequiredField(Value, 'caret').AsInteger = 2), 'UTF-8 readback and code-point caret');
-  finally Value.Free; end;
-  Require(rune_bridge_patch_edit(FHost, 'Draft',
-    '{"rev":0,"text":"old edit"}') = RUNE_STALE, 'stale revision must not overwrite');
+    Require((RequiredField(Value, 'text').AsUnicodeString = Sample) and (RequiredField(Value, 'caret').AsInteger = 2), 'UTF-8 readback and code-point caret');
+  finally
+    Value.Free;
+  end;
+  Require(rune_bridge_patch_edit(FHost, 'Draft', '{"rev":0,"text":"old edit"}') = RUNE_STALE, 'stale revision must not overwrite');
   Rejected := False;
-  try CheckRune('reject bad source', rune_bridge_load_tree(FHost, '{'));
+  try
+    CheckRune('reject bad source', rune_bridge_load_tree(FHost, '{'));
   except
     on E: ERuneBridgeInputError do
       Rejected := (E.Operation = 'reject bad source') and (E.Status = RUNE_BAD_DATA);
@@ -384,54 +424,93 @@ begin
   Require(Rejected, 'typed ABI error was not retained');
   CheckRune('save by Pascal callback', rune_bridge_press(FHost, 'Save'));
   CheckCallback;
-  Require((Length(FNotes) = 3) and (FNotes[2].Text = Sample) and
-    (FSaves = 1) and (FChanges = 1), 'callback mutation or unexpected edit echo');
+  Require((Length(FNotes) = 3) and (FNotes[2].Text = Sample) and (FSaves = 1) and (FChanges = 1), 'callback mutation or unexpected edit echo');
   CheckRune('select by Pascal callback', rune_bridge_select_item(FHost, 'Notes', 2));
   CheckCallback;
   Require((FSelections = 1) and (FDraft = Sample), 'select callback restores note');
   OutputFile := UTF8Encode(FileName);
-  CheckRune('headless Rune PNG', rune_bridge_render_headless_png(FHost, DemoWidth, DemoHeight,
-    PAnsiChar(OutputFile)));
+  CheckRune('headless Rune PNG', rune_bridge_render_headless_png(FHost, DemoWidth, DemoHeight, PAnsiChar(OutputFile)));
   Writeln('FPC/Linux headless PASS: UTF-8, edit revision, status, callbacks, PNG: ', OutputFile);
 end;
 
 procedure Run;
-const Usage='rune-fpc-demo [--png FILE | --gui [--report FILE]] [--theme system|light|dark]';
-var Book:TNotebook;Gui,HasTheme,HasPng,HasReport:Boolean;Mode:TRuneThemeMode;
-    OutFile:UnicodeString;I:Integer;Arg:UnicodeString;
+const
+  Usage = 'rune-fpc-demo [--png FILE | --gui [--report FILE]] [--theme system|light|dark]';
+var
+  Book: TNotebook;
+  Gui, HasTheme, HasPng, HasReport: Boolean;
+  Mode: TRuneThemeMode;
+  OutFile: UnicodeString;
+  I: Integer;
+  Arg: UnicodeString;
 begin
-  Mode:=rtmSystem;Gui:=False;HasTheme:=False;HasPng:=False;HasReport:=False;OutFile:='';I:=1;
-  if (ParamCount=1) and (ParamStr(1)='--help') then begin Writeln(Usage);Exit end;
-  while I<=ParamCount do begin
-    Arg:=UTF8Decode(UTF8String(ParamStr(I)));Inc(I);
-    if (Arg='--theme') and not HasTheme and (I<=ParamCount) then begin
-      Mode:=ParseDemoTheme(UTF8Decode(UTF8String(ParamStr(I))));HasTheme:=True;Inc(I);
-    end else if (Arg='--gui') and not Gui then Gui:=True
-    else if ((Arg='--png') or (Arg='--report')) and (not HasPng) and (not HasReport) and (I<=ParamCount) then begin
-      HasPng:=Arg='--png';HasReport:=Arg='--report';OutFile:=UTF8Decode(UTF8String(ParamStr(I)));Inc(I);
-      if OutFile='' then raise EArgumentException.Create(Usage);
-    end else raise EArgumentException.Create(Usage);
+  Mode := rtmSystem;
+  Gui := False;
+  HasTheme := False;
+  HasPng := False;
+  HasReport := False;
+  OutFile := '';
+  I := 1;
+  if (ParamCount = 1) and (ParamStr(1) = '--help') then
+  begin
+    Writeln(Usage);
+    Exit
   end;
-  if (Gui and HasPng) or (HasReport and not Gui) then raise EArgumentException.Create(Usage);
-  if not Gui and not HasPng then OutFile:='fpc-preview.png';
-  Book:=TNotebook.Create(Mode);
+  while I <= ParamCount do
+  begin
+    Arg := UTF8Decode(UTF8String(ParamStr(I)));
+    Inc(I);
+    if (Arg = '--theme') and not HasTheme and (I <= ParamCount) then
+    begin
+      Mode := ParseDemoTheme(UTF8Decode(UTF8String(ParamStr(I))));
+      HasTheme := True;
+      Inc(I);
+    end
+    else if (Arg = '--gui') and not Gui then
+      Gui := True
+    else if ((Arg = '--png') or (Arg = '--report')) and (not HasPng) and (not HasReport) and (I <= ParamCount) then
+    begin
+      HasPng := Arg = '--png';
+      HasReport := Arg = '--report';
+      OutFile := UTF8Decode(UTF8String(ParamStr(I)));
+      Inc(I);
+      if OutFile = '' then
+        raise EArgumentException.Create(Usage);
+    end
+    else
+      raise EArgumentException.Create(Usage);
+  end;
+  if (Gui and HasPng) or (HasReport and not Gui) then
+    raise EArgumentException.Create(Usage);
+  if not Gui and not HasPng then
+    OutFile := 'fpc-preview.png';
+  Book := TNotebook.Create(Mode);
   try
-    if Gui then Book.RunGui(OutFile)
-    else Book.RunHeadless(OutFile);
-  finally Book.Free; end;
+    if Gui then
+      Book.RunGui(OutFile)
+    else
+      Book.RunHeadless(OutFile);
+  finally
+    Book.Free;
+  end;
 end;
 
 procedure RunWithNativeFloatScope;
-var SavedMask: TFPUExceptionMask;
+var
+  SavedMask: TFPUExceptionMask;
 begin
   SavedMask := EnterRuneFpcFloatScope;
-  try Run;
-  finally LeaveRuneFpcFloatScope(SavedMask); end;
+  try
+    Run;
+  finally
+    LeaveRuneFpcFloatScope(SavedMask);
+  end;
   Require(GetExceptionMask = SavedMask, 'native float scope did not restore the caller mask');
 end;
 
 begin
-  try RunWithNativeFloatScope;
+  try
+    RunWithNativeFloatScope;
   except
     on E: Exception do
     begin
@@ -439,4 +518,5 @@ begin
       ExitCode := 1;
     end;
   end;
+
 end.

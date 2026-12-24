@@ -8,9 +8,9 @@ interface
 uses RuneTheme;
 
 /// <summary>Render the direct Rune sample into a PNG using this host's requested palette.</summary>
-procedure RunHeadlessDemo(Mode:TRuneThemeMode=rtmSystem);
+procedure RunHeadlessDemo(Mode: TRuneThemeMode = rtmSystem);
 /// <summary>Render the hidden FMX-authored sample through Rune using the chosen palette.</summary>
-procedure RunFmxDemo(Mode:TRuneThemeMode=rtmSystem);
+procedure RunFmxDemo(Mode: TRuneThemeMode = rtmSystem);
 
 implementation
 
@@ -22,35 +22,33 @@ uses
 const
   DemoWidth = 640;
   DemoHeight = 400;
-  SampleTree =
-    '{"name":"MainForm","kind":"form","w":640,"h":400,"children":[' +
-    '{"name":"rectHeader","kind":"rect","x":16,"y":16,"w":608,"h":56,"fill":"@tab"},' +
-    '{"name":"edtPhone","kind":"edit","x":16,"y":88,"w":300,"h":36,"text":"+7 999 000-00-00"},' +
-    '{"name":"btnSave","kind":"button","x":332,"y":88,"w":120,"h":36,"text":"Save"},' +
-    '{"name":"lstOrders","kind":"list","x":16,"y":140,"w":608,"h":220,"item_height":32,' +
-    '"items":[{"key":"ord-1","text":"Order #1","selected":true},' +
+  SampleTree = '{"name":"MainForm","kind":"form","w":640,"h":400,"children":[' + '{"name":"rectHeader","kind":"rect","x":16,"y":16,"w":608,"h":56,"fill":"@tab"},' +
+    '{"name":"edtPhone","kind":"edit","x":16,"y":88,"w":300,"h":36,"text":"+7 999 000-00-00"},' + '{"name":"btnSave","kind":"button","x":332,"y":88,"w":120,"h":36,"text":"Save"},' +
+    '{"name":"lstOrders","kind":"list","x":16,"y":140,"w":608,"h":220,"item_height":32,' + '"items":[{"key":"ord-1","text":"Order #1","selected":true},' +
     '{"key":"ord-2","text":"Order #2","selected":false}]}]}';
-  PatchRows =
-    '[{"key":"order1","text":"Order 1","detail":"Ready","selected":true},' +
-    '{"key":"order2","text":"Order 2","detail":"Next"}]';
+  PatchRows = '[{"key":"order1","text":"Order 1","detail":"Ready","selected":true},' + '{"key":"order2","text":"Order 2","detail":"Next"}]';
 
 function Utf8Hex(const S: string): string;
-var B: Byte;
+var
+  B: Byte;
 begin
   Result := '';
-  for B in TEncoding.UTF8.GetBytes(S) do Result := Result + IntToHex(B, 2);
+  for B in TEncoding.UTF8.GetBytes(S) do
+    Result := Result + IntToHex(B, 2);
 end;
 
 procedure Require(OK: Boolean; const Msg: string);
 begin
-  if not OK then raise Exception.Create('Verification failed: ' + Msg);
+  if not OK then
+    raise Exception.Create('Verification failed: ' + Msg);
 end;
 
 function JsonObject(const S: string): TJSONObject;
-var V: TJSONValue;
+var
+  V: TJSONValue;
 begin
   V := TJSONObject.ParseJSONValue(S);
-  if not (V is TJSONObject) then
+  if not(V is TJSONObject) then
   begin
     V.Free;
     raise EConvertError.Create('Expected JSON object: ' + S);
@@ -156,8 +154,7 @@ end;
 
 procedure TDemoForm.Saved(Sender: TObject);
 begin
-  Require((Sender is TButton) and (TButton(Sender).Name = 'btnFallback'),
-    'OnClick receives its nested sender only after dictionary/RTTI fallbacks');
+  Require((Sender is TButton) and (TButton(Sender).Name = 'btnFallback'), 'OnClick receives its nested sender only after dictionary/RTTI fallbacks');
   Inc(FClickCount);
 end;
 
@@ -177,7 +174,7 @@ begin
   raise Exception.Create('Ineligible var-parameter method was called');
 end;
 
-procedure ExerciseHost(Form: TDemoForm; const Tree, Output: string; Mode:TRuneThemeMode);
+procedure ExerciseHost(Form: TDemoForm; const Tree, Output: string; Mode: TRuneThemeMode);
 var
   D: TRuneDispatcher;
   Host: PRuneHost;
@@ -193,7 +190,7 @@ begin
     Host := rune_host_create(@RuneEventTrampoline, D);
     Require(Host <> nil, 'create host');
     try
-      SetRuneTheme(Host,Mode);
+      SetRuneTheme(Host, Mode);
       D.RegisterHandler('btnSave', 'press',
         procedure(const S: string)
         begin
@@ -202,30 +199,31 @@ begin
         end);
       D.RegisterHandler('edtPhone', 'change',
         procedure(const S: string)
-        var O: TJSONObject;
+        var
+          O: TJSONObject;
         begin
           O := JsonObject(S);
           try
-            Require((Utf8Hex(O.GetValue<string>('text')) = '41F09F9880C3A9') and
-              (O.GetValue<Integer>('caret') = 2) and (O.GetValue<Integer>('rev') = 1),
-              'Unicode edit payload and scalar caret');
-            if Form <> nil then Form.Phone.Text := O.GetValue<string>('text');
+            Require((Utf8Hex(O.GetValue<string>('text')) = '41F09F9880C3A9') and (O.GetValue<Integer>('caret') = 2) and (O.GetValue<Integer>('rev') = 1), 'Unicode edit payload and scalar caret');
+            if Form <> nil then
+              Form.Phone.Text := O.GetValue<string>('text');
             // Synchronous Delphi-side acknowledgement while still inside the
             // callback. A remote patch must not trigger another change.
-            CheckRune('reentrant edit acknowledgement',
-              rune_bridge_patch_edit(Host, 'edtPhone', PAnsiChar(UTF8String(S))));
+            CheckRune('reentrant edit acknowledgement', rune_bridge_patch_edit(Host, 'edtPhone', PAnsiChar(UTF8String(S))));
             Inc(EditCount);
-          finally O.Free; end;
+          finally
+            O.Free;
+          end;
         end);
       D.RegisterHandler('lstOrders', 'select',
         procedure(const S: string)
-        var O: TJSONObject; SourceIndex: Integer;
+        var
+          O: TJSONObject;
+          SourceIndex: Integer;
         begin
           O := JsonObject(S);
           try
-            Require((O.GetValue<string>('key') = 'order2') and
-              (O.GetValue<Integer>('index') = 1) and (Utf8Hex(O.GetValue<string>('text')) = '4F726465722032'),
-              'selected updated list row');
+            Require((O.GetValue<string>('key') = 'order2') and (O.GetValue<Integer>('index') = 1) and (Utf8Hex(O.GetValue<string>('text')) = '4F726465722032'), 'selected updated list row');
             if Form <> nil then
             begin
               SourceIndex := FindRuneListItemIndex(Form.Orders, O.GetValue<string>('key'));
@@ -233,38 +231,36 @@ begin
               Form.Orders.ItemIndex := SourceIndex;
             end;
             Inc(SelectCount);
-          finally O.Free; end;
+          finally
+            O.Free;
+          end;
         end);
       CheckRune('load tree', rune_bridge_load_tree(Host, PAnsiChar(UTF8String(Tree))));
-      CheckRune('patch list', rune_bridge_patch_list_items(Host, 'lstOrders',
-        PAnsiChar(UTF8String(PatchRows))));
+      CheckRune('patch list', rune_bridge_patch_list_items(Host, 'lstOrders', PAnsiChar(UTF8String(PatchRows))));
       CheckRune('push button text', rune_bridge_push_text(Host, 'btnSave', 'Saved'));
       CheckRune('edit input', rune_bridge_edit_input(Host, 'edtPhone', PAnsiChar(UTF8String('A😀é')), 2));
       D.CheckCallbackError;
-      CheckRune('remote edit', rune_bridge_patch_edit(Host, 'edtPhone',
-        PAnsiChar(UTF8String('{"rev":3,"text":"Ready","caret":1}'))));
-      Require(rune_bridge_patch_edit(Host, 'edtPhone', '{"rev":1,"text":"stale"}') = RUNE_STALE,
-        'stale edit does not replace newer text');
+      CheckRune('remote edit', rune_bridge_patch_edit(Host, 'edtPhone', PAnsiChar(UTF8String('{"rev":3,"text":"Ready","caret":1}'))));
+      Require(rune_bridge_patch_edit(Host, 'edtPhone', '{"rev":1,"text":"stale"}') = RUNE_STALE, 'stale edit does not replace newer text');
       State := JsonObject(ReadRuneEditJson(Host, 'edtPhone'));
       try
-        Require((Utf8Hex(State.GetValue<string>('text')) = '5265616479') and
-          (State.GetValue<Integer>('rev') = 3) and (State.GetValue<Integer>('caret') = 1),
+        Require((Utf8Hex(State.GetValue<string>('text')) = '5265616479') and (State.GetValue<Integer>('rev') = 3) and (State.GetValue<Integer>('caret') = 1),
           'read revision, caret and UTF-8 text back through DLL');
-      finally State.Free; end;
+      finally
+        State.Free;
+      end;
       CheckRune('press button', rune_bridge_press(Host, 'btnSave'));
       D.CheckCallbackError;
       CheckRune('choose row', rune_bridge_select_item(Host, 'lstOrders', 1));
       D.CheckCallbackError;
-      Require((SaveCount = 1) and (EditCount = 1) and (SelectCount = 1),
-        'one callback per user action, no edit echo');
+      Require((SaveCount = 1) and (EditCount = 1) and (SelectCount = 1), 'one callback per user action, no edit echo');
       if Form <> nil then
       begin
         CheckRune('press RTTI', rune_bridge_press(Host, 'btnRtti'));
         D.CheckCallbackError;
         CheckRune('press OnClick', rune_bridge_press(Host, 'btnFallback'));
         D.CheckCallbackError;
-        Require((Form.FRttiCount = 1) and (Form.FClickCount = 1) and
-          (Form.Orders.ItemIndex = 2) and (Utf8Hex(Form.Phone.Text) = '41F09F9880C3A9'),
+        Require((Form.FRttiCount = 1) and (Form.FClickCount = 1) and (Form.Orders.ItemIndex = 2) and (Utf8Hex(Form.Phone.Text) = '41F09F9880C3A9'),
           'dictionary > RTTI > live nested OnClick; FMX state updated');
       end;
       Path := UTF8String(ExpandFileName(Output));
@@ -279,10 +275,10 @@ begin
   end;
 end;
 
-procedure RunHeadlessDemo(Mode:TRuneThemeMode);
+procedure RunHeadlessDemo(Mode: TRuneThemeMode);
 begin
   // No TForm, message loop, window creation, sleeps or timing assumptions.
-  ExerciseHost(nil, SampleTree, 'headless_preview.png',Mode);
+  ExerciseHost(nil, SampleTree, 'headless_preview.png', Mode);
 end;
 
 procedure CheckFmxContracts(F: TDemoForm);
@@ -300,35 +296,57 @@ begin
     Duplicate.Name := 'btnSave';
     Duplicate.Parent := F;
     DuplicateRejected := False;
-    try SerializeFormToRuneJson(F);
-    except on E: ERuneSerializationError do DuplicateRejected := Pos('btnSave', E.Message) <> 0; end;
+    try
+      SerializeFormToRuneJson(F);
+    except
+      on E: ERuneSerializationError do
+        DuplicateRejected := Pos('btnSave', E.Message) <> 0;
+    end;
     Require(DuplicateRejected, 'duplicate control IDs must be rejected');
-  finally Duplicate.Free; end;
+  finally
+    Duplicate.Free;
+  end;
 
   NonStored := TLabel.Create(F);
   try
     NonStored.Name := 'InternalStyleProbe';
     NonStored.Stored := False;
     NonStored.Parent := F;
-    Require((Pos('"InternalStyleProbe"', SerializeFormToRuneJson(F)) = 0) and
-      (FindRuneControl(F, 'InternalStyleProbe') = nil), 'presentation-only controls are skipped');
-  finally NonStored.Free; end;
+    Require((Pos('"InternalStyleProbe"', SerializeFormToRuneJson(F)) = 0) and (FindRuneControl(F, 'InternalStyleProbe') = nil), 'presentation-only controls are skipped');
+  finally
+    NonStored.Free;
+  end;
 
   CountA := 0;
   CountB := 0;
   D := TRuneDispatcher.Create(F);
   try
-    D.RegisterHandler('a:b', 'c', procedure(const S: string) begin Inc(CountA) end);
-    D.RegisterHandler('a', 'b:c', procedure(const S: string) begin Inc(CountB) end);
+    D.RegisterHandler('a:b', 'c',
+      procedure(const S: string)
+      begin
+        Inc(CountA)
+      end);
+    D.RegisterHandler('a', 'b:c',
+      procedure(const S: string)
+      begin
+        Inc(CountB)
+      end);
     RuneEventTrampoline(D, 'A:B', 'C', nil);
     D.CheckCallbackError;
     Require((CountA = 1) and (CountB = 0), 'event key components are independent');
     D.RegisterHandler('raises', 'press',
-      procedure(const S: string) begin raise Exception.Create('test handler failure') end);
+      procedure(const S: string)
+      begin
+        raise Exception.Create('test handler failure')
+      end);
     RuneEventTrampoline(D, 'raises', 'press', nil);
     Failed := False;
-    try D.CheckCallbackError;
-    except on E: Exception do Failed := Pos('test handler failure', E.Message) > 0; end;
+    try
+      D.CheckCallbackError;
+    except
+      on E: Exception do
+        Failed := Pos('test handler failure', E.Message) > 0;
+    end;
     Require(Failed, 'callback failure is observable after returning across the C ABI');
     D.CheckCallbackError; // acknowledgement consumes the saved error
     RuneEventTrampoline(D, 'btnZero', 'press', nil);
@@ -338,39 +356,50 @@ begin
     D.CheckCallbackError; // ineligible var parameter must not be invoked
 
     Worker := TThread.CreateAnonymousThread(
-      procedure begin RuneEventTrampoline(D, 'A:B', 'C', nil) end);
+      procedure
+      begin
+        RuneEventTrampoline(D, 'A:B', 'C', nil)
+      end);
     Worker.FreeOnTerminate := False;
     try
       Worker.Start;
       Worker.WaitFor;
-    finally Worker.Free; end;
+    finally
+      Worker.Free;
+    end;
     Failed := False;
-    try D.CheckCallbackError;
-    except on E: Exception do Failed := Pos('thread', E.Message) > 0; end;
+    try
+      D.CheckCallbackError;
+    except
+      on E: Exception do
+        Failed := Pos('thread', E.Message) > 0;
+    end;
     Require(Failed and (CountA = 1), 'foreign thread does not execute FMX handlers');
-  finally D.Free; end;
+  finally
+    D.Free;
+  end;
 end;
 
-procedure RunFmxDemo(Mode:TRuneThemeMode);
-var F: TDemoForm; Tree: string;
+procedure RunFmxDemo(Mode: TRuneThemeMode);
+var
+  F: TDemoForm;
+  Tree: string;
 begin
   Application.Initialize;
   F := TDemoForm.CreateNew(nil);
   try
     F.BuildTree;
-    Require((Utf8Hex(F.AnonymousLabel.Text) = '4F7264657273') and
-      (Utf8Hex(F.Phone.TextPrompt) = '4E756D626572'), 'FMX source labels');
+    Require((Utf8Hex(F.AnonymousLabel.Text) = '4F7264657273') and (Utf8Hex(F.Phone.TextPrompt) = '4E756D626572'), 'FMX source labels');
     CheckFmxContracts(F);
     Require(not F.Visible, 'serializer needs no visible FMX form');
     Tree := SerializeFormToRuneJson(F);
-    Require((Pos('"name":"btnFallback"', Tree) > 0) and
-      (Pos('"name":"scrollOrders"', Tree) > 0) and
-      (Pos('"axis":"y"', Tree) > 0), 'logical scrollbox contents present');
-    Require(FindRuneControl(F, '@/0/0') = F.AnonymousLabel,
-      'anonymous logical child address resolves on the same form');
-    ExerciseHost(F, Tree, 'fmx_preview.png',Mode);
+    Require((Pos('"name":"btnFallback"', Tree) > 0) and (Pos('"name":"scrollOrders"', Tree) > 0) and (Pos('"axis":"y"', Tree) > 0), 'logical scrollbox contents present');
+    Require(FindRuneControl(F, '@/0/0') = F.AnonymousLabel, 'anonymous logical child address resolves on the same form');
+    ExerciseHost(F, Tree, 'fmx_preview.png', Mode);
     Writeln('Verified runtime FMX serialization and all three dispatch routes.');
-  finally F.Free; end;
+  finally
+    F.Free;
+  end;
 end;
 
 end.

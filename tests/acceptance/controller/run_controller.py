@@ -2,10 +2,56 @@
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile
 from loop_fixture import build as make_fixture
 from pathlib import Path
+def resolve_rad(requested):
+    # Selection follows build-win64-common.ps1: an invalid explicit or BDS
+    # selection never falls through to some other installed compiler.
+    chosen = requested
+    origin = '--rad'
+    if chosen is None and os.environ.get('BDS', '').strip():
+        chosen = Path(os.environ['BDS'].strip())
+        origin = 'BDS'
+    if chosen is None:
+        import winreg
+        found = {}
+        key = r'Software\Embarcadero\BDS\23.0'
+        for hive, view in (
+            (winreg.HKEY_CURRENT_USER, 0),
+            (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY),
+            (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
+        ):
+            try:
+                with winreg.OpenKey(hive, key, 0, winreg.KEY_READ | view) as handle:
+                    value, _ = winreg.QueryValueEx(handle, 'RootDir')
+                candidate = Path(os.path.expandvars(str(value))).resolve(strict=True)
+                if (candidate / 'bin/dcc64.exe').is_file():
+                    found[os.path.normcase(str(candidate))] = candidate
+            except (OSError, ValueError, TypeError):
+                continue
+        if len(found) != 1:
+            raise SystemExit('Cannot select one RAD Studio 23.0 Win64 installation; open its RAD command prompt or pass --rad <installation-root>.')
+        chosen = next(iter(found.values()))
+        origin = 'RAD Studio 23.0 registry'
+    rad = chosen.resolve()
+    for relative in ('bin/dcc64.exe', 'bin/CodeGear.Delphi.Targets', 'lib/win64/release/System.dcu'):
+        if not (rad / relative).is_file():
+            raise SystemExit(f'Invalid Win64 Delphi installation selected by {origin}: missing {relative}. Pass --rad <installation-root>.')
+    try:
+        info = subprocess.run([str(rad / 'bin/dcc64.exe'), '-?'], capture_output=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        raise SystemExit(f'Cannot identify the Win64 Delphi compiler selected by {origin}; pass --rad <installation-root>.')
+    lines = (info.stdout + info.stderr).decode('utf-8', errors='replace').splitlines()
+    match = re.search(r'\b(?P<major>\d+)\.\d+(?:\.\d+)*\s*$', lines[0]) if lines else None
+    if info.returncode or not match or match.group('major') != '36':
+        if origin != '--rad':
+            raise SystemExit(f'{origin} does not identify RAD Studio 23.0 / Delphi 12 Win64 compiler 36.x; pass --rad explicitly.')
+        print('Warning: explicitly selected compiler is outside the tested RAD Studio 23.0 matrix.', file=sys.stderr)
+    return rad
+
+
 p=argparse.ArgumentParser()
 p.add_argument('library', type=Path)
 p.add_argument('--source',default='RuneHostControllerTests.dpr')
-p.add_argument('--rad',type=Path,default=Path(r'D:\Embarcadero RAD Studio\23.0'))
+p.add_argument('--rad', type=Path, help='RAD Studio Win64 installation root; defaults to BDS or the unique RAD 23.0 registry installation')
 p.add_argument('--only', choices=['direct','lazy'])
 p.add_argument('--output',type=Path,help='Isolated local reports and build products')
 a=p.parse_args()
@@ -13,6 +59,7 @@ tests=Path(__file__).resolve().parent; base=tests.parent
 repo=next(d for d in tests.parents if (d/'sdk/rune_bridge_contract.json').is_file())
 src=tests/a.source;lib=a.library.resolve(strict=True)
 win=os.name=='nt';platform='win64' if win else 'linux64';core=repo/'delphi'
+rad=resolve_rad(a.rad) if win else None
 sdk=base/'core' if (base/'core/RuneHostController.pas').is_file() else core
 scratch=a.output.resolve() if a.output else (base/'out' if sdk!=core else repo/'target/controller-acceptance')
 scratch.mkdir(parents=True,exist_ok=True)
@@ -22,7 +69,6 @@ for mode in ([a.only] if a.only else ['lazy','direct']):
     out=scratch/(platform+'-'+mode); out.mkdir(parents=True,exist_ok=True); units=out/'units';units.mkdir(exist_ok=True)
     env=os.environ.copy()
     if win:
-        rad=a.rad
         cmd=[rad/'bin'/'dcc64.exe','-Q','-B','-NSSystem;System.Win;Winapi','-U'+str(sdk)+';'+str(core)+';'+str(rad/'lib'/'win64'/'release'),'-I'+str(core),'-E'+str(out),'-N0'+str(units)]
         env['PATH']=str(lib.parent)+';'+str(rad/'bin')+';'+env['PATH']
         if mode=='direct':cmd.append('-DRUNE_BRIDGE_STATIC')

@@ -2,17 +2,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The private typed import table must cover every public native ABI entry point.
 type
-  TBridgeSymbol = (
-    rbSdkContractV1, rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree,
-    rbPatchVisibility, rbPushText, rbPatchListItems, rbPatchEdit,
-    rbPatchInput, rbDataNav, rbRenderHeadlessPng, rbEmitTestEvent,
-    rbEditInput, rbGetEdit, rbPress, rbSelectItem,
-    rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue,
-    rbRunWindowChecked, rbRunWindow, rbSetEnabled, rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1,
-    rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1,
-    rbControlPatchV1, rbControlGetV1,
-    rbEmbedOpenV1, rbEmbedBindV1, rbEmbedUnbindV1, rbEmbedCloseV1, rbEmbedResizeV1, rbEmbedFrameV1, rbEmbedInputV1
-  );
+  TBridgeSymbol = (rbSdkContractV1, rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree, rbPatchVisibility, rbPushText, rbPatchListItems, rbPatchEdit, rbPatchInput, rbDataNav,
+    rbRenderHeadlessPng, rbEmitTestEvent, rbEditInput, rbGetEdit, rbPress, rbSelectItem, rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue, rbRunWindowChecked, rbRunWindow, rbSetEnabled,
+    rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1, rbControlPatchV1, rbControlGetV1, rbEmbedOpenV1,
+    rbEmbedBindV1, rbEmbedUnbindV1, rbEmbedCloseV1, rbEmbedResizeV1, rbEmbedFrameV1, rbEmbedInputV1);
   TEmbedOpenV1 = function(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
   TEmbedBindV1 = function(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl;
   TEmbedUnbindV1 = function(ASession: UInt64): Integer; cdecl;
@@ -20,7 +13,7 @@ type
   TEmbedResizeV1 = function(ASession: UInt64; AWidthPx, AHeightPx: Cardinal; AScale: Single): Integer; cdecl;
   TEmbedFrameV1 = function(ASession: UInt64; AFlags, ANextMs: PCardinal): Integer; cdecl;
   TEmbedInputV1 = function(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl;
-  TBridgeProcs = array[TBridgeSymbol] of Pointer;
+  TBridgeProcs = array [TBridgeSymbol] of Pointer;
   TBridgeModule = NativeUInt;
   THostCreate = function(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
   TSetOverlayOpen = function(AHost: PRuneHost; AName: PAnsiChar; AOpen: Cardinal): Integer; cdecl;
@@ -34,62 +27,23 @@ type
   TDataNav = function(AHost: PRuneHost; AName, AAction: PAnsiChar): Integer; cdecl;
   TRenderHeadlessPng = function(AHost: PRuneHost; AWidth, AHeight: Cardinal; AOutPathUtf8: PAnsiChar): Integer; cdecl;
   TEmitTestEvent = function(AHost: PRuneHost; AControlName, AEventKind, APayloadUtf8: PAnsiChar): Integer; cdecl;
-  TEditInput = function(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar;
-  ACaret: Cardinal): Integer; cdecl;
-  TGetEdit = function(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar;
-  ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+  TEditInput = function(AHost: PRuneHost; AControlName, ATextUtf8: PAnsiChar; ACaret: Cardinal): Integer; cdecl;
+  TGetEdit = function(AHost: PRuneHost; AControlName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   TPress = function(AHost: PRuneHost; AControlName: PAnsiChar): Integer; cdecl;
-  TSelectItem = function(AHost: PRuneHost; AListName: PAnsiChar;
-  AIndex: Cardinal): Integer; cdecl;
+  TSelectItem = function(AHost: PRuneHost; AListName: PAnsiChar; AIndex: Cardinal): Integer; cdecl;
   TSetImagePng = function(AHost: PRuneHost; AName: PAnsiChar; AData: PByte; ALength: NativeUInt): Integer; cdecl;
   TValidatePng = function(AData: PByte; ALength: NativeUInt): Integer; cdecl;
-  TPatchCanvas = function(AHost:PRuneHost; AName,ASceneJsonUtf8:PAnsiChar):Integer; cdecl;
+  TPatchCanvas = function(AHost: PRuneHost; AName, ASceneJsonUtf8: PAnsiChar): Integer; cdecl;
   TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Single): Integer; cdecl;
-  TRunWindowChecked = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
-  TRunWindow = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar;
-  AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
-  TSetEnabled = function(AHost: PRuneHost; AControlName: PAnsiChar;
-  AEnabled: Cardinal): Integer; cdecl;
+  TRunWindowChecked = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal; AQuery: TRuneCloseQuery; AContext: Pointer): Integer; cdecl;
+  TRunWindow = function(AHost: PRuneHost; ATitleUtf8: PAnsiChar; AClientWidth, AClientHeight: Cardinal): Integer; cdecl;
+  TSetEnabled = function(AHost: PRuneHost; AControlName: PAnsiChar; AEnabled: Cardinal): Integer; cdecl;
 
 const
-  BridgeExport: array[TBridgeSymbol] of PAnsiChar = (
-    'rune_bridge_sdk_contract_v1',
-    'rune_host_create',
-    'rune_bridge_set_overlay_open',
-    'rune_host_destroy',
-    'rune_bridge_load_tree',
-    'rune_bridge_patch_visibility',
-    'rune_bridge_push_text',
-    'rune_bridge_patch_list_items',
-    'rune_bridge_patch_edit',
-    'rune_bridge_patch_input',
-    'rune_bridge_data_nav',
-    'rune_bridge_render_headless_png',
-    'rune_bridge_emit_test_event',
-    'rune_bridge_edit_input',
-    'rune_bridge_get_edit',
-    'rune_bridge_press',
-    'rune_bridge_select_item',
-    'rune_bridge_set_image_png',
-    'rune_bridge_validate_png',
-    'rune_bridge_patch_canvas',
-    'rune_bridge_set_value',
-    'rune_bridge_run_window_checked',
-    'rune_bridge_run_window',
-    'rune_bridge_set_enabled',
-    'rune_bridge_animation_v1',
-    'rune_bridge_patch_fill',
-    'rune_bridge_register_font_v1',
-    'rune_bridge_patch_layout_v1',
-    'rune_bridge_ribbon_load_v1', 'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1',
-    'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1',
-    'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1',
-    'rune_bridge_embed_open_v1',
-    'rune_bridge_embed_bind_v1',
-    'rune_bridge_embed_unbind_v1',
-    'rune_bridge_embed_close_v1',
-    'rune_bridge_embed_resize_v1',
-    'rune_bridge_embed_frame_v1',
-    'rune_bridge_embed_input_v1'
-  );
+  BridgeExport: array [TBridgeSymbol] of PAnsiChar = ('rune_bridge_sdk_contract_v1', 'rune_host_create', 'rune_bridge_set_overlay_open', 'rune_host_destroy', 'rune_bridge_load_tree',
+    'rune_bridge_patch_visibility', 'rune_bridge_push_text', 'rune_bridge_patch_list_items', 'rune_bridge_patch_edit', 'rune_bridge_patch_input', 'rune_bridge_data_nav',
+    'rune_bridge_render_headless_png', 'rune_bridge_emit_test_event', 'rune_bridge_edit_input', 'rune_bridge_get_edit', 'rune_bridge_press', 'rune_bridge_select_item', 'rune_bridge_set_image_png',
+    'rune_bridge_validate_png', 'rune_bridge_patch_canvas', 'rune_bridge_set_value', 'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'rune_bridge_animation_v1',
+    'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1', 'rune_bridge_ribbon_load_v1', 'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1',
+    'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1', 'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1', 'rune_bridge_embed_open_v1', 'rune_bridge_embed_bind_v1',
+    'rune_bridge_embed_unbind_v1', 'rune_bridge_embed_close_v1', 'rune_bridge_embed_resize_v1', 'rune_bridge_embed_frame_v1', 'rune_bridge_embed_input_v1');

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -31,6 +32,11 @@ HEADERS = (
 PROJECT_FILES={"LICENSE","NOTICE","COMMERCIAL-LICENSE.md","THIRD_PARTY_NOTICES.md"}
 PROJECT_LICENSE_SHA="c0ea4a896d2c8c394b29f9427589996db826cd501c512279ff0ed3ef48fabbe5"
 REQUIRED = {
+    "examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr",
+    "examples/pascal/RuneMvvmExample/RuneMvvmExample.dproj",
+    "examples/pascal/RuneMvvmExample/README.md",
+    "delphi/RuneViewModel.pas", "delphi/RuneBindings.pas", "delphi/RuneBindingJson.pas",
+    "delphi/RuneProjectionSync.pas", "delphi/RuneProjectionAdapters.pas", "docs/MVVM.md",
     *PROJECT_FILES, "notices/PASCAL-DATA.json","notices/Unicode-15-SpecialCasing.txt",
     WIN, ELF, *HEADERS, "PROVENANCE.json", "SHA256SUMS.txt",
     "delphi/RuneBridge.pas", "delphi/RuneEmbedded.pas", "delphi/RuneEmbeddedWin.pas",
@@ -58,9 +64,116 @@ BUILD_ARTIFACTS = {".pdb", ".map", ".dcu", ".ppu", ".dcp", ".obj", ".o", ".pyc",
 MAX_MEMBERS = 1024
 MAX_BYTES = 280 * 1024 * 1024
 MAX_FILE = 140 * 1024 * 1024
-PUBLISHER_PATHS = (b"d:\\projects\\externals\\rune-fmx", b"c:\\users\\atemu",
-                   b"/mnt/d/projects/externals/rune-fmx", b"/home/atemu/",
-                   b"/.tmp/external-sdk-final/", b"\\.tmp\\external-sdk-final\\")
+# This acceptance may run on a computer different from the publisher.
+# Recognize private-root classes independently of a particular disk or account.
+# Canonical /rune-build/* remaps and ordinary platform system paths are allowed.
+PRIVATE_ROOT_PATTERN = re.compile(
+    r"[a-z]:[\\/](?:users|documents and settings|projects|workspaces?|repos?|"
+    r"_work|work|checkouts?|builds|agents?|runners?|sources?|src|dev|tools|temp)[\\/]"
+    r"|/mnt/[a-z]/"
+    r"|/(?:home|users)/[^/\\\x00\r\n<>]{1,256}/"
+    r"|/(?:private/)?var/folders/[^/\\\x00\r\n<>]{1,128}/"
+    r"|(?:^|(?<=[\x00'\"\s:=]))/(?:workspaces?|projects|repos?|_work|builds)/"
+    r"|[\\/]\.tmp[\\/]external-sdk-final(?:[\\/]|$)",
+    re.IGNORECASE,
+)
+
+
+# A remapped source may legitimately have a relative subdirectory named home,
+# users, mnt, etc. Recognize an actual neutral prefix, not an arbitrary
+# previous printable string. A malformed or overlong prefix never suppresses
+# a finding. Exact additional publisher roots remain forbidden everywhere.
+VIRTUAL_SOURCE_PREFIX = re.compile(
+    r"(?:home|tmp|runner|checkout|bridge|artifacts|cargo|toolchains|rune|source|test)"
+    r"(?:[\\/][^\\/\x00\r\n\t ':\"<>;|]+)*$"
+)
+
+
+def neutral_path_context(text, start, match):
+    if not match.startswith("/") or match.startswith("/.tmp/"):
+        return False
+    # The generic match may start at the separator before the remapped label,
+    # e.g. /rune-build/home/... . For other labels it must be nested beneath a
+    # known virtual root, with only path components between the two.
+    before = text.rfind("/rune-build/", max(0, start - 32768), start + 1)
+    if before < 0:
+        return False
+    relative = text[before + len("/rune-build/"):start]
+    if not relative:
+        return match.casefold().startswith("/home/")
+    return bool(VIRTUAL_SOURCE_PREFIX.fullmatch(relative))
+
+
+class PublishingPaths:
+    """Bounded scanner for private roots in text and unaligned binary strings.
+
+    Known roots on this verifier are supplementary; generic publisher-root
+    classes are still checked on another machine. A release operator may add
+    exact foreign roots without storing them in source control or receipts.
+    Only the failing archive member, never the matched path, is reported.
+    """
+
+    def __init__(self, publisher_roots=()):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci"))
+        from native_release_paths import spellings
+
+        known = {str(Path(__file__).resolve().parents[2]), str(Path.home())}
+        for name in ("USERPROFILE", "HOME", "GITHUB_WORKSPACE", "RUNNER_TEMP",
+                     "TEMP", "TMPDIR", "TMP", "CARGO_HOME", "RUSTUP_HOME"):
+            value = os.environ.get(name)
+            if value:
+                known.add(value)
+        for hint in publisher_roots:
+            value = str(hint)
+            require(re.match(r"^(?:[a-zA-Z]:[\\/]|/|\\\\)", value) and
+                    len(value.rstrip("/\\")) >= 8,
+                    "publisher-root must be a specific absolute path")
+            known.add(value)
+        roots = set()
+        for value in known:
+            # Bare /tmp, a drive root, etc. are not sufficiently specific.
+            # Windows hints can be checked by a Linux verifier and vice versa.
+            if (not re.match(r"^(?:[a-zA-Z]:[\\/]|/|\\\\)", value)
+                    or len(value.rstrip("/\\")) < 8):
+                continue
+            roots.update(x.rstrip("/\\") for x in spellings(value))
+        self.roots = tuple(sorted(x.casefold() for x in roots if x))
+        self.needles = tuple(sorted({
+            variant.encode(encoding).lower()
+            for root in roots for variant in (root, root.casefold())
+            for encoding in ("utf-8", "utf-16-le")
+        }))
+        # Generic prefixes are bounded to at most 256 characters. Preserve
+        # overlap across 1 MiB boundaries, including arbitrary-width path hints.
+        self.overlap = max(4096, *(len(n) for n in self.needles)) if self.needles else 4096
+
+    def text_contains(self, text):
+        folded = text.casefold()
+        if any(root in folded for root in self.roots):
+            return True
+        return any(not neutral_path_context(text, m.start(), m.group())
+                   for m in PRIVATE_ROOT_PATTERN.finditer(text))
+
+    def contains(self, blob):
+        lower = blob.lower()
+        if any(needle in lower for needle in self.needles):
+            return True
+        if self.text_contains(blob.decode("utf-8", errors="replace")):
+            return True
+        # A PE resource or packed text need not start at an even file offset.
+        for offset in (0, 1):
+            stop = len(blob) - (len(blob) - offset) % 2
+            if stop > offset and self.text_contains(blob[offset:stop].decode("utf-16-le", errors="replace")):
+                return True
+        return False
+
+    def check_stream(self, stream, name, block_size=1024*1024):
+        tail = b""
+        while part := stream.read(block_size):
+            chunk = tail + part
+            require(not self.contains(chunk), f"private publishing path in {name}")
+            tail = chunk[-self.overlap:]
+
 # Only report the archive member/rule, never matching token bytes.
 CREDENTIALS = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
@@ -200,7 +313,7 @@ def verify_needed_libraries(elf, recorded):
     require(names and recorded==sorted(names),"recorded Linux DT_NEEDED differs from the native file")
 
 
-def binary_header(archive,name):
+def binary_header(archive, name, path_check=None):
     with archive.open(name) as f:
         h=f.read(64)
         if name==ELF:
@@ -228,14 +341,9 @@ def binary_header(archive,name):
                     "Windows payload is not a Win64 PE DLL")
     # Search for local publisher paths (either ASCII/UTF-8 or UTF-16LE),
     # even when a path accidentally survived in binary resource/debug data.
-    tokens=PUBLISHER_PATHS+tuple(x.decode().encode("utf-16-le") for x in PUBLISHER_PATHS)
-    keep=max(map(len,tokens))-1
-    tail=b""
+    check = path_check if path_check is not None else PublishingPaths()
     with archive.open(name) as f:
-        while part:=f.read(1024*1024):
-            chunk=(tail+part).lower()
-            require(not any(t in chunk for t in tokens),f"private publishing path in {name}")
-            tail=chunk[-keep:]
+        check.check_stream(f, name)
 
 
 def read_contract(archive, paths):
@@ -330,7 +438,8 @@ def notice_inventory(archive,data,receipts):
     return len(identities),len(referenced)
 
 
-def verify(a,b,source,native_source,win,elf,expected_contract,out):
+def verify(a,b,source,native_source,win,elf,expected_contract,out,publisher_roots=()):
+    path_check = PublishingPaths(publisher_roots)
     require(not a.samefile(b),"two independent packings are required, not the same inode")
     az,bz=sha(a),sha(b)
     require(az==bz,"two same-input SDK packings differ at the ZIP byte level")
@@ -406,12 +515,11 @@ def verify(a,b,source,native_source,win,elf,expected_contract,out):
                 "component notices are missing")
         for filename,member in data.items():
             if filename in (WIN,ELF):
-                binary_header(z,filename)
+                binary_header(z, filename, path_check)
             else:
                 require(member.file_size<=4*1024*1024,f"unexpected large text member {filename}")
                 contents=z.read(filename).decode("utf-8-sig")
-                sample=contents.encode("utf-8").lower()
-                require(not any(p in sample for p in PUBLISHER_PATHS) and not CREDENTIALS.search(contents),
+                require(not path_check.text_contains(contents) and not CREDENTIALS.search(contents),
                         f"publishing path or credential-shaped content in {filename}")
         stamp, exports, manifest=read_contract(z,data.keys())
         require(stamp==expected_contract,"archive uses the wrong frozen SDK contract")
@@ -451,13 +559,15 @@ def main():
     p.add_argument("--linux-sha",required=True)
     p.add_argument("--contract-sha",required=True)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--publisher-root", action="append", default=[], metavar="ABSOLUTE-PATH",
+                   help="Additional foreign publisher build root to reject; repeat for each root")
     a=p.parse_args()
     require(all(re.fullmatch(r"[a-fA-F0-9]{40}",v) for v in (a.source_commit,a.native_source_commit)) and
             all(re.fullmatch(r"[a-fA-F0-9]{64}",v) for v in (a.win_sha,a.linux_sha,a.contract_sha)),
             "full source and native artifact pins are required")
     verify(a.zip_a.resolve(strict=True),a.zip_b.resolve(strict=True),a.source_commit.lower(),
            a.native_source_commit.lower(),a.win_sha.lower(),a.linux_sha.lower(),
-           a.contract_sha.lower(),a.out.resolve())
+           a.contract_sha.lower(),a.out.resolve(),a.publisher_root)
 
 
 if __name__=="__main__":

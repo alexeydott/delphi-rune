@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDES = tuple(stem + ".md" for stem in (
     "RIBBON-UI RIBBON-EDITORS RIBBON-EDITORS-PASCAL RIBBON-SURFACES RIBBON-COMMANDS-PASCAL "
     "RIBBON-MFC-RESOURCES CONTROLS-WAVE4 CONTROLS-PASCAL CONTROLS-WAVE5 CONTROLS-RICH-PASCAL "
-    "OBSERVATORY THEMES EMBEDDED-CONTROLS HOST-CONTROLLER PROJECTION VCL-MIGRATION"
+    "OBSERVATORY THEMES EMBEDDED-CONTROLS HOST-CONTROLLER PROJECTION VCL-MIGRATION MVVM"
 ).split())
 REPOSITORY = "https://github.com/alexeydott/delphi-rune/blob/"
 TOKEN = re.compile(r'(?P<code>`+).*?(?P=code)|!?\[(?P<label>[^\]\n]+)\]\((?P<dest><[^>\n]+>|[^ )\n]+)(?P<title>\s+"[^"\n]*")?\)')

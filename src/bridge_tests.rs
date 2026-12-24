@@ -495,6 +495,58 @@ fn enabled_patch_does_not_reload_edit_history_and_controls_effective_availabilit
 }
 
 #[test]
+fn visibility_dense_batch_remains_atomic_and_bounded() {
+    let h = Host::new();
+    let names: Vec<_> = (0..512).map(|i| format!("B{i}")).collect();
+    let children: Vec<_> = names.iter().map(|name| json!({"kind":"button","name":name})).collect();
+    assert_eq!(h.load(&json!({"name":"Root","kind":"form","children":children}).to_string()), OK);
+    let press = |name| unsafe { rune_bridge_press(h.0, c(name).as_ptr()) };
+    let patch = |payload: &[serde_json::Value]| unsafe {
+        rune_bridge_patch_visibility(h.0, c(&serde_json::to_string(payload).unwrap()).as_ptr())
+    };
+    let mut batch: Vec<_> = names.iter().map(|name| json!({"name":name,"visible":false})).collect();
+    batch.push(json!({"name":"Missing","visible":false}));
+    assert_eq!(patch(&batch), UNKNOWN_CONTROL);
+    assert_eq!(press("B0"), NO_CALLBACK);
+    assert_eq!(press("B511"), NO_CALLBACK);
+    batch.pop();
+    batch.push(json!({"name":"B0","visible":true}));
+    assert_eq!(patch(&batch), INVALID_SCHEMA);
+    batch.pop();
+    assert_eq!(patch(&batch), OK);
+    assert_eq!(press("B0"), UNKNOWN_CONTROL);
+    assert_eq!(press("B511"), UNKNOWN_CONTROL);
+    assert_eq!(patch(&batch), OK);
+    let at_limit: Vec<_> = (0..32_768).map(|i| json!({"name":format!("N{i}"),"visible":true})).collect();
+    assert_eq!(patch(&at_limit), UNKNOWN_CONTROL); // parsed and checked, not refused by the old limit
+    let mut over = at_limit;
+    over.push(json!({"name":"OneTooMany","visible":true}));
+    assert_eq!(patch(&over), OUT_OF_RANGE);
+    assert_eq!(press("B0"), UNKNOWN_CONTROL);
+}
+
+#[test]
+fn visibility_exact_capacity_updates_every_target_including_ancestor() {
+    let h = Host::new();
+    let names: Vec<_> = (0..32_767).map(|i| format!("B{i}")).collect();
+    let children: Vec<_> = names.iter().map(|name| json!({"kind":"button","name":name})).collect();
+    assert_eq!(h.load(&json!({"name":"Root","kind":"form","children":children}).to_string()), OK);
+    let mut batch: Vec<_> = names.iter().rev().map(|name| json!({"name":name,"visible":false})).collect();
+    batch.push(json!({"name":"Root","visible":false}));
+    let patch = |payload: &[serde_json::Value]| unsafe {
+        rune_bridge_patch_visibility(h.0, c(&serde_json::to_string(payload).unwrap()).as_ptr())
+    };
+    assert_eq!(patch(&batch), OK);
+    let press = |name| unsafe { rune_bridge_press(h.0, c(name).as_ptr()) };
+    // Show only the root; each child's own visibility was independently patched.
+    assert_eq!(patch(&[json!({"name":"Root","visible":true})]), OK);
+    assert_eq!(press("B0"), UNKNOWN_CONTROL);
+    assert_eq!(press("B32766"), UNKNOWN_CONTROL);
+    assert_eq!(patch(&[json!({"name":"B32766","visible":true})]), OK);
+    assert_eq!(press("B32766"), NO_CALLBACK);
+}
+
+#[test]
 fn visibility_patch_switches_pages_without_resetting_edits() {
     let h = Host::new();
     let tree = json!({"kind":"form","name":"Root","w":80,"h":60,"children":[
@@ -557,7 +609,7 @@ fn visibility_patch_switches_pages_without_resetting_edits() {
     );
     assert_eq!(
         patch(json!(vec![json!({"name":"Atlas","visible":true}); 257])),
-        OUT_OF_RANGE
+        INVALID_SCHEMA
     );
 }
 

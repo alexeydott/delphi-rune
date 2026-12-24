@@ -116,6 +116,14 @@ fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
 env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-controller-demo" --headless-out "$abi_run/controller.png"
 test -s "$abi_run/controller.png"
 fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
+    -orune-mvvm-example "$root/examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr"
+env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/rune-mvvm-example" --selftest
+for probe in RuneViewModelTests RuneClaimedHostTests RuneBindingsTests; do
+    fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-Fi$root/delphi" "-FU$stage/units" "-FE$stage" \
+        "$root/tests/acceptance/mvvm/$probe.dpr"
+    env -u LD_LIBRARY_PATH RUNE_BRIDGE_LIB_PATH="$stage/librune_bridge.so" "$stage/$probe"
+done
+fpc -B -O2 -uUSER_DEFINES_INC "-Fu$root/delphi" "-FU$stage/units" "-FE$stage" \
     -orune-projection-tests "$root/tests/acceptance/RuneProjectionTests.dpr"
 "$stage/rune-projection-tests"
 python3 -B "$root/tests/acceptance/verify_projection.py" "$stage/rune-projection-tests" "$stage/librune_bridge.so"
@@ -207,7 +215,7 @@ for name in rune_bridge.dll RuneRenderStressRust.exe RuneAnimationNative.exe Run
         exit 1
     fi
 done
-prospective=(librune_bridge.so rune-fpc-demo rune-controller-demo rune-theme-demo
+prospective=(librune_bridge.so rune-fpc-demo rune-controller-demo rune-mvvm-example rune-theme-demo
              rune-control-gallery rune-ribbon-demo rune-ribbon-gallery mfc-ribbon-to-ribbonx)
 if [[ $with_lcl == true ]]; then prospective+=(RuneHybridLcl RuneProjectionLcl); fi
 for name in "${prospective[@]}"; do
@@ -248,6 +256,8 @@ mv -f -- "$out/rune-fpc-demo.pending" "$out/rune-fpc-demo"
 install -m 644 -- "$preview" "$out/fpc-preview.png"
 install -m 755 -- "$stage/rune-controller-demo" "$out/rune-controller-demo.pending"
 mv -f -- "$out/rune-controller-demo.pending" "$out/rune-controller-demo"
+install -m 755 -- "$stage/rune-mvvm-example" "$out/rune-mvvm-example.pending"
+mv -f -- "$out/rune-mvvm-example.pending" "$out/rune-mvvm-example"
 mkdir -p -- "$out/licenses" "$out/docs"
 # Keep runtime cross-links local and source-only references pinned to the source revision.
 guide_names=$(python3 -B "$root/ci/stage_retail_guides.py" "$out/docs")
@@ -262,7 +272,7 @@ for notice in "${legacy_notices[@]}"; do install -m 644 -- "$root/licenses/$noti
 # Hash only the installed payload, never a wildcard walk of an existing package.
 payload=(fpc-preview.png librune_bridge.so rune-fpc-demo rune-theme-demo rune-control-gallery rune-ribbon-demo
          rune-ribbon-gallery mfc-ribbon-to-ribbonx media-samples/observatory-transit.mp4
-         ru-signs-font/RuSignsFont-Regular.ttf rune-controller-demo)
+         ru-signs-font/RuSignsFont-Regular.ttf rune-controller-demo rune-mvvm-example)
 if [[ $with_lcl == true ]]; then
     install -m 755 -- "$stage/RuneHybridLcl" "$out/RuneHybridLcl.pending"
     mv -f -- "$out/RuneHybridLcl.pending" "$out/RuneHybridLcl"
