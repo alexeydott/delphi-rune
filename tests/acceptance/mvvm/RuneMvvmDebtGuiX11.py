@@ -43,7 +43,7 @@ class Ui:
         self.w.button(False);await asyncio.sleep(.12)
 
     async def host(self,name):
-        i=["Schedule","Remove","Veto","Unknown","FocusSurface","Quit","ResizeSurface"].index(name)
+        i=["Schedule","Remove","Veto","Unknown","FocusSurface","Quit","ResizeSurface","ReplaceChild"].index(name)
         await self.click(55+(i%4)*118,self.height+21+(i//4)*40)
         if name=="ResizeSurface":
             self.width,self.height=600,330
