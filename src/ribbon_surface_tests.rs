@@ -319,6 +319,9 @@ fn all_collection_and_surface_updates_validate_as_one_transaction() {
     .is_err());
 }
 fn png_hex(w: u32, h: u32) -> String {
+    png_hex_with_red(w, h, 21)
+}
+fn png_hex_with_red(w: u32, h: u32, red: u8) -> String {
     let mut bytes = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut bytes, w, h);
@@ -327,7 +330,7 @@ fn png_hex(w: u32, h: u32) -> String {
         let mut writer = enc.write_header().unwrap();
         let mut pixels = vec![0u8; 4 * w as usize * h as usize];
         for p in pixels.chunks_exact_mut(4) {
-            p.copy_from_slice(&[21, 144, 199, 97]);
+            p.copy_from_slice(&[red, 144, 199, 97]);
         }
         writer.write_image_data(&pixels).unwrap();
     }
@@ -364,7 +367,12 @@ fn own_png_bytes_immutable_cached_bounded_and_never_resolved_from_a_resource_ref
     let png_json = serde_json::to_value(&m.controls["save"].icon).unwrap();
     assert_eq!(png_json, json!({"kind":"png","png":p}));
     assert!(collection(&m, "sty").entries[1].icon.is_none());
+    let mut bad_crc = p.clone();
+    // Same header, dimensions and IEND as the cached PNG, but a different
+    // IHDR CRC. A partial fingerprint must never reuse the valid raster.
+    bad_crc.replace_range(64..66, if &p[64..66] == "00" { "ff" } else { "00" });
     for bad in [
+        bad_crc,
         "file:///tmp/icon.png".into(),
         "ff00".into(),
         p[0..p.len() - 32].into(),
@@ -380,13 +388,52 @@ fn own_png_bytes_immutable_cached_bounded_and_never_resolved_from_a_resource_ref
         .is_err());
     }
     assert!(RibbonModel::parse(&doc.replace("imagePng=", "imageMso='Copy' imagePng=")).is_err());
-    let large = png_hex(256, 256);
+    let repeated = (0..160)
+        .map(|i| {
+            let png = if i % 2 == 0 { p.clone() } else { p.to_uppercase() };
+            json!({"id":format!("same{i}"),"label":"tile","icon":{"kind":"png","png":png}})
+        })
+        .collect::<Vec<_>>();
+    let unchanged = json!({"id":"save","icon":{"kind":"png","png":p.to_uppercase()}});
+    let gallery = json!({"id":"sty","collection":{"entries":repeated}});
+    let Some(RibbonIcon::Png { png: shared, .. }) = &m.controls["save"].icon else { panic!("expected PNG") };
+    for pairs in [
+        [gallery.clone(), unchanged.clone()],
+        [unchanged.clone(), gallery.clone()],
+    ] {
+        let equal = patch(&m, json!({"controls":pairs})).unwrap();
+        let Some(RibbonIcon::Png { png, .. }) = &equal.controls["save"].icon else { panic!("expected PNG") };
+        assert!(Arc::ptr_eq(shared, png));
+        for e in collection(&equal, "sty").entries.iter() {
+            let Some(RibbonIcon::Png { png, .. }) = &e.icon else { panic!("expected PNG") };
+            assert!(Arc::ptr_eq(shared, png));
+        }
+        // The gallery itself is now a semantic no-op when explicitly
+        // replaced; changing a new control first must still reuse its source.
+        let both = patch(&equal, json!({"controls":[
+            {"id":"print","icon":{"kind":"png","png":p}},
+            gallery,
+            unchanged
+        ]})).unwrap();
+        let Some(RibbonIcon::Png { png, .. }) = &both.controls["print"].icon else { panic!("expected PNG") };
+        assert!(Arc::ptr_eq(shared, png));
+        let before = serde_json::to_vec(&both).unwrap();
+        let mut corrupt = p.clone();
+        corrupt.replace_range(64..66, if &p[64..66] == "00" { "ff" } else { "00" });
+        assert!(patch(&both, json!({"controls":[
+            {"id":"save","label":"must not commit"},
+            {"id":"sty","collection":{"entries":[{"id":"bad","label":"bad","icon":{"kind":"png","png":corrupt}}]}}
+        ]})).is_err());
+        assert_eq!(serde_json::to_vec(&both).unwrap(), before);
+    }
+    // The unique area budget still rejects distinct sources even if every
+    // bitmap has the same physical dimensions.
+    let distinct = (0..18u8).map(|i| png_hex_with_red(256, 256, i)).collect::<Vec<_>>();
     let stack = |n: usize| {
-        (0..n)
-            .map(|i| json!({"id":format!("i{i}"),"label":"tile","icon":{"kind":"png","png":large}}))
+        distinct.iter().take(n).enumerate()
+            .map(|(i,png)| json!({"id":format!("i{i}"),"label":"tile","icon":{"kind":"png","png":png}}))
             .collect::<Vec<_>>()
     };
-    // 18 x 256^2 exhaust the exact 128 x 96^2 decoded pixel budget; an unrelated icon must still count.
     let m=m.patched(&json!({"controls":[{"id":"save","icon":null},{"id":"sty","collection":{"entries":stack(18)}}]}).to_string()).unwrap();
     assert!(patch(
         &m,
@@ -395,6 +442,25 @@ fn own_png_bytes_immutable_cached_bounded_and_never_resolved_from_a_resource_ref
     .is_err());
     let swapped=patch(&m,json!({"controls":[{"id":"save","icon":{"kind":"png","png":p}},{"id":"sty","collection":{"entries":stack(17)}}]})).unwrap();
     assert!(swapped.controls["save"].icon.is_some());
+}
+#[test]
+fn unique_raster_count_is_independent_of_area_and_shared_between_png_and_svg() {
+    let model = m();
+    let entries = (0..128u8)
+        .map(|i| json!({"id":format!("tiny{i}"),"label":"tiny",
+                       "icon":{"kind":"png","png":png_hex_with_red(1, 1, i)}}))
+        .collect::<Vec<_>>();
+    let at = patch(&model, json!({"controls":[{"id":"sty","collection":{"entries":entries}}]})).unwrap();
+    let add_new_kind = json!({"id":"save","icon":{"kind":"svg",
+        "svg":"<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10'/></svg>"}});
+    assert_eq!(patch(&at, json!({"controls":[add_new_kind]})).unwrap_err(), OUT_OF_RANGE);
+    let shared = patch(&at, json!({"controls":[{"id":"save","icon":{"kind":"png","png":png_hex_with_red(1,1,0)}}]})).unwrap();
+    assert!(shared.controls["save"].icon.is_some());
+    // The old lookup may contain all 128 sources, but retired sources must
+    // not consume the budget of the final document.
+    let next = patch(&at, json!({"controls":[add_new_kind,{"id":"sty","collection":{"entries":[]}}]})).unwrap();
+    assert!(next.controls["save"].icon.is_some());
+    assert!(collection(&next,"sty").entries.is_empty());
 }
 #[test]
 fn global_row_quota_counts_legacy_anonymous_and_new_rows_and_rejects_malformed_scopes() {

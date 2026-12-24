@@ -431,6 +431,84 @@ begin
   Check(Failed and (R.ReadState.Generation = A.Generation), 'stale generation survived reload');
 end;
 
+procedure RepeatedRasterIcons(R: TRuneRibbon; var Calls: Integer);
+const
+  N = 260;
+  Vector = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#112233"/></svg>';
+var
+  Xml, Id: string;
+  D: TRuneRibbonModelDelta;
+  S, After: TRuneRibbonSnapshot;
+  C: TRuneRibbonControl;
+  Pixel, Bad: TBytes;
+  PngIcon, SvgIcon: TRuneRibbonIcon;
+  I, Start: Integer;
+  Failed: Boolean;
+begin
+  Xml := '<customUI><ribbon><tabs><tab id="t"><group id="g">';
+  for I := 0 to N - 1 do
+    Xml := Xml + '<button id="b' + IntToStr(I) + '"/>';
+  R.LoadXml(Xml + '</group></tab></tabs></ribbon></customUI>');
+  S := R.ReadState;
+  Start := Calls;
+  Pixel := TinyPng;
+  PngIcon := TRuneRibbonIcon.Png(Pixel);
+  SvgIcon := TRuneRibbonIcon.Svg(Vector);
+  D := Default (TRuneRibbonModelDelta);
+  D.Fields := [rmfControls];
+  SetLength(D.Controls, N);
+  // A single typed transaction sets 260 references to only two immutable sources.
+  for I := 0 to High(D.Controls) do
+  begin
+    D.Controls[I].Id := 'b' + IntToStr(I);
+    D.Controls[I].Delta.Fields := [rrIcon];
+    if Odd(I) then
+      D.Controls[I].Delta.Icon := SvgIcon
+    else
+      D.Controls[I].Delta.Icon := PngIcon;
+  end;
+  R.ApplyModelAt(D, S.Version);
+  After := R.ReadState;
+  Check((After.Revision = S.Revision + 1) and (After.Generation = S.Generation) and (Calls = Start), 'repeated icon batch is one atomic owner revision');
+  for I := 0 to N - 1 do
+  begin
+    Id := 'b' + IntToStr(I);
+    C := After.Control(Id);
+    if Odd(I) then
+      Check((C.Icon.Kind = rikSvg) and (C.Icon.SvgText = Vector), 'repeated SVG readback: ' + Id)
+    else
+      Check((C.Icon.Kind = rikPng) and (Length(C.Icon.PngBytes) = Length(Pixel)) and (C.Icon.PngBytes[0] = $89), 'repeated PNG readback: ' + Id);
+  end;
+  S := After;
+  R.ApplyModelAt(D, S.Version);
+  Check(R.ReadState.Revision = S.Revision, 'equal icon batch must retain revision');
+  // A corrupt replacement with the same PNG dimensions must not use a
+  // previously cached raster. Earlier, valid label changes must roll back.
+  SetLength(Bad, Length(Pixel));
+  Move(Pixel[0], Bad[0], Length(Pixel));
+  Bad[32] := Bad[32] xor $FF;
+  SetLength(D.Controls, 2);
+  D.Controls[0].Id := 'b1';
+  D.Controls[0].Delta := Default (TRuneRibbonDelta);
+  D.Controls[0].Delta.Fields := [rrLabel];
+  D.Controls[0].Delta.LabelText := 'must not commit';
+  D.Controls[1].Id := 'b0';
+  D.Controls[1].Delta := Default (TRuneRibbonDelta);
+  D.Controls[1].Delta.Fields := [rrIcon];
+  D.Controls[1].Delta.Icon := TRuneRibbonIcon.Png(Bad);
+  Failed := False;
+  try
+    R.ApplyModelAt(D, S.Version)
+  except
+    on ERuneRibbonError do
+      Failed := True;
+  end;
+  After := R.ReadState;
+  C := After.Control('b0');
+  Check(Failed and (After.Revision = S.Revision) and (After.Control('b1').LabelText = S.Control('b1').LabelText) and
+    (C.Icon.Kind = rikPng) and (C.Icon.PngBytes[32] = Pixel[32]) and (Calls = Start), 'malformed repeated PNG cannot bypass validation or partially commit');
+end;
+
 procedure Main;
 var
   H: PRuneHost;
@@ -460,11 +538,17 @@ begin
           Arg := 'tests/acceptance/RibbonSurfaceConsumer.xml'
         else
         begin
-          Check(ParamCount = 1, 'usage: RuneRibbonSurfaceTests [fixture.xml|--routes-only]');
+          Check(ParamCount = 1, 'usage: RuneRibbonSurfaceTests [fixture.xml|--routes-only|--repeated-only]');
           Arg := string(ParamStr(1))
         end;
+        if Arg = '--repeated-only' then
+          RepeatedRasterIcons(R, Calls)
+        else
         if Arg <> '--routes-only' then
+        begin
           Actual(R, Arg, Calls);
+          RepeatedRasterIcons(R, Calls)
+        end;
       finally
         R.Free
       end

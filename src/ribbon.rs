@@ -830,12 +830,19 @@ impl RibbonModel {
             let updates:BTreeMap<_,_> = p.controls.iter().map(|p|(p.id.as_str(),p)).collect();
             for c in self.controls.values() {
                 let p=updates.get(c.id.as_str());
-                if !p.is_some_and(|p|p.changes_icon()) {
-                    if let Some(i)=&c.icon { assets.keep(i)?; }
+                if let Some(i) = &c.icon {
+                    assets.seed(i);
+                    if !p.is_some_and(|p| p.changes_icon()) {
+                        assets.keep(i)?;
+                    }
                 }
-                if !p.is_some_and(|p|p.collection.as_ref().is_some_and(|v|v.replaces_entries())) {
-                    if let Some(v)=&c.collection {
-                        for i in v.entries.iter().filter_map(|e|e.icon.as_ref()) {assets.keep(i)?;}
+                if let Some(v) = &c.collection {
+                    let replaced = p.is_some_and(|p| p.collection.as_ref().is_some_and(|v| v.replaces_entries()));
+                    for i in v.entries.iter().filter_map(|e| e.icon.as_ref()) {
+                        assets.seed(i);
+                        if !replaced {
+                            assets.keep(i)?;
+                        }
                     }
                 }
             }

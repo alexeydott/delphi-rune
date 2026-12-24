@@ -9,8 +9,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const MAX_SVG: usize = 64 * 1024;
-const MAX_SVG_SUM: usize = 512 * 1024;
-const MAX_SVG_COUNT: usize = 128;
+const MAX_UNIQUE_SOURCE_BYTES: usize = 512 * 1024;
+const MAX_UNIQUE_RASTERS: usize = 128;
+const MAX_UNIQUE_PIXELS: u64 = 128 * 96 * 96;
+// Every placement still serializes its source in readback. Cap the expanded
+// source independently of the shared prepared-raster budget, including hex.
+const MAX_EXPANDED_SOURCE_BYTES: usize = 1024 * 1024;
 const SIDE: u32 = 96;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
@@ -197,53 +201,80 @@ fn local_fragment(s: &str) -> bool {
 
 #[derive(Default)]
 pub(super) struct IconAssets {
-    svg_count: usize,
-    svg_bytes: usize,
-    pixels: u64,
+    unique_count: usize,
+    unique_bytes: usize,
+    unique_pixels: u64,
+    expanded_bytes: usize,
     png: BTreeMap<Arc<str>, crate::image::Raster>,
     // Source-keyed reuse lasts only for this batch (no global pixel/source cache).
     svg: BTreeMap<Arc<str>, crate::image::Raster>,
+    // All old sources, including controls/entries replaced by this patch.
+    // They are trusted immutable rasters, not charged to the final model
+    // until keep() or prepare() encounters its first surviving reference.
+    old_png: BTreeMap<Arc<str>, crate::image::Raster>,
+    old_svg: BTreeMap<Arc<str>, crate::image::Raster>,
     fonts: crate::fonts::IconFonts,
 }
 impl IconAssets {
-    // Per-occurrence quotas apply before allocation/decode. Even repeated assets
-    // are charged, but share a decoded immutable raster within a transaction.
-    fn reserve(&mut self, n: usize, area: u64) -> Result<(), Code> {
-        const MAX_AREA: u64 = 128 * 96 * 96;
+    // Charge every reference's wire source bytes, even on an exact cache hit.
+    // The separate unique budget limits actual source storage, pixels and work.
+    fn reserve_reference(&mut self, n: usize) -> Result<(), Code> {
         checked(
-            n <= MAX_SVG
-                && self.svg_count < MAX_SVG_COUNT
-                && n <= MAX_SVG_SUM - self.svg_bytes
-                && area <= MAX_AREA - self.pixels,
+            n <= MAX_EXPANDED_SOURCE_BYTES - self.expanded_bytes,
             OUT_OF_RANGE,
         )?;
-        self.svg_count += 1;
-        self.svg_bytes += n;
-        self.pixels += area;
+        self.expanded_bytes += n;
         Ok(())
     }
-    pub(super) fn reserve_svg(&mut self, n: usize) -> Result<(), Code> {
-        self.reserve(n, u64::from(SIDE).pow(2))
+    fn reserve_unique(&mut self, n: usize, area: u64) -> Result<(), Code> {
+        checked(
+            n <= MAX_SVG
+                && self.unique_count < MAX_UNIQUE_RASTERS
+                && n <= MAX_UNIQUE_SOURCE_BYTES - self.unique_bytes
+                && area <= MAX_UNIQUE_PIXELS - self.unique_pixels,
+            OUT_OF_RANGE,
+        )?;
+        self.unique_count += 1;
+        self.unique_bytes += n;
+        self.unique_pixels += area;
+        Ok(())
     }
-    pub(super) fn keep(&mut self, icon: &RibbonIcon) -> Result<(), Code> {
+    pub(super) fn seed(&mut self, icon: &RibbonIcon) {
         match icon {
             RibbonIcon::Svg { svg, raster } => {
-                self.reserve_svg(svg.len())?;
-                self.svg
+                self.old_svg
                     .entry(svg.clone())
                     .or_insert_with(|| raster.clone());
             }
             RibbonIcon::Png { png, raster } => {
-                self.reserve(png.len() / 2, raster.area())?;
-                self.png
+                self.old_png
                     .entry(png.clone())
                     .or_insert_with(|| raster.clone());
             }
             RibbonIcon::Font { .. } => {}
         }
+    }
+    pub(super) fn keep(&mut self, icon: &RibbonIcon) -> Result<(), Code> {
+        match icon {
+            RibbonIcon::Svg { svg, raster } => {
+                self.reserve_reference(svg.len())?;
+                if !self.svg.contains_key(svg.as_ref()) {
+                    self.reserve_unique(svg.len(), u64::from(SIDE).pow(2))?;
+                    self.svg.insert(svg.clone(), raster.clone());
+                }
+            }
+            RibbonIcon::Png { png, raster } => {
+                self.reserve_reference(png.len())?;
+                if !self.png.contains_key(png.as_ref()) {
+                    self.reserve_unique(png.len() / 2, raster.area())?;
+                    self.png.insert(png.clone(), raster.clone());
+                }
+            }
+            RibbonIcon::Font { .. } => {}
+        }
         Ok(())
     }
-    fn png(&mut self, mut hex: String, old: Option<&RibbonIcon>) -> Result<RibbonIcon, Code> {
+    fn png(&mut self, mut hex: String) -> Result<RibbonIcon, Code> {
         checked(hex.len() <= MAX_SVG * 2, OUT_OF_RANGE)?;
         checked(
             hex.len() >= 48
@@ -265,17 +296,18 @@ impl IconAssets {
             (1..=256).contains(&w) && (1..=256).contains(&h),
             OUT_OF_RANGE,
         )?;
-        self.reserve(hex.len() / 2, u64::from(w) * u64::from(h))?;
-        if let Some(RibbonIcon::Png { png, raster }) = old {
-            if png.as_ref() == hex {
-                self.png
-                    .entry(png.clone())
-                    .or_insert_with(|| raster.clone());
-            }
-        }
+        self.reserve_reference(hex.len())?;
         if let Some((source, raster)) = self.png.get_key_value(hex.as_str()) {
             return Ok(RibbonIcon::Png {
                 png: source.clone(),
+                raster: raster.clone(),
+            });
+        }
+        self.reserve_unique(hex.len() / 2, u64::from(w) * u64::from(h))?;
+        if let Some((png, raster)) = self.old_png.get_key_value(hex.as_str()) {
+            self.png.insert(png.clone(), raster.clone());
+            return Ok(RibbonIcon::Png {
+                png: png.clone(),
                 raster: raster.clone(),
             });
         }
@@ -312,7 +344,7 @@ impl IconAssets {
         old: Option<&RibbonIcon>,
     ) -> Result<RibbonIcon, Code> {
         match input {
-            IconInput::Png { png } => self.png(png, old),
+            IconInput::Png { png } => self.png(png),
             IconInput::Font { family, glyph } => {
                 if let Some(
                     icon @ RibbonIcon::Font {
@@ -334,14 +366,17 @@ impl IconAssets {
                 })
             }
             IconInput::Svg { svg } => {
-                self.reserve_svg(svg.len())?;
-                if let Some(icon @ RibbonIcon::Svg { svg: s, raster }) = old {
-                    if s.as_ref() == svg {
-                        self.svg.entry(s.clone()).or_insert_with(|| raster.clone());
-                        return Ok(icon.clone());
-                    }
-                }
+                checked(svg.len() <= MAX_SVG, OUT_OF_RANGE)?;
+                self.reserve_reference(svg.len())?;
                 if let Some((source, raster)) = self.svg.get_key_value(svg.as_str()) {
+                    return Ok(RibbonIcon::Svg {
+                        svg: source.clone(),
+                        raster: raster.clone(),
+                    });
+                }
+                self.reserve_unique(svg.len(), u64::from(SIDE).pow(2))?;
+                if let Some((source, raster)) = self.old_svg.get_key_value(svg.as_str()) {
+                    self.svg.insert(source.clone(), raster.clone());
                     return Ok(RibbonIcon::Svg {
                         svg: source.clone(),
                         raster: raster.clone(),
@@ -496,15 +531,31 @@ mod tests {
     }
     #[test]
     fn image_count_and_source_budgets_survive_incremental_patches_and_reordering() {
-        let buttons = (0..MAX_SVG_COUNT).map(|i| b(i, SVG)).collect::<String>();
+        let distinct = |i: usize| SVG.replace("</svg>", &format!("<!--{i:04}--></svg>"));
+        let buttons = (0..MAX_UNIQUE_RASTERS)
+            .map(|i| b(i, &distinct(i)))
+            .collect::<String>();
         let m = RibbonModel::parse(&xml(&(buttons.clone() + "<button id='extra'/>"))).unwrap();
+        let new_icon = distinct(MAX_UNIQUE_RASTERS);
         assert_eq!(
-            RibbonModel::parse(&xml(&(buttons + &b(MAX_SVG_COUNT, SVG)))).unwrap_err(),
+            RibbonModel::parse(&xml(&(buttons + &b(MAX_UNIQUE_RASTERS, &new_icon)))).unwrap_err(),
             OUT_OF_RANGE
         );
-        let add = json!({"id":"extra","icon":svg(SVG)});
+        let add = json!({"id":"extra","icon":svg(&new_icon)});
         assert_eq!(
             m.patched(&json!({"controls":[add]}).to_string())
+                .unwrap_err(),
+            OUT_OF_RANGE
+        );
+        // A shared reference to an existing source does not consume a new slot.
+        let duplicate = m
+            .patched(&json!({"controls":[{"id":"extra","icon":svg(&distinct(0))}]}).to_string())
+            .unwrap();
+        assert_eq!(duplicate.controls["extra"].icon, m.controls["b0"].icon);
+        // Dropping only one reference does not free the last reference's unique budget.
+        assert_eq!(
+            duplicate
+                .patched(&json!({"controls":[{"id":"b0","icon":svg(&new_icon)}]}).to_string())
                 .unwrap_err(),
             OUT_OF_RANGE
         );
@@ -516,17 +567,22 @@ mod tests {
             assert!(replaced.controls["extra"].icon.is_some());
             assert!(replaced.controls["b0"].icon.is_none());
         }
-        let icon = SVG.replace("</svg>", &format!("<!--{}--></svg>", "x".repeat(9000)));
-        let cap = MAX_SVG_SUM / icon.len();
-        let limited = (0..cap).map(|i| b(i, &icon)).collect::<String>();
+        let large = |i: usize| {
+            SVG.replace(
+                "</svg>",
+                &format!("<!--{i:04}{}--></svg>", "x".repeat(9000)),
+            )
+        };
+        let cap = MAX_UNIQUE_SOURCE_BYTES / large(0).len();
+        let limited = (0..cap).map(|i| b(i, &large(i))).collect::<String>();
         let at = RibbonModel::parse(&xml(&(limited.clone() + "<button id='extra'/>"))).unwrap();
         assert_eq!(
-            at.patched(&json!({"controls":[{"id":"extra","icon":svg(&icon)}]}).to_string())
+            at.patched(&json!({"controls":[{"id":"extra","icon":svg(&large(cap))}]}).to_string())
                 .unwrap_err(),
             OUT_OF_RANGE
         );
         assert_eq!(
-            RibbonModel::parse(&xml(&(limited + &b(cap, &icon)))).unwrap_err(),
+            RibbonModel::parse(&xml(&(limited + &b(cap, &large(cap))))).unwrap_err(),
             OUT_OF_RANGE
         );
         let too_long = SVG.replace("</svg>", &format!("<!--{}--></svg>", "x".repeat(MAX_SVG)));
@@ -534,6 +590,103 @@ mod tests {
             RibbonModel::parse(&xml(&b(1, &too_long))).unwrap_err(),
             OUT_OF_RANGE
         );
+    }
+
+    #[test]
+    fn many_equal_svg_placements_share_one_source_and_preserve_noop_revision() {
+        let buttons = (0..300).map(|i| b(i, SVG)).collect::<String>();
+        let m = RibbonModel::parse(&xml(&(buttons + "<button id='extra'/>"))).unwrap();
+        let source = |icon: &RibbonIcon| match icon {
+            RibbonIcon::Svg { svg, .. } => svg.clone(),
+            _ => panic!("expected SVG"),
+        };
+        let shared = source(m.controls["b0"].icon.as_ref().unwrap());
+        for i in 0..300 {
+            assert!(Arc::ptr_eq(
+                &shared,
+                &source(m.controls[&format!("b{i}")].icon.as_ref().unwrap())
+            ));
+        }
+        let input = json!({"controls":[{"id":"extra","icon":svg(SVG)}]}).to_string();
+        let next = m.patched(&input).unwrap();
+        assert!(Arc::ptr_eq(
+            &shared,
+            &source(next.controls["extra"].icon.as_ref().unwrap())
+        ));
+        let same = next.patched(&input).unwrap();
+        assert_eq!(same.revision, next.revision);
+        assert!(Arc::ptr_eq(&same.controls, &next.controls));
+        let bad = SVG.replace("</svg>", "<image href='file:///forbidden'/></svg>");
+        let before = serde_json::to_vec(&same).unwrap();
+        assert!(same.patched(&json!({"controls":[{"id":"extra","icon":svg(&bad)},{"id":"b0","label":"not committed"}]}).to_string()).is_err());
+        assert_eq!(serde_json::to_vec(&same).unwrap(), before);
+    }
+
+    #[test]
+    fn patched_and_unchanged_svg_sources_are_canonical_in_both_update_orders() {
+        let base = RibbonModel::parse(&xml(&(b(0, SVG) + "<button id='b1'/>"))).unwrap();
+        let get = |m: &RibbonModel, id: &str| match m.controls[id].icon.as_ref().unwrap() {
+            RibbonIcon::Svg { svg, .. } => svg.clone(),
+            _ => panic!("expected SVG"),
+        };
+        let original = get(&base, "b0");
+        let unchanged = json!({"id":"b0","icon":svg(SVG)});
+        let new = json!({"id":"b1","icon":svg(SVG)});
+        for pairs in [
+            [new.clone(), unchanged.clone()],
+            [unchanged.clone(), new.clone()],
+        ] {
+            let mut m = base
+                .patched(&json!({"controls":pairs}).to_string())
+                .unwrap();
+            for _ in 0..4 {
+                assert!(Arc::ptr_eq(&original, &get(&m, "b0")));
+                assert!(Arc::ptr_eq(&original, &get(&m, "b1")));
+                // Alternate removing and restoring one placement; the other
+                // is explicitly mentioned but semantically unchanged.
+                m = m
+                    .patched(&json!({"controls":[{"id":"b1","icon":null},unchanged]}).to_string())
+                    .unwrap();
+                m = m
+                    .patched(&json!({"controls":[new,unchanged]}).to_string())
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn expanded_source_budget_is_enforced_on_final_model_across_patch_batches() {
+        let payload = SVG.replace("</svg>", &format!("<!--{}--></svg>", "x".repeat(32000)));
+        let cap = MAX_EXPANDED_SOURCE_BYTES / payload.len();
+        let controls = (0..=cap)
+            .map(|i| format!("<button id='b{i}'/>"))
+            .collect::<String>();
+        let mut m = RibbonModel::parse(&xml(&controls)).unwrap();
+        for i in 0..cap {
+            m = m
+                .patched(
+                    &json!({"controls":[{"id":format!("b{i}"),"icon":svg(&payload)}]}).to_string(),
+                )
+                .unwrap();
+        }
+        let before = serde_json::to_vec(&m).unwrap();
+        let add = json!({"id":format!("b{cap}"),"icon":svg(&payload)});
+        assert_eq!(
+            m.patched(&json!({"controls":[add]}).to_string())
+                .unwrap_err(),
+            OUT_OF_RANGE
+        );
+        assert_eq!(serde_json::to_vec(&m).unwrap(), before);
+        // Clearing and adding a placement in either order does not change the
+        // expanded final budget. The unique asset itself is still shared.
+        for pairs in [
+            [add.clone(), json!({"id":"b0","icon":null})],
+            [json!({"id":"b0","icon":null}), add.clone()],
+        ] {
+            let next = m.patched(&json!({"controls":pairs}).to_string()).unwrap();
+            assert!(next.controls["b0"].icon.is_none());
+            assert!(next.controls[&format!("b{cap}")].icon.is_some());
+        }
     }
 
     #[test]
