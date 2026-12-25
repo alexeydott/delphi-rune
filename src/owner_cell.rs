@@ -118,6 +118,17 @@ impl State {
     fn bump_revision(&mut self)->Result<(),Code>{self.stamp.revision=self.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;Ok(())}
 }
 struct Claim { table:String,receipt:Receipt,committed:bool }
+/// A detached read-only page publication preflight. Borrowing the exact live
+/// State prevents any claim/source mutation until the shared worker commits
+/// the already prepared lane and Spec. Existing ReplaceData is unchanged.
+pub(crate) struct PreparedBookWindow<'a>{state:&'a mut State,page:Page,active:Option<Cell>,view:View}
+impl PreparedBookWindow<'_>{
+    pub(crate) fn view(&self)->&View{&self.view}
+    pub(crate) fn commit(self){
+        self.state.stamp=self.view.stamp;self.state.page=self.page;self.state.active=self.active;
+        self.state.retire();self.state.blocked_geometry=false;
+    }
+}
 
 /// Exact fixed, byte-counted UTF-8 command. No pointers or source values.
 #[repr(C)]
@@ -179,6 +190,23 @@ impl Book {
         let data=state.stamp.data_epoch.checked_add(1).ok_or(OUT_OF_RANGE)?;let revision=state.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
         state.stamp.data_epoch=data;state.stamp.revision=revision;state.stamp.source_epoch=source_epoch;state.page=page;state.active=active;state.retire();state.blocked_geometry=false;state.source_uncertain=false;Ok(state.view())
     }
+    /// Same source incarnation read-only cache replacement. Never heal an
+    /// indeterminate source or overwrite a still owed source business turn.
+    pub(crate) fn prepare_window_page(&mut self,name:&str,expected:Stamp,page:Page,active:Option<Cell>)->Result<PreparedBookWindow<'_>,Code>{
+        if self.has_active_claims(){return Err(BUSY)}
+        let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;
+        if state.stamp!=expected||state.source_uncertain{return Err(STALE)}
+        if state.busy.is_some(){return Err(BUSY)}
+        page.selection(&active)?;
+        if !state.caps.press&&(!page.icon_actions.is_empty()||!page.region_actions.is_empty()){return Err(INVALID_SCHEMA)}
+        let mut view=state.view();
+        view.stamp.data_epoch=view.stamp.data_epoch.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        view.stamp.revision=view.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        view.active=active.clone();view.interactive=state.lease.is_some_and(|l|l.interactive);
+        view.presented=false;view.accepted_first=None;view.pending=None;view.busy=false;
+        Ok(PreparedBookWindow{state,page,active,view})
+    }
+    pub(crate) fn window_source_certain(&self,name:&str)->bool{self.live.get(name).is_some_and(|s|!s.source_uncertain)}
     pub(crate) fn select(&mut self,name:&str,expected:Version,active:Option<Cell>)->Result<(View,bool),Code>{
         let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;state.check_version(expected)?;if state.source_uncertain{return Err(STALE)}state.page.selection(&active)?;
         if state.active==active{return Ok((state.view(),false))}

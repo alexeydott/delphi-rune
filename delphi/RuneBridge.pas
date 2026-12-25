@@ -166,7 +166,7 @@ type
     StructSize: Cardinal;
     /// <summary>1 reserve, 2 posted, 3 consume, 4 cancel, 5 finish, 6 applied mask, 7 revoke mask.</summary>
     Operation: Cardinal;
-    /// <summary>1 date, 2 search submit, 3 multi-select close, 4 multi-select toggle; zero for mask operations.</summary>
+    /// <summary>1 date, 2 search submit, 3 multi-select close, 4 multi-select toggle, 5 owner editor draft; zero for mask operations.</summary>
     Kind: Cardinal;
     /// <summary>One only for authorized consume; otherwise zero.</summary>
     Permission: Cardinal;
@@ -417,6 +417,21 @@ function rune_bridge_table_cell_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiCh
 function rune_bridge_table_cell_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Reserve, acknowledge, consume, cancel or finish an exact native source receipt, or attest the applied native mask.</summary>
 function rune_bridge_ribbon_claim_event_v1(AHost: PRuneHost; ARequest: PRuneRibbonSourceClaimV1): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read or publish one exact external owner window. Get uses explicit UTF-8 lengths without NUL; mutations return status only.</summary>
+/// <remarks>Win64 only; the Linux export returns RUNE_UNSUPPORTED. Prefer TRuneOwnerWindowController.
+/// A raw request or receipt alone does not grant source work or input authority.</remarks>
+function rune_bridge_owner_window_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read or publish an exact owner editor cohort using length-delimited UTF-8; Get has no final NUL and mutation is status only.</summary>
+/// <remarks>The portable model is separate from the optional actual focused presentation.
+/// Use the typed owner editor API; only the current native dispatcher can authorize a source callback.</remarks>
+function rune_bridge_owner_editor_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read an exact passive owner tree; measured output includes NUL and a short buffer is not written.</summary>
+function rune_bridge_owner_tree_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Install, compare-and-swap or complete an issued passive owner-tree page; short output is known no effect.</summary>
+/// <remarks>Output includes NUL. A fresh Install size probe can reserve a discarded generation,
+/// so the next response can require more bytes. The typed controller bounds its one retry.
+/// Never replay an accepted or uncertain response.</remarks>
+function rune_bridge_owner_tree_patch_v1(AHost: PRuneHost; AName, APatch, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Claim one exact native receipt outside callbacks; wrong/short output consumes nothing.</summary>
 function rune_bridge_table_cell_claim_v1(AHost: PRuneHost; AName: PAnsiChar; ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource: UInt64; AOut: PRuneTableCellClaimV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Mark source committed or finish one exact claimed command; never retry irreversible source effects.</summary>

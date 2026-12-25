@@ -91,13 +91,23 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(60, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(64, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(68, len(rows))
         source = next(r for r in rows if r["name"] == "rune_bridge_ribbon_claim_event_v1")
         self.assertEqual(["host", "ribbon_source_claim"], [t for _, t in source["args"]])
         source_layout = self.current["structs"]["RuneRibbonSourceClaimV1"]
         self.assertEqual((96, 8), (source_layout["size"], source_layout["alignment"]))
         self.assertEqual([0,4,8,12,16,24,32,40,48,56,64,72,80,84,88,92], [off for _,_,off in source_layout["fields"]])
         self.assertEqual({"reserve":1,"posted":2,"consume":3,"cancel":4,"finish":5,"applied_mask":6,"revoke_applied_mask":7}, self.current["wire"]["ribbon"]["source_claim"]["operations"])
+        self.assertEqual({"date":1,"search_submit":2,"multi_select_close":3,"multi_select_toggle":4,"editor_draft":5}, self.current["wire"]["ribbon"]["source_claim"]["kinds"])
+        for name,types in {
+            "rune_bridge_owner_window_v1":["host","bytes","u32","bytes_out","u32","u32_out"],
+            "rune_bridge_owner_editor_v1":["host","bytes","u32","bytes_out","u32","u32_out"],
+            "rune_bridge_owner_tree_get_v1":["host","utf8","utf8_out","u32","u32_out"],
+            "rune_bridge_owner_tree_patch_v1":["host","utf8","utf8","utf8_out","u32","u32_out"],
+        }.items():
+            row = next(r for r in rows if r["name"] == name)
+            self.assertEqual(("app","code",types),(row["group"],row["result"],[t for _,t in row["args"]]))
         self.assertIn("dateField", self.current["wire"]["ribbon"]["controls"])
         self.assertIn("root_switch_source", self.current["wire"]["ribbon"]["managed_menu"])
         self.assertEqual(7, self.current["wire"]["data_navigation"]["owner_cell"]["claim_action"]["press_region"])
@@ -160,6 +170,27 @@ class ContractTests(unittest.TestCase):
                     bad["wire"]["data_navigation"]["owner_cell"]["claim_action"][field] = 7
                 gen.source_check(bad, ROOT)
                 with self.assertRaisesRegex(ValueError, "FaceInput|CellInput|claim action code"):
+                    gen.source_wire_check(bad, ROOT)
+
+    def test_owner_data_wire_drift_fails_despite_same_export_signatures(self):
+        for section in ("window_receipt", "window_profile", "window_readback", "editor_field", "tree_loading", "source_claim_kind"):
+            with self.subTest(section=section):
+                bad = copy.deepcopy(self.current)
+                w = bad["wire"]
+                if section == "window_receipt":
+                    w["data_navigation"]["owner_window"]["receipt"].remove("input_epoch")
+                elif section == "window_profile":
+                    w["data_navigation"]["owner_window"]["profiles"]["measured"].remove("runs")
+                elif section == "window_readback":
+                    w["data_navigation"]["owner_window"]["readback"]["order"].remove("extents")
+                elif section == "editor_field":
+                    w["editing"]["owner_editor"]["field"].remove("selection")
+                elif section == "tree_loading":
+                    w["data_navigation"]["owner_tree"]["children"]["loading"].remove("continuation")
+                else:
+                    w["ribbon"]["source_claim"]["kinds"]["editor_draft"] = 6
+                gen.source_check(bad, ROOT)
+                with self.assertRaisesRegex(ValueError, "wire shape drift|source claim kind"):
                     gen.source_wire_check(bad, ROOT)
 
     def test_export_and_argument_identity_are_unambiguous(self):

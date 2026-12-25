@@ -227,9 +227,13 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
         // A discrete newer native edge retires an unclaimed prior offer. Mere
         // hover/motion and the matching physical Up do not starve dispatch.
         if s.cell_sent&&matches!(e.input.kind,2|5|6|7|9|10){
+            #[cfg(windows)]{s.cell_window_input=tag;s.ui.runtime_mut().state.owner_cell_ui.clear_window_receipts();}
             s.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
             let keep=super::super::data_nav::owner_cell::continuation_keep(s.ui.runtime(),e);
-            s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep)?;
+            if let Err(code)=s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep){
+                #[cfg(windows)]s.quarantine_window_scope(None);
+                return Err(code)
+            }
         }
     }
     // Physical pair metadata is opt-in and does not authenticate a raw caller.
@@ -273,16 +277,45 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     s.record_owner_menu_input(tag,e)?;
     if s.cell_enabled()&&s.live(){
         let scale=s.cell_pixels.map_or(1.,|p|p.2);
-        match super::super::data_nav::owner_cell::input(s.ui.runtime_mut(),e,text,scale){
+        match super::super::data_nav::owner_cell::input(s.ui.runtime_mut(),e,text,scale,tag){
             super::super::data_nav::owner_cell::Route::Handled=>{s.gate.notify();return Ok(true)}
             super::super::data_nav::owner_cell::Route::Geometry=>s.cell_geometry_changed()?,
             super::super::data_nav::owner_cell::Route::GeometryHandled=>{s.cell_geometry_changed()?;s.gate.notify();return Ok(true)},
             super::super::data_nav::owner_cell::Route::Legacy=>{}
         }
     }
-    let handled=if let Some(route)=pair{dispatch_paired(s,&e.input,text,route)?}else{dispatch_at(s,&e.input,text,Some(observed_at))?};
+    // The packed ledger already admitted this exact original edge. Never
+    // route a queued release or suppressed physical packet through the
+    // source editor, and never let an intercepted Down create a Rune Up.
+    let editor_handled=owner_editor_can_intercept(&pair)&&s.live()&&
+        super::super::source_input::owner_editor_input(s.ui.runtime_mut(),e.input.kind,e.origin,text);
+    let handled=match route_owner_editor_key(&mut s.native_input.keys,pair,text,editor_handled){
+        OwnerEditorKeyRoute::Handled=>{s.gate.notify();true},
+        OwnerEditorKeyRoute::Paired(route)=>dispatch_paired(s,&e.input,text,route)?,
+        OwnerEditorKeyRoute::Legacy=>dispatch_at(s,&e.input,text,Some(observed_at))?,
+    };
     if cell_focus_gain{s.draw_frame();}
     Ok(handled)
+}
+// One final routing choice for the existing ledger and the exact source
+// editor. A packed Up which was actually queued belongs to its original
+// Rune press; a suppressed edge retains the ledger's handled/fallback bit.
+// Neither is a new owned editor input. Down/repeat can be denied by the
+// current owned editor without losing an earlier queued release.
+#[derive(Debug,PartialEq)]
+pub(super) enum OwnerEditorKeyRoute{Legacy,Handled,Paired(KeyPairRoute)}
+pub(super) fn owner_editor_can_intercept(pair:&Option<KeyPairRoute>)->bool{
+    matches!(pair,None|Some(KeyPairRoute::Down(..)))
+}
+pub(super) fn route_owner_editor_key(keys:&mut NativeKeyLedger,pair:Option<KeyPairRoute>,text:&str,editor_handled:bool)->OwnerEditorKeyRoute{
+    match pair{
+        Some(KeyPairRoute::Down(p,_)) if editor_handled=>{
+            keys.block(p,text,false);OwnerEditorKeyRoute::Handled
+        }
+        Some(route)=>OwnerEditorKeyRoute::Paired(route),
+        None if editor_handled=>OwnerEditorKeyRoute::Handled,
+        None=>OwnerEditorKeyRoute::Legacy,
+    }
 }
 fn modifiers(n:u32)->Mods{Mods{shift:n&1!=0,ctrl:n&2!=0,cmd:n&2!=0,alt:n&4!=0,logo:n&8!=0}}
 fn logical(t:&str,mods:Mods,down:bool)->Result<Key,Code>{

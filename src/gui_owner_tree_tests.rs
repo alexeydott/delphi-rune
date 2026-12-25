@@ -114,17 +114,26 @@ fn key(rt: &mut rune::Runtime<WindowState>, key: Key) {
     frames(rt);
 }
 fn run(test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Events, Version)) {
+    run_profile(false,test)
+}
+fn run_profile(passive:bool,test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Events, Version)) {
     let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut events = Events::default();
     let host = RuneHost::start(Some(event), (&mut events as *mut Events).cast()).unwrap();
-    let version = host
+    let version = if passive {
+        host.change(|s|s.try_replace_tree(authored())).unwrap();
+        let wire=json!({"op":"install","snapshot":source()}).to_string();
+        assert!(matches!(host.owner_tree_patch_bytes("Tree".into(),wire,crate::MAX_INPUT_BYTES).unwrap(),
+            crate::host::BufferedTreePublication::Accepted{..}));
+        host.run(|s|s.owner_tree_state("Tree").map(|p|p.version)).unwrap()
+    } else {host
         .change(move |s| {
             s.replace_tree(authored());
             let payload = json!({"op":"install","snapshot":source()}).to_string();
             s.owner_tree_update_wire("Tree", &payload)
                 .map(|p| p.version)
         })
-        .unwrap();
+        .unwrap()};
     let gui = host.open_gui().unwrap();
     let client = gui.client();
     let state = WindowState::from_snapshot(
@@ -139,6 +148,42 @@ fn run(test: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &Events, Ve
         .headless_runtime((480., 340.), rune::Env::new(true, 1.0));
     frames(&mut rt);
     test(&mut rt, &host, &events, version);
+}
+
+#[test]
+fn external_passive_tree_preserves_source_selection_and_does_not_emit_stock_actions(){
+    run_profile(true,|rt,host,events,version|{
+        let before=host.owner_tree_get_bytes("Tree".into()).unwrap();
+        let state:Value=serde_json::from_slice(&before[..before.len()-1]).unwrap();
+        assert_eq!(state["scope"]["interactive"],false);
+        assert!(model(rt).is_selected("root"));assert!(!model(rt).is_expanded("lazy"));
+        // Genuine stock headless clicks/keyboard dispatch through the actual
+        // retained tree renderer, not a fabricated source proposal callback.
+        click(rt,"lazy");click(rt,"leaf");click(rt,&more_key("Tree","page"));
+        key(rt,Key::Down); key(rt,Key::Enter);
+        assert!(events.borrow().is_empty());
+        assert!(model(rt).is_selected("root"));assert!(!model(rt).is_expanded("lazy"));
+        assert!(model(rt).is_expanded("page"));
+        assert_eq!(host.owner_tree_get_bytes("Tree".into()).unwrap(),before);
+        let current=host.run(|s|s.owner_tree_state("Tree")).unwrap();
+        assert_eq!(current.version,version);assert!(!current.scope.interactive);
+        // Even a manually derived current-looking stock proposal has no
+        // external receipt capability before the actual trusted native path.
+        assert_eq!(host.run(move|s|s.owner_tree_check_proposal("Tree",version,current.scope.token,Action::Select{key:"leaf".into()})).unwrap_err(),STALE);
+        host.change_content(|s|{s.node("Parent",false)?.visible=false;s.invalidate_control_scope();Ok(())}).unwrap();
+        frames(rt);
+        let hidden=host.owner_tree_get_bytes("Tree".into()).unwrap();
+        let hidden:Value=serde_json::from_slice(&hidden[..hidden.len()-1]).unwrap();
+        assert_eq!(hidden["scope"]["interactive"],false);
+        assert_eq!(hidden["selected"],"root");
+        host.change_content(|s|{s.node("Parent",false)?.visible=true;s.invalidate_control_scope();Ok(())}).unwrap();
+        frames(rt);
+        let shown=host.owner_tree_get_bytes("Tree".into()).unwrap();
+        let shown:Value=serde_json::from_slice(&shown[..shown.len()-1]).unwrap();
+        assert_eq!(shown["scope"]["interactive"],false);
+        assert_eq!(shown["version"],state["version"]);
+        assert!(events.borrow().is_empty());assert!(model(rt).is_selected("root"));
+    })
 }
 fn actions(events: &Events) -> Vec<Value> {
     events

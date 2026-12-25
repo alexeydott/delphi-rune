@@ -10,7 +10,7 @@ interface
 {$ENDIF}
 
 uses System.Classes, System.SysUtils, Winapi.Windows, Winapi.Messages,
-  RuneBridge, RuneEmbedded;
+  RuneBridge, RuneEmbedded, RuneOwnerEditors;
 
 type
   /// <summary>Reports a rendering/input failure on the host UI thread, after the original message returned.</summary>
@@ -60,6 +60,8 @@ type
     FPendingRibbonMaskRevoke, FLastRibbonMask, FLastAcknowledgedRibbonMask: TRuneAppliedRibbonMask;
     FModalMaskReader:TRuneNativeModalMaskReader;
     FSourceNativeSettledOwed:Boolean;
+    FEditorSourceTracking,FEditorSourceSyncDeferred:Boolean;
+    FEditorDrawn:TRuneOwnerEditorNativeWitness;
     FModalPrimaryHeld,FModalRejectedPrimary:Boolean;
     FModalPrimaryMask:TRuneAppliedRibbonMask;
     FCaptureSerial,FPrimaryIngress,FModalCaptureSerial,FDeferredOwnedCaptureSerial,FCaptureReleaseRetrySerial:UInt64;
@@ -80,6 +82,7 @@ type
     procedure ReleaseExactOwnedCapture(Child:HWND;SessionId:UInt64;Generation:Cardinal;Serial,Ingress:UInt64);
     procedure InvalidateNativeInput(RevokeMask: Boolean);
     procedure ObserveNativeGeometry;
+    procedure RecordEditorDrawn(BeforeEpoch:UInt64);
     function GetNativeInputEpoch: UInt64;
     function SameRibbonMaskBinding(const Mask: TRuneAppliedRibbonMask): Boolean;
     procedure FlushRibbonMaskRevoke;
@@ -117,6 +120,10 @@ type
   public
     /// <summary>Request one specialized source cleanup wake after the current native stack exits, without entering Rust.</summary>
     procedure RequestSourceNativeSettled;
+    /// <summary>SDK-only full rectangular owner editor input witness, enabled before binding.</summary>
+    procedure EnableEditorSourceTracking;
+    function CaptureEditorSource(out W:TRuneOwnerEditorNativeWitness):Boolean;
+    function EditorSourceCurrent(const W:TRuneOwnerEditorNativeWitness):Boolean;
     /// <summary>Retains but does not own the existing Rune bridge host. The GPU surface is created only for a visible, nonzero child.</summary>
     constructor Create(AHost: PRuneHost);
     /// <summary>Detaches and closes the session on the owner thread.</summary>
@@ -195,6 +202,7 @@ type
 function RuneTestPhysicalKeyName(VirtualKey:Word):string;
 function RuneTestDecodePlainScalar(const Buffer:string;Count:Integer):string;
 function RuneTestLogicalEdgeContinuity(Held,Exact,Down,RepeatKey:Boolean;Scan:Cardinal):Boolean;
+function RuneTestNestedInputRetirement(Bound,Localized,EditorTracking,RibbonTracking:Boolean;out ClearKeys:Boolean):Integer;
 function RuneTestTranslatePlainKey(VirtualKey,Scan:UINT;const State:TKeyboardState;Layout:HKL;out Dead:Boolean):string;
 {$ENDIF}
 
@@ -574,7 +582,7 @@ begin
   FNativePrimaryHeld := False;
   FStrictRejectedPrimary:=False;
   FModalPrimaryHeld:=False;FModalRejectedPrimary:=False;FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);
-  FModalCaptureSerial:=0;FDeferredOwnedCaptureSerial:=0;FCaptureReleaseRetrySerial:=0;FSourceNativeSettledOwed:=False;
+  FModalCaptureSerial:=0;FDeferredOwnedCaptureSerial:=0;FCaptureReleaseRetrySerial:=0;FSourceNativeSettledOwed:=False;FEditorSourceSyncDeferred:=False;FEditorDrawn:=Default(TRuneOwnerEditorNativeWitness);
   FPendingRibbonMaskRevoke:=Default(TRuneAppliedRibbonMask);
   FLastRibbonMask:=Default(TRuneAppliedRibbonMask);
   FLastAcknowledgedRibbonMask:=Default(TRuneAppliedRibbonMask);
@@ -713,7 +721,8 @@ end;
 procedure TRuneEmbeddedWin.InvalidateNativeInput(RevokeMask:Boolean);
 var Old:TRuneAppliedRibbonMask;
 begin
-  if not FRibbonMaskTracking then Exit;
+  if not(FRibbonMaskTracking or FEditorSourceTracking)then Exit;
+  if FEditorSourceTracking then FEditorDrawn:=Default(TRuneOwnerEditorNativeWitness);
   // Pure owner-local retirement before the deferred V2 focus/capture/layout
   // transport. No native source callback or business call here.
   if FNativeInputEpoch<>0 then
@@ -731,7 +740,7 @@ end;
 procedure TRuneEmbeddedWin.ObserveNativeGeometry;
 var ClientRect,WindowRect:TRect;Dpi:Cardinal;Shown,Enabled:Boolean;H:HWND;
 begin
-  if not FRibbonMaskTracking or (FChild=0) then Exit;
+  if not(FRibbonMaskTracking or FEditorSourceTracking)or(FChild=0)then Exit;
   if not GetClientRect(FChild,ClientRect) or not GetWindowRect(FChild,WindowRect) then
   begin
     if FNativeObservationValid then InvalidateNativeInput(True);
@@ -770,6 +779,7 @@ begin
   if not FFrameObserver or not FInRust then Exit;
   // Ordinary embeds have no mask lane and incur no extra geometry probes.
   // The first actual presenter ACK attempt starts this opt-in observation.
+  if FEditorSourceTracking then Exit(False); // never mix full rectangle with HRGN receipt
   if not FRibbonMaskTracking then
   begin
     FRibbonMaskTracking:=True;
@@ -837,13 +847,59 @@ begin
   if (Code<>RUNE_OK) and (Code<>RUNE_STALE) then FRibbonMaskFaulted:=True
 end;
 
+procedure TRuneEmbeddedWin.EnableEditorSourceTracking;
+begin
+  CheckThread;
+  if(FChild<>0)or(FSession<>nil)or FRibbonMaskTracking then raise ERuneError.Create('Select full editor source before binding');
+  FEditorSourceTracking:=True
+end;
+
+procedure TRuneEmbeddedWin.RecordEditorDrawn(BeforeEpoch:UInt64);
+begin
+  if not FEditorSourceTracking then Exit;
+  FEditorDrawn:=Default(TRuneOwnerEditorNativeWitness);
+  if(BeforeEpoch=0)or(BeforeEpoch<>FNativeInputEpoch)or(FDrawnFrames=0)or(FChild=0)or(FRoot=0)or
+    (FSession=nil)or not FBound or not FNativeObservationValid or not FObservedShown or not FObservedEnabled or
+    FInputRetired or FFaulted or FPendingCancel or(GetFocus<>FChild)or(GetForegroundWindow<>FRoot)then Exit;
+  FEditorDrawn.Child:=FChild;FEditorDrawn.Root:=FRoot;FEditorDrawn.SessionId:=FDrawnSessionId;
+  FEditorDrawn.Binding:=FDrawnGeneration;FEditorDrawn.InputEpoch:=BeforeEpoch;FEditorDrawn.Drawn:=FDrawnFrames;
+  FEditorDrawn.Dpi:=FDpi;FEditorDrawn.Width:=FWidth;FEditorDrawn.Height:=FHeight
+end;
+
+function TRuneEmbeddedWin.CaptureEditorSource(out W:TRuneOwnerEditorNativeWitness):Boolean;
+begin
+  CheckThread;W:=Default(TRuneOwnerEditorNativeWitness);
+  // Native callback: field-only copy of actual earlier Drawn. No Rust read,
+  // frame, activation, HWND manipulation, pump or new authority minted.
+  Result:=FEditorSourceTracking and FInRust and FBound and FVisible and not FInputRetired and not FFaulted and
+    not FPendingCancel and(FEditorDrawn.InputEpoch<>0)and(FEditorDrawn.InputEpoch=FNativeInputEpoch)and
+    (FEditorDrawn.Child=FChild)and(FEditorDrawn.Root=FRoot);
+  if Result then W:=FEditorDrawn
+end;
+
+function TRuneEmbeddedWin.EditorSourceCurrent(const W:TRuneOwnerEditorNativeWitness):Boolean;
+begin
+  CheckThread;Result:=False;
+  if not FEditorSourceTracking or FInRust or not FBound or FInputRetired or FFaulted or FPendingCancel or
+    (W.InputEpoch=0)or(W.Drawn=0)or not SamePrimaryAttachment(W.Child,W.SessionId,W.Binding)then Exit;
+  ObserveNativeGeometry; // field-only retire on changed physical size/position/DPI
+  Result:=(W.InputEpoch=FNativeInputEpoch)and(W.InputEpoch=FEditorDrawn.InputEpoch)and
+    (W.Child=FEditorDrawn.Child)and(W.Root=FRoot)and(W.Root=FEditorDrawn.Root)and
+    (W.SessionId=FEditorDrawn.SessionId)and(W.Binding=FEditorDrawn.Binding)and
+    (W.Dpi=FEditorDrawn.Dpi)and(W.Width=FEditorDrawn.Width)and(W.Height=FEditorDrawn.Height)and
+    (FEditorDrawn.Drawn>=W.Drawn)and FNativeObservationValid and FObservedEnabled and FObservedShown and
+    (GetFocus=FChild)and(GetForegroundWindow=FRoot)and Interactive and GetHasDrawnCurrentSurface
+  // The Rust Session independently reattests exact actual retained field
+  // focus/selection/Drawn/exposure. This local witness alone never authorizes.
+end;
+
 procedure TRuneEmbeddedWin.DoSourceNativeSettled;
 begin end;
 
 procedure TRuneEmbeddedWin.RequestSourceNativeSettled;
 begin
   CheckThread;
-  if not FRibbonMaskTracking or not FBound then Exit;
+  if not(FRibbonMaskTracking or FEditorSourceTracking)or not FBound then Exit;
   if FInRust then FSourceNativeSettledOwed:=True
   else
     // Specialized presenter posts owner work only. No claim or business.
@@ -860,6 +916,7 @@ begin
     FRibbonMaskSyncDeferred:=False;
     QueueSync
   end;
+  if FEditorSourceSyncDeferred then begin FEditorSourceSyncDeferred:=False;QueueSync end;
   if FSourceNativeSettledOwed then
   begin
     FSourceNativeSettledOwed:=False;
@@ -1100,6 +1157,7 @@ procedure TRuneEmbeddedWin.PaintFrame;
 var
   R: TRuneEmbedFrameResult;
   Delay: Cardinal;
+  EditorEpoch:UInt64;
 begin
   if FInRust then
   begin
@@ -1110,15 +1168,20 @@ begin
   if not FBound or not FVisible or FFaulted then
     Exit;
   StopTimer;
+  EditorEpoch:=FNativeInputEpoch;
   FInRust := True;
   try
     Inc(FFrameCalls);
     R := FSession.Frame;
     if (R.Flags and RUNE_EMBED_DREW) <> 0 then
     begin
+      if FEditorSourceTracking and(FDrawnFrames=High(UInt64))then begin
+        FNativeInputEpoch:=0;FEditorDrawn:=Default(TRuneOwnerEditorNativeWitness)
+      end;
       Inc(FDrawnFrames);
       FDrawnSessionId := FSession.SessionId;
       FDrawnGeneration := FSession.Generation;
+      RecordEditorDrawn(EditorEpoch);
     end;
   finally
     LeaveNativeCall
@@ -1341,15 +1404,48 @@ begin
   else Result:=False end
 end;
 
-procedure TRuneEmbeddedWin.RetireNestedMeaningfulInput;
+type
+  TNestedInputRetirementRoute=(nirrNone,nirrLocalized,nirrEditor,nirrRibbon);
+  TNestedInputRetirementPlan=record ClearKeys:Boolean;Route:TNestedInputRetirementRoute end;
+
+function NestedInputRetirementPlan(Bound,Localized,EditorTracking,RibbonTracking:Boolean):TNestedInputRetirementPlan;
 begin
-  if FLocalizePlainTextKeys then ClearLogicalKeys;
-  if not FBound then Exit;
-  if not FRibbonMaskTracking then
-  begin
-    if FLocalizePlainTextKeys then begin FPendingCancel:=True;QueueSync end;
-    Exit;
-  end;
+  Result.ClearKeys:=Localized;Result.Route:=nirrNone;
+  if not Bound then Exit;
+  // Full-child editor and masked Ribbon tracking remain exclusive in their
+  // existing enable/ACK paths. Prefer editor retirement if both are ever
+  // observed, never fabricate an HRGN witness from a full-child attachment.
+  if EditorTracking then Result.Route:=nirrEditor
+  else if RibbonTracking then Result.Route:=nirrRibbon
+  else if Localized then Result.Route:=nirrLocalized
+end;
+
+{$IFDEF RUNE_LOCALIZED_KEY_TEST}
+function RuneTestNestedInputRetirement(Bound,Localized,EditorTracking,RibbonTracking:Boolean;out ClearKeys:Boolean):Integer;
+var Plan:TNestedInputRetirementPlan;
+begin
+  Plan:=NestedInputRetirementPlan(Bound,Localized,EditorTracking,RibbonTracking);
+  ClearKeys:=Plan.ClearKeys;Result:=Ord(Plan.Route)
+end;
+{$ENDIF}
+
+procedure TRuneEmbeddedWin.RetireNestedMeaningfulInput;
+var Plan:TNestedInputRetirementPlan;
+begin
+  Plan:=NestedInputRetirementPlan(FBound,FLocalizePlainTextKeys,FEditorSourceTracking,FRibbonMaskTracking);
+  if Plan.ClearKeys then ClearLogicalKeys;
+  case Plan.Route of
+    nirrNone:Exit;
+    nirrEditor:
+      begin
+        // No HRGN state, no synthetic input. Exact local witness is immediately
+        // invalidated; existing deferred native cancel retires the worker lane.
+        InvalidateNativeInput(False);FPendingCancel:=True;FEditorSourceSyncDeferred:=True;Exit
+      end;
+    nirrLocalized:
+      begin FPendingCancel:=True;QueueSync;Exit end;
+    nirrRibbon:begin end; // only the exact existing mask route below
+  else Exit end;
   // Field-only, synchronous local revocation; no nested raw call or source
   // callback. The still-owed old Closed cleanup belongs to the worker.
   if FPrimaryIngress<>0 then

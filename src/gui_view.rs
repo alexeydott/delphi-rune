@@ -134,7 +134,7 @@ fn edit_ui(state: &WindowState, node: &UiNode, enabled: bool, radius: f32, ink: 
     let Some(field) = state.fields.get(&node.name) else {
         return el();
     };
-    let error = node.edit_state().and_then(|x| x.error.as_deref());
+    let error = node.owner_editor.as_ref().and_then(|o|o.field().error.as_deref()).or_else(||node.edit_state().and_then(|x| x.error.as_deref()));
     let name = node.name.clone();
     let placeholder = node.placeholder.as_deref().unwrap_or("");
     let accessible_name = if placeholder.is_empty() {
@@ -146,7 +146,7 @@ fn edit_ui(state: &WindowState, node: &UiNode, enabled: bool, radius: f32, ink: 
         &field.editor,
         crate::fonts::style(node,node.font_size.unwrap_or(15.0)),
     )
-    .key("field")
+    .key(if field.owner.is_some(){format!("{}-owned-editor",node_key(state.snapshot.stamp,&name))}else{"field".to_owned()})
     .single_line()
     .w_full()
     .h_full()
@@ -164,18 +164,32 @@ fn edit_ui(state: &WindowState, node: &UiNode, enabled: bool, radius: f32, ink: 
     )
     .focus_ring(2.0, 0.0, Color::srgb(t.focus))
     .invalid(error.is_some())
-    .disabled(!enabled)
-    .read_only(!enabled || node.read_only)
-    .focusable(enabled);
+    .disabled(!enabled||field.owner.as_ref().is_some_and(|o|o.retired))
+    .read_only(!enabled || node.read_only||field.owner_pending.is_some()||field.owner.as_ref().is_some_and(|o|o.retired))
+    .focusable(enabled&&!field.owner.as_ref().is_some_and(|o|o.retired));
     if node.max_length > 0 {
         input = input.input_budget(rune::InputBudget::utf16_user(node.max_length as usize));
     }
     if let Some(error) = error {
         input = input.description(error.to_owned()).help(error.to_owned());
     }
-    if enabled {
+    if let Some(owner)=field.owner.clone(){
+        let model_id=field.editor.model_id();
+        // Source-owned draft is handled only by actual V2 text ingress.
+        // No mutable Rune edit lens exposed to legacy routing, A11y text,
+        // IME, drag/drop, Undo or generated actions in this first profile.
+        // Runtime still owns actual semantic focus and paints actual input
+        // text/selection. The focus observer only mirrors genuine focus state
+        // and monotonically retires the exact prior source presentation.
+        if owner.retired{input=input.description("Owner source view retired; reload from source".to_owned());}
+        else if field.owner_pending.is_some(){input=input.description("Waiting for owner source".to_owned());}
+        input=input.drag_selection(false).accepts_text_drop(false)
+            .on_focus_change(move |s:&mut WindowState,focused,_|{
+                super::source_input::owner_editor_focus(s,&name,&owner,model_id,focused);
+            });
+    }else if enabled{
         input = input.on_edit_opt(edit_access_opt(move |s: &mut WindowState| {
-            s.fields.get_mut(&name).map(|field| &mut field.editor)
+            s.fields.get_mut(&name).filter(|f|f.owner.is_none()).map(|field| &mut field.editor)
         }));
     }
     input
@@ -574,6 +588,9 @@ pub(super) fn control(
             out = out.child(super::inputs::memo(state, node, rect.size(), enabled));
         }
         "edit" => {
+            if let Some(owner)=&node.owner_editor{
+                out=out.test_id(super::source_input::marker(owner.field().occurrence));
+            }
             out = out
                 .clip_rounded(radius)
                 .child(edit_ui(state, node, enabled, radius, ink))

@@ -28,8 +28,16 @@ mod gui;
 #[cfg(any(windows,target_os="linux"))]
 pub use gui::embedded::*;
 mod owner_cell;
+mod owner_editor;
+mod owner_editor_wire;
+pub use owner_editor_wire::rune_bridge_owner_editor_v1;
 mod owner_cell_wire;
+mod owner_tree_wire;
+pub use owner_tree_wire::{rune_bridge_owner_tree_get_v1,rune_bridge_owner_tree_patch_v1};
 mod owner_cell_presentation;
+mod owner_cell_window;
+mod owner_window_wire;
+pub use owner_window_wire::rune_bridge_owner_window_v1;
 pub use owner_cell::{RuneTableCellClaimV1,RuneTableCellReplyV1};
 pub use owner_cell_wire::*;
 mod fonts;
@@ -773,7 +781,7 @@ pub unsafe extern "C" fn rune_bridge_emit_test_event(
         } else {
             unsafe { string(payload_utf8)? }
         };
-        if kind=="table_cell_proposal"{return Err(STALE)}
+        if matches!(kind.as_str(),"table_cell_proposal"|"table_window_offer"){return Err(STALE)}
         h.emit(&name, &kind, &payload)
     })
 }

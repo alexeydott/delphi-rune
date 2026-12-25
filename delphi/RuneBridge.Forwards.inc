@@ -97,6 +97,26 @@ begin
   Result := TRibbonClaimEventV1(RequireBridgeProc(rbRibbonClaimEventV1))(AHost, ARequest);
 end;
 
+function rune_bridge_owner_window_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TOwnerWindowV1(RequireBridgeProc(rbOwnerWindowV1))(AHost, ARequest, ARequestLen, AOutput, ACapacity, ARequired);
+end;
+
+function rune_bridge_owner_editor_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TOwnerEditorV1(RequireBridgeProc(rbOwnerEditorV1))(AHost, ARequest, ARequestLen, AOutput, ACapacity, ARequired);
+end;
+
+function rune_bridge_owner_tree_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TOwnerTreeGetV1(RequireBridgeProc(rbOwnerTreeGetV1))(AHost, AName, ABuffer, ACapacity, ARequired);
+end;
+
+function rune_bridge_owner_tree_patch_v1(AHost: PRuneHost; AName, APatch, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TOwnerTreePatchV1(RequireBridgeProc(rbOwnerTreePatchV1))(AHost, AName, APatch, ABuffer, ACapacity, ARequired);
+end;
+
 function rune_bridge_patch_button_faces_v1(AHost: PRuneHost; AData: PByte; ALength: NativeUInt): Integer; cdecl;
 begin
   Result := TPatchButtonFacesV1(RequireBridgeProc(rbPatchButtonFacesV1))(AHost, AData, ALength);

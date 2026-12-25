@@ -1,0 +1,15 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{03B87043-37D4-4AF7-A2F7-9EBCEFCE27E1}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>None</FrameworkType><MainSource>RuneOwnerEditorBindingCompileProbe.dpr</MainSource>
+    <ProjectName>RuneOwnerEditorBindingCompileProbe</ProjectName><AppType>Console</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_ExeOutput>..\..\target\demo-mcp\RuneOwnerEditorBindingCompileProbe\$(Platform)\$(Config)</DCC_ExeOutput>
+    <DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

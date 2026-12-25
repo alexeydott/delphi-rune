@@ -16,6 +16,7 @@ begin
 end;
 procedure Run;
 var Russian,Latin,Before:HKL; VK,Scan:UINT; State:TKeyboardState;Dead:Boolean; S,Pair:string;
+ I,Expected:Integer;Bound,Localized,EditorTracking,RibbonTracking,ClearKeys:Boolean;
  procedure CheckKey(Layout:HKL;AK:UINT;const Expected,Name:string);
  begin
   Scan:=MapVirtualKeyEx(AK,MAPVK_VK_TO_VSC,Layout);Check(Scan<>0,Name+' exact scan');
@@ -65,6 +66,22 @@ begin
  Check(not RuneTestLogicalEdgeContinuity(False,False,False,False,19),'unmatched Up retires');
  Check(not RuneTestLogicalEdgeContinuity(False,False,True,False,256),'absent low scan retires');
  Check(RuneTestDecodePlainScalar(#$0085,1)='','C1 control result rejected');
+ // Actual nested-input plan used by RetireNestedMeaningfulInput. All
+ // combinations include unbound clear-only and either exact owner lane;
+ // both tracking flags are not a supported prebind profile, but even that
+ // combination must never synthesize a second mask retirement.
+ for I:=0 to 15 do begin
+  Bound:=(I and 1)<>0;Localized:=(I and 2)<>0;
+  EditorTracking:=(I and 4)<>0;RibbonTracking:=(I and 8)<>0;
+  Expected:=0;
+  if Bound then
+   if EditorTracking then Expected:=2
+   else if RibbonTracking then Expected:=3
+   else if Localized then Expected:=1;
+  Check(RuneTestNestedInputRetirement(Bound,Localized,EditorTracking,RibbonTracking,ClearKeys)=Expected,
+    'exact nested route '+IntToStr(I));
+  Check(ClearKeys=Localized,'localized key ledger clears before route '+IntToStr(I))
+ end;
  Check(GetKeyboardLayout(0)=Before,'current keyboard layout unchanged');
 end;
 begin

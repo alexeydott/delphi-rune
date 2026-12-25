@@ -404,6 +404,7 @@ mod tests {
                 client,
                 snapshot,
                 fields: BTreeMap::new(),
+                has_owner_editor: false,
                 viewport_offsets: BTreeMap::new(),
 
                 shutdown: Rc::new(Cell::new(None)),

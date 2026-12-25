@@ -37,6 +37,8 @@ mod overlays;
 mod ribbon;
 #[path = "gui_source_input.rs"]
 mod source_input;
+#[cfg(any(windows,target_os="linux"))]
+pub(crate) use source_input::EditorConsumeWitness;
 #[path = "gui_pointer.rs"]
 mod pointer;
 #[path = "gui_view.rs"]
@@ -53,6 +55,9 @@ struct EditWidget {
     applied_caret: usize,
     token: u64,
     history_token: u64,
+    owner:Option<crate::owner_editor::Link>,
+    owner_focus_epoch:u64,
+    owner_pending:Option<crate::host::RibbonSourceReceipt>,
 }
 
 fn scalar_to_byte(s: &str, chars: usize) -> usize {
@@ -75,10 +80,25 @@ impl EditWidget {
             applied_caret: model.caret_chars,
             token,
             history_token,
+            owner:None,owner_focus_epoch:0,owner_pending:None,
         }
     }
 
+    fn new_owner(link:crate::owner_editor::Link)->Result<Self,Code>{
+        let editor=link.field().editor()?;
+        Ok(Self{applied_text:editor.text.clone(),applied_caret:byte_to_scalar(&editor.text,editor.focus),
+            editor,token:0,history_token:0,owner:Some(link),owner_focus_epoch:1,owner_pending:None})
+    }
+    fn sync_owner(&mut self,link:crate::owner_editor::Link)->Result<(),Code>{
+        if self.owner.as_ref().is_some_and(|o|o.same_source(&link)){return Ok(());}
+        let mut next=Self::new_owner(link)?;
+        next.editor.focused=self.editor.focused;
+        if self.owner.as_ref().zip(next.owner.as_ref()).is_some_and(|(old,n)|old.field().occurrence==n.field().occurrence){next.owner_pending=self.owner_pending;}
+        next.owner_focus_epoch=if self.owner_focus_epoch==0{0}else{self.owner_focus_epoch.checked_add(1).unwrap_or(0)};
+        *self=next;Ok(())
+    }
     fn synchronize(&mut self, model: &EditState, token: u64, history_token: u64) {
+        if self.owner.is_some(){*self=Self::new(model,token,history_token);return;}
         if self.token == token && self.history_token == history_token {
             return;
         }
@@ -117,9 +137,18 @@ fn collect_edits<'a>(
     fields: &mut BTreeMap<String, EditWidget>,
     seen: &mut HashSet<&'a str>,
     has_file: &mut bool,
+    has_owner_editor:&mut bool,
 ) {
     *has_file |= node.ribbon.as_deref().is_some_and(|m| m.backstage.as_ref().is_some_and(|b| b.open));
-    if let Some(model) = node.edit_state() {
+    if let Some(link)=&node.owner_editor{
+        *has_owner_editor=true;
+        let name=node.name.as_str();seen.insert(name);
+        // A malformed internal owner view must never leave an old legacy
+        // editor or an earlier same-name source lens available.
+        let result=if let Some(old)=fields.get_mut(name){old.sync_owner(link.clone())}
+            else{EditWidget::new_owner(link.clone()).map(|w|{fields.insert(name.to_owned(),w);})};
+        if result.is_err(){fields.remove(name);}
+    }else if let Some(model) = node.edit_state() {
         let name = node.name.as_str();
         seen.insert(name);
         let token = node.edit_token();
@@ -134,7 +163,7 @@ fn collect_edits<'a>(
         }
     }
     for child in &node.children {
-        collect_edits(child, fields, seen, has_file);
+        collect_edits(child, fields, seen, has_file,has_owner_editor);
     }
 }
 
@@ -173,6 +202,7 @@ struct WindowState {
     snapshot: ViewSnapshot,
     geometry: geometry::Cache,
     fields: BTreeMap<String, EditWidget>,
+    has_owner_editor:bool,
     viewport_offsets: ScrollOffsets,
     shutdown: Rc<Cell<Option<Code>>>,
     inputs: inputs::Inputs,
@@ -209,11 +239,14 @@ impl WindowState {
         // Reuse the edit synchronization pass. Ordinary scenes never scan a
         // second time or rebuild a global modal index on pointer/frame events.
         let mut has_file = false;
-        collect_edits(&self.snapshot.tree, &mut self.fields, &mut seen, &mut has_file);
+        self.has_owner_editor=false;
+        collect_edits(&self.snapshot.tree, &mut self.fields, &mut seen, &mut has_file,&mut self.has_owner_editor);
         self.ribbon_ui.file_mount = if has_file {
             self.snapshot.tree.foremost_ribbon_file().map(str::to_owned)
         } else { None };
         self.fields.retain(|name, _| seen.contains(name.as_str()));
+        source_input::settle_owner_editor_terminal(self);
+        source_input::sync_owner_editor_mounts(self);
         documents::sync(self, reset);
         studio::sync(self, reset);
         ribbon::dates::sync(self);
@@ -269,7 +302,7 @@ impl WindowState {
             .fields
             .iter()
             .filter(|(_, field)| {
-                field.applied_text != field.editor.text && !field.editor.is_composing()
+                field.owner.is_none()&&field.applied_text != field.editor.text && !field.editor.is_composing()
             })
             .map(|(name, _)| name.clone())
             .collect();
@@ -277,7 +310,7 @@ impl WindowState {
             let Some(field) = self.fields.get(&name) else {
                 continue;
             };
-            if field.applied_text == field.editor.text || field.editor.is_composing() {
+            if field.owner.is_some()||field.applied_text == field.editor.text || field.editor.is_composing() {
                 continue;
             }
             let fresh = field.editor.text.clone();
@@ -449,6 +482,7 @@ impl WindowState {
             snapshot,
             geometry: Default::default(),
             fields: BTreeMap::new(),
+            has_owner_editor:false,
             viewport_offsets: ScrollOffsets::new(),
             shutdown: Rc::new(Cell::new(None)),
             inputs: inputs::Inputs::default(),

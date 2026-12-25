@@ -13,6 +13,10 @@ const MARK:&str="rune-owner-cell/";
 const ROW_H:f32=crate::owner_cell_presentation::DEFAULT_ROW_HEIGHT;
 const ICON_MARK:&str="rune-owner-cell-icon/";
 const BAND_MARK:&str="rune-owner-cell-band/";
+#[path="gui_owner_cell_window.rs"]
+mod sparse_window;
+#[path="gui_owner_cell_intrinsic.rs"]
+mod intrinsic;
 
 
 #[derive(Clone,Debug,PartialEq)]
@@ -31,6 +35,12 @@ struct Geometry {root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,Icon
 struct Frame {stamp:Stamp,lease:NativeLease,root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>,accepted_first:Option<u64>,scroll:Option<ScrollProof>}
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct ScrollProof {offset:[f64;2],max:[f64;2],viewport:[f32;4]}
+#[cfg(windows)]
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct WindowGeometry{scroll:ScrollProof,body:[f32;4]}
+#[cfg(windows)]
+#[derive(Clone,Copy)]
+pub(in crate::gui) struct WindowDrawnEpoch{pub activation:u64,pub input:u64,pub frame:u64}
 fn near_offset(a:[f64;2],b:[f64;2])->bool{a.iter().chain(b.iter()).all(|v|v.is_finite())&&(a[0]-b[0]).abs()<=0.25&&(a[1]-b[1]).abs()<=0.25}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Region { Body, Icon, LeadingBand }
@@ -58,16 +68,36 @@ pub(in crate::gui) struct Local {
     geometry:HashMap<String,Geometry>,frames:HashMap<String,Frame>,held:Option<Held>,first:Option<First>,
     native:Option<NativeCellScope>,interval:u64,suppressed_tail:bool,navigation:Option<Navigation>,
     scrolls:HashMap<String,rune::ScrollPos>,
+    #[cfg(windows)]window_geometry:HashMap<String,WindowGeometry>,
+    #[cfg(windows)]window_receipts:HashMap<String,crate::host::WindowReceipt>,
+    #[cfg(windows)]ordinal_geometry:HashMap<String,Arc<crate::owner_cell_window::ordinal::OrdinalDrawn>>,
+    #[cfg(windows)]ordinal_held:Option<OrdinalHeld>,
+    #[cfg(windows)]ordinal_earned:Option<OrdinalEarned>,
+    #[cfg(windows)]ordinal_suppressed_tail:bool,
 }
 impl Local {
     pub(in crate::gui) fn native_scope(&self)->Option<NativeCellScope>{self.native}
-    pub(in crate::gui) fn retire(&mut self){self.frames.clear();self.first=None;if let Some(h)=self.held.as_mut(){h.cancelled=true;}}
+    pub(in crate::gui) fn retire(&mut self){self.frames.clear();self.first=None;if let Some(h)=self.held.as_mut(){h.cancelled=true;}
+        #[cfg(windows)]self.clear_window_receipts();
+    }
     pub(in crate::gui) fn cancel_navigation(&mut self){self.navigation=None;}
     pub(in crate::gui) fn native(&mut self,native:Option<NativeCellScope>){if self.native!=native{
         if self.navigation.as_ref().is_some_and(|nav|native.is_none_or(|n|!nav.matches_native(n))){self.navigation=None;}
 
-        if self.native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch))!=native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch)){self.geometry.clear();}
+        if self.native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch))!=native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch)){self.geometry.clear();
+            #[cfg(windows)]{self.window_geometry.clear();self.ordinal_geometry.clear();}
+        }
         self.retire();self.native=native;}}
+    /// Future scheduler takes each exact detached local slot once; any
+    /// actor claim/deny/expiry is independent. Never requeue on stale result.
+    #[cfg(windows)]
+    fn take_window_receipt(&mut self,name:&str)->Option<crate::host::WindowReceipt>{self.window_receipts.remove(name)}
+    /// Exact window-only local revocation; never changes ordinary cell pair,
+    /// held physical tail, navigation or existing ordinary Drawn frames.
+    #[cfg(windows)]
+    pub(in crate::gui) fn clear_window_receipts(&mut self){self.window_receipts.clear();self.ordinal_earned=None;
+        if let Some(held)=&mut self.ordinal_held{held.cancelled=true;}
+    }
     fn lease(&self,stamp:Stamp,allowed:bool)->Option<NativeLease>{let n=self.native?;if n.attachment!=stamp.attachment||n.geometry_epoch!=stamp.geometry_epoch||n.focus_epoch!=stamp.focus_epoch{return None}
         Some(NativeLease{session:n.session,attachment:n.attachment,scope_epoch:stamp.scope_epoch,geometry_epoch:n.geometry_epoch,focus_epoch:n.focus_epoch,thread:n.thread,interactive:n.interactive&&allowed})}
     fn hit(&self,m:&Marker,point:[f32;2])->Option<Hit>{let f=self.frames.get(&m.table)?;
@@ -110,6 +140,8 @@ fn drag_limits(scale:f32)->[f32;2]{
 #[cfg(not(windows))]
 fn drag_limits(_scale:f32)->[f32;2]{[0.,0.]}
 pub(in crate::gui) fn has_mode(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_cell.is_some())}
+#[cfg(windows)]
+pub(in crate::gui) fn has_windows(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_cell_window.is_some())}
 fn view<'a>(s:&'a WindowState,name:&str)->Option<&'a owner_cell_view::View>{s.nav.tables.get(name)?.source.owner_cell.as_deref()}
 mod owner_cell_view{pub(super) use crate::owner_cell::View;}
 fn root_key(stamp:ViewStamp,name:&str)->String{super::view::node_key(stamp,name)+"-owner-cell"}
@@ -182,12 +214,18 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
 pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->El{
     let Some(view)=spec.owner_cell.clone() else{return el()};
     let t=s.theme.palette();let name=n.name.clone();let key=root_key(s.snapshot.stamp,&name);
-    let total=spec.columns.iter().map(|c|c.width).sum::<f32>().max(w.max(0.));
+    let window=spec.owner_cell_window.clone();
+    if window.as_ref().is_some_and(|p|p.order.extents.intrinsic().is_some()){
+        return intrinsic_window_control(s,n,(w,h),spec,&key);
+    }
+    let absolute_start=window.as_ref().map_or(0,|p|p.range.start as usize);
+    let real_count=window.as_ref().map_or(spec.rows.len(),|p|p.order.total as usize);
+    let total=window.as_ref().map_or_else(||spec.columns.iter().map(|c|c.width).sum::<f32>(),|p|p.order.width() as f32).max(w.max(0.));
     let mut root=aria_table(col().key(key.clone()).size(w.max(0.),h.max(0.)).clip_rounded(0.).fill(Color::srgb(t.field)),
-        TableRole::Grid,Some(&spec.title),Some(spec.rows.len()+1),Some(spec.columns.len())).focusable(true);
+        TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(true);
     if let Some(active)=view.active.as_ref(){
         if let (Some(r),Some(c))=(spec.rows.iter().position(|r|r.key==active.row),spec.columns.iter().position(|c|c.key==active.column)){
-            root=root.active_descendant(table_cell_key(&key,CellCoord::new(r,c)));
+            root=root.active_descendant(table_cell_key(&key,CellCoord::new(absolute_start+r,c)));
         }
     }
     // The sticky header is an explicit non-command hit barrier: a partially
@@ -205,17 +243,17 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     let rows=spec.clone();let row_keys=spec.clone();let rk=key.clone();let root_key=key.clone();let vm=view.clone();
     let version=s.nav.tables.get(&name).map_or(0,|v|v.revision);
     let visual=spec.owner_cell_presentation.clone();
-    let mut body=col().key(format!("{key}-rows")).w(total).growth(rune::GrowthSpec::default())
-        .virtual_rows(spec.rows.len(),ROW_H,
-            move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),
-            move |_:&WindowState,index|{
+    let build_row=move |_:&WindowState,index|{
                 let Some(row_data)=rows.rows.get(index) else{return el()};
-                let Some((_,height))=row_extent(rows.owner_cell_presentation.as_deref(),index) else{return el()};
+                let absolute=absolute_start+index;
+                let extent=if let Some(window)=rows.owner_cell_window.as_ref(){window.order.row_extent(absolute as u64).map(|(top,h)|(top,h as f32))}
+                    else{row_extent(rows.owner_cell_presentation.as_deref(),index)};
+                let Some((_,height))=extent else{return el()};
                 let mut body=row().key(table_row_key(&root_key,&row_data.key)).size(total,height);
                 for (i,c) in rows.columns.iter().enumerate(){
                     let cell=Cell{row:row_data.key.clone(),column:c.key.clone()};let selected=vm.active.as_ref()==Some(&cell);
-                    let normal=if index%2==0{colors.0}else{colors.1};
-                    let cell_key=table_cell_key(&root_key,CellCoord::new(index,i));
+                    let normal=if absolute%2==0{colors.0}else{colors.1};
+                    let cell_key=table_cell_key(&root_key,CellCoord::new(absolute,i));
                     let decor=rows.owner_cell_presentation.as_deref().and_then(|p|Some((p,p.cell(index,i)?)));
                     // Source color state can explicitly follow the stable
                     // active row; semantic selected remains the exact cell.
@@ -232,7 +270,7 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                         cell_size:[c.width,height],requires_art:region.requires_art,art:art.clone()});
                     let mark=Marker{table:name.clone(),root:root_key.clone(),stamp:vm.stamp,cell,icon,band};
                     let e=el().key(cell_key).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.)
-                        .test_id(marker_key(vm.stamp,index,i)).data(mark)
+                        .test_id(marker_key(vm.stamp,absolute,i)).data(mark)
                         // No stock source action; actual V2 physical hit/release
                         // is intercepted before the normal press dispatcher.
                         .on_press(|_:&mut WindowState|{}).focusable(false);
@@ -241,12 +279,20 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                         else{e.padding(5.).child(text(value).font(TextStyle::new(13.,400.)).color(ink).truncate())};
                     body=body.child(aria_cell_selected(e,true,Some(i+1),None,Some(selected)));
                 }
-                aria_row(body,None,Some(index+2),None)
-            }).virtual_rows_version(version);
-    if let Some(p)=visual{
-        body=body.virtual_row_heights(move |_:&WindowState,index|p.row_extent(index).map(|(_,height)|height))
-            .virtual_row_heights_version(view.stamp.data_epoch);
-    }
+                aria_row(body,None,Some(absolute+2),None)
+            };
+    let body=if let Some(window)=window{
+        // Only canonical host admitted extent/range can reach this branch.
+        // A broken internal snapshot gets no hit/ordinary table fallback.
+        let Ok(body)=sparse_window::sparse_body(&key,&window.order,window.range,total,view.stamp.data_epoch,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row)else{return el()};body
+    }else{
+        let mut body=col().key(format!("{key}-rows")).w(total).growth(rune::GrowthSpec::default())
+            .virtual_rows(spec.rows.len(),ROW_H,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row).virtual_rows_version(version);
+        if let Some(p)=visual{
+            body=body.virtual_row_heights(move |_:&WindowState,index|p.row_extent(index).map(|(_,height)|height))
+                .virtual_row_heights_version(view.stamp.data_epoch);
+        }body
+    };
     let content=col().key(format!("{key}-content")).w(total).child(header).child(body);
     let observe=key.clone();
     let viewport=col().key(format!("{key}-viewport")).w_full().grow(1.).min_h(0.).scroll_xy().child(content)
@@ -255,6 +301,50 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     root.child(viewport.scroll_bars_xy_styled(bar.track_offset(ROW_H,0.),bar.horizontal()))
 }
 
+const ORDINAL_FOOTER:f32=26.;
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct OrdinalControlMarker{table:String,root:String,stamp:intrinsic::IntrinsicStamp,action:crate::owner_cell_window::ordinal::OrdinalMove}
+#[cfg(windows)]
+#[derive(Clone)]
+struct OrdinalHeld{control:Option<OrdinalControlProof>,prior:Option<Arc<crate::owner_cell_window::ordinal::OrdinalDrawn>>,tag:u64,point:[f32;2],drag:[f32;2],time:u64,arrived:Instant,cancelled:bool}
+#[cfg(windows)]
+struct OrdinalEarned{control:OrdinalControlProof,up:[f32;2],prior:Arc<crate::owner_cell_window::ordinal::OrdinalDrawn>,tag:u64,arrived:Instant}
+#[cfg(windows)]
+#[derive(Clone,Debug,PartialEq)]
+struct OrdinalControlProof{marker:OrdinalControlMarker,path:String,rect:[f32;4]}
+fn ordinal_control_key(root:&str,action:crate::owner_cell_window::ordinal::OrdinalMove)->String{
+    use crate::owner_cell_window::ordinal::OrdinalMove::*;let suffix=match action{NextRecord=>"next",PreviousRecord=>"prev",NextPage=>"next-page",PreviousPage=>"prev-page"};format!("{root}-ordinal-{suffix}")
+}
+/// Real local intrinsic rows and horizontal same-space header. Explicit
+/// ordinal scroll controls do not claim total pixel extent, native keyboard
+/// FocusNextPage, edit/copy/business callbacks, or unknown source art.
+fn intrinsic_window_control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>,key:&str)->El{
+    use crate::owner_cell_window::ordinal::OrdinalMove::*;
+    if w<=0.||h<=ROW_H+ORDINAL_FOOTER{return el()}
+    let Ok(page)=intrinsic::IntrinsicPage::from_canonical(spec.clone())else{return el()};
+    let t=s.theme.palette();let total=spec.columns.iter().map(|c|f64::from(c.width)).sum::<f64>() as f32;let total=total.max(w);
+    let Ok(body)=intrinsic::intrinsic_body_layout::<WindowState>(&page,key,[w,h-ROW_H-ORDINAL_FOOTER],t,false)else{return el()};
+    let mut header=row().key(format!("{key}-header")).size(total,ROW_H).fill(Color::srgb(t.panel));
+    for (i,c) in spec.columns.iter().enumerate(){
+        let sort=(spec.sort==c.key).then_some(if spec.descending{SortDir::Descending}else{SortDir::Ascending});
+        header=header.child(aria_column_header(el().size(c.width,ROW_H).padding(5.).clip_rounded(0.)
+            .child(text(c.label.as_str()).font(TextStyle::new(13.,600.)).color(Color::srgb(t.muted)).truncate()),c.label.clone(),sort,Some(i+1)));
+    }
+    let viewport=col().key(format!("{key}-intrinsic-horizontal")).size(w,h-ORDINAL_FOOTER).gap(0.).scroll_x().clip_rounded(0.)
+        .child(col().w(total).gap(0.).child(aria_row(header,None,Some(1),None)).child(body));
+    // No vertical scroll track: unseen row heights are explicitly unknown.
+    // Use ordinary real semantic controls for bounded record/page intent.
+    let mut footer=row().key(format!("{key}-ordinal-controls")).size(w,ORDINAL_FOOTER).gap(0.);
+    for (action,label) in [(PreviousPage,"Previous page"),(PreviousRecord,"Previous record"),(NextRecord,"Next record"),(NextPage,"Next page")]{
+        let mark=OrdinalControlMarker{table:n.name.clone(),root:key.to_owned(),stamp:page.stamp(),action};
+        let control=el().key(ordinal_control_key(key,action)).size(w/4.,ORDINAL_FOOTER).fill(Color::srgb(t.panel)).clip_rounded(0.)
+            .data(mark).label(label).on_press(|_:&mut WindowState|{}).focusable(false)
+            .child(text(label).font(TextStyle::new(10.,500.)).color(Color::srgb(t.ink)).truncate().inert().a11y_hidden());
+        footer=footer.child(control);
+    }
+    aria_table(col().key(key.to_owned()).size(w,h).gap(0.).clip_rounded(0.).fill(Color::srgb(t.field)),TableRole::Grid,Some(&spec.title),Some(page.position().total as usize+1),Some(spec.columns.len()))
+        .focusable(true).child(viewport.scroll_bar_styled(ScrollBarStyle::windows(s.theme.kit()).gutter().always_visible().horizontal())).child(footer)
+}
 fn scroll_proof(rt:&Runtime<WindowState>,root:&str)->Option<ScrollProof>{
     let observed=rt.state.owner_cell_ui.scrolls.get(root)?;
     let key=format!("{root}-viewport");let (viewport,opacity)=rt.presented(&key)?;
@@ -413,12 +503,65 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
     }
     result
 }
+/// Actual retained body clip of the windowed table, not any row's hit or
+/// a guessed font extent. The pinned Kit XY wrapper puts both inside tracks
+/// under the same exact scrollbar-area parent as the viewport.
+#[cfg(windows)]
+fn window_viewports(rt:&Runtime<WindowState>)->HashMap<String,WindowGeometry>{
+    let mut out=HashMap::new();if !has_windows(&rt.state){return out}
+    let elements=rt.elements();let positions=band_paint_positions(rt);
+    fn unique<'a>(elements:&'a[rune::ElementInfo],key:&str)->Option<&'a rune::ElementInfo>{
+        let mut found=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key));let e=found.next()?;
+        (found.next().is_none()&&!e.inert&&!e.disabled&&e.layer_opacity>0.&&e.opacity>0.).then_some(e)
+    }
+    fn exact(rt:&Runtime<WindowState>,e:&rune::ElementInfo)->bool{
+        e.key.as_deref().is_some_and(|k|rt.presented(k).is_some_and(|(r,o)|r==e.rect&&o>0.))
+    }
+    for (name,table) in &rt.state.nav.tables{
+        let Some(header)=table.source.owner_cell_window.as_ref()else{continue};
+        if header.order.extents.intrinsic().is_some(){continue}
+        let root=root_key(rt.state.snapshot.stamp,name);let key=format!("{root}-viewport");
+        let (Some(parent),Some(viewport),Some(head),Some(scroll))=(unique(&elements,&root),unique(&elements,&key),unique(&elements,&format!("{root}-header")),scroll_proof(rt,&root))else{continue};
+        if !exact(rt,parent)||!exact(rt,viewport)||!exact(rt,head)||!descendant(&parent.path,&viewport.path)||!descendant(&viewport.path,&head.path)||
+            scroll.viewport!=viewport.rect||(head.rect[1]-viewport.rect[1]).abs()>0.25||head.rect[3]!=ROW_H||
+            (scroll.max[0]-(header.order.width()-f64::from(viewport.rect[2])).max(0.)).abs()>0.25{continue}
+        let Some((area,_))=viewport.path.rsplit_once('/') else{continue};
+        if !descendant(&parent.path,area){continue}
+        let left=viewport.visible[0].max(viewport.rect[0]);let top=viewport.visible[1].max(head.rect[1]+head.rect[3]);
+        let mut right=(viewport.visible[0]+viewport.visible[2]).min(viewport.rect[0]+viewport.rect[2]);
+        let mut bottom=(viewport.visible[1]+viewport.visible[3]).min(viewport.rect[1]+viewport.rect[3]);
+        // Always-visible inside tracks are actual visual blockers. Missing or
+        // ambiguous required live track invalidates this body observation.
+        let mut bad=false;
+        for (axis,track_key) in [(0,"scroll-bar-x"),(1,"scroll-bar")]{
+            let mut tracks=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(track_key)&&e.path.rsplit_once('/').is_some_and(|(a,_)|a==area));
+            let track=tracks.next();if tracks.next().is_some(){bad=true;break}
+            let Some(track)=track else{if scroll.max[axis]>0.25{bad=true;}continue};
+            if track.opacity<=0.||track.layer_opacity<=0.||track.visible[2]<=0.||track.visible[3]<=0.{if scroll.max[axis]>0.25{bad=true;}continue}
+            // Track keys are scoped within this exact wrapper, not globally
+            // unique across widgets; actual element rect/paint path is used.
+            if !track.rect.iter().chain(track.visible.iter()).all(|v|v.is_finite()){bad=true;break}
+            if overlapping([left,top,(right-left).max(0.),(bottom-top).max(0.)],track.visible){
+                if axis==0{bottom=bottom.min(track.visible[1]);}else{right=right.min(track.visible[0]);}
+            }
+        }
+        if bad||right<=left||bottom<=top{continue}
+        let body=[left,top,right-left,bottom-top];
+        if !strict_band_uncovered(rt,parent,body,&elements,&positions){continue}
+        out.insert(name.clone(),WindowGeometry{scroll,body});
+    }out
+}
 /// True means actual visible cell geometry changed and the owning Session must
 /// increment the native geometry epoch BEFORE any new authoritative frame.
 /// This method is called only on a successful LayerHost Drawn.
 pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
     let geometry=window_cells(rt);
     let changed=!rt.state.owner_cell_ui.geometry.is_empty()&&rt.state.owner_cell_ui.geometry!=geometry;
+    #[cfg(windows)]let changed={
+        let windows=window_viewports(rt);
+        let changed=changed||(!rt.state.owner_cell_ui.window_geometry.is_empty()&&rt.state.owner_cell_ui.window_geometry!=windows);
+        rt.state.owner_cell_ui.window_geometry=windows;changed
+    };
     if changed{
         // One additional materialization transition is permitted only when
         // this actual frame proves the exact requested physical viewport
@@ -442,6 +585,9 @@ pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
     let client=rt.state.client.clone();let origin=rt.state.snapshot.stamp;
     let mut frames=HashMap::new();
     for (name,g) in geometry{
+        // Staged window cache has no public business/input route yet. Do not
+        // use legacy frame authority even though real cells are rendered.
+        if rt.state.nav.tables.get(&name).is_some_and(|t|t.source.owner_cell_window.is_some()){continue}
         let Some(v)=view(&rt.state,&name).cloned() else{continue};
         let Some(lease)=rt.state.owner_cell_ui.lease(v.stamp,v.interactive) else{continue};
         if !lease.interactive{continue}
@@ -473,6 +619,93 @@ pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
     false
 }
 
+/// Independent read-cache observation after a successful stable native
+/// Drawn. Even a true off-page inert spacer with zero actual cell markers
+/// may produce the one exact passive request. No source callback/ABI yet.
+#[cfg(windows)]
+pub(in crate::gui) fn window_after_drawn(rt:&mut Runtime<WindowState>,epoch:WindowDrawnEpoch)->bool{
+    let Some(native)=rt.state.owner_cell_ui.native_scope()else{return false};
+    if epoch.activation==0||epoch.frame==0{return false}
+    let origin=rt.state.snapshot.stamp;let client=rt.state.client.clone();
+    // Actual successful retained intrinsic geometry, independent of pixel
+    // viewport or fake prefix. Any real reflow retires old proof and demands
+    // new native geometry epoch/actual Drawn before owner read authority.
+    let ordinal=ordinal_viewports(rt,native,epoch);
+    let old=&rt.state.owner_cell_ui.ordinal_geometry;
+    let changed=!old.is_empty()&&(old.len()!=ordinal.len()||old.iter().any(|(name,d)|ordinal.get(name).is_none_or(|new|!d.same_geometry(new))));
+    rt.state.owner_cell_ui.ordinal_geometry=ordinal;
+    if changed{rt.state.owner_cell_ui.clear_window_receipts();return true}
+    let earned=rt.state.owner_cell_ui.ordinal_earned.take();
+    let mut observed=Vec::new();
+    for (name,g) in &rt.state.owner_cell_ui.window_geometry{
+        let Some(v)=view(&rt.state,name)else{continue};
+        if rt.state.owner_cell_ui.lease(v.stamp,v.interactive).is_none(){continue}
+        let d=crate::owner_cell_window::Drawn{binding:crate::owner_cell_window::Binding{session:native.session,attachment:native.attachment,thread:native.thread},
+            activation:epoch.activation,viewport_epoch:native.geometry_epoch,input_epoch:epoch.input,focus_epoch:native.focus_epoch,frame:epoch.frame,
+            viewport:g.scroll.viewport.map(f64::from),body_clip:g.body.map(f64::from),offset:g.scroll.offset,max:g.scroll.max,visible:true,focused:native.interactive};
+        observed.push((name.clone(),client.owner_window_drawn(name.clone(),origin,d)));
+    }
+    for (name,d) in &rt.state.owner_cell_ui.ordinal_geometry{
+        let mut result=client.owner_window_ordinal_drawn(name.clone(),origin,d.clone());
+        if let Some(intent)=earned.as_ref().filter(|i|i.control.marker.table==*name){
+            let same=epoch.input==intent.tag&&d.input_epoch==intent.tag&&d.frame>intent.prior.frame&&d.binding==intent.prior.binding&&
+                d.activation==intent.prior.activation&&d.viewport_epoch==intent.prior.viewport_epoch&&d.focus_epoch==intent.prior.focus_epoch&&d.focused&&d.view==intent.prior.view&&
+                d.same_geometry(&intent.prior)&&intent.arrived.elapsed()<Duration::from_secs(2)&&
+                ordinal_control_at(rt,intent.up).as_ref()==Some(&intent.control);
+            if same&&result.is_ok(){
+                // One earned real ordinal control release, validated again on
+                // actual new Drawn. No source callback while in frame.
+                result=client.owner_window_ordinal_request(name.clone(),origin,d.clone(),intent.control.marker.action,intent.tag,intent.arrived)
+                    .map(|offer|crate::host::WindowObservation{pending:offer.as_ref().map(crate::host::WindowReceipt::serial),offer});
+            }
+        }
+        observed.push((name.clone(),result));
+    }
+    // Remove local slots for disappeared geometry or failed scope. Retire
+    // only that exact owned still-unclaimed actor offer (if still current).
+    let checked:HashSet<_>=observed.iter().map(|(name,_)|name.as_str()).collect();
+    let unchecked=rt.state.owner_cell_ui.window_receipts.keys().filter(|name|!checked.contains(name.as_str())).cloned().collect::<Vec<_>>();
+    for name in unchecked{if let Some(old)=rt.state.owner_cell_ui.take_window_receipt(&name){let _=client.owner_window_decline(name,old);}}
+    for (name,result) in observed{
+        match result{
+            Ok(status)=>{
+                let prior=rt.state.owner_cell_ui.window_receipts.get(&name).map(crate::host::WindowReceipt::serial);
+                if prior.is_some()&&prior!=status.pending{rt.state.owner_cell_ui.take_window_receipt(&name);}
+                // Only genuinely new actor offers are installed; same pending
+                // serial returned as status never re-inserts a consumed slot.
+                if let Some(r)=status.offer{rt.state.owner_cell_ui.window_receipts.insert(name,r);}
+            }
+            Err(_)=>{if let Some(old)=rt.state.owner_cell_ui.take_window_receipt(&name){let _=client.owner_window_decline(name,old);}}
+        }
+    }false
+}
+/// Real current intrinsic table body under exact own root. Actual font and
+/// clipping/foreground are independently sampled here; no source text clone.
+#[cfg(windows)]
+fn ordinal_viewports(rt:&Runtime<WindowState>,native:NativeCellScope,epoch:WindowDrawnEpoch)->HashMap<String,Arc<crate::owner_cell_window::ordinal::OrdinalDrawn>>{
+    let mut out=HashMap::new();let elements=rt.elements();let positions=band_paint_positions(rt);
+    for (name,t) in &rt.state.nav.tables{
+        if !t.source.owner_cell_window.as_ref().is_some_and(|w|w.order.extents.intrinsic().is_some()){continue}
+        let Some(v)=view(&rt.state,name)else{continue};if rt.state.owner_cell_ui.lease(v.stamp,v.interactive).is_none(){continue}
+        let Ok(page)=intrinsic::IntrinsicPage::from_canonical(t.source.clone())else{continue};let key=root_key(rt.state.snapshot.stamp,name);
+        let scope=intrinsic::IntrinsicScope{binding:crate::owner_cell_window::Binding{session:native.session,attachment:native.attachment,thread:native.thread},
+            activation:epoch.activation,viewport_epoch:native.geometry_epoch,focus_epoch:native.focus_epoch,input_epoch:epoch.input,frame:epoch.frame,focused:native.interactive};
+        let Ok(proof)=intrinsic::IntrinsicProof::presented(rt,&page,&key,scope)else{continue};
+        let Ok(d)=proof.ordinal_drawn(rt,&page,scope)else{continue};
+        let mut roots=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str()));let Some(root)=roots.next()else{continue};
+        if roots.next().is_some()||!rt.presented(&key).is_some_and(|(r,o)|r==root.rect&&o>0.)||!strict_band_uncovered(rt,root,d.body,&elements,&positions){continue}
+        // Actual horizontal header and body are from one same retained
+        // scroll container. Never count an uncovered body behind header.
+        let header_key=format!("{key}-header");let body_key=format!("{key}-intrinsic-body");
+        let (Some(h),Some(body))=(rt.presented(&header_key).map(|x|x.0),rt.presented(&body_key).map(|x|x.0))else{continue};
+        if (h[0]-body[0]).abs()>0.25||(h[2]-body[2]).abs()>0.25||h[3]!=ROW_H||(h[1]+h[3]-body[1]).abs()>0.25{continue}
+        let horizontal=format!("{key}-intrinsic-horizontal");let Some(vp)=elements.iter().find(|e|!e.exiting&&e.key.as_deref()==Some(horizontal.as_str()))else{continue};
+        let Some((area,_))=vp.path.rsplit_once('/')else{continue};
+        let tracks=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some("scroll-bar")&&e.path.rsplit_once('/').is_some_and(|(a,_)|a==area)).collect::<Vec<_>>();
+        if tracks.len()>1||tracks.iter().any(|e|e.opacity>0.&&e.layer_opacity>0.&&overlapping(e.visible,d.body)){continue}
+        out.insert(name.clone(),d);
+    }out
+}
 pub(in crate::gui) enum Route { Legacy,Handled,Geometry,GeometryHandled }
 /// Use actual OS double-click policy, not an arbitrary hard-coded interval.
 #[cfg(windows)]fn double_time()->u64{#[link(name="user32")]unsafe extern "system"{fn GetDoubleClickTime()->u32;}u64::from(unsafe{GetDoubleClickTime()}).max(1)}
@@ -553,10 +786,71 @@ pub(in crate::gui) fn continuation_keep(rt:&Runtime<WindowState>,e:&crate::RuneE
     (hit.same_incarnation(&first.hit)&&now>=first.up&&
         now.checked_sub(first.time).is_some_and(|d|d<=double_time())).then(||(hit.marker.table,first.serial))
 }
+/// Exact actual local ordinal control hit, not a source row/number, with
+/// unskipped visual top and a unique genuine fully visible control rect.
+#[cfg(windows)]
+fn ordinal_control_at(rt:&Runtime<WindowState>,p:[f32;2])->Option<OrdinalControlProof>{
+    let hit=rt.element_at_with(p[0],p[1],Pick::new().interactive(true))?;
+    let m=hit.data::<OrdinalControlMarker>()?;let key=ordinal_control_key(&m.root,m.action);
+    if hit.key()!=Some(key.as_str())||!rt.elements_at_with(p[0],p[1],Pick::new().transparent(true)).first().is_some_and(|top|in_subtree(hit.path(),top.path())&&top.data::<OrdinalControlMarker>()==Some(m)){return None}
+    let elements=rt.elements();let mut found=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str()));let e=found.next()?;
+    if found.next().is_some()||e.path!=hit.path()||e.inert||e.disabled||e.opacity<=0.||e.layer_opacity<=0.||e.rect!=e.visible||!inside(e.rect,p)||
+        !rt.presented(&key).is_some_and(|(r,o)|r==e.rect&&o>0.){return None}
+    let source=&rt.state.nav.tables.get(&m.table)?.source;let header=source.owner_cell_window.as_ref()?;let layout=header.order.extents.intrinsic()?;
+    if m.stamp!=(intrinsic::IntrinsicStamp{order:header.order.stamp,page:header.version,layout_epoch:layout.layout_epoch}){return None}
+    Some(OrdinalControlProof{marker:m.clone(),path:e.path.clone(),rect:e.rect})
+}
+#[cfg(windows)]
+fn ordinal_owned_pick(rt:&Runtime<WindowState>,p:[f32;2])->Option<OrdinalControlMarker>{
+    rt.element_at_with(p[0],p[1],Pick::new().interactive(true))?.data::<OrdinalControlMarker>().cloned()
+}
+/// Actual native first pointer-only ordinal scroll controls. Preserve exact
+/// held capture/tail and never reinterpret denied control as a source cell.
+#[cfg(windows)]
+fn ordinal_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,scale:f32,tag:u64)->Option<Route>{
+    let kind=e.input.kind;let p=[e.input.x,e.input.y];
+    if kind==5&&rt.state.owner_cell_ui.ordinal_held.is_some(){
+        rt.state.owner_cell_ui.ordinal_earned=None;
+        rt.state.owner_cell_ui.ordinal_held=None;rt.state.owner_cell_ui.ordinal_suppressed_tail=true;return Some(Route::Handled)
+    }
+    if kind==1{if let Some(held)=&mut rt.state.owner_cell_ui.ordinal_held{
+        if e.flags&1==0||!within_drag(held.point,p,held.drag){held.cancelled=true}return Some(Route::Handled)
+    }}
+    if kind==2{
+        if let Some(held)=&mut rt.state.owner_cell_ui.ordinal_held{held.cancelled=true;return Some(Route::Handled)}
+        rt.state.owner_cell_ui.ordinal_suppressed_tail=false;
+        let marker=ordinal_owned_pick(rt,p)?;
+        if rt.pointer_captured()||rt.state.owner_cell_ui.held.is_some(){return None}
+        let actual=ordinal_control_at(rt,p);
+        let prior=rt.state.owner_cell_ui.ordinal_geometry.get(&marker.table).cloned().filter(|d|d.focused&&d.view==marker.stamp.page&&
+            rt.state.owner_cell_ui.native_scope().is_some_and(|n|n.interactive&&n.session==d.binding.session&&n.attachment==d.binding.attachment&&n.geometry_epoch==d.viewport_epoch&&n.focus_epoch==d.focus_epoch));
+        let valid=actual.as_ref().is_some_and(|p|p.marker==marker)&&prior.is_some()&&tag!=0&&e.origin==1&&e.button==1&&e.input.modifiers==0;
+        rt.state.owner_cell_ui.ordinal_held=Some(OrdinalHeld{control:actual,prior,tag,point:p,drag:drag_limits(scale),time:e.native_time_ms,arrived:Instant::now(),cancelled:!valid});
+        return Some(Route::Handled)
+    }
+    if kind==3{
+        if std::mem::take(&mut rt.state.owner_cell_ui.ordinal_suppressed_tail){return Some(Route::Handled)}
+        let held=rt.state.owner_cell_ui.ordinal_held.take();
+        let Some(held)=held else{return if ordinal_owned_pick(rt,p).is_some()&&!rt.pointer_captured(){Some(Route::Handled)}else{None}};
+        let actual=ordinal_control_at(rt,p);
+        if held.cancelled||e.origin!=1||e.button!=1||e.flags&1==0||e.input.modifiers!=0||!within_drag(held.point,p,held.drag)||
+            tag<=held.tag||e.native_time_ms.checked_sub(held.time).is_none()||actual.is_none()||actual!=held.control||held.arrived.elapsed()>=Duration::from_secs(2){return Some(Route::Handled)}
+        if let (Some(prior),Some(control))=(held.prior,actual){
+            // Native Up earns at most one candidate; source read is only
+            // requested after fresh actual Drawn of same layout/scope.
+            rt.state.owner_cell_ui.ordinal_earned=Some(OrdinalEarned{control,up:p,prior,tag:held.tag,arrived:held.arrived});rt.invalidate();
+        }
+        return Some(Route::Handled)
+    }
+    None
+}
 /// Actual V2 input arrives after session/sequence validation, before legacy
 /// Rune Press/DoublePress dispatch. An owner-cell held tail is exclusive.
-pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,scale:f32)->Route{
+pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,scale:f32,_tag:u64)->Route{
     if rt.state.owner_cell_ui.native.is_none(){return Route::Legacy}
+    #[cfg(windows)]if rt.state.owner_cell_ui.ordinal_held.is_some()||rt.state.owner_cell_ui.ordinal_suppressed_tail||has_windows(&rt.state){
+        if let Some(route)=ordinal_input(rt,e,scale,_tag){return route}
+    }
     let p=[e.input.x,e.input.y];let kind=e.input.kind;
     if kind==7&&e.origin==3{return keyboard(rt,e,text)}
     if kind==5{
@@ -631,6 +925,11 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
 /// V1/manual input cannot authorize an opted-in owner command or clear a
 /// strict owned capture tail through ordinary stock handlers.
 pub(in crate::gui) fn untrusted(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV1,text:&str)->bool{
+    #[cfg(windows)]if matches!(e.kind,1..=3|5|6)&& (rt.state.owner_cell_ui.ordinal_held.is_some()||rt.state.owner_cell_ui.ordinal_suppressed_tail||has_windows(&rt.state)&&ordinal_owned_pick(rt,[e.x,e.y]).is_some()){
+        rt.state.owner_cell_ui.clear_window_receipts();
+        if e.kind==5&&rt.state.owner_cell_ui.ordinal_held.take().is_some(){rt.state.owner_cell_ui.ordinal_suppressed_tail=true;}
+        return true
+    }
     if matches!(e.kind,2|5|6|7|9|10|12){rt.state.owner_cell_ui.cancel_navigation();}
     if matches!(e.kind,7|8)&&focused_table(rt).is_some()&&(matches!(text,"Enter"|"ArrowLeft"|"ArrowRight"|"ArrowUp"|"ArrowDown")||copy_chord(text,e.modifiers)){rt.state.owner_cell_ui.first=None;return true}
     let strict=matches!(e.kind,1..=3|6)&&picked(rt,[e.x,e.y]).is_some();
@@ -896,3 +1195,7 @@ fn actual_leading_band_visual_ancestry_and_foreign_inert_cover_fail_closed(){
         assert_eq!(strict_band_uncovered(&rt,parent,band.rect,&elements,&positions),cover==0);
     }
 }
+
+#[cfg(all(test,windows))]
+#[path="gui_owner_cell_window_host_tests.rs"]
+mod window_host_tests;

@@ -99,6 +99,9 @@ pub(crate) fn check_readback_capacity(spec:&Spec)->Result<(),Code>{
     check_readback_capacity_with(spec,spec.owner_cell_presentation.as_deref())
 }
 pub(crate) fn check_readback_capacity_with(spec:&Spec,presentation:Option<&Presentation>)->Result<(),Code>{
+    check_window_readback_capacity(spec,presentation,None)
+}
+pub(crate) fn check_window_readback_capacity(spec:&Spec,presentation:Option<&Presentation>,window:Option<&crate::host::WindowView>)->Result<(),Code>{
     struct Count(usize);
     impl std::io::Write for Count{
         fn write(&mut self,b:&[u8])->std::io::Result<usize>{
@@ -111,7 +114,11 @@ pub(crate) fn check_readback_capacity_with(spec:&Spec,presentation:Option<&Prese
     let worst=View{stamp:Stamp{generation:n,revision:n,data_epoch:n,scope_epoch:n,geometry_epoch:n,attachment:n,focus_epoch:n,source_epoch:n},
         active:Some(Cell{row:String::from(char::from(92)).repeat(256),column:String::from(char::from(92)).repeat(256)}),capabilities:Capabilities::default(),interactive:false,presented:false,accepted_first:Some(n),pending:Some(n),busy:false};
     let read=Readback{view:worst,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending}),presentation};
-    serde_json::to_writer(&mut count,&read).map_err(|_|OUT_OF_RANGE)
+    if let Some(window)=window{
+        #[derive(Serialize)]
+        struct Full<'a>{#[serde(flatten)]cell:Readback<'a>,window:crate::host::WindowView}
+        serde_json::to_writer(&mut count,&Full{cell:read,window:window.worst_readback()}).map_err(|_|OUT_OF_RANGE)
+    }else{serde_json::to_writer(&mut count,&read).map_err(|_|OUT_OF_RANGE)}
 }
 
 // Pointer checks precede publishing a claim, even on malformed or short output.

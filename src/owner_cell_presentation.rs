@@ -275,6 +275,23 @@ fn icon_metadata(icon:&IconInput)->usize{
 }
 impl Presentation {
     pub(crate) fn prepare(input:Input, rows:&[Row], columns:&[Column], press:bool, old:Option<&Self>)->Result<Self,Code>{
+        Self::prepare_at_heights(input,rows,columns,press,old,None,DEFAULT_ROW_HEIGHT)
+    }
+    /// Windowed source uses one exact uniform global row extent. A sparse
+    /// page must not guess other row heights or carry per-page overrides.
+    pub(crate) fn prepare_uniform(input:Input,rows:&[Row],columns:&[Column],press:bool,old:Option<&Self>,height_dip:u32)->Result<Self,Code>{
+        if !(12..=512).contains(&height_dip){return Err(OUT_OF_RANGE)}
+        if !input.row_heights.is_empty(){return Err(UNSUPPORTED)}
+        Self::prepare_at_heights(input,rows,columns,press,old,None,height_dip as f32)
+    }
+    /// Source-window global immutable extent index supplies the actual
+    /// loaded row heights. A second local height declaration is rejected.
+    pub(crate) fn prepare_measured(input:Input,rows:&[Row],columns:&[Column],press:bool,old:Option<&Self>,heights:&[f32])->Result<Self,Code>{
+        if !input.row_heights.is_empty(){return Err(UNSUPPORTED)}
+        if heights.len()!=rows.len()||heights.iter().any(|h|!h.is_finite()||!(12. ..=512.).contains(h)){return Err(OUT_OF_RANGE)}
+        Self::prepare_at_heights(input,rows,columns,press,old,Some(heights),DEFAULT_ROW_HEIGHT)
+    }
+    fn prepare_at_heights(input:Input, rows:&[Row], columns:&[Column], press:bool, old:Option<&Self>,measured:Option<&[f32]>,default_height:f32)->Result<Self,Code>{
         // Art-independent native source actions remain unsupported until the actual source oracle.
 
         if rows.len()>MAX_ROWS||columns.len()>MAX_COLUMNS||input.assets.len()>MAX_ASSETS||input.row_heights.len()>MAX_ROWS||input.cells.len()>MAX_DECORATIONS{return Err(OUT_OF_RANGE)}
@@ -289,7 +306,7 @@ impl Presentation {
             if pending_assets.insert(a.key,a.icon).is_some(){return Err(INVALID_SCHEMA)}
         }
         let mut row_heights=BTreeMap::new();
-        let mut actual=vec![DEFAULT_ROW_HEIGHT;rows.len()];
+        let mut actual=measured.map_or_else(||vec![default_height;rows.len()],|h|h.to_vec());
         for h in input.row_heights{
             if !valid_key(&h.row){return Err(INVALID_SCHEMA)}
             let index=*by_row.get(h.row.as_str()).ok_or(INVALID_SCHEMA)?;

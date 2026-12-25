@@ -221,24 +221,17 @@ pub(crate) struct Model {
     version: Version,
     snapshot: Arc<Resolved>,
     pending: HashMap<String, PageReceipt>,
+    // Internal typed model or externally buffer-admitted source. Once
+    // external, an ordinary internal mutation must not bypass the full
+    // readback budget or owner's exact complete receipt publication.
+    external_profile: bool,
 }
 
 impl Model {
     pub(crate) fn install(generation: u64, snapshot: Snapshot) -> Result<Self, Code> {
-        if generation == 0 {
-            return Err(INVALID_SCHEMA);
-        }
-        let version = Version {
-            generation,
-            revision: 1,
-        };
-        let snapshot = Arc::new(snapshot.resolve(None)?);
-        let pending = collect_pending(&snapshot, version, None)?;
-        Ok(Self {
-            version,
-            snapshot,
-            pending,
-        })
+        // Internal typed callers share the exact preparation path. They do
+        // not require the stricter external readback/capacity contract.
+        PreparedModel::install(generation, snapshot)?.commit_install().map(|(model, _)| model)
     }
 
     pub(crate) fn version(&self) -> Version {
@@ -248,6 +241,8 @@ impl Model {
         &self.snapshot
     }
 
+    pub(crate) fn external_profile(&self) -> bool { self.external_profile }
+
     /// Every accepted full snapshot opens a new revision. A prior request must
     /// be explicitly retired or replaced by a newly issued request, never
     /// silently rebased. The owner can cancel the reported work after commit.
@@ -256,15 +251,24 @@ impl Model {
         expected: Version,
         snapshot: Snapshot,
     ) -> Result<Publication, Code> {
-        self.commit(expected, snapshot, None)
+        if self.external_profile { return Err(STALE); }
+        self.prepare_replace(expected, snapshot)?.commit_replace(self)
     }
 
-    fn commit(
-        &mut self,
+    pub(crate) fn prepare_replace(
+        &self,
+        expected: Version,
+        snapshot: Snapshot,
+    ) -> Result<PreparedModel, Code> {
+        self.prepare(expected, snapshot, None)
+    }
+
+    fn prepare(
+        &self,
         expected: Version,
         snapshot: Snapshot,
         completed: Option<&PageReceipt>,
-    ) -> Result<Publication, Code> {
+    ) -> Result<PreparedModel, Code> {
         if self.version != expected {
             return Err(STALE);
         }
@@ -274,22 +278,18 @@ impl Model {
         };
         let resolved = Arc::new(snapshot.resolve(self.snapshot.selected.as_deref())?);
         let pending = collect_pending(&resolved, next, Some(&self.pending))?;
-        // Deterministic prior declaration order. Move rather than copy each
-        // detached receipt. No model field changes before validation succeeds.
-        let mut retired = Vec::with_capacity(self.pending.len());
-        let mut previous = std::mem::replace(&mut self.pending, pending);
-        for node in &self.snapshot.nodes {
-            if let Some(old) = previous.remove(&node.key) {
-                if Some(&old) != completed {
-                    retired.push(old);
-                }
-            }
-        }
-        self.snapshot = resolved;
-        self.version = next;
-        Ok(Publication {
-            version: next,
-            retired,
+        // Copy the complete deterministic prior declaration order without
+        // mutating the old model. A short output or failed preparation is
+        // observable as no commit, no source request retirement and no redraw.
+        let retired = self.snapshot.nodes.iter()
+            .filter_map(|node| self.pending.get(&node.key))
+            .filter(|old| Some(*old) != completed)
+            .cloned().collect();
+        Ok(PreparedModel {
+            prior: Some((expected, self.snapshot.clone())),
+            next: Self { version: next, snapshot: resolved, pending, external_profile: self.external_profile },
+            publication: Publication { version: next, retired },
+            external_ready: false,
         })
     }
 
@@ -362,6 +362,15 @@ impl Model {
         receipt: &PageReceipt,
         snapshot: Snapshot,
     ) -> Result<Publication, Code> {
+        if self.external_profile { return Err(STALE); }
+        self.prepare_complete_page(receipt, snapshot)?.commit_replace(self)
+    }
+
+    pub(crate) fn prepare_complete_page(
+        &self,
+        receipt: &PageReceipt,
+        snapshot: Snapshot,
+    ) -> Result<PreparedModel, Code> {
         if self.version != receipt.expected {
             return Err(STALE);
         }
@@ -389,8 +398,227 @@ impl Model {
             }
             _ => return Err(INVALID_SCHEMA),
         }
-        self.commit(receipt.expected, snapshot, Some(receipt))
+        self.prepare(receipt.expected, snapshot, Some(receipt))
     }
+
+    /// Complete exact state readback for the external profile. Admission
+    /// checks the worst-width copy before publication; existing internal
+    /// model consumers do not acquire a fictitious external capability.
+    pub(crate) fn readback_wire(&self, scope: Scope) -> Result<Vec<u8>, Code> {
+        let value = StateWire {
+            version: self.version,
+            scope: ScopeWire { interactive: scope.interactive, token: scope.token },
+            nodes: &self.snapshot.nodes,
+            selected: self.snapshot.selected.as_deref(),
+            pending: self.ordered_pending(None),
+        };
+        encode_bounded(&value)
+    }
+
+    fn ordered_pending(&self, worst_version: Option<Version>) -> Vec<ReceiptWireRef<'_>> {
+        // Pending is keyed for exact lookup, but wire order follows the
+        // original source declaration order, never HashMap iteration.
+        self.snapshot.nodes.iter().filter_map(|node| self.pending.get(&node.key))
+            .map(|r| ReceiptWireRef {
+                expected: worst_version.unwrap_or(r.expected), parent: &r.parent, request: &r.request,
+                continuation: r.continuation.as_deref(),
+            }).collect()
+    }
+
+    fn validate_external_readback(&self) -> Result<(), Code> {
+        // A near-budget tree plus repeated pending receipts could be
+        // unreadable even though the source snapshot alone fits. Reserve
+        // maximum decimal widths for every version and scope marker.
+        let version = Version { generation: u64::MAX, revision: u64::MAX };
+        let value = StateWire {
+            version,
+            scope: ScopeWire { interactive: false, token: u64::MAX },
+            nodes: &self.snapshot.nodes,
+            selected: self.snapshot.selected.as_deref(),
+            pending: self.ordered_pending(Some(version)),
+        };
+        bounded_len(&value).map(|_| ())
+    }
+}
+
+/// Worker-local detached preparation. No Clone, no external permit,
+/// no source work or mutation. Host consumes in the same FIFO turn after
+/// exact authority/capacity proof. Defensively reject an alien model even
+/// if a future caller accidentally tries to retain this preparation.
+#[derive(Debug)]
+pub(crate) struct PreparedModel {
+    prior: Option<(Version, Arc<Resolved>)>,
+    next: Model,
+    publication: Publication,
+    external_ready: bool,
+}
+
+impl PreparedModel {
+    pub(crate) fn install(generation: u64, snapshot: Snapshot) -> Result<Self, Code> {
+        if generation == 0 { return Err(INVALID_SCHEMA); }
+        let version = Version { generation, revision: 1 };
+        let snapshot = Arc::new(snapshot.resolve(None)?);
+        let pending = collect_pending(&snapshot, version, None)?;
+        Ok(Self {
+            prior: None,
+            next: Model { version, snapshot, pending, external_profile: false },
+            publication: Publication { version, retired: Vec::new() },
+            external_ready: false,
+        })
+    }
+
+    pub(crate) fn version(&self) -> Version { self.next.version }
+    pub(crate) fn snapshot(&self) -> &Arc<Resolved> { &self.next.snapshot }
+
+    pub(crate) fn commit_install(self) -> Result<(Model, Publication), Code> {
+        if self.prior.is_some() || (self.next.external_profile && !self.external_ready) {
+            return Err(STALE);
+        }
+        Ok((self.next, self.publication))
+    }
+
+    pub(crate) fn commit_replace(self, model: &mut Model) -> Result<Publication, Code> {
+        let Some((version, source)) = self.prior.as_ref() else { return Err(STALE); };
+        if model.version != *version || !Arc::ptr_eq(&model.snapshot, source)
+            || model.external_profile != self.next.external_profile
+            || (model.external_profile && !self.external_ready)
+        {
+            return Err(STALE);
+        }
+        *model = self.next;
+        Ok(self.publication)
+    }
+
+    /// Serialize exact complete old retired/new current lists and preflight
+    /// the future full readback before any live mutation. A short capacity
+    /// is a known-no-effect result with required bytes including NUL.
+    fn external_wire(&self, capacity: usize) -> Result<PreparedWire, Code> {
+        self.next.validate_external_readback()?;
+        let value = PublicationWire {
+            version: self.next.version,
+            retired: &self.publication.retired,
+            current: self.next.ordered_pending(None),
+        };
+        let required = bounded_len(&value)?;
+        if capacity < required {
+            return Ok(PreparedWire::Short { required });
+        }
+        let bytes = encode_bounded_at(&value, required)?;
+        Ok(PreparedWire::Ready { bytes })
+    }
+
+    /// Consume the local preparation into a bounded external commit result.
+    /// A successful install gains external ownership only after complete
+    /// readback/response preflight. Existing internal models cannot be
+    /// adopted without their original registry; a short drops the inert
+    /// preparation and leaves the actual live model untouched.
+    pub(crate) fn for_external(mut self, capacity: usize) -> Result<BufferedPreparation, Code> {
+        if self.prior.is_some() && !self.next.external_profile { return Err(STALE); }
+        match self.external_wire(capacity)? {
+            PreparedWire::Short { required } => Ok(BufferedPreparation::Short { required }),
+            PreparedWire::Ready { bytes } => {
+                if self.prior.is_none() { self.next.external_profile = true; }
+                self.external_ready = true;
+                Ok(BufferedPreparation::Ready { prepared: self, bytes })
+            }
+        }
+    }
+}
+
+#[must_use]
+#[derive(Debug)]
+pub(crate) enum BufferedPreparation {
+    Short { required: usize },
+    Ready { prepared: PreparedModel, bytes: Vec<u8> },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PreparedWire {
+    Short { required: usize },
+    Ready { bytes: Vec<u8> },
+}
+
+#[derive(Serialize)]
+struct ReceiptWireRef<'a> {
+    expected: Version,
+    parent: &'a str,
+    request: &'a str,
+    continuation: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct ScopeWire {
+    interactive: bool,
+    token: u64,
+}
+
+#[derive(Serialize)]
+struct StateWire<'a> {
+    version: Version,
+    scope: ScopeWire,
+    nodes: &'a [Node],
+    selected: Option<&'a str>,
+    pending: Vec<ReceiptWireRef<'a>>,
+}
+
+#[derive(Serialize)]
+struct PublicationWire<'a> {
+    version: Version,
+    retired: &'a [PageReceipt],
+    current: Vec<ReceiptWireRef<'a>>,
+}
+
+/// Count the actual escaped output and reserve its final NUL in the same
+/// 16 MiB ABI bound. Unlike the existing source snapshot budget, this is
+/// the complete readback/publication envelope.
+struct OutputBudget(usize);
+impl Write for OutputBudget {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.checked_add(bytes.len())
+            .filter(|n| *n < crate::MAX_INPUT_BYTES)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData,
+                "tree external output exceeds byte budget"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+}
+
+fn bounded_len(value: &impl Serialize) -> Result<usize, Code> {
+    let mut budget = OutputBudget(0);
+    serde_json::to_writer(&mut budget, value).map_err(|_| OUT_OF_RANGE)?;
+    budget.0.checked_add(1).ok_or(OUT_OF_RANGE)
+}
+
+struct ExactOutput {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl Write for ExactOutput {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.bytes.len().checked_add(data.len()).filter(|n| *n <= self.limit)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData,
+                "tree encoded output diverged from measured length"))?;
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+}
+
+fn encode_bounded_at(value: &impl Serialize, required: usize) -> Result<Vec<u8>, Code> {
+    // Check allocation and actual length before a caller can commit this
+    // preparation. Encoded bytes are owned, not external caller memory.
+    // Even a future divergent serializer cannot grow past measured size.
+    if required == 0 || required > crate::MAX_INPUT_BYTES { return Err(OUT_OF_RANGE); }
+    let mut out = ExactOutput { bytes: Vec::new(), limit: required - 1 };
+    out.bytes.try_reserve_exact(required).map_err(|_| OUT_OF_RANGE)?;
+    serde_json::to_writer(&mut out, value).map_err(|_| OUT_OF_RANGE)?;
+    if out.bytes.len() != out.limit { return Err(OUT_OF_RANGE); }
+    out.bytes.push(0);
+    Ok(out.bytes)
+}
+
+fn encode_bounded(value: &impl Serialize) -> Result<Vec<u8>, Code> {
+    encode_bounded_at(value, bounded_len(value)?)
 }
 
 fn collect_pending(

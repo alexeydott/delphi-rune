@@ -318,6 +318,101 @@ def source_wire_check(obj, root):
     scopes = re.sub(r"#\[[^\]]+\]", "", body("owner_cell_presentation.rs", "enum", "ColorScope"))
     compare("owner cell color scopes", [snake(item) for item in split_commas(scopes)], presentation["cell"]["colors"]["selected_scope"])
 
+    # Bounded external owner data has deliberately separate admission and
+    # canonical readback shapes. Check actual input and output declarations;
+    # do not infer an externally tagged output from an install DTO.
+    window = w["data_navigation"]["owner_window"]
+    editor = w["editing"]["owner_editor"]
+    tree = w["data_navigation"]["owner_tree"]
+    records = [
+        ("owner_window_wire.rs", "Receipt", window["receipt"]),
+        ("owner_window_wire.rs", "Stamp", window["stamp"]),
+        ("owner_window_wire.rs", "Page", window["expected"]),
+        ("owner_window_wire.rs", "Span", window["range"]),
+        ("owner_window_wire.rs", "AnchorWire", window["anchor_input"]),
+        ("owner_window_wire.rs", "OrderWire", window["order_input"]),
+        ("owner_window_wire.rs", "RunWire", window["run_input"]),
+        ("owner_window_wire.rs", "StyleWire", window["style_input"]),
+        ("owner_window_wire.rs", "Full", ["cell", "window"]),
+        ("owner_cell_window_host.rs", "WindowView", window["readback"]["window"]),
+        ("owner_cell_window.rs", "OrderStamp", window["stamp"]),
+        ("owner_cell_window.rs", "Order", window["readback"]["order"]),
+        ("owner_cell_window.rs", "Range", window["range"]),
+        ("owner_cell_window.rs", "PageVersion", window["readback"]["version"]),
+        ("owner_cell_window.rs", "Anchor", window["readback"]["anchor"]),
+        ("owner_cell_extent.rs", "ExtentIndex", window["readback"]["measured"]),
+        ("owner_cell_extent.rs", "Quantum", window["readback"]["quantum"]),
+        ("owner_cell_extent.rs", "Run", window["readback"]["measured_run"]),
+        ("owner_cell_ordinal_profile.rs", "IntrinsicLayout", window["readback"]["intrinsic"]),
+        ("owner_cell_ordinal_profile.rs", "IntrinsicStyle", window["readback"]["intrinsic_style"]),
+        ("owner_editor_wire.rs", "SelectionWire", editor["selection"]),
+        ("owner_editor_wire.rs", "FieldWire", editor["field"]),
+        ("owner_editor_wire.rs", "GroupWire", editor["group"]),
+        ("owner_editor_wire.rs", "ReceiptWire", editor["receipt"]),
+        ("owner_editor_wire.rs", "Snapshot", editor["readback"]),
+        ("owner_editor.rs", "Selection", editor["selection"]),
+        ("owner_editor.rs", "Field", editor["field"]),
+        ("owner_editor.rs", "Group", editor["group"]),
+        ("owner_editor.rs", "Proposal", editor["proposal"]),
+        ("owner_editor.rs", "Presented", editor["presented"]),
+        ("data_nav_owner_tree.rs", "Node", tree["node"]),
+        ("data_nav_owner_tree.rs", "NodeWire", tree["node"]),
+        ("data_nav_owner_tree.rs", "Snapshot", tree["snapshot"]),
+        ("data_nav_owner_tree.rs", "SnapshotWire", tree["snapshot"]),
+        ("data_nav_owner_tree.rs", "PageReceipt", tree["receipt"]),
+        ("data_nav_owner_tree.rs", "ReceiptWire", tree["receipt"]),
+        ("data_nav_owner_tree.rs", "ReceiptWireRef", tree["receipt"]),
+        ("data_nav_owner_tree.rs", "ChildWire", tree["child_wire"]),
+        ("data_nav_owner_tree.rs", "UpdateWire", tree["update_wire"]),
+        ("data_nav_owner_tree.rs", "StateWire", tree["state"]),
+        ("data_nav_owner_tree.rs", "ScopeWire", tree["scope_fields"]),
+        ("data_nav_owner_tree.rs", "PublicationWire", tree["publication"]),
+    ]
+    for file,name,wanted in records:
+        compare(file+"::"+name, _rust_fields(body(file,"struct",name)), wanted)
+
+    # Internally tagged record/unit variants. Field-presence and CAS are
+    # additionally exercised through the actual wire decoder/native tests.
+    def record_variants(file, tag, wanted):
+        actual = {}
+        for item in split_commas(body(file,"enum",tag)):
+            match = re.fullmatch(r"(\w+)\s*(?:\{(.*)\})?", item, flags=re.S)
+            if not match:
+                raise ValueError(f"cannot inspect {file}::{tag} variant {item}")
+            actual[snake(match[1])] = _rust_fields(match[2]) if match[2] is not None else []
+        compare(file+"::"+tag, actual, wanted)
+        for k,fields in actual.items():
+            compare(file+"::"+tag+"::"+k, fields, wanted[k])
+
+    record_variants("owner_window_wire.rs", "Request", window["operations"])
+    record_variants("owner_window_wire.rs", "Profile", window["profiles"])
+    record_variants("owner_editor_wire.rs", "Request", editor["operations"])
+    record_variants("data_nav_owner_tree.rs", "Children", tree["children"])
+    for file,tag,wanted in [
+        ("owner_window_wire.rs", "Mode", window["mode"]),
+        ("data_nav_owner_tree.rs", "StateTag", tree["children"]),
+        ("data_nav_owner_tree.rs", "UpdateTag", tree["operations"]),
+    ]:
+        compare(file+"::"+tag, [snake(v) for v in split_commas(body(file,"enum",tag))], wanted)
+    # The canonical extent/family readback is externally tagged and case-sensitive.
+    for file,tag,wanted in [
+        ("owner_cell_extent.rs", "Extents", window["readback"]["extent_tags"]),
+        ("owner_cell_ordinal_profile.rs", "IntrinsicFamily", window["readback"]["family_tags"]),
+    ]:
+        actual = []
+        for item in split_commas(body(file,"enum",tag)):
+            match = re.fullmatch(r"(\w+)(?:\([^)]*\))?", item)
+            if not match:
+                raise ValueError(f"cannot inspect canonical {file}::{tag}: {item}")
+            actual.append(match[1])
+        compare(file+"::"+tag, actual, wanted)
+    source_kinds = w["ribbon"]["source_claim"]["kinds"]
+    kinds = re.findall(r"(\w+)\s*=\s*(\d+)\b", body("ribbon_source_host.rs","enum","RibbonSourceKind"))
+    decode = re.findall(r"(\d+)\s*=>\s*Self::(\w+)", body("ribbon_source_host.rs","impl","RibbonSourceKind"))
+    if (len(kinds) != len(source_kinds) or {snake(k):int(v) for k,v in kinds} != source_kinds
+            or len(decode) != len(source_kinds) or {snake(k):int(v) for v,k in decode} != source_kinds):
+        raise ValueError("fixed source claim kind code/decoder drift")
+
     rich = {"Chart": ("rich_controls.rs","ChartSpec"), "CodeEditor": ("rich_controls.rs","EditorSpec"),
             "Markdown": ("rich_controls.rs","MarkdownSpec"), "Media": ("rich_media.rs","MediaSpec"),
             "NodeGraph": ("rich_graph.rs","GraphSpec")}

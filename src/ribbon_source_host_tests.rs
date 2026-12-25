@@ -707,3 +707,53 @@ fn actual_date_pending_segment_geometry_retires_reflow_but_accepts_stable_clear_
         c.ribbon_source_terminal_ack(r).unwrap();
     }
 }
+
+#[cfg(windows)]
+fn setup_window(sink:&Sink)->Box<RuneHost>{
+    let mut h=setup(sink);let p=&mut*h as *mut RuneHost;
+    let tree=c"{\"kind\":\"form\",\"name\":\"Root\",\"w\":640,\"h\":320,\"children\":[{\"kind\":\"ribbon\",\"name\":\"Main\",\"w\":320,\"h\":140},{\"kind\":\"table\",\"name\":\"Grid\",\"x\":12,\"y\":160,\"w\":180,\"h\":128,\"data_nav\":{\"empty_view\":true}}]}";
+    assert_eq!(unsafe{rune_bridge_load_tree(p,tree.as_ptr())},OK);
+    assert_eq!(unsafe{rune_bridge_ribbon_load_v1(p,c"Main".as_ptr(),XML.as_ptr())},OK);
+    h.run(|s|{crate::host::owner_cell_window_host::tests::source(s);Ok(())}).unwrap();h
+}
+#[cfg(windows)]
+fn window_read(c:&GuiClient)->crate::host::WindowReceipt{
+    use crate::owner_cell_window::Binding;
+    let b=Binding{session:77,attachment:1,thread:std::thread::current().id()};
+    c.owner_cell_native_scope(crate::host::NativeCellScope{session:77,attachment:1,geometry_epoch:1,focus_epoch:1,thread:b.thread,interactive:false}).unwrap();
+    draw_window(c,1).unwrap().unwrap()
+}
+#[cfg(windows)]
+fn draw_window(c:&GuiClient,frame:u64)->Result<Option<crate::host::WindowReceipt>,Code>{
+    use crate::owner_cell_window::{Binding,Drawn};
+    let b=Binding{session:77,attachment:1,thread:std::thread::current().id()};let stamp=c.snapshot(None).unwrap().unwrap().stamp;
+    let d=Drawn{binding:b,activation:1,viewport_epoch:1,input_epoch:1,focus_epoch:1,frame,viewport:[12.,160.,180.,128.],body_clip:[12.,188.,180.,100.],offset:[150.,10000.],max:[300.,19900.],visible:true,focused:false};
+    c.owner_window_drawn("Grid".into(),stamp,d).map(|status|status.offer)
+}
+#[cfg(windows)]
+#[test]
+fn actual_raw_source_consume_and_window_read_exact_new_business_mutual_exclusion(){
+    let sink=Sink::default();sink.post.set(true);let h=setup_window(&sink);let window=h.open_embedded_gui().unwrap();let c=window.client();
+    let w=window_read(&c);let thread=std::thread::current().id();let read=w.clone();let id=h.run(move |s|s.window_claim("Grid",&read,thread,Instant::now())).unwrap();
+    let (stamp,native,e)=state(&h,&c,1,1);c.ribbon_source_native(Some(native),1,None).unwrap();presented(&c,native,1,exposures(&e),None).unwrap();let r=offer(&c,stamp,native,e).unwrap();
+    assert_eq!(claim(sink.host.get(),RibbonSourceReceipt{serial:r.serial+1,..r},3,1),STALE);
+    assert_eq!(claim(sink.host.get(),r,3,1),BUSY);assert_eq!(claim(sink.host.get(),r,3,1),BUSY);
+    let read=w.clone();assert_eq!(h.run(move |s|s.window_finish("Grid",id,&read,thread)),Ok(()));
+    assert_eq!(claim(sink.host.get(),r,3,1),OK);assert_eq!(claim(sink.host.get(),r,5,0),OK);c.ribbon_source_terminal_ack(r).unwrap();
+    assert_eq!(claim(sink.host.get(),r,5,0),STALE);
+}
+#[cfg(windows)]
+#[test]
+fn actual_existing_source_turn_blocks_window_read_claim_until_exact_terminal_ack(){
+    let sink=Sink::default();sink.post.set(true);let h=setup_window(&sink);let window=h.open_embedded_gui().unwrap();let c=window.client();
+    let old=window_read(&c);let thread=std::thread::current().id();
+    let (stamp,native,e)=state(&h,&c,1,1);c.ribbon_source_native(Some(native),1,None).unwrap();presented(&c,native,1,exposures(&e),None).unwrap();let r=offer(&c,stamp,native,e).unwrap();
+    assert_eq!(claim(sink.host.get(),r,3,1),OK);
+    let read=old.clone();assert_eq!(h.run(move |s|s.window_claim("Grid",&read,thread,Instant::now())),Err(STALE));
+    assert!(draw_window(&c,2).unwrap().is_none(),"no latent read during another source turn");
+    assert_eq!(claim(sink.host.get(),r,5,0),OK);c.ribbon_source_terminal_ack(r).unwrap();
+    let read=old.clone();assert_eq!(h.run(move |s|s.window_claim("Grid",&read,thread,Instant::now())),Err(STALE));
+    assert_eq!(draw_window(&c,2),Err(STALE));
+    let w=draw_window(&c,3).unwrap().unwrap();let read=w.clone();let id=h.run(move |s|s.window_claim("Grid",&read,thread,Instant::now())).unwrap();
+    assert_eq!(h.run(move |s|s.window_finish("Grid",id,&w,thread)),Ok(()));
+}

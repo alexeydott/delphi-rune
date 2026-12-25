@@ -187,7 +187,8 @@ pub(super) fn draw(s: &WindowState, name: &str, spec: &Spec, stamp: ViewStamp) -
     let activate = name.to_owned();
     let accessory = name.to_owned();
     let rendered = source.clone();
-    Tree::new(
+    let passive = spec.owner_tree_external_passive;
+    let tree = Tree::new(
         move |s: &WindowState| {
             s.nav
                 .owner_trees
@@ -264,6 +265,10 @@ pub(super) fn draw(s: &WindowState, name: &str, spec: &Spec, stamp: ViewStamp) -
         dispatch(s, stamp, &activate, fence, Action::Open { key: id.into() })
     })
     .row_el(move |s, _label, r, node_row| {
+        // Even a passive mounted owner tree preserves source row/branch
+        // presentation, rather than inventing a selectable dummy. Explicitly
+        // noninteractive at both row and root until trusted source authority.
+        let node_row=if passive {node_row.disabled(true).focusable(false)} else {node_row};
         // More is an independent command, not a fake business/selectable row.
         // Place outside Rune's row press handler so no select/toggle is emitted.
         let Some(node) = rendered.node(r.id) else {
@@ -345,7 +350,8 @@ pub(super) fn draw(s: &WindowState, name: &str, spec: &Spec, stamp: ViewStamp) -
             .child(node_row.grow(1.0).min_w(0.))
             .child(status)
     })
-    .build(s, s.theme.kit())
+    .build(s, s.theme.kit());
+    if passive { tree.disabled(true).focusable(false) } else { tree }
 }
 
 #[cfg(test)]

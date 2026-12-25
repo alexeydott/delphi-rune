@@ -817,3 +817,52 @@ fn common_revoke_exact_old_installed_after_own_logical_close_never_loses_debt(){
     let old=switch_terminal(h,now);h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();h.finish(old,true).unwrap();
     assert!(!h.actor.root_switch_settlement_pending()&&h.actor.current().is_none());
 }
+
+
+#[cfg(windows)]
+#[test]
+fn exact_window_read_blocks_new_managed_claim_but_old_dirty_closed_retires_publication_and_finishes(){
+    use crate::host::owner_cell_window_host::tests as window;
+    let now=Instant::now();let mut state=window::setup();let d=window::scope(&mut state,1,1);
+    let read=window::offer(&mut state,d);let claim=window::claim(&mut state,&read);
+    let scope=MenuGuiScope{id:1,thread:d.binding.thread,embedded:true,native_eligible:true,viewport:1};
+    let mut h=fixture();begin(&mut h,1,1,now);let requested=h.next(1,now).unwrap().unwrap();
+    state.menu_gui_scope=Some(scope.clone());state.owner_menu=Some(h);
+    assert_eq!(state.owner_menu_claim(d.binding.thread,t(&requested)+1,true,now),Err(STALE));
+    assert_eq!(state.owner_menu_claim(d.binding.thread,t(&requested),true,now),Err(crate::BUSY));
+    assert_eq!(state.owner_menu.as_ref().unwrap().offer.as_ref().unwrap().ticket,t(&requested));
+    assert_eq!(state.owner_menu_claim(d.binding.thread,t(&requested),false,now),Ok(false));
+    // The existing checked replacement fixture carries a genuinely owed
+    // dirty commit terminal, not a newly fabricated business offer.
+    let mut h=switch_ready_checked(now);reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    let old=h.next(1,now).unwrap().unwrap();assert_eq!(old["commit"],true);
+    state.owner_menu=Some(h);
+    assert_eq!(state.owner_menu_claim(d.binding.thread,t(&old),true,now),Ok(true));
+    state.owner_menu_reply(d.binding.thread,t(&old),"<rootSwitchSourceBegin/>",vec![]).unwrap();
+    state.owner_menu_finish(d.binding.thread,t(&old),true).unwrap();
+    // Even after the dirty Closed worker turn has ended, the older read
+    // result must never publish. Exact terminal cleanup remains owed.
+    let range=read.range();let rows=(range.start..range.end().unwrap()).map(|i|crate::data_nav::Row{key:format!("row.{i}"),cells:vec![format!("value {i}")]}).collect();
+    assert_eq!(state.window_publish("Grid",claim,&read,d.binding.thread,rows,None),Err(STALE));
+    assert!(state.cell_windows.read_busy());assert_eq!(state.window_finish("Grid",claim,&read,d.binding.thread),Ok(()));
+    assert!(!state.cell_windows.read_busy());
+}
+
+#[cfg(windows)]
+#[test]
+fn exact_live_managed_turn_blocks_new_window_read_claim_nonconsuming(){
+    use crate::host::owner_cell_window_host::tests as window;
+    let now=Instant::now();let mut state=window::setup();let d=window::scope(&mut state,1,1);
+    let read=window::offer(&mut state,d);
+    let mut h=fixture();begin(&mut h,1,1,now);let requested=h.next(1,now).unwrap().unwrap();
+    state.menu_gui_scope=Some(MenuGuiScope{id:1,thread:d.binding.thread,embedded:true,native_eligible:true,viewport:1});state.owner_menu=Some(h);
+    assert_eq!(state.owner_menu_claim(d.binding.thread,t(&requested),true,now),Ok(true));
+    assert_eq!(state.window_claim("Grid",&read,d.binding.thread,now),Err(STALE));
+    assert!(!state.cell_windows.read_busy());
+    let blocked=crate::owner_cell_window::Drawn{frame:2,..d};
+    assert!(state.window_observe("Grid",state.stamp,blocked,Instant::now()).unwrap().is_none());
+    state.owner_menu_finish(d.binding.thread,t(&requested),false).unwrap();
+    assert_eq!(state.window_observe("Grid",state.stamp,blocked,Instant::now()),Err(STALE));
+    let fresh=window::offer(&mut state,crate::owner_cell_window::Drawn{frame:3,..d});
+    let id=window::claim(&mut state,&fresh);assert_eq!(state.window_finish("Grid",id,&fresh,d.binding.thread),Ok(()));
+}

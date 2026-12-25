@@ -228,10 +228,35 @@ class ArchiveTests(unittest.TestCase):
         cand=self.tmp/"candidate.json"
         cand.write_text('{"leaves":{"rune_bridge":{"sha256":"bad"}}}',encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"native bytes"):
-            sdk.read_native("win64",dll,cand,"a"*64)
+            sdk.read_native("win64",dll,cand,"a"*64,sdk.contract_export_profile(sdk.json_read((ROOT/sdk.CONTRACT).read_bytes())))
         cand.write_text('{"leaves":{"rune_bridge":{"sha256":"'+hashlib.sha256(dll.read_bytes()).hexdigest()+'"}},"sdk_contract_sha256":"b"}',encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"bootstrap"):
-            sdk.read_native("win64",dll,cand,"a"*64)
+            sdk.read_native("win64",dll,cand,"a"*64,sdk.contract_export_profile(sdk.json_read((ROOT/sdk.CONTRACT).read_bytes())))
+        cand.write_text('{"binary_sha256":"'+hashlib.sha256(dll.read_bytes()).hexdigest()+'","abi_sha256":"'+'a'*64+'"}',encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"sealed release candidate"):
+            sdk.read_native("win64",dll,cand,"a"*64,sdk.contract_export_profile(sdk.json_read((ROOT/sdk.CONTRACT).read_bytes())))
+
+    def test_current_contract_exact_export_profile_and_alien_names(self):
+        contract=sdk.json_read((ROOT/sdk.CONTRACT).read_bytes())
+        profile=sdk.contract_export_profile(contract)
+        self.assertEqual(sum(g=="app" for g in profile.values()),64)
+        self.assertEqual(sum(g=="diagnostic" for g in profile.values()),4)
+        for name in ("rune_bridge_owner_window_v1","rune_bridge_owner_editor_v1",
+                     "rune_bridge_owner_tree_get_v1","rune_bridge_owner_tree_patch_v1"):
+            self.assertEqual(profile[name],"app")
+        report={"exports":sorted(profile),"app_exports":64,"diagnostic_exports":4}
+        sdk.validate_native_exports(report,profile,"win64")
+        sdk.validate_native_exports(dict(report,exports=list(reversed(report["exports"]))),profile,"linux-x64")
+        for wrong in (dict(report,app_exports=42),
+                      dict(report,exports=report["exports"][:-1]+["rune_alien_symbol"]),
+                      dict(report,exports=report["exports"][:-1]+[report["exports"][0]]),
+                      dict(report,diagnostic_exports=5),dict(report,exports=report["exports"][:-1])):
+            with self.subTest(wrong=wrong),self.assertRaisesRegex(ValueError,"unverified exported interface"):
+                sdk.validate_native_exports(wrong,profile,"win64")
+        for malformed in (dict(contract,exports=contract["exports"]+[contract["exports"][0]]),
+                          dict(contract,exports=[dict(contract["exports"][0],group="unknown")])):
+            with self.assertRaisesRegex(ValueError,"invalid or duplicate SDK contract export"):
+                sdk.contract_export_profile(malformed)
 
     def test_generated_help_and_local_receipt_cannot_ship(self):
         for i, name in enumerate(("docs/xml/RuneBridge.xml", "docs/RuneBridge.XML",

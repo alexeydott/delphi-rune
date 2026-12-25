@@ -20,6 +20,7 @@ pub(super) enum Action {
     // Per-kind sticky dirty/multiSelect semantics remain in its own renderer.
     MultiClose{cause:u32},
     MultiToggle{key:String,shift:bool},
+    EditorText{model_id:u64,focus_epoch:u64},
 }
 impl Action{
     fn kind(&self)->RibbonSourceKind{match self{
@@ -27,16 +28,19 @@ impl Action{
         Self::SearchEnter{..}|Self::SearchGlyph=>RibbonSourceKind::SearchSubmit,
         Self::MultiClose{..}=>RibbonSourceKind::MultiSelectClose,
         Self::MultiToggle{..}=>RibbonSourceKind::MultiSelectToggle,
+        Self::EditorText{..}=>RibbonSourceKind::EditorDraft,
     }}
     fn anchor_kind(&self)->RibbonSourceAnchor{match self{
         Self::DateEnter=>RibbonSourceAnchor::DateEnter,Self::DateDay(_)=>RibbonSourceAnchor::DateDay,
         Self::DateToday=>RibbonSourceAnchor::DateToday,Self::SearchEnter{..}=>RibbonSourceAnchor::SearchEnter,
         Self::SearchGlyph=>RibbonSourceAnchor::SearchGlyph,Self::MultiClose{..}=>RibbonSourceAnchor::MultiClose,
         Self::MultiToggle{..}=>RibbonSourceAnchor::MultiToggle,
+        Self::EditorText{..}=>RibbonSourceAnchor::EditorText,
     }}
     fn detail(&self)->String{match self{
         Self::DateDay(v)=>v.to_string(),Self::SearchEnter{shift}=>shift.to_string(),
         Self::MultiClose{cause}=>cause.to_string(),Self::MultiToggle{key,..}=>key.clone(),
+        Self::EditorText{model_id,focus_epoch}=>format!("{model_id}:{focus_epoch}"),
         _=>String::new(),
     }}
     // For a declaration the bool is permission for Shift; for a captured
@@ -75,6 +79,7 @@ impl Mount{
         for a in &self.anchors{
             n=n.checked_add(a.key.len())?.checked_add(a.role.len())?;
             if let Action::MultiToggle{key,..}=&a.action{n=n.checked_add(key.len())?;}
+            if matches!(a.action,Action::EditorText{..}){n=n.checked_add(41)?;}
             if let Some(p)=&a.portal{n=n.checked_add(portal_cost(p)?)?;}
         }
         Some(n)
@@ -86,6 +91,113 @@ impl Mount{
     }
 }
 pub(super) fn marker(occurrence:u64)->String{format!("rune-source-mount-{occurrence}")}
+fn owner_editor_key(s:&WindowState,name:&str)->String{
+    format!("{}-owned-editor",super::view::node_key(s.snapshot.stamp,name))
+}
+pub(super) fn settle_owner_editor_terminal(s:&mut WindowState){
+    if let Some(t)=s.snapshot.ribbon_source_terminal.as_ref().filter(|t|t.receipt.kind==RibbonSourceKind::EditorDraft){
+        for f in s.fields.values_mut(){
+            if f.owner_pending==Some(t.receipt){f.owner_pending=None;}
+        }
+        let _=s.client.ribbon_source_terminal_ack(t.receipt);
+    }
+}
+pub(super) fn sync_owner_editor_mounts(s:&mut WindowState){
+    if !s.has_owner_editor{s.ribbon_source_input.set_mounts(RibbonSourceKind::EditorDraft,Vec::new());return;}
+    let mounts=s.fields.iter().filter_map(|(name,field)|{
+        let link=field.owner.as_ref()?;
+        if link.retired||!link.field().editable||field.owner_focus_epoch==0{return None;}
+        Some(Mount{base_key:super::view::node_key(s.snapshot.stamp,name),marker:marker(link.field().occurrence),
+            target:name.clone(),id:name.clone(),generation:link.group.generation,revision:link.group.revision,
+            occurrence:link.field().occurrence,anchors:vec![Anchor{key:owner_editor_key(s,name),role:"textbox",
+                action:Action::EditorText{model_id:field.editor.model_id(),focus_epoch:field.owner_focus_epoch},portal:None}],
+            continuation:None,portals:Vec::new(),retiring_portal:None})
+    }).collect();
+    s.ribbon_source_input.set_mounts(RibbonSourceKind::EditorDraft,mounts);
+}
+pub(super) fn owner_editor_focus(s:&mut WindowState,name:&str,expected:&crate::owner_editor::Link,model_id:u64,focused:bool){
+    let Some(f)=s.fields.get_mut(name)else{return;};
+    if f.editor.model_id()!=model_id||!f.owner.as_ref().is_some_and(|l|l.same_source(expected))||f.editor.focused==focused{return;}
+    f.editor.focused=focused;
+    if f.owner_focus_epoch!=0{f.owner_focus_epoch=f.owner_focus_epoch.checked_add(1).unwrap_or(0);}
+    // Actual Rune focus transition (including same-host away/back) revokes
+    // prior business proof immediately, not merely after a future paint.
+    let client=s.client.clone();
+    retire_editor_focus_scope(&mut s.ribbon_source_input,|native,frame|client.ribbon_source_retire_presentation(native,frame));
+    sync_owner_editor_mounts(s);
+}
+
+// Clear local proof BEFORE attempting exactly-known actor retirement. An
+// unavailable/stale transport never leaves a consumable local witness;
+// quarantine the exact old native incarnation for bounded existing retry.
+fn retire_editor_focus_scope(u:&mut Ui,mut retire:impl FnMut(RibbonSourceNative,u64)->Result<(),crate::Code>){
+    let old=u.current().map(|n|(n,u.frame));u.retire();
+    if let Some((native,frame))=old{
+        if retire(native,frame).is_err(){u.note_attempt(native);u.native(None);u.quarantine_local();}
+    }
+}
+
+/// One-use private actual GUI proof for the later exact source Consume,
+/// never manufactured by a raw receipt/owner-supplied number. Non-Clone.
+#[cfg(any(windows,target_os="linux"))]
+pub(crate) struct EditorConsumeWitness{
+    receipt:crate::host::RibbonSourceReceipt,native:RibbonSourceNative,exposure:RibbonSourceExposure,base:RibbonSourceExposure,
+}
+#[cfg(any(windows,target_os="linux"))]
+impl EditorConsumeWitness{
+    pub(crate) fn into_parts(self)->(crate::host::RibbonSourceReceipt,RibbonSourceNative,RibbonSourceExposure,RibbonSourceExposure){
+        (self.receipt,self.native,self.exposure,self.base)
+    }
+}
+#[cfg(any(windows,target_os="linux"))]
+pub(super) fn owner_editor_consume_witness(rt:&rune::Runtime<WindowState>,receipt:crate::host::RibbonSourceReceipt)->Option<EditorConsumeWitness>{
+    if receipt.kind!=RibbonSourceKind::EditorDraft{return None;}
+    let u=&rt.state.ribbon_source_input;
+    if u.faulted()||u.retirement_pending(){return None;}
+    let drawn=u.drawn.as_ref()?;
+    let native=u.current()?;
+    if drawn.mask_required||!same_native_geometry(drawn.native,native){return None;}
+    let key=rt.presented_focus_key()?;
+    let hit=drawn.hits.get(key)?;
+    if !matches!(hit.action,Action::EditorText{..})||hit.exposure.portal!=0||hit.exposure.frame!=drawn.frame{return None;}
+    let f=rt.state.fields.get(&hit.exposure.target)?;
+    let l=f.owner.as_ref()?;
+    if l.retired||!l.field().editable||!f.editor.focused||f.owner_focus_epoch==0||f.owner_pending!=Some(receipt)||
+        !l.matches(hit.exposure.generation,hit.exposure.revision,hit.exposure.occurrence)||
+        hit.action!=(Action::EditorText{model_id:f.editor.model_id(),focus_epoch:f.owner_focus_epoch}){return None;}
+    // Pending may be actual read-only or the last exact live painted
+    // editable field before its queued repaint. Its authoritative text and
+    // both retained native-model selection offsets must still agree.
+    let i=rt.core().focused_input()?;
+    if i.edit.model_id()!=f.editor.model_id()||i.edit.text!=f.editor.text||
+        i.edit.anchor!=f.editor.anchor||i.edit.focus!=f.editor.focus||i.edit.is_composing(){return None;}
+    Some(EditorConsumeWitness{receipt,native,exposure:hit.exposure.clone(),base:hit.base.clone()})
+}
+
+/// Actual retained focus and rendered model readback for the neutral source
+/// comparator. No pending receipt or source authority, no new capture.
+pub(super) fn owner_editor_presented(rt:&rune::Runtime<WindowState>,name:&str,g:&crate::owner_editor::Group)->Option<crate::owner_editor::Presented>{
+    let u=&rt.state.ribbon_source_input;
+    if u.faulted()||u.retirement_pending(){return None;}
+    let drawn=u.drawn.as_ref()?;let native=u.current()?;
+    if drawn.mask_required||!same_native_geometry(drawn.native,native){return None;}
+    let key=rt.presented_focus_key()?;let hit=drawn.hits.get(key)?;
+    if hit.exposure.target!=name||hit.exposure.portal!=0||hit.exposure.frame!=drawn.frame||!hit.exposure.interactive{return None;}
+    let f=rt.state.fields.get(name)?;let l=f.owner.as_ref()?;
+    if l.retired||!l.field().editable||l.group.as_ref()!=g||f.owner_pending.is_some()||
+       !f.editor.focused||f.owner_focus_epoch==0||!l.matches(hit.exposure.generation,hit.exposure.revision,hit.exposure.occurrence)||
+       hit.action!=(Action::EditorText{model_id:f.editor.model_id(),focus_epoch:f.owner_focus_epoch}){return None;}
+    let i=rt.core().focused_input()?;
+    if i.edit.model_id()!=f.editor.model_id()||i.edit.text!=f.editor.text||
+       i.edit.anchor!=f.editor.anchor||i.edit.focus!=f.editor.focus||i.edit.is_composing(){return None;}
+    let selection=crate::owner_editor::actual_selection(&i.edit)?;
+    if i.edit.text!=l.field().display||Some(selection)!=l.field().selection{return None;}
+    let ime=rt.ime_text()?;
+    if ime.start!=0||ime.text!=i.edit.text||ime.selection!=(i.edit.anchor..i.edit.focus){return None;}
+    Some(crate::owner_editor::Presented{session:native.session,binding:native.binding,viewport:native.viewport,frame:drawn.frame,
+        generation:g.generation,revision:g.revision,occurrence:l.field().occurrence,focus_epoch:f.owner_focus_epoch,
+        text:i.edit.text.clone(),selection})
+}
 #[derive(Clone)]
 struct Hit{key:String,action:Action,rect:[f32;4],exposure:RibbonSourceExposure,base:RibbonSourceExposure,panel:Option<RibbonSourceExposure>}
 #[derive(Clone)]
@@ -103,7 +215,7 @@ pub(super) struct Ui{
     drawn:Option<Drawn>,
     held:Option<Held>,
     captured:VecDeque<Captured>,
-    declarations:[Vec<Mount>;3],
+    declarations:[Vec<Mount>;4],
     retiring:[Option<RibbonSourceNative>;2],
     faulted:bool,
 }
@@ -154,7 +266,7 @@ impl Ui{
     // occurrence (do not publish duplicate base markers).
     pub(super) fn set_mounts(&mut self,kind:RibbonSourceKind,mounts:Vec<Mount>){
         let feature=match kind{RibbonSourceKind::Date=>0,RibbonSourceKind::SearchSubmit=>1,
-            RibbonSourceKind::MultiSelectClose|RibbonSourceKind::MultiSelectToggle=>2};
+            RibbonSourceKind::MultiSelectClose|RibbonSourceKind::MultiSelectToggle=>2,RibbonSourceKind::EditorDraft=>3};
         self.declarations[feature]=mounts;
     }
     pub(super) fn has_mounts(&self)->bool{self.declarations.iter().any(|v|!v.is_empty())}
@@ -235,6 +347,8 @@ pub(super) fn after_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSource
     // the actual popup/mask geometry is pending, invalid, or unavailable.
     if mask_required!=geometry.is_some(){invalidate_drawn(rt,native);return;}
     super::ribbon::dates::sync_mounts(&mut rt.state);
+    if mask_required{rt.state.ribbon_source_input.set_mounts(RibbonSourceKind::EditorDraft,Vec::new());}
+    else{sync_owner_editor_mounts(&mut rt.state);}
     let Some(frame)=rt.state.ribbon_source_input.frame.checked_add(1)else{invalidate_drawn(rt,native);return};
     // Include base exposures in the aggregate bound before cloning the
     // declarations into this frame's immutable source-proof scan.
@@ -354,7 +468,7 @@ pub(super) fn input(rt:&mut rune::Runtime<WindowState>,tag:u64,kind:u32,p:[f32;2
     let Some(native)=rt.state.ribbon_source_input.current()else{return};
     if !same_native_geometry(d.native,native){return}
     let hit=if matches!(kind,1|2|3){hit_at(rt,&d,p)}else{None};
-    let focused=if kind==7{rt.presented_focus_key().and_then(|key|d.hits.get(key)).cloned()}else{None};
+    let focused=if kind==7||kind==9&&origin==4{rt.presented_focus_key().and_then(|key|d.hits.get(key)).cloned()}else{None};
     let needs_mask=match kind{2|3=>hit.is_some(),7=>focused.is_some(),_=>false}&&d.mask_required;
     let applied=if needs_mask{
         let Ok(Some(ack))=rt.state.client.ribbon_source_applied_for_input(native)else{
@@ -377,6 +491,14 @@ pub(super) fn input(rt:&mut rune::Runtime<WindowState>,tag:u64,kind:u32,p:[f32;2
                     let Some(action)=hit.action.pointer_action(mods)else{return};
                     let proof=RibbonSourceInputProof{native,exposure:hit.exposure,input_tag:tag,kind:action.kind(),applied,base:hit.base,panel:hit.panel};
                     u.push(Captured{proof,action,key:hit.key});
+                }
+            }
+        }
+        9 if origin==4&&!d.mask_required=>{
+            if let Some(hit)=focused.filter(|h|matches!(h.action,Action::EditorText{..})){
+                if native.arrival==tag&&tag!=0{
+                    u.push(Captured{proof:RibbonSourceInputProof{native,exposure:hit.exposure,input_tag:tag,
+                        kind:RibbonSourceKind::EditorDraft,applied:None,base:hit.base,panel:hit.panel},action:hit.action,key:hit.key});
                 }
             }
         }
@@ -410,6 +532,57 @@ fn take(s:&mut WindowState,occurrence:u64,action:Action,key_matches:impl FnOnce(
     if u.native!=Some(c.proof.native)||!same_native_geometry(d.native,c.proof.native)||d.frame!=c.proof.exposure.frame{return None;}
     Some(c.proof)
 }
+/// Actual native V2 dispatcher calls here only after the common owner-tag
+/// ingress and other native action boundaries. No caller-supplied tag.
+/// true = an owned editor input was handled or deliberately denied, so never
+/// send the same edge through legacy Kit/ordinary flush.
+pub(super) fn owner_editor_input(rt:&mut rune::Runtime<WindowState>,kind:u32,origin:u32,text:&str)->bool{
+    if !rt.state.has_owner_editor||!matches!(kind,7..=11){return false;}
+    let key=rt.presented_focus_key().map(str::to_owned);
+    let Some((name,key))=rt.state.fields.iter().find_map(|(name,f)|{
+        f.owner.as_ref()?;
+        let k=owner_editor_key(&rt.state,name);
+        (key.as_deref()==Some(k.as_str())).then_some((name.clone(),k))
+    })else{
+        // Missing current actual focus is never permission to fall through
+        // from a still-marked owned field into stock text/key handling.
+        return key.is_none()&&rt.state.fields.values().any(|f|f.owner.is_some()&&f.editor.focused);
+    };
+    if kind==7||kind==8{
+        // Tab traversal and bare modifier/lock state remain actual generic
+        // focus/input lifecycle. All mutation/commit/history commands denied
+        // in this intentionally limited first profile. Raw printable keys
+        // are not text authority; actual kind9 native text event is separate.
+        return !matches!(text,"Tab"|"Shift"|"Control"|"Alt"|"Meta"|"CapsLock"|"NumLock"|"ScrollLock");
+    }
+    if kind!=9||origin!=4{return true;}
+    let Some(field)=rt.state.fields.get(&name)else{return true;};
+    let Some(link)=field.owner.clone()else{return true;};
+    let model_id=field.editor.model_id();let focus_epoch=field.owner_focus_epoch;
+    let occurrence=link.field().occurrence;
+    let action=Action::EditorText{model_id,focus_epoch};
+    // The retained actual editable InputSpec and platform text/selection
+    // must still agree with the current source-owned editor state. A short
+    // IME window, unpresented focus, or unrelated input model is denial.
+    let actual_matches=!link.retired&&field.owner_pending.is_none()&&field.editor.focused&&focus_epoch!=0&&rt.core().focused_input().is_some_and(|i|
+        i.edit.model_id()==model_id&&i.edit.text==field.editor.text&&
+        i.edit.anchor==field.editor.anchor&&i.edit.focus==field.editor.focus&&
+        i.edit.input_budget()==field.editor.input_budget())&&
+        rt.ime_text().is_some_and(|i|i.start==0&&i.text==field.editor.text&&
+            i.selection==(field.editor.anchor.min(field.editor.focus)..field.editor.anchor.max(field.editor.focus)));
+    let proposal=if actual_matches{link.candidate(&field.editor,model_id,text).ok().flatten()}else{None};
+    let Some(proof)=take(&mut rt.state,occurrence,action,|actual|actual==key)else{return true;};
+    let client=rt.state.client.clone();
+    if let Some(proposal)=proposal{
+        if let Ok(r)=client.owner_editor_offer(rt.state.snapshot.stamp,proof,text.to_owned(),proposal){
+            if let Some(f)=rt.state.fields.get_mut(&name).filter(|f|f.editor.model_id()==model_id&&
+                f.owner.as_ref().is_some_and(|l|l.same_source(&link))){f.owner_pending=Some(r);}
+            rt.invalidate();
+        }
+    }else{client.discard_owner_editor_attempt(proof);}
+    true
+}
+
 pub(super) fn take_date_field(s:&mut WindowState,key:&str,occurrence:u64,tx:&rune::Tx)->Option<RibbonSourceInputProof>{
     let focused=tx.focused()?.to_owned();
     take(s,occurrence,Action::DateEnter,|actual|actual.starts_with(&format!("{key}-"))&&focused.split('/').any(|part|part==actual))
@@ -431,3 +604,20 @@ pub(super) fn take_multi_toggle(s:&mut WindowState,anchor:&str,occurrence:u64,it
 #[cfg(test)]
 #[path="gui_source_input_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod editor_focus_fault_tests{
+    use super::*;
+    #[test]
+    fn actual_focus_boundary_failure_revokes_local_witness_and_quarantines_exact_scope(){
+        let n=RibbonSourceNative{receiver:1,session:2,binding:3,viewport:4,activation:5,arrival:6};
+        let mut u=Ui::default();u.native(Some(n));u.frame=7;
+        u.drawn=Some(Drawn{native:n,frame:7,hits:Arc::new(BTreeMap::new()),mask_required:false});
+        let mut attempts=0;
+        retire_editor_focus_scope(&mut u,|given,frame|{attempts+=1;assert_eq!(given,n);assert_eq!(frame,7);Err(crate::STALE)});
+        assert_eq!(attempts,1);assert!(u.drawn.is_none()&&u.current().is_none()&&u.faulted()&&u.retirement_pending());
+        assert!(!u.may_sync(false)&&!u.may_sync(true));
+        u.revoke_native(|given|{assert_eq!(given,n);Ok(())}).unwrap();
+        assert!(!u.retirement_pending()&&u.current().is_none()&&u.drawn.is_none());
+    }
+}

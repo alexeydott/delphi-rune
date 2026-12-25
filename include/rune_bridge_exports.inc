@@ -64,3 +64,7 @@ RUNE_SDK_APP(rune_bridge_table_cell_claim_v1, int32_t, (RuneHost *host, const ch
 RUNE_SDK_APP(rune_bridge_table_cell_reply_v1, int32_t, (RuneHost *host, const char *name, uint64_t claim_id, const char *reply, RuneTableCellReplyV1 *out, uint32_t out_size))
 RUNE_SDK_APP(rune_bridge_patch_button_faces_v1, int32_t, (RuneHost *host, const uint8_t *data, size_t length))
 RUNE_SDK_APP(rune_bridge_ribbon_claim_event_v1, int32_t, (RuneHost *host, const RuneRibbonSourceClaimV1 *request))
+RUNE_SDK_APP(rune_bridge_owner_window_v1, int32_t, (RuneHost *host, const uint8_t *request, uint32_t request_len, uint8_t *output, uint32_t capacity, uint32_t *required))
+RUNE_SDK_APP(rune_bridge_owner_editor_v1, int32_t, (RuneHost *host, const uint8_t *request, uint32_t request_len, uint8_t *output, uint32_t capacity, uint32_t *required))
+RUNE_SDK_APP(rune_bridge_owner_tree_get_v1, int32_t, (RuneHost *host, const char *name, char *buffer, uint32_t capacity, uint32_t *required))
+RUNE_SDK_APP(rune_bridge_owner_tree_patch_v1, int32_t, (RuneHost *host, const char *name, const char *patch_utf8, char *buffer, uint32_t capacity, uint32_t *required))

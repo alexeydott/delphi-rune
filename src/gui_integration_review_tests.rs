@@ -69,6 +69,7 @@ fn collapsed_modal_and_shortcuts_and_pointer_tooltip_compose() {
         client,
         snapshot,
         fields: Default::default(),
+        has_owner_editor: false,
         viewport_offsets: Default::default(),
 
         shutdown: Rc::new(Cell::new(None)),

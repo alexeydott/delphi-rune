@@ -13,9 +13,9 @@ const TTL:Duration=Duration::from_secs(5);
 #[repr(u32)]
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum RibbonSourceKind{Date=1,SearchSubmit=2,MultiSelectClose=3,MultiSelectToggle=4}
+pub(crate) enum RibbonSourceKind{Date=1,SearchSubmit=2,MultiSelectClose=3,MultiSelectToggle=4,EditorDraft=5}
 impl RibbonSourceKind{
-    pub(crate) fn from_wire(n:u32)->Option<Self>{Some(match n{1=>Self::Date,2=>Self::SearchSubmit,3=>Self::MultiSelectClose,4=>Self::MultiSelectToggle,_=>return None})}
+    pub(crate) fn from_wire(n:u32)->Option<Self>{Some(match n{1=>Self::Date,2=>Self::SearchSubmit,3=>Self::MultiSelectClose,4=>Self::MultiSelectToggle,5=>Self::EditorDraft,_=>return None})}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize)]
 pub(crate) struct RibbonSourceReceipt{pub receiver:u64,pub serial:u64,pub kind:RibbonSourceKind}
@@ -125,12 +125,13 @@ impl RibbonSourceGeometry{
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum RibbonSourceAnchor{Base,Portal,DateEnter,DateDay,DateToday,SearchEnter,SearchGlyph,MultiToggle,MultiClose}
+pub(crate) enum RibbonSourceAnchor{Base,Portal,DateEnter,DateDay,DateToday,SearchEnter,SearchGlyph,MultiToggle,MultiClose,EditorText}
 impl RibbonSourceAnchor{
     fn kind(self)->Option<RibbonSourceKind>{Some(match self{
         Self::Base|Self::Portal=>return None,Self::DateEnter|Self::DateDay|Self::DateToday=>RibbonSourceKind::Date,
         Self::SearchEnter|Self::SearchGlyph=>RibbonSourceKind::SearchSubmit,
         Self::MultiToggle=>RibbonSourceKind::MultiSelectToggle,Self::MultiClose=>RibbonSourceKind::MultiSelectClose,
+        Self::EditorText=>RibbonSourceKind::EditorDraft,
     })}
     fn terminal_portal(self)->bool{matches!(self,Self::DateDay|Self::DateToday|Self::MultiClose)}
 }
@@ -199,7 +200,7 @@ struct Scope{
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Phase{Offered,Reserved,Posted,Executing}
 #[derive(Clone,Debug)]
-struct Active{receipt:RibbonSourceReceipt,scope:Scope,deadline:Instant,phase:Phase,portal_closed:bool}
+struct Active{receipt:RibbonSourceReceipt,scope:Scope,deadline:Instant,phase:Phase,portal_closed:bool,editor_reply_attempted:bool}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum SourceTerminalReason{Unclaimed,Declined,Expired,Retired,DispatchError,Finished}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -465,6 +466,8 @@ impl RibbonSourceBook{
     fn offer(&mut self,stamp:ViewStamp,proof:RibbonSourceInputProof,kind:RibbonSourceKind,thread:ThreadId,now:Instant)->Result<RibbonSourceReceipt,Code>{
         if self.active.is_some()||self.delivering.is_some()||self.terminal.is_some(){return Err(BUSY)}
         let p=&proof.exposure;
+        if kind==RibbonSourceKind::EditorDraft&&(proof.input_tag!=proof.native.arrival||
+            self.geometry.is_some()||proof.applied.is_some()||proof.panel.is_some()||p.portal!=0){return Err(STALE);}
         if self.native!=Some(proof.native)||proof.native.arrival==0||proof.input_tag<proof.native.arrival||
             proof.input_tag>self.last_tag||proof.input_tag<=self.last_consumed_tag||
             !p.interactive||p.action.kind()!=Some(kind)||self.exposures.get(&exp_key(p))!=Some(p){return Err(STALE)}
@@ -484,9 +487,20 @@ impl RibbonSourceBook{
         let receipt=RibbonSourceReceipt{receiver:proof.native.receiver,serial,kind};
         let deadline=now.checked_add(TTL).ok_or(OUT_OF_RANGE)?;
         self.last_consumed_tag=proof.input_tag;
-        self.active=Some(Active{receipt,scope:Scope{stamp,native:proof.native,exposure:proof.exposure,base,portal,thread,geometry:self.geometry.clone(),applied:proof.applied,applied_latest:self.applied_latest,exposures:Arc::clone(&self.exposures)},deadline,phase:Phase::Offered,portal_closed:false});
+        self.active=Some(Active{receipt,scope:Scope{stamp,native:proof.native,exposure:proof.exposure,base,portal,thread,geometry:self.geometry.clone(),applied:proof.applied,applied_latest:self.applied_latest,exposures:Arc::clone(&self.exposures)},deadline,phase:Phase::Offered,portal_closed:false,editor_reply_attempted:false});
         self.delivering=Some(receipt);
         Ok(receipt)
+    }
+    fn discard_editor_attempt(&mut self,p:&RibbonSourceInputProof)->bool{
+        // Exact already-observed own native ingress only. Alien/stale proof
+        // cannot spend a newer tag, or retire another source's receipt.
+        if p.kind!=RibbonSourceKind::EditorDraft||p.exposure.action!=RibbonSourceAnchor::EditorText||
+            self.native!=Some(p.native)||p.native.arrival==0||p.input_tag!=p.native.arrival||
+            p.input_tag>self.last_tag||p.input_tag<=self.last_consumed_tag||
+            self.geometry.is_some()||p.applied.is_some()||p.panel.is_some()||
+            self.exposures.get(&exp_key(&p.exposure))!=Some(&p.exposure)||
+            self.exposures.get(&exp_key(&p.base))!=Some(&p.base)||p.base.action!=RibbonSourceAnchor::Base||!p.exposure.interactive||!p.exposure.same_base(&p.base){return false;}
+        self.last_consumed_tag=p.input_tag;true
     }
     fn scope(&self,receipt:RibbonSourceReceipt,thread:ThreadId)->Result<Scope,Code>{
         let a=self.active.as_ref().ok_or(STALE)?;
@@ -590,6 +604,13 @@ impl State{
         if self.overlays.popup.as_ref().and_then(|p|self.tree.as_ref().and_then(|t|crate::overlay_model::target(t,&p.name)))
             .is_some_and(|spec|matches!(spec.kind,crate::overlay_model::Kind::Modal|crate::overlay_model::Kind::ContextMenu|crate::overlay_model::Kind::Popover)){return false}
         if self.tree.as_ref().and_then(UiNode::foremost_ribbon_file).is_some(){return false}
+        if e.action==RibbonSourceAnchor::EditorText{
+            // Full-host ordinary editor is not a synthetic Ribbon item or an
+            // applied-mask anchor. Exact model-side field and source revision.
+            if scope.geometry.is_some()||scope.applied.is_some()||e.portal!=0||e.target!=e.id{return false;}
+            return self.node(&e.target,true).is_ok_and(|n|!n.read_only&&n.owner_editor.as_ref().is_some_and(|l|
+                !l.retired&&l.field().editable&&n.accepts_owner_editor(l.field())&&l.matches(e.generation,e.revision,e.occurrence)));
+        }
         self.ribbon_model(&e.target,true).is_ok_and(|m|m.generation==e.generation&&m.revision==e.revision&&m.can_activate(&e.id))
     }
     pub(super) fn ribbon_source_reconcile(&mut self){
@@ -639,6 +660,106 @@ impl RibbonSourceOp{
     pub(crate) fn from_wire(n:u32)->Option<Self>{Some(match n{1=>Self::Reserve,2=>Self::Posted,3=>Self::Consume,4=>Self::Cancel,5=>Self::Finish,_=>return None})}
 }
 impl RuneHost{
+    pub(crate) fn owner_editor_owner(&self)->Result<(),Code>{
+        if in_callback(){return Err(BUSY);}
+        if self.owner_source_thread!=std::thread::current().id(){return Err(WRONG_THREAD);}
+        Ok(())
+    }
+    /// Detached model readback, not actual presented/selection evidence.
+    pub(crate) fn owner_editor_get(&self,target:String,expected:Option<u64>)->Result<crate::owner_editor_wire::Snapshot,Code>{
+        self.owner_editor_owner()?;
+        self.run(move|s|{
+            let epoch=s.stamp.epoch;
+            if epoch==0||expected.is_some_and(|e|e!=epoch){return Err(STALE);}
+            let node=s.node(&target,false)?;
+            if !node.accepts_unissued_owner_editor(){return Err(crate::INVALID_SCHEMA);}
+            let link=node.owner_editor.as_ref();
+            if link.is_some_and(|l|!l.field().editable||!crate::owner_editor_wire::first_group(&target,&l.group)){return Err(crate::INVALID_SCHEMA);}
+            Ok(crate::owner_editor_wire::Snapshot{document_epoch:epoch,retired:link.is_some_and(|l|l.retired),
+                group:link.map(|l|l.group.as_ref().clone()),presented:None})
+        })
+    }
+    /// Exact owner-thread initial install (before child attach is legal).
+    pub(crate) fn owner_editor_install_at(&self,target:String,expected_epoch:u64,group:crate::owner_editor::Group)->Result<(),Code>{
+        self.owner_editor_owner()?;
+        if !crate::owner_editor_wire::first_group(&target,&group)||!group.unissued(){return Err(crate::INVALID_SCHEMA);}
+        self.run(move|s|s.mutate(true,|s|{
+            if expected_epoch==0||s.stamp.epoch!=expected_epoch{return Err(STALE);}
+            if s.ribbon_source.pending(){return Err(BUSY);}
+            s.install_owner_editors(group)
+        }))
+    }
+    /// Resolve only the exact original worker-issued posted editor receipt.
+    /// No caller-supplied session/binding can choose a Session.
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn owner_editor_posted_native(&self,r:RibbonSourceReceipt)->Result<RibbonSourceNative,Code>{
+        self.owner_editor_owner()?;
+        let thread=std::thread::current().id();
+        self.run(move|s|{
+            let a=s.ribbon_source.matched(r,thread)?;
+            if r.kind!=RibbonSourceKind::EditorDraft||a.phase!=Phase::Posted{return Err(STALE);}
+            let scope=s.menu_gui_scope.as_ref().ok_or(STALE)?;
+            if !scope.embedded||scope.id!=r.receiver||scope.thread!=thread||
+                a.scope.geometry.is_some()||a.scope.applied.is_some()||a.scope.native.receiver!=r.receiver{return Err(STALE);}
+            Ok(a.scope.native)
+        })
+    }
+    /// Explicit internal worker install. Future portable typed API may call
+    /// this only on an approved owner thread and exact live document.
+    pub(crate) fn install_owner_editor_group(&self,expected_epoch:u64,group:crate::owner_editor::Group)->Result<(),Code>{
+        if in_callback(){return Err(BUSY);}
+        self.run(move|s|s.mutate(true,|s|{
+            if expected_epoch==0||s.stamp.epoch!=expected_epoch{return Err(STALE);}
+            s.install_owner_editors(group)
+        }))
+    }
+
+    /// Internal typed source readback publication. Only the already consumed
+    /// exact common EditorDraft receipt can publish its authoritative cohort.
+    /// No raw export until the matched typed owner scheduler/contract is reviewed.
+    pub(crate) fn owner_editor_readback(&self,r:RibbonSourceReceipt,next:crate::owner_editor::Group)->Result<(),Code>{
+        if in_callback(){return Err(BUSY);}
+        let thread=std::thread::current().id();
+        self.run(move|s|s.mutate_if(false,|s|{
+            let a=s.ribbon_source.matched(r,thread)?;
+            if r.kind!=RibbonSourceKind::EditorDraft||a.phase!=Phase::Executing||a.editor_reply_attempted{
+                return Err(STALE);
+            }
+            let scope=a.scope.clone();
+            s.ribbon_source.active.as_mut().unwrap().editor_reply_attempted=true;
+            // A malformed/rejected exact publication attempt is spent; owner
+            // effect is not thereby rolled back, no next source business/retry.
+            let result=(||{
+                if !s.source_scope_live(&scope)||!s.ribbon_source.current_native(&scope,r){return Err(STALE);}
+                let old=s.node(&scope.exposure.target,true)?.owner_editor.as_ref().ok_or(STALE)?.group.clone();
+                let next=s.prepare_owner_editors_readback(&old,next)?;
+                s.attach_owner_editor_group(next);Ok(())
+            })();
+            if result.is_err(){let e=&scope.exposure;s.retire_exact_owner_editors(&e.target,e.generation,e.revision,e.occurrence);}
+            Ok((result,true))
+        }))?
+    }
+
+    /// Exact source effect outcome when no authoritative new cohort can be
+    /// published. Known-no-effect requires a trusted typed owner attestation
+    /// of no irreversible/local source effect AND exact whole prior owner
+    /// readback. Equality alone is not an ABA or domain-effect proof. Absence
+    /// means indeterminate and retires only this exact source.
+    pub(crate) fn owner_editor_no_publication(&self,r:RibbonSourceReceipt,known:Option<crate::owner_editor::Group>)->Result<bool,Code>{
+        if in_callback(){return Err(BUSY);}
+        let thread=std::thread::current().id();
+        self.run(move|s|s.mutate_if(false,|s|{
+            let a=s.ribbon_source.matched(r,thread)?;
+            if r.kind!=RibbonSourceKind::EditorDraft||a.phase!=Phase::Executing||a.editor_reply_attempted{return Err(STALE);}
+            let scope=a.scope.clone();let e=&scope.exposure;
+            s.ribbon_source.active.as_mut().unwrap().editor_reply_attempted=true;
+            let exact=known.as_ref().is_some_and(|g|s.node(&e.target,false).ok().and_then(|n|n.owner_editor.as_ref())
+                .is_some_and(|l|!l.retired&&l.matches(e.generation,e.revision,e.occurrence)&&l.group.as_ref()==g));
+            if !exact{s.retire_exact_owner_editors(&e.target,e.generation,e.revision,e.occurrence);}
+            Ok((exact,true))
+        }))
+    }
+
     /// Owning embedded Session is resolved before calling this internal FIFO.
     /// A synthetic pure worker test can use the same method without fake raw
     /// session IDs. Native ACK and exact root-switch transition publish in one turn.
@@ -686,6 +807,9 @@ impl RuneHost{
         })
     }
     pub(crate) fn ribbon_source_claim_event(&self,r:RibbonSourceReceipt,op:RibbonSourceOp,permission:bool)->Result<(),Code>{
+        // Allow exact decline/cleanup, but genuine source business Consume
+        // for ordinary editors must go via the actual Session witness below.
+        if r.kind==RibbonSourceKind::EditorDraft&&op==RibbonSourceOp::Consume&&permission{return Err(STALE);}
         let queue=Arc::as_ptr(&self.queue) as usize;
         match op{
             RibbonSourceOp::Reserve|RibbonSourceOp::Posted if !delivery_matches(queue,r)=>return Err(STALE),
@@ -705,14 +829,29 @@ impl RuneHost{
                 }
                 _=>true,
             };
+            // Exact accepted new source work cannot enter while a live or
+            // retired window read owes cleanup. Reserve/Post and exact deny,
+            // Cancel/Finish remain independently settleable.
+            if op==RibbonSourceOp::Consume&&permission&&s.cell_windows.read_busy(){return Ok((Err(BUSY),false))}
             let now=Instant::now();
             let result=match op{
                 RibbonSourceOp::Reserve=>s.ribbon_source.reserve_or_post(r,thread,false,live,now),
                 RibbonSourceOp::Posted=>s.ribbon_source.reserve_or_post(r,thread,true,live,now),
                 RibbonSourceOp::Consume=>s.ribbon_source.consume(r,thread,permission,live,now),
                 RibbonSourceOp::Cancel=>s.ribbon_source.cancel(r,thread),
-                RibbonSourceOp::Finish=>s.ribbon_source.finish(r,thread),
+                RibbonSourceOp::Finish=>{
+                    // Unknown consumed editor outcome may not re-enable the
+                    // old source display or reinterpret committed effect as
+                    // no-op. An exact source reply/retirement is required.
+                    if r.kind==RibbonSourceKind::EditorDraft{
+                        let unresolved=s.ribbon_source.matched(r,thread).ok().filter(|a|
+                            a.phase==Phase::Executing&&!a.editor_reply_attempted).map(|a|a.scope.exposure.clone());
+                        if let Some(e)=unresolved{s.retire_exact_owner_editors(&e.target,e.generation,e.revision,e.occurrence);}
+                    }
+                    s.ribbon_source.finish(r,thread)
+                },
             };
+            if result.is_ok()&&op==RibbonSourceOp::Consume&&permission{s.cell_windows.retire_source_effect();}
             Ok((result,s.ribbon_source.terminal()!=before||s.ribbon_source.pending()!=was_pending))
         }))?
     }
@@ -762,6 +901,53 @@ impl GuiClient{
     pub(crate) fn ribbon_source_offer<F>(&self,stamp:ViewStamp,target:&str,id:&str,generation:u64,revision:u64,occurrence:u64,
         kind:RibbonSourceKind,proof:RibbonSourceInputProof,model_offer:F)->Result<RibbonSourceReceipt,Code>
     where F:FnOnce(&crate::ribbon::RibbonModel)->Result<Option<serde_json::Value>,Code>+Send+'static{
+        if kind==RibbonSourceKind::EditorDraft{return Err(BAD_ARGUMENT);}
+        self.source_offer_for(stamp,target,id,generation,revision,occurrence,kind,proof,
+            move|s,t|{let m=s.ribbon_model(t,true)?;model_offer(&m)})
+    }
+    pub(crate) fn owner_editor_consume(&self,witness:crate::gui::EditorConsumeWitness)->Result<(),Code>{
+        if in_callback(){return Err(BUSY);}
+        let e=self.0.upgrade().ok_or(HOST_ERROR)?;
+        let (r,native,exposure,base)=witness.into_parts();let thread=std::thread::current().id();
+        if r.receiver!=e.menu_gui_scope||r.kind!=RibbonSourceKind::EditorDraft||exposure.action!=RibbonSourceAnchor::EditorText{return Err(STALE);}
+        e.queue.run(move|s|s.mutate_if(false,|s|{
+            let scope=s.ribbon_source.scope(r,thread)?;
+            // Exact new editor business cannot overlap a retained read
+            // cleanup. Neither an alien token nor a refusal spends it.
+            if s.cell_windows.read_busy(){return Ok((Err(BUSY),false))}
+            let live=s.source_scope_live(&scope)&&scope.native==native&&s.ribbon_source.current_native(&scope,r)&&
+                scope.exposure.same_anchor(&exposure)&&scope.base.same_anchor(&base)&&
+                s.ribbon_source.exposures.get(&exp_key(&exposure))==Some(&exposure)&&
+                s.ribbon_source.exposures.get(&exp_key(&base))==Some(&base);
+            let before=s.ribbon_source.terminal();let pending=s.ribbon_source.pending();
+            let result=s.ribbon_source.consume(r,thread,true,live,Instant::now());
+            if result.is_ok(){s.cell_windows.retire_source_effect();}
+            Ok((result,s.ribbon_source.terminal()!=before||s.ribbon_source.pending()!=pending))
+        }))?
+    }
+
+    pub(crate) fn owner_editor_offer(&self,stamp:ViewStamp,proof:RibbonSourceInputProof,
+        actual_text:String,proposal:crate::owner_editor::Proposal)->Result<RibbonSourceReceipt,Code>{
+        let field=proof.exposure.target.clone();let rejected=proof.clone();
+        let result=self.source_offer_for(stamp,&field,&field,proposal.generation,proposal.revision,proposal.occurrence,
+            RibbonSourceKind::EditorDraft,proof,move|s,target|{
+                let n=s.node(target,true)?;let l=n.owner_editor.as_ref().ok_or(STALE)?;
+                if !l.validates(&actual_text,&proposal){return Err(STALE);}
+                Ok(Some(serde_json::to_value(proposal).map_err(|_|HOST_ERROR)?))
+            });
+        if result.is_err(){self.discard_owner_editor_attempt(rejected);}
+        result
+    }
+    pub(crate) fn discard_owner_editor_attempt(&self,proof:RibbonSourceInputProof){
+        if let Some(e)=self.0.upgrade(){
+            let _=e.queue.run(move|s|s.mutate_if(false,|s|{
+                let changed=s.ribbon_source.discard_editor_attempt(&proof);Ok(((),changed))
+            }));
+        }
+    }
+    fn source_offer_for<F>(&self,stamp:ViewStamp,target:&str,id:&str,generation:u64,revision:u64,occurrence:u64,
+        kind:RibbonSourceKind,proof:RibbonSourceInputProof,model_offer:F)->Result<RibbonSourceReceipt,Code>
+    where F:FnOnce(&mut State,&str)->Result<Option<serde_json::Value>,Code>+Send+'static{
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;
         if e.events.callback.is_none(){return Err(NO_CALLBACK)}
         if proof.native.receiver!=e.menu_gui_scope||proof.kind!=kind||
@@ -775,8 +961,7 @@ impl GuiClient{
             let scope=Scope{stamp,native:proof.native,exposure:proof.exposure.clone(),base,portal,thread,
                 geometry:s.ribbon_source.geometry.clone(),applied:proof.applied,applied_latest:s.ribbon_source.applied_latest,exposures:Arc::clone(&s.ribbon_source.exposures)};
             if !s.source_scope_live(&scope){return Err(STALE)}
-            let m=s.ribbon_model(&owner_target,true)?;
-            let Some(mut value)=model_offer(&m)? else{return Err(STALE)};
+            let Some(mut value)=model_offer(s,&owner_target)? else{return Err(STALE)};
             let payload=value.as_object().ok_or(BAD_ARGUMENT)?;
             if payload.contains_key("source_receipt"){return Err(BAD_ARGUMENT)}
             // Bounded typed event, no silent truncation. Validate before issuing.
@@ -817,3 +1002,6 @@ impl GuiClient{
 #[cfg(all(test,any(windows,target_os="linux")))]
 #[path="ribbon_source_host_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path="owner_editor_source_tests.rs"]
+mod owner_editor_source_tests;

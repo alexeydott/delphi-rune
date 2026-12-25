@@ -1981,6 +1981,126 @@
           "ribbon_source_claim"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_owner_window_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "request",
+          "bytes"
+        ],
+        [
+          "request_len",
+          "u32"
+        ],
+        [
+          "output",
+          "bytes_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_owner_editor_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "request",
+          "bytes"
+        ],
+        [
+          "request_len",
+          "u32"
+        ],
+        [
+          "output",
+          "bytes_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_owner_tree_get_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_owner_tree_patch_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "patch_utf8",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -2113,7 +2233,102 @@
         "press",
         "select",
         "change"
-      ]
+      ],
+      "owner_editor": {
+        "protocol": 1,
+        "max_utf8_bytes": 1048576,
+        "scope": "Exactly two owner fields: one editable and one dependent read-only, authoritative source cohort. No hidden stock edit, synthetic focus/input or source receipt. Current actual Win64 VCL binding is first desktop adapter; portable model is not Linux live-provider promise.",
+        "read": "Explicit byte length excluding NUL. Get only accepts output/required and clears validated required before dispatch. Status-only mutation NULL/0/NULL, disjoint ranges and owner thread outside callbacks; short Get never partial.",
+        "operations": {
+          "get": [
+            "target",
+            "expected_epoch"
+          ],
+          "install_at": [
+            "target",
+            "expected_epoch",
+            "group"
+          ],
+          "publish": [
+            "receipt",
+            "group"
+          ],
+          "resolve_no_publication": [
+            "receipt",
+            "outcome",
+            "group"
+          ]
+        },
+        "optional_fields": {
+          "get": [
+            "expected_epoch"
+          ],
+          "resolve_no_publication": [
+            "group"
+          ]
+        },
+        "outcomes": [
+          "known_no_effect",
+          "indeterminate"
+        ],
+        "group": [
+          "generation",
+          "revision",
+          "dirty",
+          "fields"
+        ],
+        "field": [
+          "name",
+          "occurrence",
+          "editable",
+          "max_units",
+          "draft",
+          "raw",
+          "committed",
+          "display",
+          "selection",
+          "error"
+        ],
+        "selection": [
+          "anchor",
+          "focus"
+        ],
+        "selection_unit": "UTF-16 scalar boundaries; nullable exact selection; nullable error; bounded 4096 units. No implicit source mutation.",
+        "receipt": [
+          "receiver",
+          "serial",
+          "kind"
+        ],
+        "kind": "editor_draft",
+        "readback": [
+          "document_epoch",
+          "retired",
+          "group",
+          "presented"
+        ],
+        "presented": [
+          "session",
+          "binding",
+          "viewport",
+          "frame",
+          "generation",
+          "revision",
+          "occurrence",
+          "focus_epoch",
+          "text",
+          "selection"
+        ],
+        "proposal": [
+          "generation",
+          "revision",
+          "occurrence",
+          "before",
+          "before_selection",
+          "text",
+          "selection"
+        ],
+        "event": "ribbon_source_offer with exact source_receipt kind5; source candidate from actual native kind9 only, current retained focused witness and exact one-use common source actor. Presented is observational, no authority. Exact publication or known no-effect/indeterminate; unknown retires, owes exact Finish, no replay."
+      }
     },
     "animation": {
       "op": {
@@ -2394,11 +2609,13 @@
           "date": 1,
           "search_submit": 2,
           "multi_select_close": 3,
-          "multi_select_toggle": 4
+          "multi_select_toggle": 4,
+          "editor_draft": 5
         },
         "claim_fields": "Ops 1..5: receipt receiver/serial nonzero; all native/strip fields zero; permission 1 only for authorized Consume, 0 declines; Reserve/Posted only exact synchronous native source callback; Consume/Finish outside callback. Stale exact work retires; alien receipt cannot spend another. Executing owes exact Finish, no source replay. Other kinds define protocol slots, not proof of support by every wrapper.",
         "mask_fields": "Ops 6/7: kind, permission, receiver, serial, reserved zero. Native session/binding/viewport/frame nonzero; binding u32-representable. Popup zero valid for genuine contracted strip. Strip half-open physical nonnegative rectangle, right/bottom <= signed i32 max. Only actual applied native region and exact old revoke; no presentation or business authority from asserted foreign values.",
-        "event": "ribbon_source_offer is reserved transport, never ordinary action or user fallback. Date proposal phase request includes date_value,date_intent,candidate_differs,previous_date_value and exact source_receipt {receiver,serial,kind}; native-local ribbon_change commit is separate. Owner transport reserves synchronously, posts then acknowledges, revalidates actual native/source state, consumes once, executes at most once and finishes exact receipt."
+        "event": "ribbon_source_offer is reserved transport, never ordinary action or user fallback. Date proposal phase request includes date_value,date_intent,candidate_differs,previous_date_value and exact source_receipt {receiver,serial,kind}; native-local ribbon_change commit is separate. Owner transport reserves synchronously, posts then acknowledges, revalidates actual native/source state, consumes once, executes at most once and finishes exact receipt. Editor draft uses the same reserved transport with generation,revision,occurrence,before,before_selection,text,selection and exact source_receipt; no stock edit mutation or fallback.",
+        "editor_draft_consume": "Kind 5 uses the actual embedded Session current focused FullChild editor witness, not the generic source consume path. All other exact receipt operations use the existing actor and owed Finish. No caller-supplied native session or geometry can authorize editor source work."
       }
     },
     "control": {
@@ -2964,6 +3181,301 @@
           "icon_action": "Requires press capability. Separate exclusive genuine unmodified left release on the same fully visible Drawn authored icon holder, never a body press fallback for clipped/reserved region, never arm double. Exact one-use existing claim and source/geometry/focus epochs; exact same-cell selection or command-only acknowledgement, no implicit source action. Entirely transparent decoded raster rejected for actionable use; no per-pixel alpha mask or additional keyboard/accessibility action. One semantic cell with meaningful name.",
           "transaction": "Complete presentation references, bounded finite extent prefix, decoded immutable asset validation/accounting and worst encoded readback preflight precede source-owned page mutation. Failure retains all old data, layout and receipt authority. Full page replacement retires all old icon/geometry receipts."
         }
+      },
+      "owner_window": {
+        "protocol": 1,
+        "scope": "External bounded plain read-only Win64 strict embedded owner window. No source business gestures, artwork, implicit cursor movement or fake pixels. Valid Linux request UNSUPPORTED. Legacy finite owner-cell get/patch/claim blocked while external window is installed.",
+        "read": "Get request explicit byte length, output length excludes NUL; required written after successful dispatch only. NULL/0 measure; short output no partial write. Status-only mutations require NULL/0/NULL; no short mutation or retry. Checked disjoint host/request/output/required ranges. Owner thread outside callback.",
+        "operations": {
+          "get": [
+            "name"
+          ],
+          "install_at": [
+            "name",
+            "expected",
+            "order",
+            "range",
+            "anchor"
+          ],
+          "claim": [
+            "name",
+            "receipt"
+          ],
+          "decline": [
+            "name",
+            "receipt"
+          ],
+          "publish": [
+            "name",
+            "receipt",
+            "rows",
+            "presentation"
+          ],
+          "finish_without_publish": [
+            "name",
+            "receipt"
+          ],
+          "retire_at": [
+            "name",
+            "expected"
+          ]
+        },
+        "optional_fields": {
+          "publish": [
+            "presentation"
+          ]
+        },
+        "presentation": "Reserved typed field only, explicit artwork currently unsupported; matching invalid publish still spends one attempt; Finish debt survives.",
+        "mode": [
+          "pixel",
+          "intrinsic_ordinal"
+        ],
+        "receipt": [
+          "serial",
+          "mode",
+          "source_epoch",
+          "order_epoch",
+          "content_revision",
+          "extent_epoch",
+          "generation",
+          "revision",
+          "data_epoch",
+          "start",
+          "count",
+          "session",
+          "attachment",
+          "activation",
+          "viewport_epoch",
+          "input_epoch",
+          "focus_epoch",
+          "frame"
+        ],
+        "stamp": [
+          "source_epoch",
+          "order_epoch",
+          "content_revision",
+          "extent_epoch"
+        ],
+        "expected": [
+          "generation",
+          "revision",
+          "data_epoch"
+        ],
+        "range": [
+          "start",
+          "count"
+        ],
+        "anchor_input": [
+          "row",
+          "column",
+          "index",
+          "order_epoch"
+        ],
+        "order_input": [
+          "stamp",
+          "total",
+          "capacity",
+          "profile",
+          "columns",
+          "sort"
+        ],
+        "profiles": {
+          "uniform": [
+            "height"
+          ],
+          "measured": [
+            "layout_epoch",
+            "numerator",
+            "denominator",
+            "runs"
+          ],
+          "intrinsic_ordinal": [
+            "layout_epoch",
+            "styles"
+          ]
+        },
+        "run_input": [
+          "count",
+          "height_units"
+        ],
+        "style_input": [
+          "size",
+          "bold",
+          "italic",
+          "wrap",
+          "family",
+          "name"
+        ],
+        "style_optional": [
+          "name"
+        ],
+        "family_input": [
+          "rune_sans",
+          "rune_mono",
+          "named_rune_fallback"
+        ],
+        "readback": {
+          "root": "Existing canonical owner-cell Readback plus window member",
+          "window": [
+            "order",
+            "version",
+            "range",
+            "anchor"
+          ],
+          "order": [
+            "stamp",
+            "total",
+            "extents",
+            "capacity",
+            "columns",
+            "sort"
+          ],
+          "version": [
+            "version",
+            "data_epoch"
+          ],
+          "anchor": [
+            "cell",
+            "index",
+            "order_epoch"
+          ],
+          "extent_tags": [
+            "Uniform",
+            "Measured",
+            "IntrinsicOrdinal"
+          ],
+          "measured": [
+            "stamp",
+            "layout_epoch",
+            "quantum",
+            "rows",
+            "total_units",
+            "runs"
+          ],
+          "quantum": [
+            "numerator",
+            "denominator"
+          ],
+          "measured_run": [
+            "start",
+            "prefix_units",
+            "len",
+            "height"
+          ],
+          "intrinsic": [
+            "layout_epoch",
+            "columns"
+          ],
+          "intrinsic_style": [
+            "size",
+            "bold",
+            "italic",
+            "wrap",
+            "family"
+          ],
+          "family_tags": [
+            "RuneSans",
+            "RuneMono",
+            "NamedRuneFallback"
+          ],
+          "sort": "nullable two-element [key,descending] on readback; nullable {key,descending} on install",
+          "anchor_shape": "nullable; input flat row,column,index,order_epoch; readback cell{row,column},index,order_epoch"
+        },
+        "bounds": {
+          "page_rows": 4096,
+          "columns": 64,
+          "width_min_dip": 28,
+          "width_max_dip": 4096,
+          "row_min_dip": 12,
+          "row_max_dip": 512,
+          "geometry_max_dip": 1048576
+        },
+        "event": "table_window_offer reserved transport only; one exact actual Drawn read offer, callback copies/posts, inline claim BUSY. Exact owner claim/publication and Finish/decline outside callback. Pixel passive can have zero input epoch; intrinsic ordinal requires nonzero input and actual explicit footer continuation. No source callback replay. Atomic Book/Spec/Lane, stable off-page global anchor and no fake global pixel extent for intrinsic mode. Retired exact executing debt remains finishable; younger business guarded.",
+        "max_input_utf8_bytes_excluding_nul": 16777216,
+        "max_output_utf8_bytes_excluding_nul": 16777215,
+        "max_output_capacity": 16777216
+      },
+      "owner_tree": {
+        "protocol": 1,
+        "scope": "External passive owner tree on complete bounded loaded outline; no stock interactive select/expand/open/more provider action or source business authority. Stable occurrence identities, parent-before-child, explicit branch metadata.",
+        "bounds": {
+          "nodes": 4096,
+          "depth": 64
+        },
+        "operations": {
+          "install": [
+            "snapshot"
+          ],
+          "replace": [
+            "expected",
+            "snapshot"
+          ],
+          "complete_page": [
+            "receipt",
+            "snapshot"
+          ]
+        },
+        "update_wire": [
+          "op",
+          "snapshot",
+          "expected",
+          "receipt"
+        ],
+        "snapshot": [
+          "nodes",
+          "selection"
+        ],
+        "node": [
+          "key",
+          "parent",
+          "label",
+          "enabled",
+          "has_children",
+          "expanded",
+          "children"
+        ],
+        "children": {
+          "leaf": [],
+          "unloaded": [],
+          "complete": [],
+          "partial": [
+            "continuation"
+          ],
+          "loading": [
+            "request",
+            "continuation"
+          ]
+        },
+        "child_wire": [
+          "state",
+          "request",
+          "continuation"
+        ],
+        "receipt": [
+          "expected",
+          "parent",
+          "request",
+          "continuation"
+        ],
+        "state": [
+          "version",
+          "scope",
+          "nodes",
+          "selected",
+          "pending"
+        ],
+        "scope_fields": [
+          "interactive",
+          "token"
+        ],
+        "publication": [
+          "version",
+          "retired",
+          "current"
+        ],
+        "buffer": "NUL-terminated UTF-8 name and patch; output NUL-inclusive within same bound, disjoint host/input/output/required and checked scan before forbidden memory. Get measure succeeds; patch nil/zero or short returns BUFFER_SHORT known no effect. Full ordered retired/current response and worst state readback pre-encoded before one worker commit, no partial copy. Caller exact owner registry of issued jobs; accepted unknown response retires registry, old exact cancel/cleanup one time.",
+        "max_output_utf8_bytes_including_nul": 16777216,
+        "max_input_utf8_bytes_excluding_nul": 16777216
       }
     },
     "canvas": {

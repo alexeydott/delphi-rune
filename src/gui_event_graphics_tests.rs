@@ -72,6 +72,7 @@ fn rune_routes_visible_drops_shortcuts_and_filters_typing_and_key_repeat() {
         client,
         snapshot,
         fields: BTreeMap::new(),
+        has_owner_editor: false,
         viewport_offsets: BTreeMap::new(),
 
         shutdown: Rc::new(Cell::new(None)),

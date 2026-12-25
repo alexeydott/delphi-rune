@@ -61,7 +61,11 @@ pub unsafe extern "C" fn rune_bridge_ribbon_claim_event_v1(host:*mut RuneHost,re
         let size=unsafe{core::ptr::read_unaligned(request.cast::<u32>())};
         if size!=96{return Err(BAD_ARGUMENT)}
         match decode(unsafe{core::ptr::read_unaligned(request)})?{
-            Decoded::Claim{receipt,op,permission}=>h.ribbon_source_claim_event(receipt,op,permission),
+            Decoded::Claim{receipt,op,permission}=>{
+                if receipt.kind==RibbonSourceKind::EditorDraft{
+                    crate::owner_editor_wire::claim_editor(h,receipt,op,permission)
+                }else{h.ribbon_source_claim_event(receipt,op,permission)}
+            },
             Decoded::Applied{ack,revoke}=>{
                 #[cfg(any(windows,target_os="linux"))]
                 {crate::gui::embedded::ribbon_source_applied(h,ack,revoke)}

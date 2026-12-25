@@ -11,6 +11,15 @@ Doc.RunStandalone('Counter', 480, 160); // blocks until the native window closes
 
 The complete [counter demo](../examples/pascal/RuneControllerDemo/RuneControllerDemo.dpr) needs no native GUI framework. Its `--headless-out counter.png` path runs the same Pascal handler, then exports the same live tree with Rune's CPU PNG renderer. That export is not a screenshot of toolkit siblings, a GPU window or the desktop.
 
+For application-owned runtime data, use the typed models and controllers:
+[owner tables](OWNER-TABLE.md), [owner cells](OWNER-CELL.md),
+[read-only paged windows](OWNER-WINDOW.md), [passive outlines](OWNER-TREE.md),
+and [source-owned editors](OWNER-EDITOR.md). Keep business state in the
+application's model/controller or view model, and the Rune view as its
+presentation. A static layout file or explicit projection establishes
+the view; detached typed data and source callbacks do not require
+handwritten wire JSON.
+
 ## Build and run the example
 
 On Windows, open `examples/pascal/RuneControllerDemo/RuneControllerDemo.dproj` in RAD Studio and build **Win64 / Release**. Set `RUNE_BRIDGE_LIB_PATH` to the absolute path of the matching DLL (or put the DLL beside the executable).

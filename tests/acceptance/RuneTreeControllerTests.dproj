@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{913DC912-BBD2-4A46-BE90-CCE4B490CFEB}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>None</FrameworkType><MainSource>RuneTreeControllerTests.dpr</MainSource>
+    <ProjectName>RuneTreeControllerTests</ProjectName><AppType>Console</AppType>
+    <Config Condition="'$(Config)'==''">Release</Config><Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_ExeOutput>..\..\target\demo-mcp\RuneTreeControllerTests\$(Platform)\$(Config)</DCC_ExeOutput>
+    <DCC_DcuOutput>..\..\target\demo-mcp\RuneTreeControllerTests\$(Platform)\$(Config)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

@@ -1,0 +1,21 @@
+{
+  "kind": "form",
+  "name": "Root",
+  "w": 680,
+  "h": 460,
+  "fmx_layout": true,
+  "children": [
+    {
+      "kind": "table",
+      "name": "Grid",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 460,
+      "align": "client",
+      "data_nav": {
+        "empty_view": true
+      }
+    }
+  ]
+}

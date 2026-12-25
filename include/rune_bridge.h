@@ -115,7 +115,9 @@ typedef struct RuneEmbedPopupSnapshotV1 {
     RuneEmbedPopupRectV1 rects[33];
 } RuneEmbedPopupSnapshotV1;
 
-/* Exact 96-byte source receipt claim or actual applied native mask attestation; see SDK wire contract. */
+/* Exact 96-byte source receipt claim or actual applied native mask attestation.
+ * Kind 5 owner editor draft requires actual embedded focus/source proof for an authorized Consume.
+ * Kinds 1..4 and mask operations retain their existing meanings; see SDK wire contract. */
 typedef struct RuneRibbonSourceClaimV1 {
     uint32_t struct_size;
     uint32_t operation;

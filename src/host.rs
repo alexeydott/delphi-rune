@@ -6,9 +6,14 @@ mod animation_index;
 mod control_host;
 #[path = "owner_tree_host.rs"]
 mod owner_tree_host;
+pub(crate) use owner_tree_host::BufferedTreePublication;
 #[path="owner_cell_host.rs"]
 mod owner_cell_host;
 pub(crate) use owner_cell_host::NativeCellScope;
+#[path="owner_cell_window_host.rs"]
+mod owner_cell_window_host;
+pub(crate) use owner_cell_window_host::{WindowView,WindowReceipt};
+#[cfg(windows)]pub(crate) use owner_cell_window_host::WindowObservation;
 #[path="ribbon_menu_host.rs"]
 mod ribbon_menu_host;
 pub(crate) use ribbon_menu_host::{OwnerMenuView,MenuGuiScope,NativeMenuFence};
@@ -53,6 +58,7 @@ pub(crate) struct State {
     widget_scopes: control_host::Scopes,
     owner_trees: std::collections::HashMap<String, crate::data_nav::owner_tree::Model>,
     owner_cells:crate::owner_cell::Book,
+    cell_windows:owner_cell_window_host::WindowHost,
     cell_native:Option<NativeCellScope>,
     cell_native_floor:Option<NativeCellScope>,
     owner_menu:Option<ribbon_menu_host::OwnerMenuHost>,
@@ -107,6 +113,55 @@ impl State {
     #[cfg(test)]
     pub(crate) fn replace_tree(&mut self, tree: UiNode) {
         self.try_replace_tree(tree).expect("fixture tree must have a valid receipt");
+    }
+
+    /// Internal model-side source group install; no public wire operation yet.
+    /// Reserve nonreused identities in the actual worker, never from authored JSON.
+    fn install_owner_editors(&mut self,mut group:crate::owner_editor::Group)->Result<(),Code>{
+        if !group.unissued(){return Err(crate::INVALID_SCHEMA);}
+        // Initial scope is one bounded owner group per document. No
+        // unbounded aggregate cohort or replacement of former authority.
+        fn any(n:&UiNode)->bool{n.owner_editor.is_some()||n.children.iter().any(any)}
+        if self.tree.as_ref().is_some_and(any){return Err(crate::BUSY);}
+        group.generation=reserve_generation(&DOCUMENT_GENERATIONS)?;
+        for f in &mut group.fields{f.occurrence=reserve_generation(&DOCUMENT_GENERATIONS)?;}
+        let group=group.prepare()?;
+        for f in &group.fields{let n=self.node(&f.name,false)?;
+            if n.owner_editor.is_some()||!n.accepts_owner_editor(f){return Err(crate::INVALID_SCHEMA);}
+        }
+        self.attach_owner_editor_group(group);Ok(())
+    }
+    // The exact complete target cohort was preflighted; no fallible publication
+    // after the first node link. Arc holds the same immutable source group.
+    fn attach_owner_editor_group(&mut self,group:std::sync::Arc<crate::owner_editor::Group>){
+        fn walk(n:&mut UiNode,g:&std::sync::Arc<crate::owner_editor::Group>){
+            if let Some(index)=g.fields.iter().position(|f|f.name==n.name){
+                n.owner_editor=Some(crate::owner_editor::Link{group:g.clone(),index,retired:false});
+            }
+            for c in &mut n.children{walk(c,g);}
+        }
+        if let Some(tree)=&mut self.tree{walk(tree,&group);}
+    }
+    fn retire_exact_owner_editors(&mut self,name:&str,generation:u64,revision:u64,occurrence:u64){
+        let Some(old)=self.node(name,false).ok().and_then(|n|n.owner_editor.as_ref())
+            .filter(|l|l.matches(generation,revision,occurrence)).map(|l|l.group.clone())else{return;};
+        fn walk(n:&mut UiNode,g:&std::sync::Arc<crate::owner_editor::Group>){
+            if let Some(l)=&mut n.owner_editor{
+                if std::sync::Arc::ptr_eq(&l.group,g){l.retired=true;}
+            }
+            for c in &mut n.children{walk(c,g);}
+        }
+        if let Some(tree)=&mut self.tree{walk(tree,&old);}
+    }
+    fn prepare_owner_editors_readback(&mut self,old:&std::sync::Arc<crate::owner_editor::Group>,
+        next:crate::owner_editor::Group)->Result<std::sync::Arc<crate::owner_editor::Group>,Code>{
+        let next=next.prepare()?;
+        if !old.successor(&next){return Err(crate::STALE);}
+        for (i,f) in next.fields.iter().enumerate(){let n=self.node(&f.name,false)?;
+            if !n.accepts_owner_editor(f)||!n.owner_editor.as_ref().is_some_and(|l|!l.retired&&l.index==i&&std::sync::Arc::ptr_eq(&l.group,old)){
+                return Err(crate::STALE);}
+        }
+        Ok(next)
     }
 
     pub(crate) fn install_ribbon(
@@ -204,6 +259,7 @@ impl State {
             return Err(UNKNOWN_CONTROL);
         }
         let spec = &n.data_nav.as_ref().ok_or(UNKNOWN_CONTROL)?.0;
+        if spec.owner_cell_window.is_some(){return Err(crate::UNSUPPORTED)}
         if spec.owner_version.is_none() {
             return Err(UNKNOWN_CONTROL);
         }
@@ -405,12 +461,14 @@ impl EventTarget {
 
 /// Opaque to the C ABI. Destroy only when no call, callback or window is in flight.
 pub struct RuneHost {
+    pub(crate) owner_source_thread: std::thread::ThreadId,
     queue: Arc<Queue>,
     worker: Option<JoinHandle<()>>,
     events: EventTarget,
 }
 
 impl RuneHost {
+    pub(crate) fn owner_source_callback_available(&self)->bool{self.events.callback.is_some()}
     pub(crate) fn set_theme(&self,mode:crate::theme::Mode) {
         if self.queue.theme.set(mode) {
             #[cfg(any(windows,target_os="linux"))]
@@ -451,6 +509,7 @@ impl RuneHost {
                 worker_queue.wake_ui();
             })?;
         Ok(Self {
+            owner_source_thread: std::thread::current().id(),
             queue,
             worker: Some(worker),
             events: EventTarget {

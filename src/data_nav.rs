@@ -53,12 +53,20 @@ pub(crate) struct Spec {
     /// Internal immutable owner-tree payload; not an authored JSON field.
     #[serde(skip)]
     pub(crate) owner_tree: Option<Arc<owner_tree::Resolved>>,
+    /// External bounded T1 publication has no trusted interactive receipt path.
+    /// Internal legacy owner-tree fixtures retain their existing proposal mode.
+    #[serde(skip)]
+    pub(crate) owner_tree_external_passive: bool,
     /// Explicit cell ownership is internal; authored designer JSON cannot enable it.
     #[serde(skip)]
     pub(crate) owner_cell:Option<Arc<crate::owner_cell::View>>,
     /// Immutable opt-in sparse visual metadata, only installed through owner-cell CAS.
     #[serde(skip)]
     pub(crate) owner_cell_presentation:Option<Arc<crate::owner_cell_presentation::Presentation>>,
+    /// Opt-in exact sparse window metadata, never designer JSON. Render rows
+    /// remain this Spec's sole canonical source cache.
+    #[serde(skip)]
+    pub(crate) owner_cell_window:Option<Arc<crate::host::WindowView>>,
 }
 fn half() -> f32 {
     0.5

@@ -81,6 +81,12 @@ struct Session {
     native_input: input::NativeInputState,
     source_v2:bool,source_activation:u64,source_last_tag:u64,source_arrival:u64,
     cell_strict:bool,cell_sent:bool,cell_geometry:u64,cell_focus:u64,cell_focused:bool,cell_pixels:Option<(u32,u32,f32)>,
+    #[cfg(windows)]cell_window_activation:u64,
+    #[cfg(windows)]cell_window_frame:u64,
+    #[cfg(windows)]cell_window_input:u64,
+    // A failed visibility revocation never authorizes new local read offers.
+    // Public source callback adoption must also check this exact live fence.
+    #[cfg(windows)]cell_window_quarantined:bool,
     menu_viewport:u64,menu_geometry:Option<(u32,u32,f32)>,menu_focused:bool,
     popup_overlay: popup::PopupOverlay,
 }
@@ -124,6 +130,18 @@ impl Session{
         self.ui.runtime_mut().state.ribbon_source_input.native(Some(next));
         self.ui.runtime_mut().invalidate();self.gate.notify();Ok(true)
     }
+    // Internal full-host editor Consume route. The raw kind5 transport
+    // resolves this exact actual Session on its owner thread AFTER native
+    // callback unwind; never authorize a kind5 claim from receipt numbers.
+    fn consume_owner_editor(&mut self,h:&RuneHost,r:crate::host::RibbonSourceReceipt,n:crate::host::RibbonSourceNative)->Result<(),Code>{
+        if !self._scope.matches_host(h)||n.session!=self.gate.id||n.binding!=u64::from(self.generation)||
+            self.ui.runtime().state.ribbon_source_input.current()!=Some(n){return Err(STALE);}
+        if !self.source_v2||!self.live()||!self.menu_focused||self.popup_overlay.is_enabled(){return Err(STALE);}
+        let rt=self.ui.runtime();
+        let witness=super::source_input::owner_editor_consume_witness(rt,r).ok_or(STALE)?;
+        rt.state.client.owner_editor_consume(witness)
+    }
+
     fn record_source_input(&mut self,tag:u64,e:&RuneEmbedInputV2,text:&str)->Result<(),Code>{
         self.source_v2=true;self.source_last_tag=self.source_last_tag.max(tag);
         // Source-only lane never suppresses generic native dispatch. See
@@ -181,9 +199,17 @@ impl Session{
                 crate::ribbon::owner_menu::actor::SwitchFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
             super::ribbon::owner_menu::switches::native_drawn(self.ui.runtime_mut(),switch_frame);
             if self.cell_sent&&!super::data_nav::owner_cell::has_mode(&self.ui.runtime().state){let _=self.cell_detach();}
-            if self.cell_enabled(){
-                if self.cell_sync().is_ok()&&super::data_nav::owner_cell::after_drawn(self.ui.runtime_mut()){
+            if self.cell_enabled()&&self.cell_sync().is_ok(){
+                if super::data_nav::owner_cell::after_drawn(self.ui.runtime_mut()){
                     let _=self.cell_geometry_changed();
+                }else{
+                    #[cfg(windows)]if self.live()&&!self.cell_window_quarantined&&super::data_nav::owner_cell::has_windows(&self.ui.runtime().state){
+                        if let Some(frame)=self.cell_window_frame.checked_add(1){
+                            self.cell_window_frame=frame;
+                            let epoch=super::data_nav::owner_cell::WindowDrawnEpoch{activation:self.cell_window_activation,input:self.cell_window_input,frame};
+                            if super::data_nav::owner_cell::window_after_drawn(self.ui.runtime_mut(),epoch){let _=self.cell_geometry_changed();}
+                        }else{self.quarantine_window_scope(None);}
+                    }
                 }
             }
         }
@@ -216,27 +242,53 @@ impl Session{
         outcome.result
     }
     fn cell_enabled(&self)->bool{self.cell_strict&&(self.cell_sent||super::data_nav::owner_cell::has_mode(&self.ui.runtime().state))}
+    #[cfg(windows)]
+    fn quarantine_window_scope(&mut self,attempt:Option<crate::host::NativeCellScope>){
+        if !super::data_nav::owner_cell::has_windows(&self.ui.runtime().state){return}
+        self.cell_window_quarantined=true;
+        let old=self.ui.runtime().state.owner_cell_ui.native_scope().or(attempt);
+        self.ui.runtime_mut().state.owner_cell_ui.clear_window_receipts();
+        if let Some(n)=old{
+            let b=crate::owner_cell_window::Binding{session:n.session,attachment:n.attachment,thread:n.thread};
+            // Same exact attachment only. If FIFO revocation itself fails,
+            // future typed dispatch must keep this quarantined source disabled
+            // until fresh verified rebind; never infer a new live read lease.
+            let _=self.ui.runtime().state.client.owner_window_visibility_retire(b);
+        }
+    }
     fn cell_sync(&mut self)->Result<(),Code>{
         if !self.cell_enabled()||!self.bound{return Ok(())}
         let scope=crate::host::NativeCellScope{session:self.gate.id,attachment:u64::from(self.generation),geometry_epoch:self.cell_geometry,focus_epoch:self.cell_focus,thread:std::thread::current().id(),interactive:self.live()&&self.cell_focused};
         if self.ui.runtime().state.owner_cell_ui.native_scope()==Some(scope){return Ok(())}
-        self.ui.runtime().state.client.owner_cell_native_scope(scope)?;
+        if let Err(code)=self.ui.runtime().state.client.owner_cell_native_scope(scope){
+            #[cfg(windows)]self.quarantine_window_scope(Some(scope));
+            return Err(code)
+        }
         self.ui.runtime_mut().state.owner_cell_ui.native(Some(scope));self.cell_sent=true;
         self.ui.runtime_mut().invalidate();if self.live(){self.gate.notify()}Ok(())
     }
     fn cell_geometry_changed(&mut self)->Result<(),Code>{
-        self.cell_geometry=self.cell_geometry.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        let Some(next)=self.cell_geometry.checked_add(1)else{
+            #[cfg(windows)]self.quarantine_window_scope(None);
+            return Err(OUT_OF_RANGE)
+        };self.cell_geometry=next;
         self.ui.runtime_mut().state.owner_cell_ui.retire();self.cell_sync()
     }
     fn cell_focus_changed(&mut self,focused:bool)->Result<bool,Code>{
         if self.cell_focused==focused{return Ok(false)}
-        self.cell_focus=self.cell_focus.checked_add(1).ok_or(OUT_OF_RANGE)?;self.cell_focused=focused;
+        let Some(next)=self.cell_focus.checked_add(1)else{
+            #[cfg(windows)]self.quarantine_window_scope(None);
+            return Err(OUT_OF_RANGE)
+        };self.cell_focus=next;self.cell_focused=focused;
         self.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();self.ui.runtime_mut().state.owner_cell_ui.retire();self.cell_sync()?;Ok(focused&&self.cell_enabled())
     }
     fn cell_detach(&mut self)->Result<(),Code>{
         if self.cell_sent{
             match self.ui.runtime().state.client.owner_cell_native_detach(self.gate.id,u64::from(self.generation)){
-                Ok(())|Err(STALE)=>{},Err(c)=>return Err(c),
+                Ok(())|Err(STALE)=>{},Err(c)=>{
+                    #[cfg(windows)]self.quarantine_window_scope(None);
+                    return Err(c)
+                },
             }
         }
         self.ui.runtime_mut().state.owner_cell_ui.native(None);self.cell_sent=false;self.cell_focused=false;Ok(())
@@ -279,6 +331,17 @@ impl Session{
     fn transition(&mut self, before:bool){
         let now=self.live();if before==now{return}
         self.gate.enable(now);
+        #[cfg(windows)]if self.cell_enabled()&&super::data_nav::owner_cell::has_windows(&self.ui.runtime().state){
+            // A passive already-unfocused window still has a read scope;
+            // hiding or showing must revoke it even if cell_focus is unchanged.
+            self.ui.runtime_mut().state.owner_cell_ui.retire();
+            if let Some(n)=self.ui.runtime().state.owner_cell_ui.native_scope(){
+                let b=crate::owner_cell_window::Binding{session:n.session,attachment:n.attachment,thread:n.thread};
+                if self.ui.runtime().state.client.owner_window_visibility_retire(b).is_err(){self.cell_window_quarantined=true;}
+            }
+            if let Some(next)=self.cell_window_activation.checked_add(1){self.cell_window_activation=next;}
+            else{self.cell_window_quarantined=true;}
+        }
         let _=self.source_retire();
         self.popup_overlay.visibility_changed();
         if !now{let _=self.cell_focus_changed(false);}else{let _=self.cell_sync();}
@@ -317,6 +380,31 @@ impl InUse{
 impl Drop for InUse{fn drop(&mut self){if let Some(v)=self.value.take(){*self.slot.value.borrow_mut()=Some(v);}}}
 fn with_session<T>(id:u64,f:impl FnOnce(&mut Session)->Result<T,Code>)->Result<T,Code>{
     let mut v=InUse::acquire(id)?;f(v.value.as_mut().expect("live session guard"))
+}
+pub(crate) fn owner_editor_presented(h:&RuneHost,target:&str,g:&crate::owner_editor::Group)->Option<crate::owner_editor::Presented>{
+    // Look up the actual own thread-local Session by exact host, never a raw
+    // caller number. A borrowed slot or competing session gives no proof.
+    may_enter().ok()?;
+    let id=SESSIONS.with(|sessions|{
+        let m=sessions.borrow();let mut exact=m.iter().filter_map(|(id,slot)|{
+            let v=slot.value.try_borrow().ok()?;let s=v.as_ref()?;
+            s._scope.matches_host(h).then_some(*id)
+        });
+        let first=exact.next()?;if exact.next().is_some(){None}else{Some(first)}
+    })?;
+    with_session(id,|s|{
+        if !s._scope.matches_host(h)||!s.source_v2||!s.live()||!s.menu_focused||s.popup_overlay.is_enabled(){return Ok(None);}
+        Ok(super::source_input::owner_editor_presented(s.ui.runtime(),target,g))
+    }).ok().flatten()
+}
+pub(crate) fn owner_editor_consume(h:&RuneHost,r:crate::host::RibbonSourceReceipt)->Result<(),Code>{
+    may_enter()?;
+    let n=h.owner_editor_posted_native(r)?;
+    let result=with_session(n.session,|v|v.consume_owner_editor(h,r,n));
+    // A genuine matching stale receipt cannot acquire new authority from a
+    // later focus or binding. BUSY is non-consuming, cleanup stays owed.
+    if result==Err(STALE){let _=h.ribbon_source_claim_event(r,crate::host::RibbonSourceOp::Cancel,false);}
+    result
 }
 pub(crate) fn ribbon_source_applied(h:&RuneHost,ack:crate::host::RibbonSourceApplied,revoke:bool)->Result<(),Code>{
     may_enter()?;with_session(ack.fence.session,|v|v.source_applied(h,ack,revoke))
@@ -432,7 +520,9 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
         let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true,
             native_input:input::NativeInputState::default(),
             source_v2:false,source_activation:1,source_last_tag:input::native_tag_floor(),source_arrival:0,
-            cell_strict:s.strict_owner_cell,cell_sent:false,cell_geometry:1,cell_focus:1,cell_focused:false,cell_pixels:Some((s.pixels.0,s.pixels.1,s.scale)),menu_viewport:1,menu_geometry:None,menu_focused:false,
+            cell_strict:s.strict_owner_cell,cell_sent:false,cell_geometry:1,cell_focus:1,cell_focused:false,cell_pixels:Some((s.pixels.0,s.pixels.1,s.scale)),
+             #[cfg(windows)]cell_window_activation:1,#[cfg(windows)]cell_window_frame:0,#[cfg(windows)]cell_window_input:0,#[cfg(windows)]cell_window_quarantined:false,
+             menu_viewport:1,menu_geometry:None,menu_focused:false,
             popup_overlay:popup::PopupOverlay::new(id,1,s.pixels,s.scale)};
         SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
         lock(&OWNERS).insert(id,thread::current().id());unsafe{session.write(id);generation.write(1)}
@@ -455,6 +545,7 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
             v.native_input.clear_keys();
             v.bound=true;v.nonzero=true;v.generation=gen;v.popup_overlay.rebind(gen,s.pixels,s.scale);v.gate.install(cb,ctx,gen);
             v.cell_geometry=1;v.cell_focus=1;v.cell_focused=false;v.cell_pixels=Some((s.pixels.0,s.pixels.1,s.scale));
+             #[cfg(windows)]{v.cell_window_activation=1;v.cell_window_frame=0;v.cell_window_input=0;v.cell_window_quarantined=false;}
             v.owner_menu_resize((s.pixels.0,s.pixels.1,s.scale),true)?;
             unsafe{generation.write(gen)}
             if v.requested_visible {v.transition(false)} else {v.gate.enable(false)}

@@ -1394,8 +1394,19 @@ impl State {
     ) -> Result<bool, Code> {
         self.owner_menu_thread(thread)?;
         let m = self.owner_menu.as_mut().ok_or(UNKNOWN_CONTROL)?;
+        if accept&&self.cell_windows.read_busy()&&m.offer.as_ref().is_some_and(|o|o.ticket==ticket){
+            // Only a durable already owed Closed terminal may settle while
+            // an older read has exact cleanup debt. It may commit source
+            // data, so revoke the read's publication before accepting it.
+            // New menu work is parked nonconsuming; decline/Finish remain.
+            if !m.offer.as_ref().is_some_and(|o|matches!(&o.kind,OfferedKind::Life(d,_) if matches!(&d.effect,Lifecycle::Closed{..}))){return Err(crate::BUSY)}
+        }
         let claimed = m.claim(ticket, accept, now)?;
         if claimed {
+            // Same FIFO, before any external source invocation. Retire old
+            // passive offers even when no executing read exists; allow exact
+            // durable Closed to settle without stranding old read cleanup.
+            self.cell_windows.retire_source_effect();
             m.turn_thread = Some(thread);
         }
         Ok(claimed)

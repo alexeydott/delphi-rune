@@ -17,14 +17,14 @@ fn req()->RuneRibbonSourceClaimV1{RuneRibbonSourceClaimV1{struct_size:96,operati
     assert_eq!(core::mem::offset_of!(RuneRibbonSourceClaimV1,strip_bottom),92);
 }
 #[test]fn discriminants_and_permission_closed_domain(){
-    for op in 1..=5{for kind in 1..=4{
+    for op in 1..=5{for kind in 1..=5{
         let r=RuneRibbonSourceClaimV1{operation:op,kind,..req()};assert!(decode(r).is_ok());
         let p=RuneRibbonSourceClaimV1{permission:1,..r};
         assert_eq!(decode(p).is_ok(),op==3);
     }}
     for bad in [
         RuneRibbonSourceClaimV1{struct_size:95,..req()},RuneRibbonSourceClaimV1{operation:8,..req()},
-        RuneRibbonSourceClaimV1{kind:5,..req()},RuneRibbonSourceClaimV1{permission:2,..req()},
+        RuneRibbonSourceClaimV1{kind:6,..req()},RuneRibbonSourceClaimV1{permission:2,..req()},
         RuneRibbonSourceClaimV1{receiver:0,..req()},RuneRibbonSourceClaimV1{serial:0,..req()},
         RuneRibbonSourceClaimV1{reserved:1,..req()},
     ]{assert!(matches!(decode(bad),Err(BAD_ARGUMENT)));}
@@ -44,4 +44,17 @@ fn req()->RuneRibbonSourceClaimV1{RuneRibbonSourceClaimV1{struct_size:96,operati
         RuneRibbonSourceClaimV1{strip_left:320,..good},RuneRibbonSourceClaimV1{strip_right:i32::MAX as u32+1,..good},
         RuneRibbonSourceClaimV1{native_frame:1,..req()},RuneRibbonSourceClaimV1{strip_right:1,..req()}]
         {assert!(matches!(decode(bad),Err(BAD_ARGUMENT)));}
+}
+
+#[cfg(any(windows,target_os="linux"))]
+#[test]fn raw_editor_kind5_alien_receipt_cannot_create_source_work(){
+    let mut h=Box::new(RuneHost::start(None,std::ptr::null_mut()).unwrap());
+    for op in 1..=5 {
+        let r=RuneRibbonSourceClaimV1{kind:5,operation:op,..req()};
+        assert_eq!(unsafe{rune_bridge_ribbon_claim_event_v1(&mut*h,&r)},crate::STALE);
+    }
+    let r=RuneRibbonSourceClaimV1{kind:5,operation:3,permission:1,..req()};
+    assert_eq!(unsafe{rune_bridge_ribbon_claim_event_v1(&mut*h,&r)},crate::STALE);
+    let forged=RuneRibbonSourceClaimV1{native_session:1,..r};
+    assert_eq!(unsafe{rune_bridge_ribbon_claim_event_v1(&mut*h,&forged)},BAD_ARGUMENT);
 }

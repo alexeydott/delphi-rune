@@ -157,10 +157,15 @@ procedure RequireExplicitName(const Value:string);
 var I:Integer;Found:Boolean;
 begin
  Plain(Value,MaxName,False);I:=1;Found:=False;
- // TCharacter indexed overloads are 1-based on Delphi/FPC. Native performs
- // authoritative Unicode scalar validation; reject punctuation-only names.
+ // The FPC indexed overload is 1-based. Delphi's nondeprecated Char
+ // helper is 0-based (the old TCharacter overload forwarded Index-1).
+ // Native remains authoritative for scalar validation.
  while I<=Length(Value) do begin
+{$IFDEF FPC}
    if TCharacter.IsLetter(Value,I) or TCharacter.IsNumber(Value,I) then Found:=True;
+{$ELSE}
+   if Char.IsLetter(Value,I-1) or Char.IsNumber(Value,I-1) then Found:=True;
+{$ENDIF}
    if (Ord(Value[I])>=$D800) and (Ord(Value[I])<=$DBFF) then Inc(I);Inc(I)
  end;
  if not Found then Bad('blank or art-independent cell needs meaningful accessible name')

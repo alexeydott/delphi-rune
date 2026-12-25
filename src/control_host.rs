@@ -223,7 +223,9 @@ impl State {
                     .as_ref()
                     .is_some_and(|e| e.file_drop || !e.shortcuts.is_empty());
             if has_events {
-                let allowed = eligible && legacy.is_none_or(|id| id == n.name);
+                let external_passive = n.data_nav.as_ref().is_some_and(|nav|
+                    nav.0.owner_tree_external_passive);
+                let allowed = !external_passive && eligible && legacy.is_none_or(|id| id == n.name);
                 let since = if let Some((was, since)) = origins.get_mut(&n.name) {
                     if *was != allowed {
                         *was = allowed;

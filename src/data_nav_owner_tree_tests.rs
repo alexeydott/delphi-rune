@@ -902,3 +902,257 @@ fn tree_wire_caps_stop_at_the_first_excess_node_before_its_value_is_parsed() {
         MAX_NODES
     );
 }
+
+#[test]
+fn prepared_replace_short_capacity_has_no_effect_and_full_result_matches_commit() {
+    use serde_json::Value;
+    let mut s = base();
+    s.nodes[1].children = Children::Loading { request:"old.b".into(), continuation:None };
+    let mut model = Model::install(19, s.clone()).unwrap();
+    let old_version = model.version();
+    let old_arc = model.snapshot().clone();
+    let old = model.pending_page("branch.b").unwrap();
+    s.nodes[1].children = Children::Loading { request:"new.b".into(), continuation:None };
+    let prepared = model.prepare_replace(old_version, s).unwrap();
+    assert_eq!(prepared.version().revision, old_version.revision + 1);
+    assert_eq!(model.version(), old_version);
+    assert!(Arc::ptr_eq(model.snapshot(), &old_arc));
+    let required = match prepared.external_wire(0).unwrap() {
+        PreparedWire::Short { required } => required,
+        _ => panic!("zero capacity must not produce accepted bytes"),
+    };
+    assert!(required > 1);
+    assert_eq!(prepared.external_wire(required - 1).unwrap(), PreparedWire::Short { required });
+    assert_eq!(model.pending_page("branch.b").unwrap(), old);
+    assert!(Arc::ptr_eq(model.snapshot(), &old_arc));
+    let bytes = match prepared.external_wire(required).unwrap() {
+        PreparedWire::Ready { bytes } => bytes,
+        _ => panic!("exact buffer must fit"),
+    };
+    assert_eq!(bytes.len(), required);
+    assert_eq!(bytes.last(), Some(&0));
+    let v: Value = serde_json::from_slice(&bytes[..bytes.len()-1]).unwrap();
+    assert_eq!(v["retired"], serde_json::json!([old]));
+    assert_eq!(v["current"][0]["request"], "new.b");
+    assert_eq!(v["current"][0]["continuation"], Value::Null);
+    let prepared_arc = prepared.snapshot().clone();
+    let committed = prepared.commit_replace(&mut model).unwrap();
+    assert_eq!(v["version"], serde_json::json!(committed.version));
+    assert_eq!(v["retired"], serde_json::json!(committed.retired));
+    assert_eq!(v["current"], serde_json::json!([model.pending_page("branch.b").unwrap()]));
+    assert!(Arc::ptr_eq(model.snapshot(), &prepared_arc));
+    assert!(!Arc::ptr_eq(model.snapshot(), &old_arc));
+    let read = model.readback_wire(Scope { interactive:false, token:u64::MAX }).unwrap();
+    let read:Value = serde_json::from_slice(&read[..read.len()-1]).unwrap();
+    assert_eq!(read["version"],v["version"]);
+    assert_eq!(read["pending"],v["current"]);
+    assert_eq!(read["scope"],serde_json::json!({"interactive":false,"token":u64::MAX}));
+}
+
+#[test]
+fn prepared_install_is_inert_until_consumed_and_size_query_uses_exact_version_width() {
+    let a = PreparedModel::install(9, base()).unwrap();
+    let b = PreparedModel::install(10, base()).unwrap();
+    let n = |p:&PreparedModel| match p.external_wire(0).unwrap() {
+        PreparedWire::Short { required } => required,
+        _=>panic!("size query must be known no effect"),
+    };
+    assert_eq!(n(&b), n(&a) + 1);
+    let required = n(&a);
+    let bytes = match a.external_wire(required).unwrap() {
+        PreparedWire::Ready{bytes}=>bytes,_=>panic!("exact capacity"),
+    };
+    let arc = a.snapshot().clone();
+    let (m, publication) = a.commit_install().unwrap();
+    assert!(Arc::ptr_eq(m.snapshot(),&arc));
+    assert_eq!(m.version(),publication.version);
+    assert!(publication.retired.is_empty());
+    assert_eq!(bytes.last(),Some(&0));
+    let v:serde_json::Value=serde_json::from_slice(&bytes[..required-1]).unwrap();
+    assert_eq!(v["version"]["generation"],9);
+    assert_eq!(v["current"],serde_json::json!([]));
+    assert_eq!(v["retired"],serde_json::json!([]));
+    assert_eq!(b.version().generation,10);
+}
+
+#[test]
+fn prepared_stale_or_alien_model_cannot_commit_even_matching_numeric_version() {
+    let mut model = own();
+    let mut other = own();
+    let original = model.snapshot().clone();
+    let other_source=other.snapshot().clone();
+    let prepared = model.prepare_replace(model.version(),base()).unwrap();
+    assert_eq!(model.version(), other.version());
+    assert_eq!(prepared.commit_replace(&mut other),Err(STALE));
+    assert!(Arc::ptr_eq(other.snapshot(),&other_source));
+    assert!(Arc::ptr_eq(model.snapshot(),&original));
+    let prepared = model.prepare_replace(model.version(),base()).unwrap();
+    let live = model.replace(model.version(),base()).unwrap();
+    let current=model.snapshot().clone();
+    assert_eq!(prepared.commit_replace(&mut model),Err(STALE));
+    assert_eq!(model.version(),live.version);
+    assert!(Arc::ptr_eq(model.snapshot(),&current));
+    let install = PreparedModel::install(10,base()).unwrap();
+    assert_eq!(install.commit_replace(&mut model),Err(STALE));
+    assert!(Arc::ptr_eq(model.snapshot(),&current));
+    let replace = model.prepare_replace(model.version(),base()).unwrap();
+    assert!(matches!(replace.commit_install(),Err(STALE)));
+}
+
+fn two_pending(first:&str,second:&str)->Snapshot {
+    Snapshot {
+        nodes:vec![
+            row("branch.b",None,"B",false,Children::Loading {
+                request:first.into(),continuation:None,
+            }),
+            row("branch.a",None,"A",false,Children::Loading {
+                request:second.into(),continuation:Some("next".into()),
+            }),
+        ],selection:Selection::Clear,
+    }
+}
+
+#[test]
+fn prepared_complete_page_excludes_exact_completed_and_retires_all_other_prior_receipts() {
+    let mut m=Model::install(123,two_pending("B.old","A.old")).unwrap();
+    let b=m.pending_page("branch.b").unwrap();
+    let a=m.pending_page("branch.a").unwrap();
+    let old=m.snapshot().clone();
+    let mut next=two_pending("B.unused","A.new");
+    next.nodes[0].children=Children::Complete;
+    let prep=m.prepare_complete_page(&b,next).unwrap();
+    assert_eq!(m.pending_page("branch.b").unwrap(),b);
+    assert_eq!(m.pending_page("branch.a").unwrap(),a);
+    assert!(Arc::ptr_eq(m.snapshot(),&old));
+    let bytes=match prep.external_wire(crate::MAX_INPUT_BYTES).unwrap() {
+        PreparedWire::Ready{bytes}=>bytes,_=>unreachable!(),
+    };
+    let v:serde_json::Value=serde_json::from_slice(&bytes[..bytes.len()-1]).unwrap();
+    assert_eq!(v["retired"],serde_json::json!([a]));
+    assert_eq!(v["current"][0]["request"],"A.new");
+    let accepted=prep.commit_replace(&mut m).unwrap();
+    assert_eq!(accepted.retired,vec![a]);
+    assert_eq!(m.pending_page("branch.b"),Err(INVALID_SCHEMA));
+    assert_eq!(m.pending_page("branch.a").unwrap().request,"A.new");
+    assert_eq!(m.prepare_complete_page(&b,two_pending("B.newer","A.later")).unwrap_err(),STALE);
+}
+
+fn large_pending_snapshot(request_prefix:char,label_len:usize)->Snapshot {
+    let key=|p:char,i:usize| format!("{p}{i:04x}{}", "\\".repeat(251));
+    Snapshot {
+        nodes:(0..MAX_NODES).map(|i| Node {
+            key:key('n',i),parent:None,label:"x".repeat(label_len),
+            enabled:true,has_children:true,expanded:false,
+            children:Children::Loading {
+                request:key(request_prefix,i),continuation:Some(key('c',i)),
+            },
+        }).collect(),
+        selection:Selection::Clear,
+    }
+}
+
+#[test]
+fn external_profile_rejects_readback_overflow_before_live_commit_even_when_source_alone_valid() {
+    let mut m=own();
+    let old=m.snapshot().clone();
+    let before=m.version();
+    let large=large_pending_snapshot('r',1200);
+    // Input/typed pure model alone still fits. Its external state includes
+    // duplicate full pending identities and must not be admitted.
+    let raw_len=serde_json::to_vec(&large).unwrap().len();
+    assert!(raw_len < owner::MAX_SNAPSHOT_BYTES);
+    let p=m.prepare_replace(before,large.clone()).unwrap();
+    assert_eq!(p.external_wire(crate::MAX_INPUT_BYTES),Err(OUT_OF_RANGE));
+    assert_eq!(p.external_wire(0),Err(OUT_OF_RANGE));
+    assert_eq!(m.version(),before);
+    assert!(Arc::ptr_eq(m.snapshot(),&old));
+    let install=PreparedModel::install(55,large).unwrap();
+    assert_eq!(install.external_wire(crate::MAX_INPUT_BYTES),Err(OUT_OF_RANGE));
+    // Model-only internal semantics still support their historical bounds,
+    // and the real complete readback demonstrably cannot fit.
+    let (internal,_)=install.commit_install().unwrap();
+    assert_eq!(internal.readback_wire(Scope {interactive:false,token:u64::MAX}),Err(OUT_OF_RANGE));
+    let _=m.replace(before, base()).unwrap();
+    assert_eq!(m.version().revision,before.revision+1);
+}
+
+#[test]
+fn full_old_and_new_maximal_escaped_pending_lists_are_exact_untruncated_and_ordered() {
+    let mut m=Model::install(987,large_pending_snapshot('a',0)).unwrap();
+    let old=m.snapshot().clone();
+    let start=m.version();
+    let p=m.prepare_replace(start,large_pending_snapshot('b',0)).unwrap();
+    let required=match p.external_wire(0).unwrap() {
+        PreparedWire::Short{required}=>required,_=>unreachable!(),
+    };
+    assert!(required > 12*1024*1024 && required <= crate::MAX_INPUT_BYTES);
+    assert_eq!(p.external_wire(required-1).unwrap(),PreparedWire::Short{required});
+    assert_eq!(m.version(),start);
+    assert!(Arc::ptr_eq(m.snapshot(),&old));
+    let bytes=match p.external_wire(required).unwrap(){
+        PreparedWire::Ready{bytes}=>bytes,_=>unreachable!(),
+    };
+    assert_eq!(bytes.len(),required);
+    let v:serde_json::Value=serde_json::from_slice(&bytes[..required-1]).unwrap();
+    let retired=v["retired"].as_array().unwrap();
+    let current=v["current"].as_array().unwrap();
+    assert_eq!(retired.len(),MAX_NODES);
+    assert_eq!(current.len(),MAX_NODES);
+    for i in 0..MAX_NODES {
+        let key=old.nodes[i].key.as_str();
+        assert_eq!(retired[i]["parent"],key);
+        assert_eq!(current[i]["parent"],key);
+        assert_eq!(retired[i]["request"],m.pending_page(key).unwrap().request);
+        assert!(current[i]["request"].as_str().unwrap().starts_with('b'));
+        assert_eq!(retired[i]["expected"],serde_json::json!(start));
+        assert_eq!(current[i]["expected"],serde_json::json!(p.version()));
+    }
+    let publication=p.commit_replace(&mut m).unwrap();
+    assert_eq!(publication.retired.len(),MAX_NODES);
+    assert_eq!(m.version().revision,start.revision+1);
+    assert_eq!(v["current"][MAX_NODES-1]["request"],m.pending_page(&old.nodes[MAX_NODES-1].key).unwrap().request);
+}
+
+#[test]
+fn exact_output_writer_fails_closed_if_serialized_length_diverges() {
+    let value=serde_json::json!({"escaped":"\\\""});
+    let required=bounded_len(&value).unwrap();
+    assert_eq!(encode_bounded_at(&value,required-1),Err(OUT_OF_RANGE));
+    assert_eq!(encode_bounded_at(&value,required+1),Err(OUT_OF_RANGE));
+    assert_eq!(encode_bounded_at(&value,0),Err(OUT_OF_RANGE));
+    assert_eq!(encode_bounded_at(&value,crate::MAX_INPUT_BYTES+1),Err(OUT_OF_RANGE));
+    let bytes=encode_bounded_at(&value,required).unwrap();
+    assert_eq!(bytes.len(),required);
+    assert_eq!(bytes.last(),Some(&0));
+}
+
+#[test]
+fn external_profile_requires_consumed_buffer_preflight_and_never_adopts_internal() {
+    let internal=own();
+    let prep=internal.prepare_replace(internal.version(),base()).unwrap();
+    assert!(matches!(prep.for_external(crate::MAX_INPUT_BYTES),Err(STALE)));
+    let short=PreparedModel::install(77,base()).unwrap().for_external(0).unwrap();
+    assert!(matches!(short,BufferedPreparation::Short{..}));
+    let (prepared,bytes)=match PreparedModel::install(77,base()).unwrap()
+        .for_external(crate::MAX_INPUT_BYTES).unwrap() {
+        BufferedPreparation::Ready{prepared,bytes}=>(prepared,bytes),_=>unreachable!(),
+    };
+    assert_eq!(bytes.last(),Some(&0));
+    let (mut external,_)=prepared.commit_install().unwrap();
+    assert!(external.external_profile());
+    let before=external.version();
+    let arc=external.snapshot().clone();
+    assert_eq!(external.replace(before,base()),Err(STALE));
+    assert_eq!(external.prepare_replace(before,base()).unwrap().commit_replace(&mut external),Err(STALE));
+    assert_eq!(external.version(),before);
+    assert!(Arc::ptr_eq(external.snapshot(),&arc));
+    assert!(matches!(external.prepare_replace(before,base()).unwrap().for_external(0).unwrap(),
+        BufferedPreparation::Short{..}));
+    assert!(Arc::ptr_eq(external.snapshot(),&arc));
+    let p=match external.prepare_replace(before,base()).unwrap()
+        .for_external(crate::MAX_INPUT_BYTES).unwrap() {
+        BufferedPreparation::Ready{prepared,..}=>prepared,_=>unreachable!(),
+    };
+    assert_eq!(p.commit_replace(&mut external).unwrap().version.revision,before.revision+1);
+    assert!(external.external_profile());
+}

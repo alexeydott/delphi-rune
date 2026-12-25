@@ -109,6 +109,8 @@ function RuneTableCellSelectJson(const Expected: TRuneTableVersion; const Active
 function ReadRuneTableCellProposal(const Json: string): TRuneTableCellProposal;
 /// <summary>Decode detached state; source data stays separately owned by the application.</summary>
 function ReadRuneTableCellState(const Json: string): TRuneTableCellState;
+/// <summary>Decode the same exact cell fields plus one separately validated window header.</summary>
+function ReadRuneTableCellWindowStateNode(Node:TRuneJsonValue):TRuneTableCellState;
 /// <summary>Check the fixed native claim against the exact captured proposal.</summary>
 procedure VerifyRuneTableCellClaim(const Raw: TRuneTableCellClaimV1; const Expected: TRuneTableCellProposal);
 /// <summary>Decode the exact fixed native terminal/nonterminal outcome.</summary>
@@ -289,13 +291,12 @@ begin
   finally D.Free end
 end;
 
-function ReadRuneTableCellState(const Json: string): TRuneTableCellState;
-var D:TRuneBindingJson;N,V,C:TRuneJsonValue;Selection:TRuneTableSelection;Column:TRuneTableColumn;
+function DecodeTableCellStateNode(N:TRuneJsonValue;WindowMode:Boolean):TRuneTableCellState;
+var V,C:TRuneJsonValue;Selection:TRuneTableSelection;Column:TRuneTableColumn;Extra:Integer;
 begin
-  D:=TRuneBindingJson.Create(Json);
-  try
-    N:=D.Root;Shape(N,jkObject);
-    if N.Field('presentation')=nil then Shape(N,jkObject,11) else Shape(N,jkObject,12);
+    Result:=Default(TRuneTableCellState);Shape(N,jkObject);Extra:=Ord(WindowMode);
+    if WindowMode then Shape(N.Field('window'),jkObject,4);
+    if N.Field('presentation')=nil then Shape(N,jkObject,11+Extra) else Shape(N,jkObject,12+Extra);
     V:=N.Field('stamp');Shape(V,jkObject,8);Result.Stamp:=ReadStamp(V);
     Result.Active:=ReadActive(N.Field('active'));C:=N.Field('capabilities');Shape(C,jkObject,4);
     Result.Capabilities.Press:=BoolField(C,'press');Result.Capabilities.DoubleClick:=BoolField(C,'double');
@@ -317,8 +318,12 @@ begin
       Result.Presentation:=ReadRuneTableCellPresentation(V);
       Result.Presentation.ValidateFor(Result.Data,Result.Capabilities.Press)
     end
-  finally D.Free end
 end;
+function ReadRuneTableCellState(const Json:string):TRuneTableCellState;
+var D:TRuneBindingJson;
+begin D:=TRuneBindingJson.Create(Json);try Result:=DecodeTableCellStateNode(D.Root,False) finally D.Free end end;
+function ReadRuneTableCellWindowStateNode(Node:TRuneJsonValue):TRuneTableCellState;
+begin Result:=DecodeTableCellStateNode(Node,True)end;
 
 procedure VerifyRuneTableCellClaim(const Raw: TRuneTableCellClaimV1; const Expected: TRuneTableCellProposal);
 var RowBytes,ColumnBytes:UTF8String;I:Integer;S:TRuneTableCellStamp;

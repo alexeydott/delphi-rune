@@ -1,0 +1,40 @@
+{
+  "kind": "form",
+  "name": "Root",
+  "w": 520,
+  "h": 300,
+  "children": [
+    {
+      "kind": "tree",
+      "name": "Outline",
+      "x": 12,
+      "y": 12,
+      "w": 245,
+      "h": 260,
+      "data_nav": {
+        "title": "Outline"
+      }
+    },
+    {
+      "kind": "edit",
+      "name": "Plain",
+      "x": 280,
+      "y": 20,
+      "w": 220,
+      "h": 30,
+      "text": "seed",
+      "max_length": 64
+    },
+    {
+      "kind": "edit",
+      "name": "Derived",
+      "x": 280,
+      "y": 70,
+      "w": 220,
+      "h": 30,
+      "read_only": true,
+      "text": "SEED",
+      "max_length": 64
+    }
+  ]
+}

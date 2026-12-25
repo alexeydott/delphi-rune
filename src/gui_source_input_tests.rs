@@ -201,3 +201,56 @@ fn dialog_clip_proof_uses_exact_edges_and_rejects_the_smallest_distinct_clip(){
     assert!(now.visible[2]<now.rect[2],"actual nonzero small physical clip");
     assert!(!exact_full_dialog(&rt,&now),"true clipped represented edge cannot authorize");
 }
+
+#[test]
+fn actual_owned_editor_focus_only_native_text_can_capture_source_proof(){
+    // Actual retained own editor view and worker. The native scope/tag are
+    // explicit neutral headless test setup, not an HWND or OS input claim.
+    // No source provider is invoked by this receipt-routing test.
+    use crate::owner_editor::{Group,Field,Selection};
+    let _lock=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let h=RuneHost::start(None,std::ptr::null_mut()).unwrap();
+    let mut tree:UiNode=serde_json::from_value(serde_json::json!({"name":"Root","kind":"form","w":320,"h":180,
+      "children":[{"kind":"edit","name":"Plain","text":"seed","max_length":64,"x":12,"y":12,"w":180,"h":38},
+        {"kind":"edit","name":"Derived","text":"SEED","max_length":64,"read_only":true,"x":12,"y":60,"w":180,"h":38}]})).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();h.change(move|s|{s.replace_tree(tree);Ok(())}).unwrap();
+    let epoch=h.owner_editor_get("Plain".into(),None).unwrap().document_epoch;
+    let field=|name:&str,value:&str,editable:bool|Field{name:name.into(),occurrence:0,editable,max_units:64,
+        draft:value.into(),raw:value.into(),committed:value.into(),display:value.into(),
+        selection:editable.then_some(Selection{anchor:0,focus:4}),error:None};
+    h.install_owner_editor_group(epoch,Group{generation:0,revision:1,dirty:false,
+        fields:vec![field("Plain","seed",true),field("Derived","SEED",false)]}).unwrap();
+    let scope=h.open_embedded_gui().unwrap();let client=scope.client();
+    let native=RibbonSourceNative{receiver:client.owner_menu_gui_id().unwrap(),session:91,binding:1,viewport:1,activation:1,arrival:20};
+    client.ribbon_source_native(Some(native),20,None).unwrap();
+    let snapshot=client.snapshot(None).unwrap().unwrap();let mut state=WindowState::from_snapshot(client,snapshot,None);
+    state.ribbon_source_input.native(Some(native));
+    let mut rt=AppSpec::without_init("Actual owned editor native text receipt",(320.,180.),super::super::view::view)
+        .with_state(state).headless_runtime((320.,180.),Env::new(true,1.));
+    rt.frame(0.);
+    let key=owner_editor_key(&rt.state,"Plain");
+    rt.update(|_,tx|tx.focus(key.as_str(),false));rt.invalidate();
+    assert!(draw(&mut rt,native));
+    assert_eq!(rt.presented_focus_key(),Some(key.as_str()));
+    let hit=rt.state.ribbon_source_input.drawn.as_ref().unwrap().hits[&key].clone();
+    assert!(matches!(hit.action,Action::EditorText{..}));
+    // Paired key metadata never becomes source text authority. The exact
+    // owned focus intercepts physical key edges, but captures no receipt.
+    input(&mut rt,20,7,[0.,0.],3,0,false,0,"\u{43a}");
+    assert!(owner_editor_input(&mut rt,7,3,"\u{43a}"));
+    assert!(owner_editor_input(&mut rt,8,3,"\u{43a}"));
+    assert!(rt.state.ribbon_source_input.captured.is_empty());
+    input(&mut rt,20,9,[0.,0.],3,0,false,0,"a"); // wrong origin
+    input(&mut rt,19,9,[0.,0.],4,0,false,0,"a"); // wrong arrival
+    assert!(rt.state.ribbon_source_input.captured.is_empty());
+    // Actual retained text anchor + exact native text origin/tag only.
+    input(&mut rt,20,9,[0.,0.],4,0,false,0,"a");
+    assert_eq!(rt.state.ribbon_source_input.captured.len(),1);
+    let _tag=rune_host::input::time::owner_scope(Some(20));
+    let proof=take(&mut rt.state,hit.exposure.occurrence,hit.action.clone(),|actual|actual==key)
+        .expect("one exact current native text receipt");
+    assert_eq!(proof.kind,RibbonSourceKind::EditorDraft);
+    assert!(take(&mut rt.state,hit.exposure.occurrence,hit.action,|actual|actual==key).is_none());
+    assert_eq!(rt.state.fields["Plain"].editor.text,"seed");
+    assert!(rt.state.fields["Plain"].owner_pending.is_none());
+}

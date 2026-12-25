@@ -172,6 +172,9 @@ pub struct UiNode {
     pub children: Vec<UiNode>,
     #[serde(skip)]
     edit: Option<EditState>,
+    /// Internal typed owner publication only. Authored JSON cannot install a source receipt.
+    #[serde(skip)]
+    pub(crate) owner_editor: Option<crate::owner_editor::Link>,
     // Independent of the public edit revision: a remote correction can use
     // the same revision and still invalidate a gesture from an older frame.
     #[serde(skip)]
@@ -294,6 +297,7 @@ fn validate_items(items: &[ListItemNode]) -> Result<(), Code> {
 
 impl UiNode {
     pub fn display_text(&self) -> &str {
+        if let Some(owner)=&self.owner_editor{return &owner.field().display;}
         self.edit
             .as_ref()
             .map(|e| e.text.as_str())
@@ -302,7 +306,20 @@ impl UiNode {
     }
 
     pub fn edit_state(&self) -> Option<&EditState> {
+        // Do not return a stale legacy local-state readback for a source-owned field.
+        if self.owner_editor.is_some(){return None;}
         self.edit.as_ref()
+    }
+
+    pub(crate) fn accepts_unissued_owner_editor(&self)->bool{
+        self.kind=="edit"&&!self.multiline&&!self.password&&self.children.is_empty()&&
+            self.widget.is_none()&&self.input.is_none()&&self.ribbon.is_none()&&
+            self.edit.is_some()&&!self.read_only
+    }
+    pub(crate) fn accepts_owner_editor(&self,f:&crate::owner_editor::Field)->bool{
+        self.kind=="edit"&&!self.multiline&&!self.password&&self.children.is_empty()&&
+            self.widget.is_none()&&self.input.is_none()&&self.ribbon.is_none()&&
+            self.edit.is_some()&&self.name==f.name&&self.read_only!=f.editable&&self.max_length==f.max_units
     }
 
     pub(crate) fn image_area(&self) -> u64 {
@@ -592,6 +609,7 @@ impl UiNode {
     }
 
     pub(crate) fn local_edit(&mut self, text: String, caret: usize) -> Result<String, Code> {
+        if self.owner_editor.is_some(){return Err(crate::UNSUPPORTED); }
         if self.read_only {
             return Err(UNKNOWN_CONTROL);
         }
@@ -606,6 +624,7 @@ impl UiNode {
     }
 
     pub(crate) fn patch_edit(&mut self, patch: EditPatchPayload) -> Result<(), Code> {
+        if self.owner_editor.is_some(){return Err(crate::UNSUPPORTED); }
         let reset_undo = patch.reset_undo;
         self.edit
             .as_mut()

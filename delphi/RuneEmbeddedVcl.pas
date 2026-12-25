@@ -7,7 +7,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.Classes, Vcl.Controls,
-  RuneBridge, RuneEmbedded, RuneEmbeddedWin;
+  RuneBridge, RuneEmbedded, RuneEmbeddedWin, RuneOwnerEditors;
 
 type
   /// <summary>A VCL child window in which Rune renders part of a native form.</summary>
@@ -52,6 +52,8 @@ type
     function CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;virtual;
     /// <summary>Internal opt-in owner cleanup request at exact native callback unwind.</summary>
     procedure RequestNativeSourceSettled;
+    function CaptureNativeEditorSource(out W:TRuneOwnerEditorNativeWitness):Boolean;
+    function NativeEditorSourceCurrent(const W:TRuneOwnerEditorNativeWitness):Boolean;
     /// <summary>Internal specialized presenter native mask reader; ordinary rectangular hosts have no mask.</summary>
     function ReadNativeModalMask(const Expected:TRuneAppliedRibbonMask;Full:Boolean;
       out Actual:TRuneAppliedRibbonMask):Boolean;virtual;
@@ -142,6 +144,11 @@ begin Result:=TRuneEmbeddedWin.Create(AHost) end;
 
 procedure TRuneVclHost.RequestNativeSourceSettled;
 begin if FWin<>nil then FWin.RequestSourceNativeSettled end;
+
+function TRuneVclHost.CaptureNativeEditorSource(out W:TRuneOwnerEditorNativeWitness):Boolean;
+begin W:=Default(TRuneOwnerEditorNativeWitness);if FWin=nil then Exit(False);Result:=FWin.CaptureEditorSource(W)end;
+function TRuneVclHost.NativeEditorSourceCurrent(const W:TRuneOwnerEditorNativeWitness):Boolean;
+begin if FWin=nil then Exit(False);Result:=FWin.EditorSourceCurrent(W)end;
 
 procedure TRuneVclHost.CreateParams(var Params: TCreateParams);
 begin

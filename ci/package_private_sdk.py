@@ -27,6 +27,15 @@ APP = "rune_bridge"
 C = ("include/rune_bridge.h","include/rune_bridge_contract.h","include/rune_bridge_exports.inc")
 C_EXAMPLE = ("README.md","rune_example.c","rune_loader.c","rune_loader.h")
 P_EXAMPLES = {
+    "examples/pascal/RuneOwnerWindowExample/RuneOwnerWindowExample.dpr",
+    "examples/pascal/RuneOwnerWindowExample/RuneOwnerWindowExample.dproj",
+    "examples/pascal/RuneOwnerWindowExample/Layout.json",
+    "examples/pascal/RuneOwnerWindowExample/README.md",
+    "examples/pascal/RuneOwnerDataModelExample/RuneOwnerDataModelExample.dpr",
+    "examples/pascal/RuneOwnerDataModelExample/RuneOwnerDataModelExample.dproj",
+    "examples/pascal/RuneOwnerDataModelExample/Layout.json",
+    "examples/pascal/RuneOwnerDataModelExample/README.md",
+
     "examples/pascal/RuneMvvmExample/RuneMvvmExample.dpr",
     "examples/pascal/RuneMvvmExample/RuneMvvmExample.dproj",
     "examples/pascal/RuneMvvmExample/README.md",
@@ -56,14 +65,15 @@ P_EXAMPLES = {
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionFamilies RuneProjectionStandard RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController RuneTableCellModel RuneTableCellController RuneTableCellPresentation RuneButtonFaces RuneManagedMenus""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionFamilies RuneProjectionStandard RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController RuneTableCellModel RuneTableCellController RuneTableCellPresentation RuneButtonFaces RuneManagedMenus
+RuneRibbonDates RuneRibbonSources RuneOwnerEditors RuneOwnerWindowModel RuneOwnerWindowScope RuneTreeController RuneTreeModel RuneTreePageScope RuneTreePages""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx RuneControllerFmx""".split())
-WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl", "RuneVclPopupRegion", "RuneVclRibbonOverlay", "RuneVclManagedMenus", "RuneProjectionStandardVcl"}
+WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl", "RuneVclPopupRegion", "RuneVclRibbonOverlay", "RuneVclManagedMenus", "RuneProjectionStandardVcl", "RuneVclRibbonSources", "RuneOwnerWindowController", "RuneVclOwnerEditorSources"}
 LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue", "RuneProjectionStandardLcl"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE OWNER-CELL""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE OWNER-CELL OWNER-WINDOW OWNER-TREE OWNER-EDITOR""".split()
 WIN = "bin/win64/rune_bridge.dll"
 ELF = "bin/linux-x64/librune_bridge.so"
 FORMATS = {"win64":WIN,"linux-x64":ELF}
@@ -259,13 +269,42 @@ def glibc_requirement(elf):
     return ".".join(map(str,max(versions)))
 
 
-def read_native(platform,library,candidate,contract):
+def contract_export_profile(contract):
+    """Exact names and groups from the selected SDK contract, not a historical count."""
+    rows=contract.get("exports") if isinstance(contract,dict) else None
+    need(isinstance(rows,list) and bool(rows),"missing SDK contract exports")
+    profile={}
+    for row in rows:
+        need(isinstance(row,dict) and isinstance(row.get("name"),str) and
+             re.fullmatch(r"rune_[a-zA-Z0-9_]+",row["name"]) and
+             row.get("group") in ("app","diagnostic") and row["name"] not in profile,
+             "invalid or duplicate SDK contract export")
+        profile[row["name"]]=row["group"]
+    need("app" in profile.values() and "diagnostic" in profile.values(),"missing SDK export group")
+    return profile
+
+
+def validate_native_exports(checked,profile,platform):
+    expected_app=sum(group=="app" for group in profile.values())
+    expected_diag=sum(group=="diagnostic" for group in profile.values())
+    actual=checked.get("exports") if isinstance(checked,dict) else None
+    need(isinstance(actual,list) and all(isinstance(name,str) for name in actual) and
+         len(actual)==len(profile) and len(set(actual))==len(actual) and set(actual)==set(profile) and
+         type(checked.get("app_exports")) is int and checked["app_exports"]==expected_app and
+         type(checked.get("diagnostic_exports")) is int and checked["diagnostic_exports"]==expected_diag,
+         platform+": unverified exported interface")
+
+
+def read_native(platform,library,candidate,contract,profile):
     need(library.is_file() and not library.is_symlink(),"expected exact regular native leaf")
     data=library.read_bytes()
     need(1024<len(data)<150*1024*1024,"native size")
     marker=b"MZ" if platform=="win64" else b"\x7fELF\x02\x01"
     need(data.startswith(marker),"wrong native format for "+platform)
+    need(candidate.is_file() and not candidate.is_symlink(),"expected exact regular release candidate receipt")
     rec=json_read(candidate.read_bytes())
+    need(isinstance(rec,dict) and isinstance(rec.get("leaves"),dict) and APP in rec["leaves"],
+         "sealed release candidate receipt required; local native acceptance is not a release receipt")
     sha=digest(data)
     need(rec["leaves"][APP]["sha256"].lower()==sha,f"{platform}: native bytes do not match build receipt")
     need(rec["sdk_contract_sha256"].lower()==contract,f"{platform}: native bootstrap not the packaged SDK contract")
@@ -276,8 +315,8 @@ def read_native(platform,library,candidate,contract):
     raw_check=(candidate.parent/"native-contract.json").read_bytes()
     checked=json_read(raw_check)
     need(rec["native_contract_sha256"]==digest(raw_check) and checked["binary_sha256"]==sha and
-         checked["abi_sha256"]==contract and checked["app_exports"]==42 and checked["diagnostic_exports"]==4 and
-         len(set(checked["exports"]))==46,platform+": unverified exported interface")
+         checked["abi_sha256"]==contract,platform+": unverified native contract")
+    validate_native_exports(checked,profile,platform)
     portable_file=candidate.parent/"normal-dependencies-portable.json"
     private_file=candidate.parent/"normal-dependencies.json"
     po=portable_file.read_bytes()
@@ -299,8 +338,8 @@ def read_native(platform,library,candidate,contract):
     need(isinstance(e["patch_order"],list) and len(e["patch_order"])==len(e["patches"]) and
          set(e["patch_order"])==set(e["patches"]),"missing ordered engine patch proof")
     out.update({"toolchain":tool,"target":target,"native_contract_report_sha256":digest(raw_check),
-                "rune_patch_order":e["patch_order"],"observed_app_exports":42,
-                "observed_diagnostic_exports":4})
+                "rune_patch_order":e["patch_order"],"observed_app_exports":checked["app_exports"],
+                "observed_diagnostic_exports":checked["diagnostic_exports"]})
     out["normal_dependency_inventory_file"]="notices/dependencies-"+platform+".json"
     return data,out,(json_read(private_file.read_bytes()),json_read(po)),po
 
@@ -383,11 +422,12 @@ def assemble(a):
     contract=json_read(payload[CONTRACT])
     canonical=json.dumps(contract,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
     stamp=digest(canonical)
+    profile=contract_export_profile(contract)
     need(all(stamp.encode() in payload[n].lower() for n in (C[1],"delphi/RuneSdkContract.inc")),"source header or Delphi stamp mismatch")
     version=re.search(r'(?m)^version\s*=\s*"([^"]+)"',tracked(rev,"Cargo.toml").decode())[1]
     binaries, deps={},{}
     for plat,lib,candidate in [("win64",a.win_lib,a.win_candidate),("linux-x64",a.linux_lib,a.linux_candidate)]:
-        data,info,inventory,po=read_native(plat,lib,candidate,stamp)
+        data,info,inventory,po=read_native(plat,lib,candidate,stamp,profile)
         payload[info["normal_dependency_inventory_file"]]=po
         payload[FORMATS[plat]]=data
         binaries[plat]=info; deps[plat]=inventory

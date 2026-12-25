@@ -21,7 +21,7 @@ impl NativeCellScope {
     fn valid(self)->bool{self.session!=0&&self.attachment!=0&&self.geometry_epoch!=0&&self.focus_epoch!=0}
 }
 impl State {
-    fn cell_spec(&mut self,name:&str)->Result<Arc<Spec>,Code>{
+    pub(super) fn cell_spec(&mut self,name:&str)->Result<Arc<Spec>,Code>{
         let n=self.node(name,false)?;if n.kind!="table"{return Err(UNKNOWN_CONTROL)}
         n.data_nav.as_ref().map(|nav|nav.0.clone()).ok_or(UNKNOWN_CONTROL)
     }
@@ -29,7 +29,7 @@ impl State {
         let (allowed,scope)=self.owner_table_scope(name)?;
         Ok(self.cell_native.map(|n|n.lease(scope,allowed)))
     }
-    fn publish_cell_view(&mut self,name:&str,view:View)->Result<bool,Code>{
+    pub(super) fn publish_cell_view(&mut self,name:&str,view:View)->Result<bool,Code>{
         let n=self.node(name,false)?;
         let nav=n.data_nav.as_mut().ok_or(UNKNOWN_CONTROL)?;
         if nav.0.owner_cell.as_deref()==Some(&view){return Ok(false)}
@@ -52,15 +52,17 @@ impl State {
         }
         Ok(changed)
     }
-    pub(crate) fn clear_owner_cells(&mut self){self.owner_cells.retire_all();}
+    pub(crate) fn clear_owner_cells(&mut self){self.cell_windows.retire_all();self.owner_cells.retire_all();}
     fn owner_cell_read(&mut self,name:&str)->Result<((View,Arc<Spec>),bool),Code>{
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         let mut changed=self.reconcile_cell_scope(name)?;
         if self.owner_cells.expire_pending(name,std::time::Instant::now())?{
             let view=self.owner_cells.view(name)?;changed|=self.publish_cell_view(name,view)?;
         }
         let view=self.owner_cells.view(name)?;Ok(((view,self.cell_spec(name)?),changed))
     }
-    fn owner_cell_patch(&mut self,name:&str,patch:Patch)->Result<(Version,bool),Code>{
+    pub(super) fn owner_cell_patch(&mut self,name:&str,patch:Patch)->Result<(Version,bool),Code>{
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         match patch {
             Patch::Enable{expected,source_epoch,caps,active,presentation}=>{
                 if !cfg!(all(windows,target_pointer_width="64")){return Err(crate::UNSUPPORTED)}
@@ -110,10 +112,16 @@ impl State {
     }
     fn owner_cell_claim(&mut self,name:&str,serial:u64,expected:Version,source:u64,thread:ThreadId)->Result<(Result<RuneTableCellClaimV1,Code>,bool),Code>{
         self.owner_cells.check_claim_owner(name,serial,thread)?;
+        if self.cell_windows.read_busy(){return Err(crate::BUSY)}
+        // First worker integration is read-cache only; existing native cell
+        // gesture route remains ordinary until the actual window renderer
+        // and shared owner callback authority are wired. No fallback.
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         let mut changed=false;
         if let Ok(c)=self.reconcile_cell_scope(name){changed|=c}else if let Some(view)=self.owner_cells.invalidate_live(name){if let Ok(c)=self.publish_cell_view(name,view){changed|=c}}
         let before=self.owner_cells.view(name)?;
         let result=self.owner_cells.claim(name,serial,expected,source,thread);
+        if result.is_ok(){self.cell_windows.retire_source_effect();}
         let after=self.owner_cells.view(name)?;
         if before!=after{changed|=self.publish_cell_view(name,after)?;}
         // Exact stale consumption still publishes the retired pending token.
@@ -151,7 +159,7 @@ impl State {
         }
     }
     #[cfg(any(windows,target_os="linux"))]
-    fn cell_scope_update(&mut self,native:NativeCellScope)->Result<bool,Code>{
+    pub(super) fn cell_scope_update(&mut self,native:NativeCellScope)->Result<bool,Code>{
         if !native.valid(){return Err(crate::BAD_ARGUMENT)}
         if self.cell_native==Some(native){return Ok(false)}
         if let Some(old)=self.cell_native_floor{
@@ -169,17 +177,20 @@ impl State {
             self.owner_cells.preflight_native_scope(name,native.lease(scope,allowed))?;
             let _=self.cell_spec(name)?;
         }
+        self.cell_windows.native_scope(native)?;
         self.cell_native=Some(native);self.cell_native_floor=Some(native);
         let mut changed=false;for name in names{changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
-    fn cell_scope_detach(&mut self,session:u64,attachment:u64)->Result<bool,Code>{
+    pub(super) fn cell_scope_detach(&mut self,session:u64,attachment:u64)->Result<bool,Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment){return Err(STALE)}
+        self.cell_windows.native_detach(session,attachment)?;
         self.cell_native=None;let mut changed=false;for name in self.owner_cells.names(){changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
     fn cell_native_boundary(&mut self,session:u64,attachment:u64,thread:ThreadId,keep:Option<(String,u64)>)->Result<bool,Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment&&n.thread==thread){return Err(STALE)}
+        self.cell_windows.native_boundary(session,attachment,thread);
         let mut changed=false;
         for (name,view) in self.owner_cells.retire_native_pending(session,attachment,thread,keep.as_ref().map(|(n,id)|(n.as_str(),*id))){
             changed|=self.publish_cell_view(&name,view)?;
@@ -188,13 +199,18 @@ impl State {
     }
     #[cfg(any(windows,target_os="linux"))]
     fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
-        self.check_origin(origin,name)?;let mut changed=self.reconcile_cell_scope(name)?;
+        self.check_origin(origin,name)?;
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
+        let mut changed=self.reconcile_cell_scope(name)?;
         let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_regions(name,stamp,lease,&visible,&icons,&regions);
         let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
     }
     #[cfg(any(windows,target_os="linux"))]
     fn cell_offer(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,cell:Cell,gesture:Gesture,arrival:Option<std::time::Instant>)->Result<(Result<(u64,Option<String>),Code>,bool),Code>{
-        self.check_origin(origin,name)?;let mut changed=self.reconcile_cell_scope(name)?;
+        self.check_origin(origin,name)?;
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
+        if self.cell_windows.read_busy(){return Err(crate::BUSY)}
+        let mut changed=self.reconcile_cell_scope(name)?;
         let before=self.owner_cells.view(name)?;
         let result=match arrival{
             Some(t) if gesture==Gesture::Select=>self.owner_cells.offer_after_reveal(name,stamp,lease,cell,t),
@@ -219,7 +235,7 @@ impl RuneHost {
     }
     pub(crate) fn owner_cell_claim(&self,name:String,serial:u64,expected:Version,source:u64,thread:ThreadId)->Result<RuneTableCellClaimV1,Code>{self.run(move |s|s.mutate_if(false,|s|s.owner_cell_claim(&name,serial,expected,source,thread)))?}
     pub(crate) fn owner_cell_reply(&self,name:String,claim_id:u64,reply:Reply,thread:ThreadId)->Result<RuneTableCellReplyV1,Code>{self.run(move |s|s.mutate_if(false,|s|s.owner_cell_reply(&name,claim_id,reply,thread)))?}
-    pub(crate) fn cell_busy(&self)->bool{self.run(|s|Ok(s.owner_cells.has_active_claims())).unwrap_or(false)}
+    pub(crate) fn cell_busy(&self)->bool{self.run(|s|Ok(s.owner_cells.has_active_claims()||s.cell_windows.read_busy())).unwrap_or(false)}
 }
 #[cfg(any(windows,target_os="linux"))]
 impl super::GuiClient {

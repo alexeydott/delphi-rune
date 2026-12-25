@@ -14,7 +14,7 @@ uses
 {$ELSE}
   System.Classes, System.SysUtils, System.SyncObjs,
 {$ENDIF}
-  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus, RuneButtonFaces, RuneRibbonSources;
+  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus, RuneButtonFaces, RuneRibbonSources, RuneOwnerWindowModel, RuneOwnerWindowScope, RuneTableModel, RuneTableCellPresentation, RuneOwnerEditors, RuneTreePageScope;
 
 type
   /// <summary>Copied event fields from one host callback; identifiers and kind are case-sensitive wire strings.</summary>
@@ -112,6 +112,12 @@ type
       TRibbonBinding = record Id: string;
       Instance: TRuneRibbon;
       Provider: TRuneRibbonProvider end;
+      TTreePageBinding=record
+        Name:string;
+        Generation,Attachment:UInt64;
+        Scope:TRuneTreePageScope; // weak, exact ownerless scope
+      end;
+      TTreePageBindings=array of TTreePageBinding;
     private
       FOwnerThread: NativeUInt;
       FHost: PRuneHost;
@@ -125,12 +131,22 @@ type
       FManagedWakeDeferred: Boolean;
       FRibbonSources:TRuneRibbonSources;
       FSourceWakeDeferred:Boolean;
+      FTreePageScopes,FRetiringTreePageScopes:TTreePageBindings;
+      FTreePageRetiring:Boolean;
       FHasOwnerCells,FCellClaimBlocked:Boolean;
       FCellClaimId,FCellSourceTurnId:UInt64;
       FCellSourceTurnNode:string;
       FCellClaimNode:string;
       FCellEventActive:Boolean;
       FCellEvent:TRuneHostEvent;
+      FWindowReadReceiver:TRuneOwnerWindowScope;
+      FWindowReadCapture:TRuneHostEventHandler;
+      FWindowReadWake:TNotifyEvent;
+      FWindowReadNode:string;
+      FWindowReadGeneration,FWindowReadDebt,FWindowReadTurn,FWindowRegistrationSerial:UInt64;
+      FWindowReadReceipt:TRuneWindowReceipt;
+      FWindowReadFinishJson:string;
+      FWindowWakeDeferred:Boolean;
       FGuard: TCriticalSection;
       FPending: ERuneDispatchError;
       FFatalPending: Boolean;
@@ -147,7 +163,12 @@ type
       procedure OwnerOnly(const Op: string);
       procedure Lifecycle(const Op: string);
       procedure RequireTree;
+      function TreePageBusy:Boolean;
+      function FindTreePageScope(Scope:TRuneTreePageScope;Attachment:UInt64):Integer;
+      procedure RetireTreePageScopes;
       procedure ClearRibbons;
+      procedure ClearWindowReadTransport;
+      function SpendWindowPermit(Receiver:TRuneOwnerWindowScope;Kind:TRuneWindowRawKind;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
       procedure ClearHost;
       function NeedHost: PRuneHost;
       procedure ValidateLease(const Op: string; const Lease: TRuneHostLease);
@@ -239,6 +260,15 @@ type
       procedure DeferManagedMenuWake(Dispatcher: TRuneManagedMenus);
       /// <summary>Bind one source-owned Ribbon mount and typed provider for this live controller.</summary>
       function RibbonSources(const NodeName:string;Provider:TRuneRibbonSourceProvider):TRuneRibbonSources;
+      function OwnerEditorHostMatches(Host:PRuneHost):Boolean;
+      /// <summary>Internal registration for the existing source dispatcher and exact editor provider.</summary>
+      function OwnerEditorSources(const NodeName:string;Provider:TRuneOwnerEditorProvider):TRuneRibbonSources;
+      /// <summary>Read the exact portable two-field model and optional actual focused presentation.</summary>
+      /// <remarks>DocumentEpoch zero discovers the current epoch before initial installation. No input or source action.</remarks>
+      function OwnerEditorModel(const NodeName:string;ExpectedControllerGeneration,DocumentEpoch:UInt64):TRuneOwnerEditorSnapshot;
+      /// <summary>Install the initial typed cohort at the exact current controller generation and document epoch.</summary>
+      /// <remarks>Initial group generation and field occurrences are zero. This does not synthesize focus, keyboard input or callbacks.</remarks>
+      procedure InstallOwnerEditorAt(const NodeName:string;ExpectedControllerGeneration,DocumentEpoch:UInt64;const Group:TRuneOwnerEditorGroup);
       /// <summary>Post exact pending source delivery after native callback unwind, never source business.</summary>
       procedure DeferRibbonSourceWake(Dispatcher:TRuneRibbonSources);
       /// <summary>Internal preflight guard, excluding the currently executing source dispatcher itself.</summary>
@@ -253,6 +283,21 @@ type
       function BeginOwnerCellSourceTurn(const Id:string;ClaimId:UInt64):Boolean;
       /// <summary>End only the matching actual owner-cell turn and post existing deferred work, without business.</summary>
       procedure EndOwnerCellSourceTurn(const Id:string;ClaimId:UInt64);
+      /// <summary>Internal exact weak owner-tree scope registration for one current named node.</summary>
+      function RegisterTreePageScope(const NodeName:string;Scope:TRuneTreePageScope):UInt64;
+      /// <summary>Retire only the matching registration and all its actual bound old page work.</summary>
+      procedure ReleaseTreePageScope(Scope:TRuneTreePageScope;Attachment:UInt64);
+      /// <summary>Read only the exact current document/registration identity.</summary>
+      function TreePageScopeLive(Scope:TRuneTreePageScope;Attachment:UInt64):Boolean;
+      /// <summary>Internal raw publication transport inside the exact prepared owner-tree turn.</summary>
+      /// <remarks>Return status directly before any post-return error conversion; caller settles native outcome.</remarks>
+      function OwnerTreeRawPatch(Scope:TRuneTreePageScope;Attachment:UInt64;const Permit:TRuneTreeRawPermit;const Patch:UTF8String;
+        Buffer:PAnsiChar;Capacity:Cardinal;out Required:Cardinal;out EnteredNative:Boolean):Integer;
+      /// <summary>Internal detached raw read for the exact current owner-tree scope.</summary>
+      function OwnerTreeRawGet(Scope:TRuneTreePageScope;Attachment:UInt64;const Permit:TRuneTreeRawPermit;
+        Buffer:PAnsiChar;Capacity:Cardinal;out Required:Cardinal):Integer;
+      /// <summary>Post-only reciprocal owner delivery wake after exact tree page work leaves its guard.</summary>
+      procedure TreePageDeliverySettled;
       /// <summary>Install a Ribbon handler whose component receiver is weakly observed. Nil clears the selected handler.</summary>
       /// <remarks>Prefer this over directly assigning a raw TRuneRibbon event. Raw method targets must otherwise outlive the wrapper or unregister in their own teardown.</remarks>
       procedure SetRibbonHandler(const NodeName: string; Kind: TRuneHostRibbonHandlerKind; Handler: TRuneRibbonAction);
@@ -280,6 +325,35 @@ type
       function ReadTableCellJson(const Id:string):string;
       /// <summary>Verify the exact borrowed current C owner-cell callback; never a synthetic/manual copied event.</summary>
       function IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
+      /// <summary>Internal exact borrowed current window offer, never a manually copied event.</summary>
+      function IsCurrentOwnerWindowEvent(const Event:TRuneHostEvent):Boolean;
+      /// <summary>Internal weak exact window callback registration for the single owner read lane.</summary>
+      procedure RegisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope;const Id:string;Capture:TRuneHostEventHandler;Wake:TNotifyEvent);
+      /// <summary>Internal retirement of the matching weak transport registration only.</summary>
+      procedure UnregisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope);
+      /// <summary>Post-only wake of previously captured exact window work; no inline provider call.</summary>
+      procedure DeferOwnerWindowWake(Receiver:TComponent);
+      /// <summary>Internal new-read admission guard, distinct from exact owed cleanup.</summary>
+      function OwnerWindowNewBusinessBlocked:Boolean;
+      /// <summary>Stage an exact read-only ordered window over the already installed owner-cell page.</summary>
+      /// <remarks>Win64 only. Prefer TRuneOwnerWindowController.StageNew on a fresh unattached document.</remarks>
+      procedure InstallOwnerWindow(const Id:string;ExpectedGeneration:UInt64;const Expected:TRuneWindowVersion;const Order:TRuneWindowOrder;const Range:TRuneWindowRange;const Anchor:TRuneWindowAnchor);
+      /// <summary>Read canonical bounded page and distinct source anchor, without granting any source action.</summary>
+      function ReadOwnerWindow(const Id:string;ExpectedGeneration:UInt64):TRuneWindowState;
+      /// <summary>Internal exact single-use claim transport; application providers cannot mint a permit.</summary>
+      function ClaimOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+      /// <summary>Internal begin of the matching actual owner read turn.</summary>
+      function BeginOwnerWindowReadTurn(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
+      /// <summary>Internal end of that exact actual read turn; post existing deferred work only.</summary>
+      procedure EndOwnerWindowReadTurn(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit);
+      /// <summary>Internal one-use publication of the exact detached read result after provider return.</summary>
+      function PublishOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit;const Data:TRuneTableSnapshot;const Presentation:TRuneTableCellPresentation):Integer;
+      /// <summary>Internal settlement of the exact old read debt; does not repeat source work.</summary>
+      function FinishOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+      /// <summary>Internal decline of the exact prior offer without a provider call.</summary>
+      function DeclineOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+      /// <summary>Retire the exact read cache and old publication authority before source changes.</summary>
+      procedure RetireOwnerWindow(const Id:string;ExpectedGeneration:UInt64;const Expected:TRuneWindowVersion);
       /// <summary>Publish one exact owner-cell mutation before starting its VCL binding.</summary>
       procedure PatchTableCellJson(const Id,Patch:string;out Generation,Revision:UInt64);
       /// <summary>Internal typed controller operation: consume one exact proposal outside native callbacks.</summary>
@@ -495,7 +569,7 @@ var
 begin
   OwnerOnly(Op);
   if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FTransition or FRunning or
-    ((FManagedMenus <> nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) then
+    ((FManagedMenus <> nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or(FWindowReadDebt<>0)or(FWindowReadTurn<>0) or TreePageBusy then
     Busy(Op, 'defer until the current callback, refresh, transition or window run has returned');
   for I := 0 to High(FRibbons) do
     if FRibbons[I].Instance.OperationActive then
@@ -510,7 +584,7 @@ end;
 function TRuneHostController.CallbackActive: Boolean;
 begin
   OwnerOnly('callback state');
-  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellClaimId<>0) or FCellClaimBlocked or (FCellSourceTurnId<>0)
+  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellClaimId<>0) or FCellClaimBlocked or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FWindowReadDebt<>0) or TreePageBusy
 end;
 
 function TRuneHostController.ManagedMenuCallbackBlocked: Boolean;
@@ -518,7 +592,7 @@ begin
   OwnerOnly('managed menu callback state');
   // The dispatcher's own Active guard is separate; validation/claim may read
   // the applied toolkit witness, but native callback and transition reentry is forbidden.
-  Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)
+  Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0) or TreePageBusy
 end;
 
 function TRuneHostController.RibbonSourceClaimBlocked:Boolean;
@@ -526,21 +600,21 @@ begin
   OwnerOnly('Ribbon source claim state');
   // Its own Active guard blocks lifecycle elsewhere, not exact source preflight.
   Result:=RuneHostCallbackActive or FTransition or FRunning or
-    ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellSourceTurnId<>0)
+    ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0) or TreePageBusy
   // An unresolved old cell receipt is not a live application callback.
   // Do not suppress another lane's exact terminal cleanup indefinitely.
 end;
 
 function TRuneHostController.RibbonSourceNewBusinessBlocked:Boolean;
 begin
-  Result:=RibbonSourceClaimBlocked or(FCellClaimId<>0) or FCellClaimBlocked
+  Result:=RibbonSourceClaimBlocked or(FCellClaimId<>0) or FCellClaimBlocked or(FWindowReadDebt<>0)
 end;
 
 procedure TRuneHostController.ClearRibbons;
 var
   I: Integer;
 begin
-  FSourceWakeDeferred:=False;
+  ClearWindowReadTransport;FSourceWakeDeferred:=False;
   if FRibbonSources<>nil then begin
     FRibbonSources.Retire(FHost=nil);
     FreeAndNil(FRibbonSources)
@@ -770,6 +844,7 @@ begin
     FHasOwnerCells:=False;
     Inc(FGeneration);
   end;
+  RetireTreePageScopes; // only after actual native host terminal success (or already closed)
   FManagedWakeDeferred:=False;
   if FManagedMenus<>nil then
   begin
@@ -781,6 +856,8 @@ begin
   FRetiredProjection := FProjection;
   FProjection := nil;
   ReleaseRetiredProjection(False);
+  if Length(FRetiringTreePageScopes)<>0 then
+    Busy('close owner tree pages','native host closed; exact page retirement still owed');
   if FRetiredProjection <> nil then
     Busy('close projection', 'native host closed; custom receiver is still owned: allow disposal and retry Close');
 end;
@@ -863,6 +940,7 @@ end;
 procedure TRuneHostController.RequireTree;
 begin
   OwnerOnly('access tree');
+  if TreePageBusy then Busy('access tree','defer until the exact owner-tree page turn has settled');
   if not FHasTree then
     raise ERuneBridgeInputError.CreateStatus('access tree', RUNE_BAD_TARGET, 'load a tree first');
 end;
@@ -929,6 +1007,7 @@ begin
     end;
     Code := rune_bridge_load_tree(NeedHost, PAnsiChar(Bytes));
     CheckRune('load tree', Code);
+    RetireTreePageScopes; // failed native LoadTree keeps the prior page registry
     ClearRibbons;
     FHasTree := True;
     FHasOwnerCells:=False;
@@ -1132,6 +1211,11 @@ begin
     Exit;
   if AComponent=FManagedMenus then FManagedMenus:=nil;
   if AComponent=FRibbonSources then FRibbonSources:=nil;
+  if AComponent=FWindowReadReceiver then begin FWindowReadReceiver:=nil;FWindowReadCapture:=nil;FWindowReadWake:=nil;FWindowWakeDeferred:=False end;
+  for I:=0 to High(FTreePageScopes) do
+    if FTreePageScopes[I].Scope=AComponent then FTreePageScopes[I].Scope:=nil;
+  for I:=0 to High(FRetiringTreePageScopes) do
+    if FRetiringTreePageScopes[I].Scope=AComponent then FRetiringTreePageScopes[I].Scope:=nil;
   for I := High(FRoutes) downto 0 do
     if FRoutes[I].Target.Data = Pointer(AComponent) then
       RemoveAt(I);
@@ -1264,6 +1348,12 @@ begin
   OwnerOnly('dispatch event');
   // Reserved transport event, never a generic action, explicit ordinary
   // route, projection event or application fallback.
+  if Event.Kind='table_window_offer' then
+  begin
+    if (FWindowReadReceiver<>nil)and(FWindowReadGeneration=Generation)and(Event.ControlId=FWindowReadNode)and
+       IsCurrentOwnerWindowEvent(Event)and Assigned(FWindowReadCapture)then FWindowReadCapture(Self,Event);
+    Exit
+  end;
   if Event.Kind='ribbon_source_offer' then
   begin
     if (FRibbonSources<>nil) and (Event.ControlId=FRibbonSources.Mount) then
@@ -1422,6 +1512,11 @@ begin
           // Ordinary error delivery below remains independent of a failed post.
         end
       end;
+      if C.FWindowWakeDeferred then
+      begin
+        C.FWindowWakeDeferred:=False;
+        try if Assigned(C.FWindowReadWake) then C.FWindowReadWake(C) except end
+      end;
       if C.FSourceWakeDeferred then
       begin
         C.FSourceWakeDeferred:=False;
@@ -1468,7 +1563,7 @@ begin
       E.Kind := OwnedUtf8(Kind);
       E.Payload := OwnedUtf8(Payload);
       PreviousCellActive:=C.FCellEventActive;PreviousCellEvent:=C.FCellEvent;
-      C.FCellEventActive:=E.Kind='table_cell_proposal';
+      C.FCellEventActive:=(E.Kind='table_cell_proposal')or(E.Kind='table_window_offer');
       if C.FCellEventActive then C.FCellEvent:=E else C.FCellEvent:=Default(TRuneHostEvent);
       try C.Route(E)
       finally C.FCellEvent:=PreviousCellEvent;C.FCellEventActive:=PreviousCellActive end
@@ -1654,6 +1749,7 @@ end;
 function TRuneHostController.RibbonSources(const NodeName:string;Provider:TRuneRibbonSourceProvider):TRuneRibbonSources;
 begin
   RequireTree;Lifecycle('create Ribbon source dispatcher');WireName(NodeName);
+  if Provider=nil then raise ERuneProtocolError.Create('Live Date source provider required');
   if FRibbonSources=nil then
   begin
     FRibbonSources:=TRuneRibbonSources.Create(Self,FHost,NodeName,Provider,RibbonSourceClaimBlocked,RibbonSourceNewBusinessBlocked);
@@ -1662,6 +1758,35 @@ begin
   else if (FRibbonSources.Mount<>NodeName) or (FRibbonSources.Provider<>Provider) then
     raise ERuneProtocolError.Create('One source-owned Ribbon mount/provider per live controller; replace the tree or close before rebinding');
   Result:=FRibbonSources
+end;
+
+function TRuneHostController.OwnerEditorHostMatches(Host:PRuneHost):Boolean;
+begin OwnerOnly('owner editor attachment');Result:=(Host<>nil)and(Host=FHost)and Attached end;
+function TRuneHostController.OwnerEditorSources(const NodeName:string;Provider:TRuneOwnerEditorProvider):TRuneRibbonSources;
+begin
+  RequireTree;Lifecycle('create owner editor source dispatcher');WireName(NodeName);
+  if Provider=nil then raise ERuneProtocolError.Create('Live editor source provider required');
+  if FRibbonSources=nil then begin
+    FRibbonSources:=TRuneRibbonSources.CreateEditor(Self,FHost,NodeName,Provider,RibbonSourceClaimBlocked,RibbonSourceNewBusinessBlocked);
+    FRibbonSources.FreeNotification(Self)
+  end else if(FRibbonSources.Mount<>NodeName)or(FRibbonSources.EditorProvider<>Provider)or(Provider=nil)then
+    raise ERuneProtocolError.Create('One shared source dispatcher and exact provider per live controller');
+  Result:=FRibbonSources
+end;
+function TRuneHostController.OwnerEditorModel(const NodeName:string;ExpectedControllerGeneration,DocumentEpoch:UInt64):TRuneOwnerEditorSnapshot;
+begin
+  RequireTree;Lifecycle('read owner editor model');WireName(NodeName);
+  if(ExpectedControllerGeneration=0)or(ExpectedControllerGeneration<>Generation)then
+    raise ERuneBridgeInputError.CreateStatus('owner editor document',RUNE_STALE,'retired tree generation');
+  Result:=RuneOwnerEditorGet(FHost,NodeName,DocumentEpoch)
+end;
+procedure TRuneHostController.InstallOwnerEditorAt(const NodeName:string;ExpectedControllerGeneration,DocumentEpoch:UInt64;const Group:TRuneOwnerEditorGroup);
+begin
+  RequireTree;Lifecycle('install owner editor model');WireName(NodeName);
+  if(ExpectedControllerGeneration=0)or(ExpectedControllerGeneration<>Generation)then
+    raise ERuneBridgeInputError.CreateStatus('owner editor document',RUNE_STALE,'retired tree generation');
+  if NativeCallbackDepth=0 then CheckCallbackError;
+  RuneOwnerEditorInstallAt(FHost,NodeName,DocumentEpoch,Group)
 end;
 
 procedure TRuneHostController.DeferRibbonSourceWake(Dispatcher:TRuneRibbonSources);
@@ -1679,6 +1804,7 @@ end;
 procedure TRuneHostController.ManagedDeliverySettled;
 begin
   OwnerOnly('settle managed Ribbon delivery');
+  if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except end;
   if (FRibbonSources<>nil) and not FRibbonSources.Active and not RibbonSourceClaimBlocked then
     try FRibbonSources.Wake
     except try Capture(FRibbonSources.Mount,'Ribbon source deferred wake',ExceptObject) except FlagFailure end end
@@ -1687,6 +1813,7 @@ end;
 procedure TRuneHostController.SourceDeliverySettled;
 begin
   OwnerOnly('settle Ribbon source delivery');
+  if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except end;
   // Bounded post only for existing managed work after the guarded owner turn.
   if (FManagedMenus<>nil) and not RuneHostCallbackActive then FManagedMenus.Wake
 end;
@@ -1697,7 +1824,7 @@ begin
   Result:=(ClaimId<>0) and(FCellClaimId=ClaimId) and(FCellClaimNode=Id) and(FCellSourceTurnId=0) and
     not RuneHostCallbackActive and not FTransition and not FRunning and
     ((FManagedMenus=nil) or not FManagedMenus.Active) and
-    ((FRibbonSources=nil) or not FRibbonSources.Active);
+    ((FRibbonSources=nil) or not FRibbonSources.Active)and(FWindowReadTurn=0)and(FWindowReadDebt=0) and not TreePageBusy;
   if Result then begin FCellSourceTurnId:=ClaimId;FCellSourceTurnNode:=Id end
 end;
 
@@ -1706,6 +1833,7 @@ begin
   OwnerOnly('end owner-cell source turn');
   if (ClaimId=0) or(FCellSourceTurnId<>ClaimId) or(FCellSourceTurnNode<>Id) then Exit;
   FCellSourceTurnId:=0;FCellSourceTurnNode:='';
+  if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except end;
   // Transport only; preserve the cell outcome even if a post fails. The
   // native durable menu/source cleanup is not canceled or relabeled.
   if FManagedMenus<>nil then
@@ -1714,6 +1842,182 @@ begin
   if FRibbonSources<>nil then
     try FRibbonSources.Wake
     except try Capture(FRibbonSources.Mount,'Ribbon source deferred wake',ExceptObject) except FlagFailure end end
+end;
+
+function TRuneHostController.TreePageBusy:Boolean;
+var I:Integer;
+begin
+  if FTreePageRetiring then Exit(True);
+  for I:=0 to High(FTreePageScopes) do
+    if (FTreePageScopes[I].Scope<>nil) and FTreePageScopes[I].Scope.Busy then Exit(True);
+  for I:=0 to High(FRetiringTreePageScopes) do
+    if (FRetiringTreePageScopes[I].Scope<>nil) and FRetiringTreePageScopes[I].Scope.Busy then Exit(True);
+  Result:=False
+end;
+
+function TRuneHostController.FindTreePageScope(Scope:TRuneTreePageScope;Attachment:UInt64):Integer;
+var I:Integer;
+begin
+  Result:=-1;
+  if(Scope=nil)or(Attachment=0)then Exit;
+  for I:=0 to High(FTreePageScopes)do
+    if(FTreePageScopes[I].Scope=Scope)and(FTreePageScopes[I].Attachment=Attachment)and
+      (FTreePageScopes[I].Generation=FGeneration)then Exit(I)
+end;
+
+function TRuneHostController.TreePageScopeLive(Scope:TRuneTreePageScope;Attachment:UInt64):Boolean;
+var I:Integer;
+begin
+  OwnerOnly('owner tree scope state');
+  Result:=(FHost<>nil)and FHasTree and not FTreePageRetiring and not FTransition and not FRunning and
+    not RuneHostCallbackActive and ((FManagedMenus=nil)or not FManagedMenus.Active)and
+    ((FRibbonSources=nil)or not FRibbonSources.Active)and(FCellSourceTurnId=0)and
+    (FWindowReadTurn=0)and(FWindowReadDebt=0)and
+    (FCellClaimId=0)and not FCellClaimBlocked and (FindTreePageScope(Scope,Attachment)>=0)and
+    not(csDestroying in Scope.ComponentState)and(Scope.Attachment=Attachment);
+  if Result then for I:=0 to High(FTreePageScopes)do
+    if(FTreePageScopes[I].Scope<>nil)and(FTreePageScopes[I].Scope<>Scope)and FTreePageScopes[I].Scope.Busy then Exit(False)
+end;
+
+function TRuneHostController.RegisterTreePageScope(const NodeName:string;Scope:TRuneTreePageScope):UInt64;
+var I,N:Integer;
+begin
+  Lifecycle('register owner tree scope');RequireTree;WireName(NodeName);
+  if(Scope=nil)or(Scope.Owner<>nil)or(csDestroying in Scope.ComponentState)or(Scope.Attachment<>0)then
+    raise ERuneProtocolError.Create('One ownerless fresh owner-tree scope required');
+  if Length(FRetiringTreePageScopes)<>0 then Busy('register owner tree scope','retire exact old page debt first');
+  for I:=0 to High(FTreePageScopes)do
+    if(FTreePageScopes[I].Scope<>nil)and((FTreePageScopes[I].Name=NodeName)or(FTreePageScopes[I].Scope=Scope))then
+      raise ERuneProtocolError.Create('Owner tree already has an exact live scope');
+  N:=Length(FTreePageScopes);if N>=4096 then raise ERuneProtocolError.Create('Owner tree scope capacity');
+  TicketLock.Acquire;
+  try
+    if LastTicket=High(UInt64)then raise ERuneError.Create('Owner tree attachment identity exhausted');
+    Inc(LastTicket);Result:=LastTicket
+  finally TicketLock.Release end;
+  // Allocate/observe before exposing the exact owner registration. No native
+  // publication or provider callback occurs in this registration path.
+  SetLength(FTreePageScopes,N+1);
+  try
+    FTreePageScopes[N].Name:=NodeName;FTreePageScopes[N].Generation:=FGeneration;
+    FTreePageScopes[N].Attachment:=Result;
+    try Scope.FreeNotification(Self); Scope.BindNativeAttachment(Result)
+    except Scope.RemoveFreeNotification(Self);raise end;
+    FTreePageScopes[N].Scope:=Scope
+  except SetLength(FTreePageScopes,N);raise end
+end;
+
+procedure TRuneHostController.RetireTreePageScopes;
+var I:Integer;Scope:TRuneTreePageScope;Pending:Boolean;
+begin
+  if(Length(FTreePageScopes)=0)and(Length(FRetiringTreePageScopes)=0)then Exit;
+  // Native document/surface terminal is already known. Revoke exact routes
+  // before cancellation; weak notification clears either current or detached
+  // slot. The registry's preallocated report stays with each scope.
+  if Length(FRetiringTreePageScopes)=0 then begin
+    FRetiringTreePageScopes:=FTreePageScopes;FTreePageScopes:=nil
+  end;
+  FTreePageRetiring:=True;
+  try
+    Pending:=False;
+    for I:=0 to High(FRetiringTreePageScopes)do
+    begin
+      Scope:=FRetiringTreePageScopes[I].Scope;
+      if Scope=nil then Continue;
+      try
+        Scope.RetireNativeAttachment(FRetiringTreePageScopes[I].Attachment);
+        if(FRetiringTreePageScopes[I].Scope=Scope)and not Scope.HasRetirementDebt then begin
+          Scope.RemoveFreeNotification(Self);FRetiringTreePageScopes[I].Scope:=nil
+        end
+      except
+        // Accepted native terminal cannot be recast as a known no-effect
+        // failure. Record copied diagnostics, retain only exact still-owed
+        // pre-cancellation debt; never replay a consumed job.
+        try Capture(FRetiringTreePageScopes[I].Name,'owner tree page retirement',ExceptObject)except FlagFailure end
+      end;
+      if FRetiringTreePageScopes[I].Scope<>nil then Pending:=True
+    end;
+    if not Pending then FRetiringTreePageScopes:=nil
+  finally FTreePageRetiring:=False end
+end;
+
+procedure TRuneHostController.ReleaseTreePageScope(Scope:TRuneTreePageScope;Attachment:UInt64);
+var I,J:Integer;DidRetire:Boolean;
+begin
+  // Exact older cancellation may not be suppressed solely by unrelated
+  // unresolved Window read cleanup. Still forbid all actual source/GUI
+  // turns, reentry and lifecycle transitions before any cancellation.
+  OwnerOnly('release owner tree scope');
+  if(NativeCallbackDepth<>0)or(ProjectionRefreshDepth<>0)or FTransition or FRunning or
+    ((FManagedMenus<>nil)and FManagedMenus.Active)or((FRibbonSources<>nil)and FRibbonSources.Active)or
+    (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or TreePageBusy then
+    Busy('release owner tree scope','actual source turn active');
+  for I:=0 to High(FRibbons)do if FRibbons[I].Instance.OperationActive then Busy('release owner tree scope','Ribbon operation active');
+  DidRetire:=False;
+  try
+    I:=FindTreePageScope(Scope,Attachment);
+    if I<0 then begin
+      // Exact prior terminal cleanup may have been blocked before cancellation;
+      // no stale/alien source identity is ever re-bound or retried.
+      for J:=0 to High(FRetiringTreePageScopes)do
+        if(Scope<>nil)and(Attachment<>0)and(FRetiringTreePageScopes[J].Scope=Scope)and
+          (FRetiringTreePageScopes[J].Attachment=Attachment)then begin
+          DidRetire:=True;RetireTreePageScopes;Exit
+        end;
+      Exit
+    end;
+    DidRetire:=True;FTreePageRetiring:=True;
+    try
+      Scope.RetireNativeAttachment(Attachment);
+      if Scope.HasRetirementDebt then Busy('release owner tree scope','exact page retirement is still owed');
+      Scope.RemoveFreeNotification(Self);
+      for J:=I to High(FTreePageScopes)-1 do FTreePageScopes[J]:=FTreePageScopes[J+1];
+      SetLength(FTreePageScopes,Length(FTreePageScopes)-1)
+    finally FTreePageRetiring:=False end
+  finally
+    // Even a fault during real cancellation or exact retained cleanup may
+    // have delayed previously queued Date/managed terminal work. Wake only
+    // after the actual guard unwinds, including exception paths; alien/no-op
+    // retirement posts nothing. Never mask the original source error.
+    if DidRetire then try TreePageDeliverySettled except try FlagFailure except end end
+  end
+end;
+
+function TRuneHostController.OwnerTreeRawPatch(Scope:TRuneTreePageScope;Attachment:UInt64;const Permit:TRuneTreeRawPermit;const Patch:UTF8String;
+  Buffer:PAnsiChar;Capacity:Cardinal;out Required:Cardinal;out EnteredNative:Boolean):Integer;
+var I:Integer;Name:UTF8String;
+begin
+  Required:=0;EnteredNative:=False;OwnerOnly('owner tree publication');
+  if not TreePageScopeLive(Scope,Attachment)then Exit(RUNE_STALE);
+  if not Scope.ConsumeRawCall(Attachment,rtrkPatch,Permit)then Exit(RUNE_STALE);
+  I:=FindTreePageScope(Scope,Attachment);Name:=WireName(FTreePageScopes[I].Name);
+  EnteredNative:=True;
+  Result:=rune_bridge_owner_tree_patch_v1(FHost,PAnsiChar(Name),PAnsiChar(Patch),Buffer,Capacity,@Required)
+  // Do not ValidateResult here: status and output acceptance must settle the
+  // exact preallocated owner turn before raising any post-return diagnostic.
+end;
+
+function TRuneHostController.OwnerTreeRawGet(Scope:TRuneTreePageScope;Attachment:UInt64;const Permit:TRuneTreeRawPermit;
+  Buffer:PAnsiChar;Capacity:Cardinal;out Required:Cardinal):Integer;
+var I:Integer;Name:UTF8String;
+begin
+  Required:=0;OwnerOnly('owner tree readback');
+  if not TreePageScopeLive(Scope,Attachment)then Exit(RUNE_STALE);
+  if not Scope.ConsumeRawCall(Attachment,rtrkGet,Permit)then Exit(RUNE_STALE);
+  I:=FindTreePageScope(Scope,Attachment);Name:=WireName(FTreePageScopes[I].Name);
+  Result:=rune_bridge_owner_tree_get_v1(FHost,PAnsiChar(Name),Buffer,Capacity,@Required)
+end;
+
+procedure TRuneHostController.TreePageDeliverySettled;
+begin
+  OwnerOnly('settle owner tree page delivery');
+  if TreePageBusy or FTransition or FRunning or RuneHostCallbackActive then Exit;
+  if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except try FlagFailure except end end;
+  // Same reciprocal post-only transport as a settled actual cell/source turn.
+  if FManagedMenus<>nil then
+    try FManagedMenus.Wake except try Capture(FManagedMenus.Mount,'managed menu deferred wake',ExceptObject)except FlagFailure end end;
+  if FRibbonSources<>nil then
+    try FRibbonSources.Wake except try Capture(FRibbonSources.Mount,'Ribbon source deferred wake',ExceptObject)except FlagFailure end end
 end;
 
 procedure TRuneHostController.SetRibbonHandler(const NodeName: string; Kind: TRuneHostRibbonHandlerKind; Handler: TRuneRibbonAction);
@@ -1877,9 +2181,77 @@ end;
 function TRuneHostController.IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
 begin
   OwnerOnly('owner cell event provenance');
-  Result:=RuneHostCallbackActive and FCellEventActive and (Event.Kind='table_cell_proposal') and
+  Result:=RuneHostCallbackActive and FCellEventActive and (Event.Kind='table_cell_proposal')and(Event.Kind=FCellEvent.Kind) and
     (Event.ControlId=FCellEvent.ControlId) and (Event.Payload=FCellEvent.Payload)
 end;
+
+function TRuneHostController.IsCurrentOwnerWindowEvent(const Event:TRuneHostEvent):Boolean;
+begin OwnerOnly('owner window event');Result:=RuneHostCallbackActive and FCellEventActive and(Event.Kind='table_window_offer')and(Event.Kind=FCellEvent.Kind)and
+ (Event.ControlId=FCellEvent.ControlId)and(Event.Payload=FCellEvent.Payload)end;
+procedure TRuneHostController.ClearWindowReadTransport;
+var Old:TRuneOwnerWindowScope;G:UInt64;
+begin Old:=FWindowReadReceiver;G:=FWindowReadGeneration;FWindowReadReceiver:=nil;FWindowReadCapture:=nil;FWindowReadWake:=nil;FWindowWakeDeferred:=False;FWindowReadGeneration:=0;FWindowReadNode:='';
+ if Old<>nil then begin Old.RetireWindowRegistration(FWindowRegistrationSerial,G);Old.RemoveFreeNotification(Self)end
+end;
+function TRuneHostController.SpendWindowPermit(Receiver:TRuneOwnerWindowScope;Kind:TRuneWindowRawKind;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
+begin Result:=(Receiver<>nil)and(Receiver=FWindowReadReceiver)and(FWindowReadGeneration=Generation)and
+ Receiver.ConsumeRawCall(FWindowRegistrationSerial,FWindowReadGeneration,Kind,R,Permit)end;
+procedure TRuneHostController.RegisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope;const Id:string;Capture:TRuneHostEventHandler;Wake:TNotifyEvent);
+begin OwnerOnly('window transport registration');RequireTree;Lifecycle('window transport registration');WireName(Id);
+ if(Receiver=nil)or(csDestroying in Receiver.ComponentState)or not Assigned(Capture)or not Assigned(Wake)or(TMethod(Capture).Data<>Pointer(Receiver))or(TMethod(Wake).Data<>Pointer(Receiver))or(FWindowReadReceiver<>nil)then
+  raise ERuneProtocolError.Create('One exact owner window transport required');
+ if FWindowRegistrationSerial=High(UInt64)then raise ERuneProtocolError.Create('Window registration exhausted');
+ Inc(FWindowRegistrationSerial);Receiver.BindWindowRegistration(FWindowRegistrationSerial,Generation);
+ try Receiver.FreeNotification(Self)except Receiver.RetireWindowRegistration(FWindowRegistrationSerial,Generation);raise end;
+ FWindowReadReceiver:=Receiver;FWindowReadNode:=Id;FWindowReadGeneration:=Generation;FWindowReadCapture:=Capture;FWindowReadWake:=Wake
+end;
+procedure TRuneHostController.UnregisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope);
+begin OwnerOnly('window transport unregister');if Receiver<>FWindowReadReceiver then Exit;if(FWindowReadDebt<>0)or(FWindowReadTurn<>0)then Busy('window transport unregister','exact read cleanup owed');ClearWindowReadTransport end;
+procedure TRuneHostController.DeferOwnerWindowWake(Receiver:TComponent);
+begin OwnerOnly('window deferred wake');if(Receiver=nil)or(Receiver<>FWindowReadReceiver)or not RuneHostCallbackActive then Exit;
+ FWindowWakeDeferred:=True;if not FQueuedDeferred then begin FQueuedDeferred:=True;FDeferredNext:=DeferredHead;DeferredHead:=Self end
+end;
+function TRuneHostController.OwnerWindowNewBusinessBlocked:Boolean;
+begin OwnerOnly('window source guard');Result:=CallbackActive or FTransition or FRunning or TreePageBusy end;
+procedure TRuneHostController.InstallOwnerWindow(const Id:string;ExpectedGeneration:UInt64;const Expected:TRuneWindowVersion;const Order:TRuneWindowOrder;const Range:TRuneWindowRange;const Anchor:TRuneWindowAnchor);
+begin OwnerOnly('install owner window');RequireTree;Lifecycle('install owner window');if(ExpectedGeneration=0)or(ExpectedGeneration<>Generation)or Attached then Busy('install owner window','exact prebind document required');CheckCallbackError;
+ CheckRune('install owner window',RuneWindowMutation(FHost,RuneWindowInstallJson(Id,Expected,Order,Range,Anchor)));FHasOwnerCells:=True end;
+function TRuneHostController.ReadOwnerWindow(const Id:string;ExpectedGeneration:UInt64):TRuneWindowState;
+begin OwnerOnly('read owner window');RequireTree;if(ExpectedGeneration=0)or(ExpectedGeneration<>Generation)then raise ERuneBridgeInputError.CreateStatus('window read',RUNE_STALE,'document retired');Result:=RuneWindowRead(FHost,Id)end;
+function TRuneHostController.ClaimOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+var FinishText,ClaimText:string;
+begin OwnerOnly('claim owner window');RequireTree;if not SpendWindowPermit(Receiver,rwrkClaim,R,Permit)then Exit(RUNE_BAD_ARGUMENT);
+ if OwnerWindowNewBusinessBlocked then Exit(RUNE_BUSY);CheckCallbackError;
+ FinishText:=RuneWindowFinishJson(FWindowReadNode,R);ClaimText:=RuneWindowClaimJson(FWindowReadNode,R);
+ Result:=RuneWindowMutation(FHost,ClaimText);if Result=RUNE_OK then begin FWindowReadReceipt:=R;FWindowReadFinishJson:=FinishText;FWindowReadDebt:=R.Serial end
+end;
+function TRuneHostController.BeginOwnerWindowReadTurn(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
+begin OwnerOnly('begin window read');Result:=SpendWindowPermit(Receiver,rwrkBegin,R,Permit)and(FWindowReadDebt=R.Serial)and(FWindowReadTurn=0)and FWindowReadReceipt.Matches(R)and
+ not RuneHostCallbackActive and not FTransition and not FRunning and(FCellSourceTurnId=0)and((FManagedMenus=nil)or not FManagedMenus.Active)and((FRibbonSources=nil)or not FRibbonSources.Active)and not TreePageBusy;
+ if Result then FWindowReadTurn:=R.Serial end;
+procedure TRuneHostController.EndOwnerWindowReadTurn(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit);
+begin OwnerOnly('end window read');if not SpendWindowPermit(Receiver,rwrkEnd,R,Permit)or(FWindowReadTurn<>R.Serial)then Exit;FWindowReadTurn:=0;
+ // Post only the existing exact queued offer if a nested loop saw Busy.
+ if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except try FlagFailure except end end;
+ if FManagedMenus<>nil then try FManagedMenus.Wake except end;if FRibbonSources<>nil then try FRibbonSources.Wake except end
+end;
+function TRuneHostController.PublishOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit;const Data:TRuneTableSnapshot;const Presentation:TRuneTableCellPresentation):Integer;
+begin OwnerOnly('publish owner window');if not SpendWindowPermit(Receiver,rwrkPublish,R,Permit)or(FWindowReadDebt<>R.Serial)or(FWindowReadTurn<>R.Serial)or not FWindowReadReceipt.Matches(R)then Exit(RUNE_BAD_ARGUMENT);
+ Result:=RuneWindowMutation(FHost,RuneWindowPublishJson(FWindowReadNode,R,Data,Presentation));if Result=RUNE_OK then begin FWindowReadDebt:=0;FWindowReadReceipt:=Default(TRuneWindowReceipt);FWindowReadFinishJson:=''end
+end;
+function TRuneHostController.FinishOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+begin OwnerOnly('finish owner window');if not SpendWindowPermit(Receiver,rwrkFinish,R,Permit)or(FWindowReadDebt<>R.Serial)or not FWindowReadReceipt.Matches(R)then Exit(RUNE_BAD_ARGUMENT);
+ // Only this exact host-owned debt may resolve raw STALE as absent actor
+ // debt. A local forged/mismatched Finish never clears the stored receipt.
+ Result:=RuneWindowMutation(FHost,FWindowReadFinishJson);if RuneWindowExactFinishSettled(Result)then begin FWindowReadDebt:=0;FWindowReadReceipt:=Default(TRuneWindowReceipt);FWindowReadFinishJson:='';
+   if FWindowReadTurn=0 then begin if FManagedMenus<>nil then try FManagedMenus.Wake except end;if FRibbonSources<>nil then try FRibbonSources.Wake except end end;
+   if Assigned(FWindowReadWake)then try FWindowReadWake(Self)except end
+ end
+end;
+function TRuneHostController.DeclineOwnerWindow(Receiver:TRuneOwnerWindowScope;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Integer;
+begin OwnerOnly('decline owner window');if not SpendWindowPermit(Receiver,rwrkDecline,R,Permit)then Exit(RUNE_BAD_ARGUMENT);Result:=RuneWindowMutation(FHost,RuneWindowDeclineJson(FWindowReadNode,R))end;
+procedure TRuneHostController.RetireOwnerWindow(const Id:string;ExpectedGeneration:UInt64;const Expected:TRuneWindowVersion);
+begin OwnerOnly('retire owner window');RequireTree;if(ExpectedGeneration=0)or(ExpectedGeneration<>Generation)then raise ERuneBridgeInputError.CreateStatus('retire window',RUNE_STALE,'document retired');CheckRune('retire owner window',RuneWindowMutation(FHost,RuneWindowRetireJson(Id,Expected)))end;
 
 procedure TRuneHostController.PatchTableCellJson(const Id,Patch:string;out Generation,Revision:UInt64);
 var N,P:UTF8String;G,R:UInt64;
@@ -2245,8 +2617,10 @@ end;
 procedure TRuneHostController.EndAttach(var Lease: TRuneHostLease);
 begin
   ValidateLease('end attach', Lease);
-  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FRunning then
-    Busy('end attach', 'detach outside the native callback, projection refresh or window');
+  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FRunning or TreePageBusy or
+    RuneOwnerActualTurnBlocksDetach(FWindowReadTurn<>0,FCellSourceTurnId<>0,
+      (FManagedMenus<>nil)and FManagedMenus.Active,(FRibbonSources<>nil)and FRibbonSources.Active)then
+    Busy('end attach', 'defer until the current callback, refresh or actual source turn');
   FGuard.Acquire;
   try
     FErrorSignal := nil
@@ -2257,6 +2631,7 @@ begin
   FDetachHandler := nil;
   FTicket := 0;
   Lease := Default (TRuneHostLease);
+  RetireTreePageScopes; // actual native surface already successfully closed
 end;
 
 procedure TRuneHostController.SetDeferredErrorSignal(const Lease: TRuneHostLease; Signal: TNotifyEvent);
@@ -2350,6 +2725,7 @@ begin
     Dec(StandaloneDepth);
     FRunning := False
   end;
+  if Code=RUNE_OK then RetireTreePageScopes; // standalone window terminal success
   CheckCallbackError;
   CheckRuneWindow(Code);
 end;

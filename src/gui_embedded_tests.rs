@@ -526,3 +526,84 @@ fn actual_date_calendar_collects_distinct_dialog_and_consumes_selected_once(){
         let _=client.ribbon_source_retire_native_exact(native,tag);
     }
 }
+
+#[test]
+fn native_paired_owner_editor_interception_never_creates_false_press_or_steals_owed_release(){
+    use input::{KeyFamily,KeyPairRoute,NativeKeyLedger,OwnerEditorKeyRoute,PackedKey};
+    use rune::{Key,KeyEvent,Mods};
+    #[derive(Default)]struct Retained{downs:usize,ups:Vec<(&'static str,Key,Mods)>}
+    fn view(_: &Retained,_:&mut rune::Cx<Retained>)->rune::El{
+        rune::col().size(180.,100.)
+          .child(rune::el().key("prior").size(100.,38.).focusable(true)
+            .on_key(|s:&mut Retained,_,_|{s.downs+=1;true})
+            .on_key_up(|s:&mut Retained,e,_|{s.ups.push(("prior",e.key.clone(),e.mods));true}))
+          .child(rune::el().key("current").size(100.,38.).focusable(true)
+            .on_key(|s:&mut Retained,_,_|{s.downs+=1;true})
+            .on_key_up(|s:&mut Retained,e,_|{s.ups.push(("current",e.key.clone(),e.mods));true}))
+    }
+    let mut rt=rune::Runtime::new(Retained::default(),view,(180.,100.),rune::Env::new(false,1.));
+    rt.frame(0.);
+    let mut keys=NativeKeyLedger::default();let proof=PackedKey{vk:82,scan:19,family:KeyFamily::Text};
+    let text="\u{43a}";
+    // Exact ledger admission followed by the current owned-editor denial.
+    // This routing unit uses the same interceptor decision as dispatch_v2;
+    // actual owner editor focus/text authority is tested separately.
+    rt.update(|_,tx|tx.focus("current",false));rt.frame(0.);
+    let route=Some(keys.offer(proof,text,true,false).unwrap());
+    assert!(input::owner_editor_can_intercept(&route));
+    assert_eq!(input::route_owner_editor_key(&mut keys,route,text,true),OwnerEditorKeyRoute::Handled);
+    for down in [true,false]{
+        let route=Some(keys.offer(proof,text,down,down).unwrap());
+        assert!(!input::owner_editor_can_intercept(&route));
+        assert_eq!(input::route_owner_editor_key(&mut keys,route,text,true),
+            OwnerEditorKeyRoute::Paired(KeyPairRoute::Suppressed(true)));
+    }
+    assert_eq!(rt.state.downs,0);assert!(rt.state.ups.is_empty());
+    // A genuinely queued prior press survives current owner denial of its
+    // repeat. Its exact original logical Up remains owed to Rune's actual
+    // retained press origin even when actual focus moved.
+    rt.update(|_,tx|tx.focus("prior",false));rt.frame(0.);
+    let route=Some(keys.offer(proof,text,true,false).unwrap());
+    let OwnerEditorKeyRoute::Paired(KeyPairRoute::Down(p,key))=input::route_owner_editor_key(&mut keys,route,text,false)
+        else{panic!("exact ordinary paired Down")};
+    keys.queued(p,text).unwrap();
+    let _=input::queue_key(&mut rt,KeyEvent{key,mods:Mods::default()},true,false);rt.frame(0.);
+    assert_eq!(rt.state.downs,1);
+    rt.update(|_,tx|tx.focus("current",false));rt.frame(0.);
+    let route=Some(keys.offer(proof,text,true,true).unwrap());
+    assert!(input::owner_editor_can_intercept(&route));
+    assert_eq!(input::route_owner_editor_key(&mut keys,route,text,true),OwnerEditorKeyRoute::Handled);
+    let route=Some(keys.offer(proof,text,false,false).unwrap());
+    assert!(!input::owner_editor_can_intercept(&route));
+    let OwnerEditorKeyRoute::Paired(KeyPairRoute::Up(key))=input::route_owner_editor_key(&mut keys,route,text,true)
+        else{panic!("owed release must remain exact")};
+    let current_mods=Mods{ctrl:true,cmd:true,..Default::default()};
+    let _=input::queue_key(&mut rt,KeyEvent{key,mods:current_mods},false,false);rt.frame(0.);
+    assert_eq!(rt.state.downs,1);
+    assert_eq!(rt.state.ups,vec![("prior",Key::Text(text.into()),current_mods)]);
+    // An earlier IME/editor-bypassed press keeps its original fallback bit,
+    // never a new source command; NoLogical keeps its admitted suppression.
+    let route=Some(keys.offer(proof,text,true,false).unwrap());
+    assert!(input::owner_editor_can_intercept(&route));
+    keys.block(proof,text,true);
+    let route=Some(keys.offer(proof,text,false,false).unwrap());
+    assert!(!input::owner_editor_can_intercept(&route));
+    assert_eq!(input::route_owner_editor_key(&mut keys,route,text,true),
+        OwnerEditorKeyRoute::Paired(KeyPairRoute::Suppressed(false)));
+    let no=PackedKey{vk:192,scan:41,family:KeyFamily::NoLogical};
+    for down in [true,false]{
+        let route=Some(keys.offer(no,"",down,false).unwrap());
+        assert!(!input::owner_editor_can_intercept(&route));
+        assert_eq!(input::route_owner_editor_key(&mut keys,route,"",true),
+            OwnerEditorKeyRoute::Paired(KeyPairRoute::Suppressed(true)));
+    }
+    assert_eq!(input::route_owner_editor_key(&mut keys,None,"a",true),OwnerEditorKeyRoute::Handled);
+    assert_eq!(input::route_owner_editor_key(&mut keys,None,"a",false),OwnerEditorKeyRoute::Legacy);
+    // Fresh duplicate physical press after an editor-blocked origin is
+    // continuity loss, not a new press or a later release authority.
+    let route=Some(keys.offer(proof,text,true,false).unwrap());
+    assert_eq!(input::route_owner_editor_key(&mut keys,route,text,true),OwnerEditorKeyRoute::Handled);
+    assert_eq!(keys.offer(proof,text,true,false),Err(STALE));
+    assert_eq!(keys.offer(proof,text,false,false),Err(STALE));
+    assert_eq!(rt.state.downs,1);assert_eq!(rt.state.ups.len(),1);
+}
