@@ -31,13 +31,14 @@ const NATIVE_TEXT:u32=4;
 const NATIVE_IME:u32=5;
 const NATIVE_LIFECYCLE:u32=6;
 const NATIVE_CAPTURED:u32=1;
+const NATIVE_DOUBLE_DOWN:u32=2;
 const NATIVE_MOUSE:u64=1;
 const NATIVE_PRIMARY:u32=1;
 
 pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Code> {
     let i=&e.input;
     let text=unsafe{validate(i)?};
-    if e.attachment_generation==0||e.native_sequence==0||e.flags&!NATIVE_CAPTURED!=0{
+    if e.attachment_generation==0||e.native_sequence==0||e.flags&!(NATIVE_CAPTURED|NATIVE_DOUBLE_DOWN)!=0{
         return Err(BAD_ARGUMENT)
     }
     let pointer=matches!(i.kind,1..=4|6);
@@ -56,6 +57,7 @@ pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Cod
         ||e.pointer_id!=(if pointer||cancel{NATIVE_MOUSE}else{0})
         ||e.button!=(if matches!(i.kind,2|3){NATIVE_PRIMARY}else{0})
         ||(!matches!(i.kind,1..=3)&&e.flags!=0)
+        ||(i.kind!=2&&e.flags&NATIVE_DOUBLE_DOWN!=0)
         ||(i.kind!=7&&i.modifiers&16!=0)
         ||(!matches!(i.kind,1..=3|6)&&(i.x!=0.||i.y!=0.))
         ||(i.kind!=6&&(i.dx!=0.||i.dy!=0.))
@@ -90,11 +92,31 @@ fn next_native_tag()->Result<u64,Code>{
     NEXT_NATIVE_TAG.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
 }
 pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<bool,Code> {
+    if e.flags&NATIVE_DOUBLE_DOWN!=0&&!s.cell_strict{return Err(BAD_ARGUMENT)}
     s.native_input.accept(s.generation,e)?;
     let tag=next_native_tag()?;
     let _scope=rune_host::input::time::owner_scope(Some(tag));
     s.record_owner_menu_input(tag,e)?;
-    dispatch(s,&e.input,text)
+    let cell_focus_gain=if e.input.kind==12{s.cell_focus_changed(e.input.code!=0)?}else{false};
+    if s.cell_enabled()&&s.live(){
+        // A discrete newer native edge retires an unclaimed prior offer. Mere
+        // hover/motion and the matching physical Up do not starve dispatch.
+        if s.cell_sent&&matches!(e.input.kind,2|5|6|7|9|10){
+            s.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
+            let keep=super::super::data_nav::owner_cell::continuation_keep(s.ui.runtime(),e);
+            s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep)?;
+        }
+        let scale=s.cell_pixels.map_or(1.,|p|p.2);
+        match super::super::data_nav::owner_cell::input(s.ui.runtime_mut(),e,text,scale){
+            super::super::data_nav::owner_cell::Route::Handled=>{s.gate.notify();return Ok(true)}
+            super::super::data_nav::owner_cell::Route::Geometry=>s.cell_geometry_changed()?,
+            super::super::data_nav::owner_cell::Route::GeometryHandled=>{s.cell_geometry_changed()?;s.gate.notify();return Ok(true)},
+            super::super::data_nav::owner_cell::Route::Legacy=>{}
+        }
+    }
+    let handled=dispatch(s,&e.input,text)?;
+    if cell_focus_gain{s.draw_frame();}
+    Ok(handled)
 }
 fn modifiers(n:u32)->Mods{Mods{shift:n&1!=0,ctrl:n&2!=0,cmd:n&2!=0,alt:n&4!=0,logo:n&8!=0}}
 fn logical(t:&str,mods:Mods,down:bool)->Result<Key,Code>{

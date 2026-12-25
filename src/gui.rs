@@ -181,6 +181,7 @@ struct WindowState {
     overlay_input: overlays::Hints,
     ribbon_ui: ribbon::Local,
     owner_menu_ui:ribbon::owner_menu::Ui,
+    owner_cell_ui:data_nav::owner_cell::Local,
     #[cfg(feature = "render-stress")]
     stress: Option<Rc<stress::Stress>>,
     #[cfg(feature = "render-stress")]
@@ -449,6 +450,7 @@ impl WindowState {
             studio: Default::default(),
             ribbon_ui: Default::default(),
             owner_menu_ui:Default::default(),
+            owner_cell_ui:Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,
             #[cfg(feature = "render-stress")]

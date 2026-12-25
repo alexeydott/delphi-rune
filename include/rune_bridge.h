@@ -46,6 +46,7 @@ typedef int32_t (RUNE_BRIDGE_CALL *RuneCloseQuery)(void *user_data);
  * On Win32, display=0 and window is a dedicated live child HWND; Xlib uses
  * matching Display* and child XID. Never pass a toolkit widget object in place
  * of a native handle. Wayland is reserved until a native adapter is accepted.
+ * Kind 4 explicitly declares a trusted Win64 owner-cell native adapter; kind 1 remains ordinary.
  * Scale must be finite and >= 1.0. Open/bind requires nonzero dimensions;
  * a zero resize suspends drawing. The owner must unbind BEFORE destroying or recreating the native handle. */
 typedef struct RuneEmbedSurfaceV1 {
@@ -75,6 +76,7 @@ typedef struct RuneEmbedInputV1 {
  * pointer_id is 1 for mouse/capture cancel, otherwise zero. button is 1 on
  * primary down/up, otherwise zero. flags bit 0 is verified native capture;
  * other bits are reserved and zero. */
+/* flags: 1 verified capture; 2 actual native WM_LBUTTONDBLCLK Down, strict kind 4 only. */
 typedef struct RuneEmbedInputV2 {
     RuneEmbedInputV1 input;
     uint32_t attachment_generation, origin;
@@ -95,6 +97,35 @@ typedef struct RuneEmbedPopupSnapshotV1 {
     uint32_t reserved;
     RuneEmbedPopupRectV1 rects[33];
 } RuneEmbedPopupSnapshotV1;
+
+typedef struct RuneTableCellClaimV1 {
+    uint32_t size;
+    uint32_t action;
+    uint32_t row_len;
+    uint32_t column_len;
+    uint64_t claim_id;
+    uint64_t serial;
+    uint64_t generation;
+    uint64_t revision;
+    uint64_t data_epoch;
+    uint64_t scope_epoch;
+    uint64_t geometry_epoch;
+    uint64_t attachment;
+    uint64_t focus_epoch;
+    uint64_t source_epoch;
+    uint8_t row[256];
+    uint8_t column[256];
+} RuneTableCellClaimV1;
+
+typedef struct RuneTableCellReplyV1 {
+    uint32_t size;
+    uint32_t terminal;
+    uint32_t source_status;
+    uint32_t view_status;
+    uint64_t generation;
+    uint64_t revision;
+    uint64_t claim_id;
+} RuneTableCellReplyV1;
 
 /* May execute on a worker. Only post/coalesce a wake to the owner UI thread.
  * Ignore obsolete session/generation. Do not access GUI widgets, reenter the
@@ -146,6 +177,31 @@ RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupRectV1) == 16 &&
     offsetof(RuneEmbedPopupRectV1, left) == 0 && offsetof(RuneEmbedPopupRectV1, top) == 4 &&
     offsetof(RuneEmbedPopupRectV1, right) == 8 && offsetof(RuneEmbedPopupRectV1, bottom) == 12,
     "Invalid RuneEmbedPopupRectV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneTableCellClaimV1) == 608 &&
+    offsetof(RuneTableCellClaimV1, size) == 0 &&
+    offsetof(RuneTableCellClaimV1, action) == 4 &&
+    offsetof(RuneTableCellClaimV1, row_len) == 8 &&
+    offsetof(RuneTableCellClaimV1, column_len) == 12 &&
+    offsetof(RuneTableCellClaimV1, claim_id) == 16 &&
+    offsetof(RuneTableCellClaimV1, serial) == 24 &&
+    offsetof(RuneTableCellClaimV1, generation) == 32 &&
+    offsetof(RuneTableCellClaimV1, revision) == 40 &&
+    offsetof(RuneTableCellClaimV1, data_epoch) == 48 &&
+    offsetof(RuneTableCellClaimV1, scope_epoch) == 56 &&
+    offsetof(RuneTableCellClaimV1, geometry_epoch) == 64 &&
+    offsetof(RuneTableCellClaimV1, attachment) == 72 &&
+    offsetof(RuneTableCellClaimV1, focus_epoch) == 80 &&
+    offsetof(RuneTableCellClaimV1, source_epoch) == 88 &&
+    offsetof(RuneTableCellClaimV1, row) == 96 &&
+    offsetof(RuneTableCellClaimV1, column) == 352, "Invalid RuneTableCellClaimV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneTableCellReplyV1) == 40 &&
+    offsetof(RuneTableCellReplyV1, size) == 0 &&
+    offsetof(RuneTableCellReplyV1, terminal) == 4 &&
+    offsetof(RuneTableCellReplyV1, source_status) == 8 &&
+    offsetof(RuneTableCellReplyV1, view_status) == 12 &&
+    offsetof(RuneTableCellReplyV1, generation) == 16 &&
+    offsetof(RuneTableCellReplyV1, revision) == 24 &&
+    offsetof(RuneTableCellReplyV1, claim_id) == 32, "Invalid RuneTableCellReplyV1 ABI");
 RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupSnapshotV1) == 592 &&
     offsetof(RuneEmbedPopupSnapshotV1, size) == 0 && offsetof(RuneEmbedPopupSnapshotV1, status) == 4 &&
     offsetof(RuneEmbedPopupSnapshotV1, generation) == 8 && offsetof(RuneEmbedPopupSnapshotV1, rect_count) == 12 &&
@@ -173,7 +229,7 @@ enum { RUNE_ANIM_QUERY, RUNE_ANIM_PLAY_TO, RUNE_ANIM_PAUSE, RUNE_ANIM_RESUME,
 enum { RUNE_ANIM_DORMANT, RUNE_ANIM_PLAYING, RUNE_ANIM_PAUSED,
        RUNE_ANIM_AT_TARGET, RUNE_ANIM_STOPPED };
 
-enum { RUNE_EMBED_WIN32 = 1, RUNE_EMBED_XLIB = 2, RUNE_EMBED_WAYLAND_RESERVED = 3 };
+enum { RUNE_EMBED_WIN32 = 1, RUNE_EMBED_XLIB = 2, RUNE_EMBED_WAYLAND_RESERVED = 3, RUNE_EMBED_WIN32_OWNER_CELL = 4 };
 enum { RUNE_EMBED_FRAME_DRAWN = 1, RUNE_EMBED_FRAME_ANIMATING = 2,
        RUNE_EMBED_FRAME_HOST_CLOSE_REQUESTED = 4 };
 #define RUNE_EMBED_IDLE UINT32_MAX

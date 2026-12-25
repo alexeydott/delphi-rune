@@ -44,7 +44,7 @@ type
   TRuneEmbedSurfaceV1 = record
     /// <summary>Set to SizeOf(TRuneEmbedSurfaceV1).</summary>
     Size: Cardinal;
-    /// <summary>1 = Win32 child HWND, 2 = Xlib drawable; 3 is reserved for Wayland and unsupported.</summary>
+    /// <summary>1 = ordinary Win32 child HWND, 2 = Xlib drawable, 3 reserved/unsupported, 4 = explicit trusted Win64 owner-cell adapter.</summary>
     Kind: Cardinal;
     /// <summary>On Xlib pass the Display* cast to NativeUInt; on Win32 pass zero.</summary>
     Display: NativeUInt;
@@ -108,7 +108,7 @@ type
     PointerId: UInt64;
     /// <summary>Primary button 1 on down/up, otherwise zero.</summary>
     Button: Cardinal;
-    /// <summary>Bit 0 denotes verified native capture for an applicable pointer event; all other bits zero.</summary>
+    /// <summary>Bit 0 verified native capture; bit 1 actual native double-click primary Down, strict kind 4 only; other bits zero.</summary>
     Flags: Cardinal;
   end;
 
@@ -159,6 +159,63 @@ type
   end;
   /// <summary>Writable atomic snapshot buffer dedicated to this call.</summary>
   PRuneEmbedPopupSnapshotV1 = ^TRuneEmbedPopupSnapshotV1;
+  /// <summary>Exact 608-byte one-use native owner-cell claim. UTF-8 keys are length counted.</summary>
+  TRuneTableCellClaimV1 = record
+    /// <summary>Exactly 608 on a successful claim, zeroed on a failed valid-size call.</summary>
+    Size: Cardinal;
+    /// <summary>1 select, 2 press, 3 double activation, 4 Enter activation, 5 owner copy.</summary>
+    Action: Cardinal;
+    /// <summary>Actual stable row identity length in UTF-8 bytes.</summary>
+    RowLen: Cardinal;
+    /// <summary>Actual stable column identity length in UTF-8 bytes.</summary>
+    ColumnLen: Cardinal;
+    /// <summary>Nonzero one-use active owner command identity.</summary>
+    ClaimId: UInt64;
+    /// <summary>Original never-reused native proposal serial.</summary>
+    Serial: UInt64;
+    /// <summary>Owning table generation.</summary>
+    Generation: UInt64;
+    /// <summary>Exact selection/data revision seen by the gesture.</summary>
+    Revision: UInt64;
+    /// <summary>Finite displayed data incarnation.</summary>
+    DataEpoch: UInt64;
+    /// <summary>Rune presentation eligibility incarnation.</summary>
+    ScopeEpoch: UInt64;
+    /// <summary>Actual presented geometry incarnation.</summary>
+    GeometryEpoch: UInt64;
+    /// <summary>Nonzero current embedded attachment generation.</summary>
+    Attachment: UInt64;
+    /// <summary>Native focus lease incarnation.</summary>
+    FocusEpoch: UInt64;
+    /// <summary>Source-supplied exact incarnation, independent of native view revision.</summary>
+    SourceEpoch: UInt64;
+    /// <summary>Length-counted stable row UTF-8 identity; unused bytes are zero.</summary>
+    Row: array[0..255] of Byte;
+    /// <summary>Length-counted stable column UTF-8 identity; unused bytes are zero.</summary>
+    Column: array[0..255] of Byte;
+  end;
+  /// <summary>Writable fixed claim buffer, valid only during the native claim call.</summary>
+  PRuneTableCellClaimV1 = ^TRuneTableCellClaimV1;
+  /// <summary>Exact 40-byte completion; source and presentation status are separate.</summary>
+  TRuneTableCellReplyV1 = record
+    /// <summary>Exactly 40 on success, zeroed on a failed valid-size call.</summary>
+    Size: Cardinal;
+    /// <summary>1 when the exact command is retired, 0 for a nonterminal source marker.</summary>
+    Terminal: Cardinal;
+    /// <summary>0 no effect, 1 committed, 2 indeterminate. Never replay committed/indeterminate.</summary>
+    SourceStatus: Cardinal;
+    /// <summary>0 unchanged, 1 synchronized, 2 retired/stale, 3 pending terminal acknowledgement.</summary>
+    ViewStatus: Cardinal;
+    /// <summary>Version generation of acknowledged or retired source view.</summary>
+    Generation: UInt64;
+    /// <summary>Version revision of acknowledged or retired source view.</summary>
+    Revision: UInt64;
+    /// <summary>Exact original claim identity.</summary>
+    ClaimId: UInt64;
+  end;
+  /// <summary>Writable fixed reply buffer, valid only during the native reply call.</summary>
+  PRuneTableCellReplyV1 = ^TRuneTableCellReplyV1;
+
   /// <summary>Writable session identifier for a successful open.</summary>
   PRuneEmbedSessionId = ^UInt64;
   /// <summary>Post one wake to the toolkit loop. May run on a worker; never call into Rune here.</summary>
@@ -277,6 +334,8 @@ const
   RUNE_EMBED_POPUP_PRESENTED = 2;
   /// <summary>Active popup is outside the bounded plain-menu contract.</summary>
   RUNE_EMBED_POPUP_UNSUPPORTED = 3;
+  /// <summary>Explicit strict Win64 native owner-cell input adapter kind, never ordinary kind 1.</summary>
+  RUNE_EMBED_WIN32_OWNER_CELL = 4;
   /// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
 function rune_bridge_embed_open_v1(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
 {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
@@ -305,8 +364,16 @@ function rune_bridge_embed_popup_dismiss_v1(ASession: UInt64; AGeneration: Cardi
 function rune_bridge_table_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Install or compare-and-swap the owner table snapshot, returning the committed generation and revision without a callback.</summary>
 function rune_bridge_table_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Read an exact detached owner-cell snapshot. Nil/zero queries required bytes including NUL.</summary>
+function rune_bridge_table_cell_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Enable mode, replace the finite page or change active cell at an exact version.</summary>
+function rune_bridge_table_cell_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Claim one exact native receipt outside callbacks; wrong/short output consumes nothing.</summary>
+function rune_bridge_table_cell_claim_v1(AHost: PRuneHost; AName: PAnsiChar; ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource: UInt64; AOut: PRuneTableCellClaimV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Mark source committed or finish one exact claimed command; never retry irreversible source effects.</summary>
+function rune_bridge_table_cell_reply_v1(AHost: PRuneHost; AName: PAnsiChar; AClaimId: UInt64; AReply: PAnsiChar; AOut: PRuneTableCellReplyV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
-/// <remarks>The alpha loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
+/// <remarks>The SDK loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
 function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;
 /// <summary>Read a versioned widget snapshot. Sizes include the final NUL; the usual two-pass buffer contract applies.</summary>
 function rune_bridge_control_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
@@ -316,6 +383,8 @@ function rune_bridge_control_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar
 function ReadRuneControlJson(AHost: PRuneHost; const AName: UTF8String): string;
 /// <summary>Read an owned Unicode owner-table snapshot with strict UTF-8 and bounded size retries.</summary>
 function ReadRuneTableJson(AHost: PRuneHost; const AName: UTF8String): string;
+/// <summary>Read a detached owner-cell snapshot with bounded strict UTF-8 sizing retries.</summary>
+function ReadRuneTableCellJson(AHost: PRuneHost; const AName: UTF8String): string;
 
 /// <summary>Request System=0, Light=1, or Dark=2 for this live host; emits no event and does not reload the UI.</summary>
 /// <remarks>May be used before loading a tree and while the window is running. An unrecognised mode returns RUNE_BAD_RANGE.</remarks>
@@ -1092,6 +1161,11 @@ end;
 function ReadRuneTableJson(AHost: PRuneHost; const AName: UTF8String): string;
 begin
   Result := ReadRuneJson(rune_bridge_table_get_v1, AHost, AName, 'get_owner_table', 16 * 1024 * 1024);
+end;
+
+function ReadRuneTableCellJson(AHost: PRuneHost; const AName: UTF8String): string;
+begin
+  Result := ReadRuneJson(rune_bridge_table_cell_get_v1, AHost, AName, 'get_owner_cell', 16 * 1024 * 1024);
 end;
 
 initialization

@@ -66,6 +66,8 @@ pascal-fragment	delphi/RuneRichControls.Read.inc
 pascal-fragment	delphi/RuneRichControls.Write.inc
 pascal-unit	delphi/RuneRichControls.pas
 pascal-fragment	delphi/RuneSdkContract.inc
+pascal-unit	delphi/RuneTableCellController.pas
+pascal-unit	delphi/RuneTableCellModel.pas
 pascal-unit	delphi/RuneTableController.pas
 pascal-unit	delphi/RuneTableModel.pas
 pascal-unit	delphi/RuneTheme.pas
@@ -80,8 +82,8 @@ pascal-project	examples/pascal/RuneAnimationBridge/RuneAnimationBridge.dpr
 pascal-unit	examples/pascal/RuneAnimationBridge/RuneAnimationBridgeRunner.pas
 pascal-unit	examples/pascal/RuneAnimationBridge/RuneAnimationBridgeTrace.pas
 pascal-project	examples/pascal/RuneAnimationFmx/RuneAnimationFmx.dpr
-pascal-project	examples/pascal/RuneAnimationFmx/RuneAnimationFmxSkia.dpr
 pascal-unit	examples/pascal/RuneAnimationFmx/RuneAnimationFmxScene.pas
+pascal-project	examples/pascal/RuneAnimationFmx/RuneAnimationFmxSkia.dpr
 pascal-unit	examples/pascal/RuneAnimationFmx/RuneAnimationFmxTrace.pas
 pascal-project	examples/pascal/RuneCompareBridge/RuneCompareBridge.dpr
 pascal-project	examples/pascal/RuneCompareFmx/RuneCompareFmx.dpr
@@ -172,6 +174,7 @@ rust	src/data_nav.rs
 rust	src/data_nav_owner_tree.rs
 rust	src/data_nav_owner_tree_tests.rs
 rust	src/data_nav_tests.rs
+rust	src/date_optional_lens_probe.rs
 rust	src/destruction_tests.rs
 rust	src/event_graphics.rs
 rust	src/extended_inputs.rs
@@ -209,6 +212,7 @@ rust	src/gui_inputs.rs
 rust	src/gui_integration_review_tests.rs
 rust	src/gui_live_render.rs
 rust	src/gui_overlays.rs
+rust	src/gui_owner_cell.rs
 rust	src/gui_owner_table_tests.rs
 rust	src/gui_owner_tree.rs
 rust	src/gui_owner_tree_tests.rs
@@ -258,6 +262,9 @@ rust	src/layout_patch_tests.rs
 rust	src/lib.rs
 rust	src/model.rs
 rust	src/overlay_model.rs
+rust	src/owner_cell.rs
+rust	src/owner_cell_host.rs
+rust	src/owner_cell_wire.rs
 rust	src/owner_tree_host.rs
 rust	src/receipt_generation_tests.rs
 rust	src/ribbon.rs
@@ -320,6 +327,7 @@ pascal-unit	tests/acceptance/RuneMfcCollectionChecks.pas
 pascal-project	tests/acceptance/RuneMfcParserContract.dpr
 pascal-project	tests/acceptance/RuneMfcRibbonApiTests.dpr
 pascal-project	tests/acceptance/RuneOverlayProbe.dpr
+pascal-project	tests/acceptance/RuneOwnerCellVclTests.dpr
 pascal-project	tests/acceptance/RunePosixPathProbe.dpr
 pascal-project	tests/acceptance/RuneProjectionLayoutTests.dpr
 pascal-project	tests/acceptance/RuneProjectionTests.dpr
@@ -333,6 +341,7 @@ pascal-project	tests/acceptance/RuneRichControlsTests.dpr
 pascal-project	tests/acceptance/RuneRichInteractionProbe.dpr
 pascal-project	tests/acceptance/RuneRobustnessTests.dpr
 pascal-project	tests/acceptance/RuneSdkIdentityInputs.dpr
+pascal-project	tests/acceptance/RuneTableCellModelTests.dpr
 pascal-project	tests/acceptance/RuneVclManagedMenuTests.dpr
 pascal-project	tests/acceptance/RuneVclPopupRegionTests.dpr
 pascal-unit	tests/acceptance/RuneVisibilityFixture.pas

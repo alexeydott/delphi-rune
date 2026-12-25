@@ -27,6 +27,10 @@ pub use fill_patch::rune_bridge_patch_fill;
 mod gui;
 #[cfg(any(windows,target_os="linux"))]
 pub use gui::embedded::*;
+mod owner_cell;
+mod owner_cell_wire;
+pub use owner_cell::{RuneTableCellClaimV1,RuneTableCellReplyV1};
+pub use owner_cell_wire::*;
 mod fonts;
 mod theme;
 mod theme_ffi;
@@ -730,6 +734,7 @@ pub unsafe extern "C" fn rune_bridge_render_headless_png(
     call(|| {
         let h = unsafe { host_ref(host)? };
         let path = unsafe { string(out_path_utf8)? };
+        if h.owner_cell_mode()?{return Err(UNSUPPORTED)}
         if !valid_size(width, height) {
             return Err(OUT_OF_RANGE);
         }
@@ -762,6 +767,7 @@ pub unsafe extern "C" fn rune_bridge_emit_test_event(
         } else {
             unsafe { string(payload_utf8)? }
         };
+        if kind=="table_cell_proposal"{return Err(STALE)}
         h.emit(&name, &kind, &payload)
     })
 }
@@ -780,7 +786,7 @@ pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) -> Code {
     if host.is_null() {
         return OK;
     }
-    if host::in_callback() || unsafe { (*host).window_active() || (*host).menu_busy() } {
+    if host::in_callback() || unsafe { (*host).window_active() || (*host).menu_busy() || (*host).cell_busy() } {
         return BUSY;
     }
     // Ownership moves here. In particular, the generic call() wrapper must NOT
@@ -810,3 +816,6 @@ mod bridge_tests;
 
 #[cfg(test)]
 mod ribbon_bridge_tests;
+
+#[cfg(test)]
+mod date_optional_lens_probe;

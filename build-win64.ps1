@@ -284,9 +284,13 @@ try {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneManagedMenuWireTests.dproj') $testOut $waveUnits
         & (Join-Path $testOut 'RuneManagedMenuWireTests.exe')
         Assert-ExitCode 'Delphi managed-menu wire and exact owner identities' $LASTEXITCODE
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneTableCellModelTests.dproj') $testOut $waveUnits
+        & (Join-Path $testOut 'RuneTableCellModelTests.exe')
+        Assert-ExitCode 'Delphi owner-cell model and exact command receipts' $LASTEXITCODE
         # The actual bounded VCL fixture needs a foreground interactive desktop.
         # Build it here; run --self-test explicitly under the local GUI acceptance lease.
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneVclManagedMenuTests.dproj') $testOut $waveUnits
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneOwnerCellVclTests.dproj') $testOut $waveUnits
 
         if (-not $reuseNative) {
             # Use the actual installed FMX RTL as the geometry oracle. The Rust test

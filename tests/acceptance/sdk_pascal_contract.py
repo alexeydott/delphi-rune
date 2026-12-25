@@ -18,6 +18,8 @@ NATIVE = {
     "embed_surface": "pruneembedsurfacev1", "embed_input": "pruneembedinputv1", "embed_wake": "truneembedwakev1",
     "embed_input_v2": "pruneembedinputv2", "embed_input_v1_value": "truneembedinputv1",
     "embed_popup_snapshot": "pruneembedpopupsnapshotv1", "popup_rects33": "array[0..32] of truneembedpopuprectv1",
+    "table_cell_claim": "prunetablecellclaimv1", "table_cell_reply": "prunetablecellreplyv1",
+    "bytes256": "array[0..255] of byte",
 }
 STATUS = {"OK":"OK", "NO_CALLBACK":"NO_CALLBACK", "STALE":"STALE", "BAD_ARGUMENT":"BAD_ARGUMENT",
           "BAD_UTF8":"BAD_UTF8", "INVALID_SCHEMA":"BAD_DATA", "IO_ERROR":"IO_ERROR",
@@ -118,7 +120,9 @@ def check(src, manifest):
                            ("RuneEmbedInputV1", "TRuneEmbedInputV1"),
                            ("RuneEmbedInputV2", "TRuneEmbedInputV2"),
                            ("RuneEmbedPopupRectV1", "TRuneEmbedPopupRectV1"),
-                           ("RuneEmbedPopupSnapshotV1", "TRuneEmbedPopupSnapshotV1")):
+                           ("RuneEmbedPopupSnapshotV1", "TRuneEmbedPopupSnapshotV1"),
+                           ("RuneTableCellClaimV1", "TRuneTableCellClaimV1"),
+                           ("RuneTableCellReplyV1", "TRuneTableCellReplyV1")):
         info = re.search(pascal+r"\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)
         if not info:
             raise ValueError("missing Pascal native layout: "+pascal)

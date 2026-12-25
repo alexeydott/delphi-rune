@@ -184,7 +184,9 @@ fn native_v2_provenance_and_reserved_fields_are_strict() {
     let mut e=native_record();assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
     e.input.kind=2;e.button=1;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
     e.flags=1;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
-    e.flags=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.flags=2;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.input.kind=3;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));e.input.kind=2;
+    e.flags=4;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
     e.flags=0;e.button=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
     e.button=1;e.pointer_id=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
     e.pointer_id=1;e.origin=2;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));

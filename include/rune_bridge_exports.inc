@@ -57,3 +57,7 @@ RUNE_SDK_APP(rune_bridge_ribbon_menu_claim_v1, int32_t, (RuneHost *host, uint64_
 RUNE_SDK_APP(rune_bridge_ribbon_menu_reply_v1, int32_t, (RuneHost *host, uint64_t ticket, const char *contents_xml_utf8, const char *nested_declarations_utf8))
 RUNE_SDK_APP(rune_bridge_ribbon_menu_finish_v1, int32_t, (RuneHost *host, uint64_t ticket, uint32_t success))
 RUNE_SDK_APP(rune_bridge_embed_input_v2, int32_t, (uint64_t session, const RuneEmbedInputV2 *input, uint32_t *out_handled))
+RUNE_SDK_APP(rune_bridge_table_cell_get_v1, int32_t, (RuneHost *host, const char *name, char *buffer, uint32_t capacity, uint32_t *required))
+RUNE_SDK_APP(rune_bridge_table_cell_patch_v1, int32_t, (RuneHost *host, const char *name, const char *patch, uint64_t *generation, uint64_t *revision))
+RUNE_SDK_APP(rune_bridge_table_cell_claim_v1, int32_t, (RuneHost *host, const char *name, uint64_t serial, uint64_t expected_generation, uint64_t expected_revision, uint64_t expected_source, RuneTableCellClaimV1 *out, uint32_t out_size))
+RUNE_SDK_APP(rune_bridge_table_cell_reply_v1, int32_t, (RuneHost *host, const char *name, uint64_t claim_id, const char *reply, RuneTableCellReplyV1 *out, uint32_t out_size))

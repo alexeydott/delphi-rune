@@ -79,10 +79,11 @@ struct Session {
     gate:Arc<WakeGate>, ui: LayerHost<WindowState>, _scope:WindowScope,
     generation:u32, bound:bool, requested_visible:bool, nonzero:bool,
     native_input: input::NativeInputState,
+    cell_strict:bool,cell_sent:bool,cell_geometry:u64,cell_focus:u64,cell_focused:bool,cell_pixels:Option<(u32,u32,f32)>,
     menu_viewport:u64,menu_geometry:Option<(u32,u32,f32)>,menu_focused:bool,
     popup_overlay: popup::PopupOverlay,
 }
-impl Drop for Session { fn drop(&mut self){self.gate.clear();} }
+impl Drop for Session { fn drop(&mut self){let _=self.cell_detach();self.gate.clear();} }
 impl Session{
     fn live(&self)->bool{self.bound&&self.nonzero&&self.requested_visible}
     fn draw_frame(&mut self)->rune::embed::EmbedFrame{
@@ -92,8 +93,40 @@ impl Session{
             let snap=self.popup_overlay.snapshot(self.ui.runtime(),self.live());
             let native=(snap.status==popup::Status::Presented).then(||crate::host::NativeMenuFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
             super::ribbon::owner_menu::after_drawn(self.ui.runtime_mut(),native);
+            if self.cell_sent&&!super::data_nav::owner_cell::has_mode(&self.ui.runtime().state){let _=self.cell_detach();}
+            if self.cell_enabled(){
+                if self.cell_sync().is_ok()&&super::data_nav::owner_cell::after_drawn(self.ui.runtime_mut()){
+                    let _=self.cell_geometry_changed();
+                }
+            }
         }
         f
+    }
+    fn cell_enabled(&self)->bool{self.cell_strict&&(self.cell_sent||super::data_nav::owner_cell::has_mode(&self.ui.runtime().state))}
+    fn cell_sync(&mut self)->Result<(),Code>{
+        if !self.cell_enabled()||!self.bound{return Ok(())}
+        let scope=crate::host::NativeCellScope{session:self.gate.id,attachment:u64::from(self.generation),geometry_epoch:self.cell_geometry,focus_epoch:self.cell_focus,thread:std::thread::current().id(),interactive:self.live()&&self.cell_focused};
+        if self.ui.runtime().state.owner_cell_ui.native_scope()==Some(scope){return Ok(())}
+        self.ui.runtime().state.client.owner_cell_native_scope(scope)?;
+        self.ui.runtime_mut().state.owner_cell_ui.native(Some(scope));self.cell_sent=true;
+        self.ui.runtime_mut().invalidate();if self.live(){self.gate.notify()}Ok(())
+    }
+    fn cell_geometry_changed(&mut self)->Result<(),Code>{
+        self.cell_geometry=self.cell_geometry.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        self.ui.runtime_mut().state.owner_cell_ui.retire();self.cell_sync()
+    }
+    fn cell_focus_changed(&mut self,focused:bool)->Result<bool,Code>{
+        if self.cell_focused==focused{return Ok(false)}
+        self.cell_focus=self.cell_focus.checked_add(1).ok_or(OUT_OF_RANGE)?;self.cell_focused=focused;
+        self.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();self.ui.runtime_mut().state.owner_cell_ui.retire();self.cell_sync()?;Ok(focused&&self.cell_enabled())
+    }
+    fn cell_detach(&mut self)->Result<(),Code>{
+        if self.cell_sent{
+            match self.ui.runtime().state.client.owner_cell_native_detach(self.gate.id,u64::from(self.generation)){
+                Ok(())|Err(STALE)=>{},Err(c)=>return Err(c),
+            }
+        }
+        self.ui.runtime_mut().state.owner_cell_ui.native(None);self.cell_sent=false;self.cell_focused=false;Ok(())
     }
     fn owner_menu_scope(&mut self,native:Option<bool>,viewport:Option<u64>)->Result<(),Code>{
         if native==Some(false)||viewport.is_some(){self.ui.runtime_mut().state.owner_menu_ui.retire();}
@@ -122,6 +155,7 @@ impl Session{
         let now=self.live();if before==now{return}
         self.gate.enable(now);
         self.popup_overlay.visibility_changed();
+        if !now{let _=self.cell_focus_changed(false);}else{let _=self.cell_sync();}
         if !now{self.menu_focused=false;}
         let _=self.owner_menu_scope(Some(now&&self.menu_focused),None);
         let rt=self.ui.runtime_mut();
@@ -166,12 +200,21 @@ fn geometry(w:u32,h:u32,scale:f32,zero_ok:bool)->Result<(f32,f32),Code>{
     if w>32768||h>32768{return Err(OUT_OF_RANGE)}
     let vp=(w as f32/scale,h as f32/scale); if !vp.0.is_finite()||!vp.1.is_finite(){return Err(OUT_OF_RANGE)} Ok(vp)
 }
-struct Surface {display:RawDisplayHandle,window:RawWindowHandle,viewport:(f32,f32),scale:f32,pixels:(u32,u32)}
+struct Surface {display:RawDisplayHandle,window:RawWindowHandle,viewport:(f32,f32),scale:f32,pixels:(u32,u32),strict_owner_cell:bool}
 fn surface(s:RuneEmbedSurfaceV1)->Result<Surface,Code>{
     if s.reserved!=0{return Err(BAD_ARGUMENT)}
     let viewport=geometry(s.width_px,s.height_px,s.scale,false)?;
-    let (display,window)=platform_handles(s.kind,s.display,s.window)?;
-    Ok(Surface{display,window,viewport,scale:s.scale,pixels:(s.width_px,s.height_px)})
+    let strict_owner_cell=s.kind==4;
+    if strict_owner_cell&&!cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
+    let kind=if strict_owner_cell{1}else{s.kind};
+    let (display,window)=platform_handles(kind,s.display,s.window)?;
+    #[cfg(windows)]
+    if strict_owner_cell{
+        #[link(name="user32")]unsafe extern "system"{fn GetClassLongPtrW(window:isize,index:i32)->usize;}
+        // Actual CS_DBLCLKS native window-class contract (GCL_STYLE).
+        if unsafe{GetClassLongPtrW(s.window as isize,-26)}&8==0{return Err(UNSUPPORTED)}
+    }
+    Ok(Surface{display,window,viewport,scale:s.scale,pixels:(s.width_px,s.height_px),strict_owner_cell})
 }
 #[cfg(windows)]
 fn platform_handles(kind:u32,display:usize,window:usize)->Result<(RawDisplayHandle,RawWindowHandle),Code>{
@@ -235,7 +278,9 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
         unsafe{session.write(0);generation.write(0);}
         may_enter()?;let wake=wake.ok_or(BAD_ARGUMENT)?;
         let h=unsafe{crate::host_ref(host)?};let s=surface(unsafe{size_checked(s)?})?;
-        let scope=h.open_embedded_gui()?;let client=scope.client();let snapshot=client.snapshot(None)?.ok_or(UNKNOWN_CONTROL)?;
+        let scope=h.open_embedded_gui()?;
+        if h.owner_cell_mode()?&&!s.strict_owner_cell{return Err(UNSUPPORTED)}
+        let client=scope.client();let snapshot=client.snapshot(None)?.ok_or(UNKNOWN_CONTROL)?;
         let id=next_id()?;let gate=Arc::new(WakeGate::new(id));let weak=Arc::downgrade(&gate);
         crate::fonts::seal();let mut state=WindowState::from_snapshot(client,snapshot,None);
         state.studio.set_renderer_policy(rune::CpuFirst::Off);
@@ -250,7 +295,8 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
         // Desktop LayerHost does not apply the App focus handoff flag.
         ui.runtime_mut().core_mut().set_preserve_host_focus(true);
         let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true,
-            native_input:input::NativeInputState::default(),menu_viewport:1,menu_geometry:None,menu_focused:false,
+            native_input:input::NativeInputState::default(),
+            cell_strict:s.strict_owner_cell,cell_sent:false,cell_geometry:1,cell_focus:1,cell_focused:false,cell_pixels:Some((s.pixels.0,s.pixels.1,s.scale)),menu_viewport:1,menu_geometry:None,menu_focused:false,
             popup_overlay:popup::PopupOverlay::new(id,1,s.pixels,s.scale)};
         SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
         lock(&OWNERS).insert(id,thread::current().id());unsafe{session.write(id);generation.write(1)}
@@ -267,9 +313,11 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
         with_session(id,|v|{
             if v.bound{return Err(BUSY)}
             let cb=wake.ok_or(BAD_ARGUMENT)?;let s=surface(unsafe{size_checked(s)?})?;
+            if s.strict_owner_cell!=v.cell_strict||(v.ui.runtime().state.client.owner_cell_mode()?&&!s.strict_owner_cell){return Err(UNSUPPORTED)}
             let gen=v.generation.checked_add(1).ok_or(OUT_OF_RANGE)?;
             unsafe{v.ui.attach_window_handle(s.display,s.window,s.viewport,s.scale)}.map_err(|e|{eprintln!("Rune embedded bind: {e}");UNSUPPORTED})?;
             v.bound=true;v.nonzero=true;v.generation=gen;v.popup_overlay.rebind(gen,s.pixels,s.scale);v.gate.install(cb,ctx,gen);
+            v.cell_geometry=1;v.cell_focus=1;v.cell_focused=false;v.cell_pixels=Some((s.pixels.0,s.pixels.1,s.scale));
             v.owner_menu_resize((s.pixels.0,s.pixels.1,s.scale),true)?;
             unsafe{generation.write(gen)}
             if v.requested_visible {v.transition(false)} else {v.gate.enable(false)}
@@ -281,12 +329,12 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
 pub extern "C" fn rune_bridge_embed_unbind_v1(id:u64)->Code{
     crate::call(||with_session(id,|v|{
         if !v.bound{return Err(STALE)}
-        let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
+        v.cell_detach()?;let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
     }))
 }
 #[no_mangle]
 pub extern "C" fn rune_bridge_embed_close_v1(id:u64)->Code{
-    crate::call(||{let mut lease=InUse::acquire(id)?;let v=lease.value.take().expect("live session");v.gate.clear();
+    crate::call(||{let mut lease=InUse::acquire(id)?;lease.value.as_mut().expect("live session").cell_detach()?;let v=lease.value.take().expect("live session");v.gate.clear();
         SESSIONS.with(|m|{m.borrow_mut().remove(&id);});lock(&OWNERS).remove(&id);
         drop(v);Ok(())})
 }
@@ -296,6 +344,7 @@ pub extern "C" fn rune_bridge_embed_resize_v1(id:u64,w:u32,h:u32,scale:f32)->Cod
         if !v.bound{return Err(STALE)}
         let vp=geometry(w,h,scale,true)?;let before=v.live();v.nonzero=w>0&&h>0;
         v.popup_overlay.resize((w,h),scale);
+        if v.cell_pixels!=Some((w,h,scale)){v.cell_pixels=Some((w,h,scale));v.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();v.cell_geometry_changed()?;}
         v.owner_menu_resize((w,h,scale),false)?;
         if v.nonzero{v.ui.resize(vp,scale);}
         v.transition(before);if v.live(){v.gate.notify()} Ok(())
@@ -434,7 +483,14 @@ pub unsafe extern "C" fn rune_bridge_embed_input_v1(id:u64,e:*const RuneEmbedInp
         with_session(id,|v|{if !v.bound{return Err(STALE)}let e=unsafe{size_checked(e)?};
             let t=unsafe{input::validate(&e)?};
             let _scope=rune_host::input::time::owner_scope(None);
-            let h=input::dispatch(v,&e,t)?;
+            if v.cell_enabled(){
+                if v.cell_sent&&matches!(e.kind,2|5|6|7|9|10|12){
+                    v.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
+                    v.ui.runtime().state.client.owner_cell_native_boundary(v.gate.id,u64::from(v.generation),None)?;
+                }
+                if matches!(e.kind,5|12){v.cell_focus_changed(false)?;}
+            }
+            let h=if v.cell_enabled()&&super::data_nav::owner_cell::untrusted(v.ui.runtime_mut(),&e,t){true}else{input::dispatch(v,&e,t)?};
             unsafe{out_handled.write(u32::from(h))}Ok(())})
     })
 }

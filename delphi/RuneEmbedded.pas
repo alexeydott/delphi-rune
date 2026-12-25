@@ -135,9 +135,10 @@ type
     function CaptureNativeInput(AObservedTimeMs: UInt64): TRuneNativeInputStamp;
     /// <summary>Deliver one actual toolkit mouse event (kinds 1 through 6).</summary>
     /// <remarks>Coordinates are logical DIPs. ACaptured is an observed native capture fact, not a request.
+    /// ANativeDoubleDown is true only for an actual OS-classified primary double-click Down.
     /// A failed or stale call must never be delivered through the manual V1 path.</remarks>
     function NativePointerEvent(const AStamp: TRuneNativeInputStamp; AKind: Cardinal;
-      AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean): Boolean;
+      AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean; ANativeDoubleDown:Boolean=False): Boolean;
     /// <summary>Deliver one physical logical key edge. This does not commit text.</summary>
     function NativeKeyEvent(const AStamp: TRuneNativeInputStamp; ADown: Boolean;
       const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
@@ -533,7 +534,7 @@ begin
 end;
 
 function TRuneEmbeddedSession.NativePointerEvent(const AStamp: TRuneNativeInputStamp; AKind: Cardinal;
-  AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean): Boolean;
+  AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean; ANativeDoubleDown:Boolean): Boolean;
 var
   E: TRuneEmbedInputV1;
   Origin, Button, Flags: Cardinal;
@@ -549,6 +550,7 @@ begin
   if AKind = 5 then Origin := 2;
   Button := Ord((AKind = 2) or (AKind = 3));
   Flags := Ord(ACaptured);
+  if ANativeDoubleDown then begin if AKind<>2 then raise ERuneError.Create('Native double edge requires primary Down');Flags:=Flags or 2 end;
   Result := DispatchNativeInput(E, AStamp, Origin, Button, Flags, 1);
 end;
 

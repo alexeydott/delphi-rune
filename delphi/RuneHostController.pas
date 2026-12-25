@@ -123,6 +123,11 @@ type
       FRibbons: array of TRibbonBinding;
       FManagedMenus: TRuneManagedMenus;
       FManagedWakeDeferred: Boolean;
+      FHasOwnerCells,FCellClaimBlocked:Boolean;
+      FCellClaimId:UInt64;
+      FCellClaimNode:string;
+      FCellEventActive:Boolean;
+      FCellEvent:TRuneHostEvent;
       FGuard: TCriticalSection;
       FPending: ERuneDispatchError;
       FFatalPending: Boolean;
@@ -252,6 +257,18 @@ type
       /// <summary>Install or atomically replace a complete owner table using strict JSON.
       /// Returns the version committed by the patch itself, not a later readback.</summary>
       procedure PatchTableJson(const Id, Patch: string; out Generation, Revision: UInt64);
+      /// <summary>Read the detached opt-in owner-cell state.</summary>
+      function ReadTableCellJson(const Id:string):string;
+      /// <summary>Verify the exact borrowed current C owner-cell callback; never a synthetic/manual copied event.</summary>
+      function IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
+      /// <summary>Publish one exact owner-cell mutation before starting its VCL binding.</summary>
+      procedure PatchTableCellJson(const Id,Patch:string;out Generation,Revision:UInt64);
+      /// <summary>Internal typed controller operation: consume one exact proposal outside native callbacks.</summary>
+      function ClaimTableCellRaw(const Id:string;Serial,ExpectedGeneration,ExpectedRevision,ExpectedSource:UInt64;out Claim:TRuneTableCellClaimV1):Boolean;
+      /// <summary>Internal typed controller operation: finish or mark the current exact claim.</summary>
+      procedure ReplyTableCellRaw(const Id:string;ClaimId:UInt64;const Json:string;out Reply:TRuneTableCellReplyV1);
+      /// <summary>True after an explicit cell mode was enabled in this tree, before binding.</summary>
+      property HasOwnerCellMode:Boolean read FHasOwnerCells;
       /// <summary>Apply a native revision-aware edit JSON patch without generating a synthetic change event.</summary>
       /// <remarks>Use the current edit snapshot or accepted native event revision. A stale ignored patch raises a bridge
       /// error with Status=RUNE_STALE. Force explicitly overrides revision protection. Caret offsets are Unicode scalars.</remarks>
@@ -466,7 +483,7 @@ end;
 function TRuneHostController.CallbackActive: Boolean;
 begin
   OwnerOnly('callback state');
-  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active)
+  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellClaimId<>0) or FCellClaimBlocked
 end;
 
 function TRuneHostController.ManagedMenuCallbackBlocked: Boolean;
@@ -703,6 +720,7 @@ begin
     CheckRune('destroy host', rune_host_destroy(FHost)); // BUSY preserves the handle, callbacks, Ribbon wrappers and error transport
     FHost := nil;
     FHasTree := False;
+    FHasOwnerCells:=False;
     Inc(FGeneration);
   end;
   FManagedWakeDeferred:=False;
@@ -727,6 +745,7 @@ begin
   if FOwnerThread <> 0 then
   begin
     Lifecycle('destroy controller');
+    if (FCellClaimId<>0) or FCellClaimBlocked then Busy('destroy controller','defer until claimed owner cell source returns');
     if FTicket <> 0 then
     begin
       D := FDetachHandler;
@@ -760,6 +779,7 @@ end;
 procedure TRuneHostController.CheckCanClose;
 begin
   Lifecycle('close controller');
+  if (FCellClaimId<>0) or FCellClaimBlocked then Busy('close controller','defer until claimed owner cell source returns');
   if FTicket <> 0 then
     Busy('close controller', 'a toolkit surface still borrows this host');
 end;
@@ -862,6 +882,7 @@ begin
     CheckRune('load tree', Code);
     ClearRibbons;
     FHasTree := True;
+    FHasOwnerCells:=False;
     Inc(FGeneration);
     FRetiredProjection := FProjection;
     FProjection := Candidate;
@@ -1362,7 +1383,8 @@ end;
 procedure NotifyNative(Ctx: Pointer; Name, Kind, Payload: PAnsiChar); cdecl;
 var
   C: TRuneHostController;
-  E: TRuneHostEvent;
+  E,PreviousCellEvent: TRuneHostEvent;
+  PreviousCellActive:Boolean;
 begin
   if Ctx = nil then
     Exit;
@@ -1374,7 +1396,11 @@ begin
       E.ControlId := OwnedUtf8(Name);
       E.Kind := OwnedUtf8(Kind);
       E.Payload := OwnedUtf8(Payload);
-      C.Route(E)
+      PreviousCellActive:=C.FCellEventActive;PreviousCellEvent:=C.FCellEvent;
+      C.FCellEventActive:=E.Kind='table_cell_proposal';
+      if C.FCellEventActive then C.FCellEvent:=E else C.FCellEvent:=Default(TRuneHostEvent);
+      try C.Route(E)
+      finally C.FCellEvent:=PreviousCellEvent;C.FCellEventActive:=PreviousCellActive end
     except
       try
         C.Capture(E.ControlId, E.Kind, ExceptObject)
@@ -1704,6 +1730,55 @@ begin
   CheckRune('patch owner table', rune_bridge_table_patch_v1(FHost, PAnsiChar(N), PAnsiChar(P), @G, @R));
   Generation := G;
   Revision := R
+end;
+
+function TRuneHostController.ReadTableCellJson(const Id:string):string;
+begin
+  OwnerOnly('read owner cell');RequireTree;
+  Result:=ReadRuneTableCellJson(FHost,WireName(Id))
+end;
+
+function TRuneHostController.IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
+begin
+  OwnerOnly('owner cell event provenance');
+  Result:=RuneHostCallbackActive and FCellEventActive and (Event.Kind='table_cell_proposal') and
+    (Event.ControlId=FCellEvent.ControlId) and (Event.Payload=FCellEvent.Payload)
+end;
+
+procedure TRuneHostController.PatchTableCellJson(const Id,Patch:string;out Generation,Revision:UInt64);
+var N,P:UTF8String;G,R:UInt64;
+begin
+  Generation:=0;Revision:=0;OwnerOnly('patch owner cell');RequireTree;
+  if not FHasOwnerCells and (FTicket<>0) then Busy('enable owner cell','enable cell mode before binding the VCL surface');
+  if NativeCallbackDepth=0 then CheckCallbackError;
+  N:=WireName(Id);P:=WireEncode(Patch);G:=0;R:=0;
+  CheckRune('patch owner cell',rune_bridge_table_cell_patch_v1(FHost,PAnsiChar(N),PAnsiChar(P),@G,@R));
+  Generation:=G;Revision:=R;FHasOwnerCells:=True
+end;
+
+function TRuneHostController.ClaimTableCellRaw(const Id:string;Serial,ExpectedGeneration,ExpectedRevision,ExpectedSource:UInt64;out Claim:TRuneTableCellClaimV1):Boolean;
+var N:UTF8String;Code:Integer;
+begin
+  OwnerOnly('claim owner cell');RequireTree;
+  if CallbackActive then Busy('claim owner cell','defer until the current owner/native callback returns');
+  CheckCallbackError;N:=WireName(Id);Claim:=Default(TRuneTableCellClaimV1);
+  Code:=rune_bridge_table_cell_claim_v1(FHost,PAnsiChar(N),Serial,ExpectedGeneration,ExpectedRevision,ExpectedSource,@Claim,SizeOf(Claim));
+  if Code=RUNE_STALE then Exit(False);
+  CheckRune('claim owner cell',Code);
+  if Claim.ClaimId=0 then begin FCellClaimBlocked:=True;raise ERuneProtocolError.Create('Native claim did not return a valid identity') end;
+  FCellClaimId:=Claim.ClaimId;FCellClaimNode:=Id;Result:=True
+end;
+
+procedure TRuneHostController.ReplyTableCellRaw(const Id:string;ClaimId:UInt64;const Json:string;out Reply:TRuneTableCellReplyV1);
+var N,P:UTF8String;
+begin
+  OwnerOnly('reply owner cell');
+  if RuneHostCallbackActive then Busy('reply owner cell','defer until native callback returns');
+  if (FHost=nil) or (ClaimId=0) or (FCellClaimId<>ClaimId) or (FCellClaimNode<>Id) then
+    raise ERuneBridgeError.CreateStatus('reply owner cell',RUNE_STALE,'wrong or retired claim');
+  N:=WireName(Id);P:=WireEncode(Json);Reply:=Default(TRuneTableCellReplyV1);
+  CheckRune('reply owner cell',rune_bridge_table_cell_reply_v1(FHost,PAnsiChar(N),ClaimId,PAnsiChar(P),@Reply,SizeOf(Reply)));
+  if Reply.Terminal<>0 then begin FCellClaimId:=0;FCellClaimNode:='' end
 end;
 
 procedure TRuneHostController.PatchEditJson(const Id, Patch: string);

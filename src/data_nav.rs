@@ -53,6 +53,9 @@ pub(crate) struct Spec {
     /// Internal immutable owner-tree payload; not an authored JSON field.
     #[serde(skip)]
     pub(crate) owner_tree: Option<Arc<owner_tree::Resolved>>,
+    /// Explicit cell ownership is internal; authored designer JSON cannot enable it.
+    #[serde(skip)]
+    pub(crate) owner_cell:Option<Arc<crate::owner_cell::View>>,
 }
 fn half() -> f32 {
     0.5
@@ -571,7 +574,7 @@ pub(crate) mod owner {
     // transiently allocate far more than its encoded length. Bound the owner
     // sequences at decode time, including cells within each row. Preserve the
     // legacy Row/Spec parser and separately validate Rust-constructed models.
-    const OWNER_SEQUENCE_LIMIT: &str = "Rune owner table row or column count exceeded";
+    pub(crate) const OWNER_SEQUENCE_LIMIT: &str = "Rune owner table row or column count exceeded";
     const OWNER_CELL_LIMIT: &str = "Rune owner table cell count exceeded";
 
     struct RejectExtra(&'static str);
@@ -617,7 +620,7 @@ pub(crate) mod owner {
         de.deserialize_seq(Bounded::<Wire, Item, N>(marker, into_item))
     }
 
-    fn decode_columns<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<Column>, D::Error> {
+    pub(crate) fn decode_columns<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<Column>, D::Error> {
         bounded_seq::<D, Object<Column>, _, MAX_COLUMNS>(de, OWNER_SEQUENCE_LIMIT, |x| x.0)
     }
 
@@ -635,14 +638,14 @@ pub(crate) mod owner {
         cells: Vec<String>,
     }
 
-    fn decode_rows<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<Row>, D::Error> {
+    pub(crate) fn decode_rows<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<Row>, D::Error> {
         bounded_seq::<D, Object<OwnerRow>, _, MAX_ROWS>(de, OWNER_SEQUENCE_LIMIT, |Object(r)| Row {
             key: r.key,
             cells: r.cells,
         })
     }
 
-    fn decode_sort<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Sort>, D::Error> {
+    pub(crate) fn decode_sort<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Sort>, D::Error> {
         Option::<Object<Sort>>::deserialize(de).map(|s| s.map(|x| x.0))
     }
 
@@ -899,7 +902,7 @@ pub(crate) mod owner {
                 return Err(INVALID_SCHEMA);
             }
             let spec = &n.data_nav.as_ref().ok_or(INVALID_SCHEMA)?.0;
-            if spec.owner_version != Some(version) {
+            if spec.owner_version != Some(version)||spec.owner_cell.is_some() {
                 return Err(crate::STALE);
             }
             match &action {

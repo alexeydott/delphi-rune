@@ -6,6 +6,9 @@ mod animation_index;
 mod control_host;
 #[path = "owner_tree_host.rs"]
 mod owner_tree_host;
+#[path="owner_cell_host.rs"]
+mod owner_cell_host;
+pub(crate) use owner_cell_host::NativeCellScope;
 #[path="ribbon_menu_host.rs"]
 mod ribbon_menu_host;
 pub(crate) use ribbon_menu_host::{OwnerMenuView,MenuGuiScope,NativeMenuFence};
@@ -45,6 +48,9 @@ pub(crate) struct State {
     stamp: ViewStamp,
     widget_scopes: control_host::Scopes,
     owner_trees: std::collections::HashMap<String, crate::data_nav::owner_tree::Model>,
+    owner_cells:crate::owner_cell::Book,
+    cell_native:Option<NativeCellScope>,
+    cell_native_floor:Option<NativeCellScope>,
     owner_menu:Option<ribbon_menu_host::OwnerMenuHost>,
     menu_gui_scope:Option<MenuGuiScope>,
 }
@@ -84,6 +90,7 @@ impl State {
         self.overlays = Default::default();
         self.widget_scopes = control_host::Scopes::new(&tree);
         self.owner_trees.clear();
+        self.clear_owner_cells();
         self.tree = Some(tree);
         self.animation_index = None;
         self.stamp.epoch = epoch;
@@ -206,6 +213,7 @@ impl State {
     ) -> Result<crate::data_nav::owner::Version, Code> {
         use crate::data_nav::owner::Patch;
         let n = self.node(name, false)?;
+        if n.data_nav.as_ref().is_some_and(|n|n.0.owner_cell.is_some()){return Err(crate::STALE)}
         match patch {
             Patch::Install { snapshot } => {
                 let version = snapshot.install(n, reserve_generation(&DOCUMENT_GENERATIONS)?)?;
@@ -546,7 +554,7 @@ impl RuneHost {
         }
         let scope=reserve_generation(&MENU_GUI_SCOPES).and_then(|id|{
             let scope=MenuGuiScope{id,thread:std::thread::current().id(),embedded:!standalone,native_eligible:false,viewport:1};
-            self.run(move|s|s.owner_menu_gui_attach(scope))?;Ok(id)
+            self.run(move|s|{if standalone&&s.owner_cells.has_mode(){return Err(crate::UNSUPPORTED)}s.owner_menu_gui_attach(scope)})?;Ok(id)
         });
         let menu_gui_scope=match scope{Ok(id)=>id,Err(e)=>{self.queue.window_active.store(false,Ordering::Release);if standalone{WINDOW_ACTIVE.store(false,Ordering::Release);}return Err(e)}};
         Ok(WindowScope(Rc::new(GuiEndpoint { queue: self.queue.clone(), events: self.events,menu_gui_scope }), standalone))

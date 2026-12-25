@@ -12,6 +12,8 @@ switches the named live table to the new protocol once; a designer JSON flag
 cannot enable this mode. Loading another tree requires a new attachment and
 install.
 
+For a distinct read-only, cell-addressed interaction mode on a trusted Win64 VCL binding, see [owner-controlled cell tables](OWNER-CELL.md). The ordinary owner-table API below retains its existing row, sort and edit proposal semantics.
+
 ## Minimal Delphi / Free Pascal example
 
 [Run the catalog sample](../examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr).

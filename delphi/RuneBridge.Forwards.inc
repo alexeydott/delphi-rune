@@ -67,6 +67,26 @@ begin
   Result := TTablePatchV1(RequireBridgeProc(rbTablePatchV1))(AHost, AName, APatch, AGeneration, ARevision);
 end;
 
+function rune_bridge_table_cell_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TTableCellGetV1(RequireBridgeProc(rbTableCellGetV1))(AHost, AName, ABuffer, ACapacity, ARequired);
+end;
+
+function rune_bridge_table_cell_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl;
+begin
+  Result := TTableCellPatchV1(RequireBridgeProc(rbTableCellPatchV1))(AHost, AName, APatch, AGeneration, ARevision);
+end;
+
+function rune_bridge_table_cell_claim_v1(AHost: PRuneHost; AName: PAnsiChar; ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource: UInt64; AOut: PRuneTableCellClaimV1; AOutSize: Cardinal): Integer; cdecl;
+begin
+  Result := TTableCellClaimV1(RequireBridgeProc(rbTableCellClaimV1))(AHost, AName, ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource, AOut, AOutSize);
+end;
+
+function rune_bridge_table_cell_reply_v1(AHost: PRuneHost; AName: PAnsiChar; AClaimId: UInt64; AReply: PAnsiChar; AOut: PRuneTableCellReplyV1; AOutSize: Cardinal): Integer; cdecl;
+begin
+  Result := TTableCellReplyV1(RequireBridgeProc(rbTableCellReplyV1))(AHost, AName, AClaimId, AReply, AOut, AOutSize);
+end;
+
 function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
 begin
   Result := THostCreate(RequireBridgeProc(rbHostCreate))(ACallback, AUserData);

@@ -21,10 +21,11 @@ type
     FHost: PRuneHost;
     FAttachmentSerial, FDetachedDraws: UInt64;
     FWin: TRuneEmbeddedWin;
-    FInputRetired: Boolean;
+    FInputRetired,FStrictOwnerCellInput: Boolean;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
     FOnError: TRuneEmbeddedWinError;
     function GetSession: TRuneEmbeddedSession;
+    procedure SetStrictOwnerCellInput(Value:Boolean);
     function GetDrawnFrames: UInt64;
     function GetHasDrawnCurrentSurface: Boolean;
     function GetCallbackActive: Boolean;
@@ -102,6 +103,8 @@ type
     /// Session.ReadPopupGeometry and update its HWND mask. Never close/rebind the
     /// surface or pump messages in this callback. Nil is the no-overhead default.</remarks>
     property OnFrameReady: TNotifyEvent read FOnFrameReady write SetOnFrameReady;
+    /// <summary>Explicit strict native owner-cell input policy; set before AttachHost.</summary>
+    property StrictOwnerCellInput:Boolean read FStrictOwnerCellInput write SetStrictOwnerCellInput;
     /// <summary>Reports an asynchronous surface/input failure on the GUI thread, outside the C callback.</summary>
     property OnSurfaceError: TRuneEmbeddedWinError read FOnError write FOnError;
   end;
@@ -163,6 +166,7 @@ begin
   W := Handle;
   Candidate := TRuneEmbeddedWin.Create(AHost);
   try
+    Candidate.StrictOwnerCellInput:=FStrictOwnerCellInput;
     Candidate.OnCloseRequested := HandleClose;
     Candidate.OnError := HandleError;
     if Assigned(FOnFrameReady) then Candidate.OnFrameReady := HandleFrameReady;
@@ -179,6 +183,12 @@ begin
   FWin := Candidate;
   FHost := AHost;
   Inc(FAttachmentSerial);
+end;
+
+procedure TRuneVclHost.SetStrictOwnerCellInput(Value:Boolean);
+begin
+  if (FWin<>nil) and (Value<>FStrictOwnerCellInput) then raise ERuneError.Create('Set strict owner-cell policy before attaching the host');
+  FStrictOwnerCellInput:=Value
 end;
 
 procedure TRuneVclHost.Close;

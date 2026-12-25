@@ -1,0 +1,12 @@
+diff --git a/crates/rune-kit-core/src/controls/date_picker/mod.rs b/crates/rune-kit-core/src/controls/date_picker/mod.rs
+--- a/crates/rune-kit-core/src/controls/date_picker/mod.rs
++++ b/crates/rune-kit-core/src/controls/date_picker/mod.rs
+@@ -115,6 +115,8 @@
+     inner_builders! {
+         /// Binds this calendar to its [`DatePickerState`] in the application state.
+         fn on_edit<S: 'static>(f: impl for<'a> Fn(&'a mut S) -> &'a mut DatePickerState + 'static);
++        /// Binds an occurrence-scoped calendar, refusing input when its state has been retired.
++        fn on_edit_opt<S: 'static>(f: impl for<'a> Fn(&'a mut S) -> Option<&'a mut DatePickerState> + 'static);
+         /// Called when the user selects an enabled date via click, `Enter`, or `Space`.
+         fn on_select<S: 'static>(f: impl Fn(&mut S, DateValue) + 'static);
+         /// [`Self::on_select`] with access to [`Tx`].

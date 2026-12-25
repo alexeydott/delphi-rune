@@ -13,6 +13,8 @@ use rune_kit_core::{Cell, Collapsible, SortDir, Table, TableColumn, TableState, 
 use std::borrow::Cow;
 #[path = "gui_editable_grid.rs"]
 mod editable_grid;
+#[path="gui_owner_cell.rs"]
+pub(super) mod owner_cell;
 #[path = "gui_owner_tree.rs"]
 mod owner_tree;
 use rune_kit_core::GridEditState;
@@ -405,6 +407,7 @@ pub(super) fn control(
             })
             .build(s, kit)
         }
+        "table" if spec.owner_cell.is_some()=>owner_cell::control(s,n,rect.size(),spec.clone()),
         "table" => {
             let version = spec.owner_version;
             let editable = spec.columns.iter().any(|c| c.editable);

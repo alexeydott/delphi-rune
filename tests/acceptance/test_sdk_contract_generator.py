@@ -90,7 +90,12 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(47, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(57, sum(r["group"] == "app" for r in rows))
+        self.assertEqual({"rune_bridge_table_cell_get_v1", "rune_bridge_table_cell_patch_v1",
+                          "rune_bridge_table_cell_claim_v1", "rune_bridge_table_cell_reply_v1"},
+                         {r["name"] for r in rows if r["name"].startswith("rune_bridge_table_cell_")})
+        self.assertEqual(4, self.current["wire"]["embedded_surface"]["surface_kind"]["win32_owner_cell_strict"])
+        self.assertEqual(2, self.current["wire"]["embedded_surface"]["input_v2"]["flags"]["native_double_down"])
         self.assertEqual({"rune_bridge_stress_protocol_version", "rune_bridge_run_stress",
                           "rune_bridge_run_stress_with_trace", "rune_bridge_animation_bench_stats_v1"},
                          {r["name"] for r in rows if r["group"] == "diagnostic"})

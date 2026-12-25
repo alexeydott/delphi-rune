@@ -48,6 +48,7 @@ REQUIRED = {
     "delphi/RuneControllerVcl.pas", "delphi/RuneControllerFmx.pas", "delphi/RuneControllerLcl.pas",
     "delphi/RuneControllerBinding.pas", "delphi/RuneControllerQueue.pas", "delphi/RuneLclDispatchQueue.pas",
     "delphi/RuneManagedMenus.pas", "delphi/RuneVclManagedMenus.pas", "docs/RIBBON-UI.md",
+    "delphi/RuneTableCellModel.pas", "delphi/RuneTableCellController.pas", "docs/OWNER-CELL.md",
     "examples/pascal/RuneControllerLclExample/README.md",
     "examples/pascal/RuneProjectionVcl/README.md",
     "examples/pascal/RuneProjectionLcl/README.md",
@@ -360,7 +361,7 @@ def read_contract(archive, paths):
     declared={r["name"]:r["group"] for r in rows}
     required_embed = {"rune_bridge_embed_" + op + "_v1" for op in ("open","bind","unbind","close","resize","frame","input","popup_mode","popup_snapshot","popup_dismiss")}
     require(len(rows)==len(declared) and set(declared.values())=={"app","diagnostic"}
-            and all(declared.get(n)=="app" for n in required_embed | {"rune_bridge_ribbon_menu_"+op+"_v1" for op in ("register","next","claim","reply","finish")} | {MARKER,"rune_bridge_embed_input_v2","rune_bridge_table_get_v1","rune_bridge_table_patch_v1"}),
+            and all(declared.get(n)=="app" for n in required_embed | {"rune_bridge_ribbon_menu_"+op+"_v1" for op in ("register","next","claim","reply","finish")} | {"rune_bridge_table_cell_"+op+"_v1" for op in ("get","patch","claim","reply")} | {MARKER,"rune_bridge_embed_input_v2","rune_bridge_table_get_v1","rune_bridge_table_patch_v1"}),
             "missing, duplicate or unclassified ABI exports")
     inc=archive.read(HEADERS[2]).decode("utf-8-sig")
     parsed=re.findall(r"^\s*RUNE_SDK_(APP|DIAGNOSTIC)\s*\(\s*(\w+)\s*,\s*"
@@ -377,7 +378,8 @@ def read_contract(archive, paths):
            "event_callback":"RuneEventCallback","u64":"uint64_t","uintptr":"uintptr_t",
            "embed_surface":"const RuneEmbedSurfaceV1 *","embed_input":"const RuneEmbedInputV1 *",
            "embed_input_v2":"const RuneEmbedInputV2 *","embed_input_v1_value":"RuneEmbedInputV1",
-           "embed_wake":"RuneEmbedWakeV1","embed_popup_snapshot":"RuneEmbedPopupSnapshotV1 *"}
+           "embed_wake":"RuneEmbedWakeV1","embed_popup_snapshot":"RuneEmbedPopupSnapshotV1 *",
+           "table_cell_claim":"RuneTableCellClaimV1 *","table_cell_reply":"RuneTableCellReplyV1 *"}
     prototypes={n:(ret,args) for _,n,ret,args in parsed}
     sig=lambda text: re.sub(r"\s*([*,])\s*",r"\1"," ".join(text.split()))
     for r in rows:

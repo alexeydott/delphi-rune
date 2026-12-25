@@ -4,6 +4,7 @@ unit RuneEmbeddedWin;
 
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
+{$B-}
 {$IF NOT (DEFINED(MSWINDOWS) AND DEFINED(CPUX64))}
 {$MESSAGE FATAL 'RuneEmbeddedWin requires Delphi for Windows x64'}
 {$ENDIF}
@@ -34,11 +35,12 @@ type
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
-    FInputRetired, FNativePrimaryHeld: Boolean;
+    FInputRetired, FNativePrimaryHeld,FStrictOwnerCellInput,FStrictRejectedPrimary: Boolean;
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
     procedure CheckThread;
+    procedure SetStrictOwnerCellInput(Value:Boolean);
     procedure QueueSync;
     procedure UpdateAncestorHooks;
     procedure StopTimer;
@@ -47,6 +49,9 @@ type
     procedure QueueFrameReady;
     function GetHasDrawnCurrentSurface: Boolean;
     procedure CancelInput;
+    function SamePrimaryAttachment(Child:HWND;SessionId:UInt64;Generation:Cardinal):Boolean;
+    function StrictPrimaryValid(Child:HWND;SessionId:UInt64;Generation:Cardinal):Boolean;
+    procedure RejectStrictPrimary(Child:HWND;SessionId:UInt64;Generation:Cardinal);
     procedure Fault(const AMessage: string);
     function InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
     function ChildMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
@@ -83,6 +88,8 @@ type
     function ForwardNativeDialogKey(AVirtualKey: Word; ARepeat: Boolean; AObservedTimeMs: UInt64): Boolean;
     /// <summary>Currently hooked HWND or zero when unbound. It remains owned by the toolkit.</summary>
     property Child: HWND read FChild;
+    /// <summary>Strict native capture gate for an explicitly opted-in owner-cell host. Set before binding.</summary>
+    property StrictOwnerCellInput:Boolean read FStrictOwnerCellInput write SetStrictOwnerCellInput;
     /// <summary>Borrowed session for diagnostics; nil before the first positive visible surface. Do not mutate, close, free or rebind it directly.</summary>
     property Session: TRuneEmbeddedSession read FSession;
     /// <summary>Last asynchronous failure. A fault suspends rendering until explicit unbind and rebind.</summary>
@@ -404,6 +411,14 @@ begin
   FThemeKnown := False;
   FPendingCancel := False;
   FNativePrimaryHeld := False;
+  FStrictRejectedPrimary:=False;
+end;
+
+procedure TRuneEmbeddedWin.SetStrictOwnerCellInput(Value:Boolean);
+begin
+  CheckThread;
+  if ((FChild<>0) or (FSession<>nil)) and (Value<>FStrictOwnerCellInput) then raise ERuneError.Create('Set strict owner-cell input before opening the native session');
+  FStrictOwnerCellInput:=Value
 end;
 
 procedure TRuneEmbeddedWin.Close;
@@ -450,6 +465,7 @@ var
   W, H, D: Cardinal;
   S: Single;
   V, Focused, Created, Dark: Boolean;
+  Surface:TRuneEmbedSurfaceV1;
 begin
   if (FChild = 0) or FFaulted then
     Exit;
@@ -484,10 +500,12 @@ begin
     end;
     if not FBound then
     begin
+      Surface:=RuneEmbedWin32(FChild,W,H,S);
+      if FStrictOwnerCellInput then Surface.Kind:=RUNE_EMBED_WIN32_OWNER_CELL; // explicit Win64 trusted owner-cell adapter
       if FSession = nil then
-        FSession := TRuneEmbeddedSession.Create(FHost, RuneEmbedWin32(FChild, W, H, S), Wake, Pointer(FChild))
+        FSession := TRuneEmbeddedSession.Create(FHost, Surface, Wake, Pointer(FChild))
       else
-        FSession.Bind(RuneEmbedWin32(FChild, W, H, S), Wake, Pointer(FChild));
+        FSession.Bind(Surface, Wake, Pointer(FChild));
       FDrawnGeneration := 0;
       FBound := True;
       Created := True;
@@ -819,6 +837,29 @@ begin
     (Msg = WM_IME_CHAR) or (Msg = WM_IME_KEYDOWN) or (Msg = WM_IME_KEYUP);
 end;
 
+function TRuneEmbeddedWin.SamePrimaryAttachment(Child:HWND;SessionId:UInt64;Generation:Cardinal):Boolean;
+begin
+  Result:=FBound and (FChild=Child) and (Child<>0) and (FSession<>nil) and
+    (FSession.SessionId=SessionId) and (FSession.Generation=Generation)
+end;
+
+function TRuneEmbeddedWin.StrictPrimaryValid(Child:HWND;SessionId:UInt64;Generation:Cardinal):Boolean;
+begin
+  Result:=SamePrimaryAttachment(Child,SessionId,Generation) and not FInputRetired and
+    not FFaulted and not FPendingCancel and IsWindow(Child) and (GetFocus=Child) and
+    ((GetCapture=0) or (GetCapture=Child))
+end;
+
+procedure TRuneEmbeddedWin.RejectStrictPrimary(Child:HWND;SessionId:UInt64;Generation:Cardinal);
+begin
+  // Alien/stale old native stacks may consume their own message, never alter
+  // flags, capture or authority of a replacement session sharing the HWND.
+  if not SamePrimaryAttachment(Child,SessionId,Generation) then Exit;
+  FNativePrimaryHeld:=False;FStrictRejectedPrimary:=True;
+  if FInputRetired or FFaulted then begin FPendingCancel:=FBound;QueueSync end
+  else FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64),5,0,0,0,0,0,False)
+end;
+
 function TRuneEmbeddedWin.InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
 var
   X, Y, S, DX, DY: Single;
@@ -828,6 +869,9 @@ var
   WasCaptured, HadCapture: Boolean;
   Code: Cardinal;
   ObservedTimeMs: UInt64;
+  ObservedChild:HWND;
+  ObservedGeneration:Cardinal;
+  ObservedSession:UInt64;
   Stamp: TRuneNativeInputStamp;
 begin
   AResult := 0;
@@ -884,20 +928,41 @@ begin
         end;
       WM_LBUTTONDOWN, WM_LBUTTONDBLCLK:
         begin
+          ObservedChild:=FChild;ObservedSession:=FSession.SessionId;ObservedGeneration:=FSession.Generation;
+          if FStrictOwnerCellInput then
+          begin
+            if (GetCapture<>0) and (GetCapture<>ObservedChild) then
+            begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
+          end;
+          FStrictRejectedPrimary:=False;
           Winapi.Windows.SetFocus(FChild);
+          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           if FInputRetired then Exit(True);
           if GetFocus = FChild then
           begin
             if not FFocused then
               FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 12, 1);
+            if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+            begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
             FFocused := True
           end;
           if FInputRetired then Exit(True);
+          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
-          Result := FSession.NativePointerEvent(Stamp, 2, X, Y, 0, 0, Mods, GetCapture = FChild);
+          Result := FSession.NativePointerEvent(Stamp, 2, X, Y, 0, 0, Mods, GetCapture = FChild, FStrictOwnerCellInput and (Msg=WM_LBUTTONDBLCLK));
+          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           if Result and not FInputRetired then
           begin
             Winapi.Windows.SetCapture(FChild);
+            if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+            begin
+              RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);
+              if (GetCapture=ObservedChild) and SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) then ReleaseCapture;
+              Exit(True)
+            end;
             FNativePrimaryHeld := GetCapture = FChild;
             if not FNativePrimaryHeld then
               // Native capture failed; explicitly cancel, never synthesize a release.
@@ -907,6 +972,11 @@ begin
         end;
       WM_LBUTTONUP:
         begin
+          if FStrictRejectedPrimary then
+          begin
+            FStrictRejectedPrimary:=False;
+            Exit(True)
+          end;
           HadCapture := GetCapture = FChild;
           WasCaptured := FNativePrimaryHeld and HadCapture;
           Stamp := FSession.CaptureNativeInput(ObservedTimeMs);

@@ -159,6 +159,10 @@ function RuneTableInstallJson(const Snapshot: TRuneTableSnapshot): string;
 function RuneTableReplaceJson(const Expected: TRuneTableVersion; const Snapshot: TRuneTableSnapshot): string;
 /// <summary>Decode one bounded owner readback, rejecting duplicate fields, invalid keys and shape.</summary>
 function ReadRuneTableState(const Json: string): TRuneTableState;
+/// <summary>Encode a validated read-only cell page with exact nullable active cell; no row-selection policy.</summary>
+function RuneTableCellDataJson(const Snapshot:TRuneTableSnapshot;const ActiveRow,ActiveColumn:TRuneTableKey;HasActive:Boolean):string;
+/// <summary>Read common bounded columns, rows and sort from a named object with an explicit row selection.</summary>
+function ReadRuneTableData(Node:TRuneJsonValue;const Selection:TRuneTableSelection):TRuneTableSnapshot;
 /// <summary>Decode one strict typed proposal. No source or view mutation occurs.</summary>
 function ReadRuneTableProposal(const Json: string): TRuneTableProposal;
 
@@ -647,7 +651,7 @@ begin
   end
 end;
 
-procedure WriteSnapshot(W: TTableWriter; const S: TRuneTableSnapshot);
+procedure WriteSnapshotMode(W:TTableWriter;const S:TRuneTableSnapshot;CellMode,HasActive:Boolean;const ActiveRow,ActiveColumn:TRuneTableKey);
 var I, J, StartBytes: Integer;
 begin
   ValidateSnapshot(S);
@@ -673,6 +677,13 @@ begin
     end;
     W.Add(']}')
   end;
+  if CellMode then
+  begin
+    W.Add('],"active":');
+    if HasActive then begin W.Add('{"row":');W.Quote(ActiveRow.Wire);W.Add(',"column":');W.Quote(ActiveColumn.Wire);W.Add('}') end
+    else W.Add('null')
+  end else
+  begin
   W.Add('],"selection":');
   case S.Selection.Kind of
     rtsKeep: W.Add('"keep"');
@@ -680,6 +691,7 @@ begin
     rtsKey: begin W.Add('{"key":'); W.Quote(S.Selection.Key.Wire); W.Add('}') end
   else
     Bad('Unknown selection policy')
+  end;
   end;
   W.Add(',"sort":');
   if S.Sort.Present then
@@ -692,6 +704,23 @@ begin
   W.Add('}');
   if W.FBytes - StartBytes > MaxSnapshotBytes then
     Bad('Table snapshot exceeds the bounded UTF-8 envelope')
+end;
+
+procedure WriteSnapshot(W:TTableWriter;const S:TRuneTableSnapshot);
+begin WriteSnapshotMode(W,S,False,False,Default(TRuneTableKey),Default(TRuneTableKey)) end;
+
+function RuneTableCellDataJson(const Snapshot:TRuneTableSnapshot;const ActiveRow,ActiveColumn:TRuneTableKey;HasActive:Boolean):string;
+var S:TRuneTableSnapshot; W:TTableWriter; C:TRuneTableColumn;
+begin
+  S:=Snapshot;S.Selection:=TRuneTableSelection.Clear;
+  for C in S.Columns do if C.Editable then Bad('Owner cell mode is read-only');
+  if HasActive then
+  begin
+    if not ActiveRow.Valid or not ActiveColumn.Valid or (S.RowIndex(ActiveRow)<0) or (S.ColumnIndex(ActiveColumn)<0) then Bad('Active cell is absent from page');
+    S.Selection:=TRuneTableSelection.Select(ActiveRow)
+  end;
+  W:=TTableWriter.Create;
+  try WriteSnapshotMode(W,S,True,HasActive,ActiveRow,ActiveColumn);Result:=W.Finish finally W.Free end
 end;
 
 function RuneTableInstallJson(const Snapshot: TRuneTableSnapshot): string;
@@ -771,71 +800,70 @@ begin
   Result := D
 end;
 
-function ReadRuneTableState(const Json: string): TRuneTableState;
-var D: TRuneBindingJson;
-  N, A, V, Cells, C: TRuneJsonValue;
-  I, J: Integer;
+function ReadRuneTableData(Node:TRuneJsonValue;const Selection:TRuneTableSelection):TRuneTableSnapshot;
+var N,A,V,Cells,C:TRuneJsonValue;I,J:Integer;
 begin
-  Result := Default(TRuneTableState);
-  D := TRuneBindingJson.Create(Json);
+  Result:=Default(TRuneTableSnapshot);N:=Node;Result.Selection:=Selection;
+  A := Required(N, 'columns', jkArray);
+  if A.Count > MaxColumns then Protocol('too many columns');
+  SetLength(Result.Columns, A.Count);
+  for I := 0 to A.Count - 1 do
+  begin
+    V := A.Child(I);
+    RequireShape(V, jkObject, 4);
+    Result.Columns[I] := TRuneTableColumn.Make(ReadKey(V, 'key'), ReadString(V, 'label'),
+      ReadWidth(V.Field('width')), ReadBool(V, 'editable'))
+  end;
+  A := Required(N, 'rows', jkArray);
+  if A.Count > MaxRows then Protocol('too many rows');
+  SetLength(Result.Rows, A.Count);
+  for I := 0 to A.Count - 1 do
+  begin
+    V := A.Child(I);
+    RequireShape(V, jkObject, 2);
+    Result.Rows[I].Key := ReadKey(V, 'key');
+    Cells := Required(V, 'cells', jkArray);
+    if Cells.Count <> Length(Result.Columns) then Protocol('invalid row shape');
+    SetLength(Result.Rows[I].Cells, Cells.Count);
+    for J := 0 to Cells.Count - 1 do
+    begin
+      C := Cells.Child(J);
+      RequireShape(C, jkString);
+      Result.Rows[I].Cells[J] := C.Text
+    end
+  end;
+  V := N.Field('sort');
+  if V = nil then Protocol('missing sort state');
+  if V.Kind <> jkNull then
+  begin
+    RequireShape(V, jkObject, 2);
+    Result.Sort := TRuneTableSort.ByColumn(ReadKey(V, 'key'), ReadBool(V, 'descending'))
+  end;
+  ValidateSnapshot(Result)
+end;
+
+function ReadRuneTableState(const Json:string):TRuneTableState;
+var D:TRuneBindingJson;N,V:TRuneJsonValue;Selection:TRuneTableSelection;
+begin
+  Result:=Default(TRuneTableState);D:=TRuneBindingJson.Create(Json);
   try
     try
-      N := D.Root;
-      RequireShape(N, jkObject, 7);
-      Result.Version := GetVersion(N.Field('version'));
-      Result.Scope := RuneBindingUInt(N.Field('scope'));
-      Result.Interactive := ReadBool(N, 'interactive');
-      A := Required(N, 'columns', jkArray);
-      if A.Count > MaxColumns then Protocol('too many columns');
-      SetLength(Result.Snapshot.Columns, A.Count);
-      for I := 0 to A.Count - 1 do
-      begin
-        V := A.Child(I);
-        RequireShape(V, jkObject, 4);
-        Result.Snapshot.Columns[I] := TRuneTableColumn.Make(ReadKey(V, 'key'), ReadString(V, 'label'),
-          ReadWidth(V.Field('width')), ReadBool(V, 'editable'))
-      end;
-      A := Required(N, 'rows', jkArray);
-      if A.Count > MaxRows then Protocol('too many rows');
-      SetLength(Result.Snapshot.Rows, A.Count);
-      for I := 0 to A.Count - 1 do
-      begin
-        V := A.Child(I);
-        RequireShape(V, jkObject, 2);
-        Result.Snapshot.Rows[I].Key := ReadKey(V, 'key');
-        Cells := Required(V, 'cells', jkArray);
-        if Cells.Count <> Length(Result.Snapshot.Columns) then Protocol('invalid row shape');
-        SetLength(Result.Snapshot.Rows[I].Cells, Cells.Count);
-        for J := 0 to Cells.Count - 1 do
-        begin
-          C := Cells.Child(J);
-          RequireShape(C, jkString);
-          Result.Snapshot.Rows[I].Cells[J] := C.Text
-        end
-      end;
+      N:=D.Root;RequireShape(N,jkObject,7);
+      Result.Version:=GetVersion(N.Field('version'));
+      Result.Scope:=RuneBindingUInt(N.Field('scope'));
+      Result.Interactive:=ReadBool(N,'interactive');
       V := N.Field('selected');
       if V = nil then Protocol('missing selection');
       if V.Kind = jkNull then
-        Result.Snapshot.Selection := TRuneTableSelection.Clear
+        Selection := TRuneTableSelection.Clear
       else
       begin
         RequireShape(V, jkString);
-        Result.Snapshot.Selection := TRuneTableSelection.Select(TRuneTableKey.FromWire(V.Text))
+        Selection := TRuneTableSelection.Select(TRuneTableKey.FromWire(V.Text))
       end;
-      V := N.Field('sort');
-      if V = nil then Protocol('missing sort state');
-      if V.Kind <> jkNull then
-      begin
-        RequireShape(V, jkObject, 2);
-        Result.Snapshot.Sort := TRuneTableSort.ByColumn(ReadKey(V, 'key'), ReadBool(V, 'descending'))
-      end;
-      ValidateSnapshot(Result.Snapshot)
-    except
-      on E: ERuneTableModelError do Protocol(string(E.Message))
-    end
-  finally
-    D.Free
-  end
+      Result.Snapshot:=ReadRuneTableData(N,Selection)
+    except on E:ERuneTableModelError do Protocol(string(E.Message)) end
+  finally D.Free end
 end;
 
 function ReadRuneTableProposal(const Json: string): TRuneTableProposal;

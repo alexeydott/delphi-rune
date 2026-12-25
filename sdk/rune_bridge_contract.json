@@ -363,6 +363,133 @@
           84
         ]
       ]
+    },
+    "RuneTableCellClaimV1": {
+      "size": 608,
+      "alignment": 8,
+      "fields": [
+        [
+          "size",
+          "u32",
+          0
+        ],
+        [
+          "action",
+          "u32",
+          4
+        ],
+        [
+          "row_len",
+          "u32",
+          8
+        ],
+        [
+          "column_len",
+          "u32",
+          12
+        ],
+        [
+          "claim_id",
+          "u64",
+          16
+        ],
+        [
+          "serial",
+          "u64",
+          24
+        ],
+        [
+          "generation",
+          "u64",
+          32
+        ],
+        [
+          "revision",
+          "u64",
+          40
+        ],
+        [
+          "data_epoch",
+          "u64",
+          48
+        ],
+        [
+          "scope_epoch",
+          "u64",
+          56
+        ],
+        [
+          "geometry_epoch",
+          "u64",
+          64
+        ],
+        [
+          "attachment",
+          "u64",
+          72
+        ],
+        [
+          "focus_epoch",
+          "u64",
+          80
+        ],
+        [
+          "source_epoch",
+          "u64",
+          88
+        ],
+        [
+          "row",
+          "bytes256",
+          96
+        ],
+        [
+          "column",
+          "bytes256",
+          352
+        ]
+      ]
+    },
+    "RuneTableCellReplyV1": {
+      "size": 40,
+      "alignment": 8,
+      "fields": [
+        [
+          "size",
+          "u32",
+          0
+        ],
+        [
+          "terminal",
+          "u32",
+          4
+        ],
+        [
+          "source_status",
+          "u32",
+          8
+        ],
+        [
+          "view_status",
+          "u32",
+          12
+        ],
+        [
+          "generation",
+          "u64",
+          16
+        ],
+        [
+          "revision",
+          "u64",
+          24
+        ],
+        [
+          "claim_id",
+          "u64",
+          32
+        ]
+      ]
     }
   },
   "status": {
@@ -1575,6 +1702,130 @@
           "u32_out"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_table_cell_get_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "buffer",
+          "utf8_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_table_cell_patch_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "patch",
+          "utf8"
+        ],
+        [
+          "generation",
+          "u64_out"
+        ],
+        [
+          "revision",
+          "u64_out"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_table_cell_claim_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "serial",
+          "u64"
+        ],
+        [
+          "expected_generation",
+          "u64"
+        ],
+        [
+          "expected_revision",
+          "u64"
+        ],
+        [
+          "expected_source",
+          "u64"
+        ],
+        [
+          "out",
+          "table_cell_claim"
+        ],
+        [
+          "out_size",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "rune_bridge_table_cell_reply_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "name",
+          "utf8"
+        ],
+        [
+          "claim_id",
+          "u64"
+        ],
+        [
+          "reply",
+          "utf8"
+        ],
+        [
+          "out",
+          "table_cell_reply"
+        ],
+        [
+          "out_size",
+          "u32"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -2169,6 +2420,125 @@
           "replace"
         ],
         "decoder_bounds": "Streaming owner-only decoder rejects the first excess row, column or cell before decoding its value (4096 rows, 64 columns, 64 cells per row). Install must omit expected; replace requires a complete non-null expected version. Unknown or duplicate fields are rejected. Excess rows or columns return OUT_OF_RANGE, excess row cells return INVALID_SCHEMA. The outer UTF-8 input cap still applies. The patch envelope and nested owner snapshot, row, column, sort and version records must be JSON objects, never positional arrays. The op discriminator is a string only. Selection accepts the canonical keep/clear strings or an object with exactly one key field, not unit-variant objects containing null. Legacy designer data/navigation wire parsing is unchanged."
+      },
+      "owner_cell": {
+        "mode": "Explicit read-only owner-table configuration on an unbound Win64 host. All enables before native window (BUSY while active). Linux and other targets UNSUPPORTED. Actual supported interactive adapter: Win64 VCL strict kind 4; no standalone/headless/FMX/LCL claim.",
+        "patch": {
+          "enable": [
+            "op",
+            "expected",
+            "source_epoch",
+            "capabilities",
+            "active"
+          ],
+          "replace_data": [
+            "op",
+            "expected",
+            "source_epoch",
+            "snapshot"
+          ],
+          "select": [
+            "op",
+            "expected",
+            "active"
+          ]
+        },
+        "snapshot": [
+          "columns",
+          "rows",
+          "sort",
+          "active"
+        ],
+        "cell": [
+          "row",
+          "column"
+        ],
+        "capabilities": [
+          "press",
+          "double",
+          "enter",
+          "copy"
+        ],
+        "stamp": [
+          "generation",
+          "revision",
+          "data_epoch",
+          "scope_epoch",
+          "geometry_epoch",
+          "attachment",
+          "focus_epoch",
+          "source_epoch"
+        ],
+        "read": [
+          "stamp",
+          "active",
+          "capabilities",
+          "interactive",
+          "presented",
+          "accepted_first",
+          "pending",
+          "busy",
+          "columns",
+          "rows",
+          "sort"
+        ],
+        "event": {
+          "kind": "table_cell_proposal",
+          "receipt": [
+            "serial",
+            "generation",
+            "revision",
+            "data_epoch",
+            "scope_epoch",
+            "geometry_epoch",
+            "attachment",
+            "focus_epoch",
+            "source_epoch"
+          ],
+          "action": [
+            "op",
+            "row",
+            "column"
+          ],
+          "ops": [
+            "select_cell",
+            "press",
+            "activate_double",
+            "activate_enter",
+            "copy"
+          ]
+        },
+        "reply": [
+          "mark_committed",
+          "accept_selection",
+          "command",
+          "reject",
+          "abandon"
+        ],
+        "source_status": {
+          "no_effect": 0,
+          "committed": 1,
+          "indeterminate": 2
+        },
+        "view_status": {
+          "unchanged": 0,
+          "synchronized": 1,
+          "retired": 2,
+          "pending": 3
+        },
+        "max_rows": 4096,
+        "max_columns": 64,
+        "max_key_utf8_bytes": 256,
+        "max_live_tables": 64,
+        "max_wire_utf8_bytes": 16777216,
+        "ownership": "Exact one-use native receipt after actual Drawn and authorized input; claim/reply outside callback stacks on native owner thread. Mark committed once before terminal source acknowledgement; terminal view retirement does not authorize replay. No cached display clipboard or implicit data writes.",
+        "pending_lifetime_ms": 2000,
+        "pending": "Unclaimed offer expires from native arrival/offer. New discrete native command edges retire old pending (not hover/motion or matching Up); exact proven same-cell candidate second Down alone preserves the exact first receipt. Missing/declined callback cannot strand the mode. Claimed source tombstone has no timeout or retry; new pending may queue until terminal cleanup.",
+        "double": "One actual same-cell second physical release can reserve a bounded continuation against exact first serial/lease/stamp. No callback until exact first accepted terminal with same active cell and fresh actual Drawn at its accepted selection revision; preserve original physical arrival deadline. Reject, indeterminate, retired view, unrelated input/third click, source/geometry/focus/attachment change cancels. No reinterpreted synthetic second action. Actual toolkit WM_LBUTTONDBLCLK edge required; native system double time, exact cell and physical release, separate DPI-native drag threshold. Ordinary mode cannot submit flag 2.",
+        "keyboard_reveal": "Actual unmodified arrow plans stable cell using exact finite owner page and previous actual Drawn scroll offset/range/viewport. One scoped real XY instant scroll; exact resulting offset/viewport and visible target required at fresh geometry epoch. One extra materialization fence only when exact intended key is visible at requested offset. Other meaningful input/native or source retirement cancels. No source callback for unpresented target.",
+        "callback_provenance": "Reserved table_cell_proposal cannot be injected through rune_bridge_emit_test_event. Pascal capture accepts only exact current copied native callback; latest valid newer serial may replace an unclaimed local slot, even during a previous terminal cleanup. Deferred claim revalidates the actual actor token; provider pure acceptance is followed by a second exact live actor-state check.",
+        "readback_limit": "At enable/replace, count worst possible readback (both maximally escaped 256-byte active keys, maximal UInt64 stamps and nullable receipt envelope) before any mutation. Required count includes NUL and cannot exceed 16777216 bytes.",
+        "copy_enter": "Only exact visible authoritative active cell, real nonrepeated unmodified Enter or exact Ctrl+C, capability explicitly enabled; owner performs business/clipboard effect. No cached copy and no action while active cell is not presented."
       }
     },
     "canvas": {
@@ -2320,7 +2690,8 @@
       "surface_kind": {
         "win32": 1,
         "xlib": 2,
-        "wayland_reserved_unsupported": 3
+        "wayland_reserved_unsupported": 3,
+        "win32_owner_cell_strict": 4
       },
       "host_ownership": "The Pascal toolkit owns the native window, GUI loop and controls. A live dedicated child HWND or Xlib window plus its matching borrowed Display* outlives its attached GPU LayerHost; no reparented Rune top-level or pointer substitution. One attached/retained embed session per RuneHost; owner thread only for embed calls. Keep host alive until close succeeds and all callbacks return.",
       "surface_geometry": "Physical client pixels (up to 32768) plus finite DPI scale >= 1.0; nonzero dimensions to open/bind, zero resize suspends rendering; input and logical viewport use DIPs. Explicitly sized C records require size==sizeof(record), reserved=0. Host retires the bound surface before destroying its handle; unbind then bind a new surface to retained state. No standalone/native window ownership transfer. Unsupported handles/backend return a diagnostic status.",
@@ -2381,11 +2752,14 @@
         "pointer_id": "1 for mouse pointer or capture cancel; 0 for other origins.",
         "button": "1 for primary down/up; 0 otherwise.",
         "flags": {
-          "captured": 1
+          "captured": 1,
+          "native_double_down": 2
         },
         "sequence": "Nonzero strictly increasing sequence for current attachment; native_time_ms is nondecreasing observed monotone time. Duplicate/old/wrong attachment returns STALE and never falls through to V1.",
-        "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Reserved flags and inapplicable metadata rejected."
-      }
+        "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Reserved flags and inapplicable metadata rejected.",
+        "native_double_down": "Only actual OS-classified WM_LBUTTONDBLCLK primary Down on strict kind 4; flag on any other input kind or ordinary surface is rejected before sequence consumption. No synthetic double or inferred second single. Drag threshold is separate, native DPI-scaled system drag metric."
+      },
+      "owner_cell_surface": "Kind 4 declares an explicit strict Win64 HWND adapter implementing actual V2 capture/focus/sequence provenance; legacy kind 1 stays ordinary. Owner-cell configuration must precede the native window. Ordinary kind 1/Xlib, standalone and headless rendering reject configured owner-cell mode. Strict kind remains immutable through rebind but may host an ordinary tree after retirement; no owner-cell authority without exact live mode and V2 witness. Win64 strict HWND class must have CS_DBLCLKS."
     }
   }
 }

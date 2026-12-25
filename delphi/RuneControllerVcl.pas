@@ -14,6 +14,7 @@ type
   /// <summary>Slot-owned binding between a VCL child window and one portable controller.</summary>
   /// <remarks>VCL retains its normal application loop and native siblings. Close or free on the VCL main thread.</remarks>
   TRuneVclBinding = class(TRuneControllerBinding)
+  private FStrictPolicy,FPreviousStrict:Boolean;
   protected
     /// <summary>Check whether the native child already holds a borrowed host.</summary>
     function SlotAttached(ASlot: TComponent): Boolean; override;
@@ -39,6 +40,7 @@ uses Vcl.Forms;
 
 constructor TRuneVclBinding.Create(AController: TRuneHostController; ASlot: TRuneVclHost);
 begin
+  if AController<>nil then FStrictPolicy:=AController.HasOwnerCellMode;
   inherited CreateBinding(AController, ASlot)
 end;
 
@@ -54,12 +56,16 @@ end;
 
 procedure TRuneVclBinding.AttachSlot(ASlot: TComponent; AHost: PRuneHost);
 begin
-  TRuneVclHost(ASlot).AttachHost(AHost)
+  FPreviousStrict:=TRuneVclHost(ASlot).StrictOwnerCellInput;
+  TRuneVclHost(ASlot).StrictOwnerCellInput:=FStrictPolicy or FPreviousStrict;
+  try TRuneVclHost(ASlot).AttachHost(AHost)
+  except TRuneVclHost(ASlot).StrictOwnerCellInput:=FPreviousStrict;raise end
 end;
 
 procedure TRuneVclBinding.DetachSlot(ASlot: TComponent);
 begin
-  TRuneVclHost(ASlot).DetachHost
+  TRuneVclHost(ASlot).DetachHost;
+  TRuneVclHost(ASlot).StrictOwnerCellInput:=FPreviousStrict
 end;
 
 procedure TRuneVclBinding.DefaultError(E: Exception);

@@ -32,6 +32,8 @@ PATCHES = {
     "rune-win32-explicit-hide.patch": "7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8",
     "rune-gst-appsrc-pull.patch": "5c98c88d30d61374f56e6eceac0b69cf4345106764d13a86163a81b4e3e53c17",
     "rune-native-input-owner-tag.patch": "15a4268a408868f2dc2a45b0696a5e1b9c34f3a1a746d46a6b9c6b3e9ff20622",
+    "rune-ribbon-datepicker.patch": "3cdebedcf6f0a89f65ee3fc72045b9b8f4f933797004840246d2fd5ffa899c7c",
+    "rune-ribbon-datefield-optional-lens.patch": "8e95c9a4c13839b4c8c9c37fbaea065ea8c1050dbd9364c21897d8b1494e3881",
 }
 MEDIA_SOURCE = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
 MEDIA_SOURCE_SHA256 = "83d01cd09e0182d3a3ffb3d38747fd8023076e5146b072b04db54440904fccaf"
@@ -315,6 +317,7 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-to-ribbonx", "examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("rune-managed-menu-wire-tests", "tests/acceptance/RuneManagedMenuWireTests.dpr"),
+                         ("rune-table-cell-model-tests", "tests/acceptance/RuneTableCellModelTests.dpr"),
                          ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
                          ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
                          ("rune-controls-consumer-tests", "tests/acceptance/RuneControlsConsumerTests.dpr"),
@@ -420,6 +423,8 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-gallery", "--samples-dir", gallery_samples, "--selftest", cwd=stage, env=discovery_env)
     run(stage / "rune-ribbon-gallery", "--samples-dir", gallery_samples, "--font", gallery_font, "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
+    run(stage / "rune-managed-menu-wire-tests", cwd=stage, env=env)
+    run(stage / "rune-table-cell-model-tests", cwd=stage, env=env)
     run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
         "--probe", stage / "mfc-parser-contract", "--check-linux-providers", cwd=stage, env=env)

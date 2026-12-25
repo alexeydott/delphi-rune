@@ -97,6 +97,10 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     if((Get-FileHash -LiteralPath $mediaPatch).Hash -ne '5C98C88D30D61374F56E6ECEAC0B69CF4345106764D13A86163A81B4E3E53C17'){throw 'Rune GStreamer range patch hash mismatch.'}
     $inputTagPatch=Join-Path $Root 'benchmarks\rune-compare\rune-native-input-owner-tag.patch'
     if((Get-FileHash -LiteralPath $inputTagPatch).Hash -ne '15A4268A408868F2DC2A45B0696A5E1B9C34F3A1A746D46A6B9C6B3E9FF20622'){throw 'Rune native input owner tag patch hash mismatch.'}
+    $datePickerPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datepicker.patch'
+    if((Get-FileHash -LiteralPath $datePickerPatch).Hash -ne '3CDEBEDCF6F0A89F65EE3FC72045B9B8F4F933797004840246D2FD5FFA899C7C'){throw 'Rune calendar optional lens forwarding patch hash mismatch.'}
+    $dateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-optional-lens.patch'
+    if((Get-FileHash -LiteralPath $dateFieldPatch).Hash -ne '8E95C9A4C13839B4C8C9C37FBAEA065EA8C1050DBD9364C21897D8B1494E3881'){throw 'Rune date field optional lens patch hash mismatch.'}
     $source=Join-Path $targetDir 'rune-patched-d2cf2fd'
     $marker=Join-Path $targetDir 'rune-patched-d2cf2fd.diff.sha256'
     function Get-RuneDiffHash {
@@ -172,6 +176,20 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     }
     & git -C $source -c core.autocrlf=false apply --reverse --check $inputTagPatch
     if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction missing or changed.'}
+    # Optional date lenses retire only occurrence-owned bindings, preserving legacy editors.
+    # Each patch is independently reversible; update the fingerprint after each exact application.
+    foreach($datePatch in @($datePickerPatch,$dateFieldPatch)){
+        & git -C $source -c core.autocrlf=false apply --reverse --check $datePatch 2>$null
+        if($LASTEXITCODE -ne 0){
+            & git -C $source -c core.autocrlf=false apply --check --whitespace=error $datePatch
+            if($LASTEXITCODE -ne 0){throw 'Optional date lens correction does not apply.'}
+            & git -C $source -c core.autocrlf=false apply --whitespace=error $datePatch
+            if($LASTEXITCODE -ne 0){throw 'Optional date lens correction failed.'}
+            [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
+        }
+        & git -C $source -c core.autocrlf=false apply --reverse --check $datePatch
+        if($LASTEXITCODE -ne 0){throw 'Optional date lens correction missing or changed.'}
+    }
     $untracked=@(& git -C $source ls-files --others --exclude-standard)
     if($LASTEXITCODE -ne 0 -or $untracked.Count -ne 0){throw 'Unexpected untracked files in patched Rune source.'}
     return $source

@@ -56,14 +56,14 @@ P_EXAMPLES = {
 CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
-RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionFamilies RuneProjectionStandard RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController RuneManagedMenus""".split())
+RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionFamilies RuneProjectionStandard RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController RuneTableCellModel RuneTableCellController RuneManagedMenus""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx RuneControllerFmx""".split())
 WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl", "RuneVclPopupRegion", "RuneVclRibbonOverlay", "RuneVclManagedMenus", "RuneProjectionStandardVcl"}
 LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue", "RuneProjectionStandardLcl"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
 RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE""".split()
+RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE OWNER-CELL""".split()
 WIN = "bin/win64/rune_bridge.dll"
 ELF = "bin/linux-x64/librune_bridge.so"
 FORMATS = {"win64":WIN,"linux-x64":ELF}

@@ -133,7 +133,8 @@ def check_header_source(manifest):
                  animation_info="RuneAnimationInfo *", code="int32_t", void="void",
                  u64="uint64_t", uintptr="uintptr_t", embed_surface="const RuneEmbedSurfaceV1 *",
                  embed_input="const RuneEmbedInputV1 *", embed_input_v2="const RuneEmbedInputV2 *",
-                 embed_input_v1_value="RuneEmbedInputV1", embed_wake="RuneEmbedWakeV1", embed_popup_snapshot="RuneEmbedPopupSnapshotV1 *")
+                 embed_input_v1_value="RuneEmbedInputV1", embed_wake="RuneEmbedWakeV1", embed_popup_snapshot="RuneEmbedPopupSnapshotV1 *",
+                 table_cell_claim="RuneTableCellClaimV1 *", table_cell_reply="RuneTableCellReplyV1 *")
     doc = json.loads(manifest.read_text(encoding="utf-8"))
     lines = ['#define RUNE_BRIDGE_ENABLE_DIAGNOSTICS 1', '#include "rune_bridge.h"',
              '#include "rune_bridge.h"', '_Static_assert(sizeof(void*) == 8 && sizeof(size_t) == 8, "SDK x64");']
@@ -146,6 +147,11 @@ def check_header_source(manifest):
                 lines.append(f'_Static_assert(offsetof({struct}, {field}) == {offset} && '
                              f'sizeof((({struct}*)0)->{field}) == 33 * sizeof(RuneEmbedPopupRectV1) && '
                              f'_Generic(&((({struct}*)0)->{field}[0]), RuneEmbedPopupRectV1*:1, default:0), "{field}");')
+                continue
+            if t == "bytes256":
+                lines.append(f'_Static_assert(offsetof({struct}, {field}) == {offset} && '
+                             f'sizeof((({struct}*)0)->{field}) == 256 && '
+                             f'_Generic(&((({struct}*)0)->{field}[0]), uint8_t*:1, default:0), "{field}");')
                 continue
             lines.append(f'_Static_assert(offsetof({struct}, {field}) == {offset} && '
                          f'_Generic((({struct}*)0)->{field}, {ctype[t]}:1, default:0), "{field}");')
@@ -198,6 +204,8 @@ def main():
     header_check.write_text(check_header_source(manifest), encoding="ascii")
     inputs.append(manifest)
     run([cc, *flags, "/c" if WIN else "-c", header_check], work, env)
+    if "RuneTableCellClaimV1" in json.loads(manifest.read_text("utf-8"))["structs"]:
+        run([cc, *flags, "/c" if WIN else "-c", SOURCE / "owner_cell_contract.c"], work, env)
     stub = work / "synthetic.c"
     stub.write_text(STUB, encoding="ascii")
     checks = {}

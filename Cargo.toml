@@ -37,6 +37,8 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d580
 rune-frame-meter = { path = "crates/rune-frame-meter", optional = true }
 rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["accessibility", "windows-media"] }
 [features]
+# Developer tests only: enable Rune headless semantic dispatch on Linux; no native OS accessibility claim.
+date-test-a11y = ["rune/a11y-tree"]
 bench-telemetry = ["dep:rune-frame-meter", "rune/uber-shaders", "rune/partial-damage"]
 render-stress = ["rune/uber-shaders"]
 live-render-switch = ["render-stress", "rune/partial-damage"]
