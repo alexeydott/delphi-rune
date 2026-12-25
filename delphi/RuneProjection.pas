@@ -8,7 +8,7 @@ unit RuneProjection;
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
-uses RuneErrors, RuneProjectionFamilies;
+uses RuneErrors, RuneProjectionFamilies, RuneButtonFaces;
 
 const
   /// <summary>Maximum serialized ASCII JSON bytes, consistent with the tree ABI.</summary>
@@ -36,6 +36,27 @@ type
   /// <remarks>Explicit is the default and leaves existing event dispatch behavior unchanged.</remarks>
   TRuneProjectionSyncMode = (psExplicit, psAfterSourceEvent);
 
+  /// <summary>Optional owned immutable button artwork and its canonical typed wire encoding.
+  /// Default has no allocation. Copies share only private immutable state, never a toolkit object.</summary>
+  TRuneProjectionButtonFace = record
+  private
+    // Zero-length by default. Neither the private typed array nor the
+    // canonical Unicode string is exposed for mutable access.
+    FBox: array of TRuneButtonFace;
+    FJson: UnicodeString;
+  public
+    /// <summary>Capture one typed face without retaining source or exposing a mutable byte array.</summary>
+    class function FromFace(const Face: TRuneButtonFace): TRuneProjectionButtonFace; static;
+    /// <summary>True only for the opt-in artwork facet.</summary>
+    function Present: Boolean;
+    /// <summary>Copy the typed owned artwork, or None.</summary>
+    function Face: TRuneButtonFace;
+    /// <summary>Canonical generated object JSON; empty when no face is authored. No input raw JSON is accepted.</summary>
+    function Encoded: UnicodeString;
+    /// <summary>Exact source/placement/caption presentation equality, including both authored icon variants.</summary>
+    function SameAs(const Other: TRuneProjectionButtonFace): Boolean;
+  end;
+
   /// <summary>One validated snapshot of the supported mutable source values, in projection node order.</summary>
   TRuneProjectionValue = record
     /// <summary>Exact wire identity of the corresponding projected node.</summary>
@@ -44,6 +65,8 @@ type
     Kind: TRuneProjectionKind;
     /// <summary>Validated caption or ordinary non-protected single-line edit text.</summary>
     Text: UnicodeString;
+    /// <summary>Sparse optional owned button face. Other kinds and legacy caption-only buttons have no allocation.</summary>
+    ButtonFace: TRuneProjectionButtonFace;
     /// <summary>Authored visibility (the hidden blueprint root is always true), enabled and checked flags.</summary>
     Visible, Enabled, Checked: Boolean;
   end;
@@ -125,6 +148,7 @@ type
     TNode = record
       Kind: TRuneProjectionKind;
       Id, Text, Placeholder, SourceName, SourcePath: UnicodeString;
+      ButtonFace: TRuneProjectionButtonFace;
       X, Y, W, H: Double;
       First, Last, Next, Depth, TextBytes, FamilySlot: Integer;
       Visible, Enabled, Checked, ReadOnly, TrackPointer: Boolean;
@@ -142,7 +166,7 @@ type
   private
     FNodes: array of TNode;
     FFamilyStates: array of TRuneProjectionFamilyState;
-    FFamilyCount: Integer;
+    FFamilyCount, FButtonFaceCount: Integer;
     FFamilyImagePixels: UInt64;
     FSeen: array of Integer;
     FResponsive: Boolean;
@@ -189,6 +213,12 @@ type
     function SourceInfo(ANode: Integer): TRuneProjectionSource;
     /// <summary>Set a Unicode label, button, or checkbox caption. This never executes source code.</summary>
     procedure SetCaption(ANode: Integer; const AText: UnicodeString);
+    /// <summary>Atomically configure one ordinary button caption and optional caller-owned artwork.</summary>
+    /// <remarks>Face.None preserves the original authored caption-only representation and its document text budget.
+    /// An actual face requires a non-whitespace caption or accessible name and a caption of at most 4096 UTF-8 bytes
+    /// of single-line plain text. Live atomic face changes (including removal with a new caption) use the same
+    /// bounded caption wire; the legacy caption-only scalar API remains separate. No source component or raw JSON is accepted.</remarks>
+    procedure SetButton(ANode: Integer; const AText: UnicodeString; const Face: TRuneButtonFace);
     /// <summary>Configure an unprotected single-line edit. Text and placeholder exclude CR/LF. MaxLength is in UTF-16 code units; zero means unlimited.</summary>
     /// <remarks>A toolkit adapter must reject protected edits before it reads the source Text property.</remarks>
     procedure SetEdit(ANode: Integer; const AText, APlaceholder: UnicodeString; AReadOnly: Boolean; AMaxLength: Cardinal);
@@ -761,6 +791,33 @@ begin
     Fail('invalid-index', '', 'Node', 'Node index is out of range')
 end;
 
+class function TRuneProjectionButtonFace.FromFace(const Face: TRuneButtonFace): TRuneProjectionButtonFace;
+begin
+  Result := Default(TRuneProjectionButtonFace);
+  if not Face.Present then Exit;
+  SetLength(Result.FBox, 1);
+  Result.FBox[0] := Face;
+  Result.FJson := Face.ToJson
+end;
+
+function TRuneProjectionButtonFace.Present: Boolean;
+begin Result := Length(FBox) = 1 end;
+
+function TRuneProjectionButtonFace.Face: TRuneButtonFace;
+begin
+  if Present then Result := FBox[0] else Result := TRuneButtonFace.None
+end;
+
+function TRuneProjectionButtonFace.Encoded: UnicodeString;
+begin
+  if Present then Result := FJson else Result := ''
+end;
+
+function TRuneProjectionButtonFace.SameAs(const Other: TRuneProjectionButtonFace): Boolean;
+begin
+  Result := (Present = Other.Present) and (Encoded = Other.Encoded)
+end;
+
 function TRuneProjectionDocument.CopyValues: TRuneProjectionValues;
 var
   I: Integer;
@@ -774,6 +831,7 @@ begin
     Result[I].Id := FNodes[I].Id;
     Result[I].Kind := FNodes[I].Kind;
     Result[I].Text := FNodes[I].Text;
+    Result[I].ButtonFace := FNodes[I].ButtonFace;
     Result[I].Visible := FNodes[I].Visible;
     Result[I].Enabled := FNodes[I].Enabled;
     Result[I].Checked := FNodes[I].Checked;
@@ -1213,12 +1271,51 @@ type
     end;
 
     procedure TRuneProjectionDocument.SetCaption(ANode: Integer; const AText: UnicodeString);
+    var N: Integer; AFace: TRuneButtonFace;
     begin
       CheckIndex(ANode);
       if not(FNodes[ANode].Kind in [rpkLabel, rpkButton, rpkCheckBox]) then
         Fail('invalid-property', FNodes[ANode].Id, 'Caption', 'This node has no caption');
-      AssignBudget(ANode, GetTextBytes(ANode, AText));
+      N := GetTextBytes(ANode, AText);
+      if FNodes[ANode].ButtonFace.Present then
+      begin
+        AFace := FNodes[ANode].ButtonFace.Face;
+        try AFace.ValidateCaption(AText) except
+          on ERuneError do Fail('invalid-button-face', FNodes[ANode].Id, 'Caption', 'Invalid button face caption')
+        end;
+        Inc(N, FamilyBodyBytes(FNodes[ANode].ButtonFace.Encoded) + Length(',"button_face":{}'))
+      end;
+      AssignBudget(ANode, N);
       FNodes[ANode].Text := AText
+    end;
+
+    procedure TRuneProjectionDocument.SetButton(ANode: Integer; const AText: UnicodeString; const Face: TRuneButtonFace);
+    var N, NextCount: Integer; Next: TRuneProjectionButtonFace;
+    begin
+      CheckIndex(ANode);
+      if FNodes[ANode].Kind <> rpkButton then
+        Fail('invalid-property', FNodes[ANode].Id, 'ButtonFace', 'Expected an ordinary button');
+      NextCount := FButtonFaceCount;
+      if FNodes[ANode].ButtonFace.Present then Dec(NextCount);
+      if Face.Present then Inc(NextCount);
+      if NextCount > 4096 then
+        Fail('byte-limit', FNodes[ANode].Id, 'ButtonFace', 'Too many authored button faces');
+      N := GetTextBytes(ANode, AText);
+      if Face.Present and (Length(WireEncode(FNodes[ANode].Id)) > 256) then
+        Fail('invalid-button-face', FNodes[ANode].Id, 'ButtonFace', 'Artwork requires an ID of at most 256 UTF-8 bytes');
+      try
+        Face.ValidateCaption(AText);
+        Next := TRuneProjectionButtonFace.FromFace(Face);
+        if Next.Present then Inc(N, FamilyBodyBytes(Next.Encoded) + Length(',"button_face":{}'))
+      except
+        on ERuneError do Fail('invalid-button-face', FNodes[ANode].Id, 'ButtonFace', 'Invalid authored button artwork or caption')
+      end;
+      // Validate the final combined caption + actual ASCII-escaped body budget
+      // before changing either value or the face count.
+      AssignBudget(ANode, N);
+      FNodes[ANode].Text := AText;
+      FNodes[ANode].ButtonFace := Next;
+      FButtonFaceCount := NextCount
     end;
 
     procedure TRuneProjectionDocument.SetEdit(ANode: Integer; const AText, APlaceholder: UnicodeString; AReadOnly: Boolean; AMaxLength: Cardinal);
@@ -1489,6 +1586,12 @@ type
           begin
             S.Put(',"text":');
             S.Quoted(Text)
+          end;
+          if ButtonFace.Present then
+          begin
+            S.Put(',"button_face":{');
+            S.FamilyBody(ButtonFace.Encoded);
+            S.Put('}')
           end;
           if Kind = rpkEdit then
           begin

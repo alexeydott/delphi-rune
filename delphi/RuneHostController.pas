@@ -14,7 +14,7 @@ uses
 {$ELSE}
   System.Classes, System.SysUtils, System.SyncObjs,
 {$ENDIF}
-  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus;
+  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus, RuneButtonFaces;
 
 type
   /// <summary>Copied event fields from one host callback; identifiers and kind are case-sensitive wire strings.</summary>
@@ -273,6 +273,14 @@ type
       /// <remarks>Use the current edit snapshot or accepted native event revision. A stale ignored patch raises a bridge
       /// error with Status=RUNE_STALE. Force explicitly overrides revision protection. Caret offsets are Unicode scalars.</remarks>
       procedure PatchEditJson(const Id, Patch: string);
+      /// <summary>Atomically replace stock button artwork and optional captions in the current tree.
+      /// No user event, source component mutation, or tree remount is generated.</summary>
+      procedure PatchButtonFaces(const Patches: TRuneButtonFacePatches);
+      /// <summary>Apply a face batch only to the exact current controller generation. A retired queued source
+      /// update cannot modify a replacement tree even when its button IDs are identical.</summary>
+      procedure PatchButtonFacesAt(ExpectedGeneration: UInt64; const Patches: TRuneButtonFacePatches);
+      /// <summary>Replace one stock button face without replacing its semantic control.</summary>
+      procedure SetButtonFace(const Id: string; const Face: TRuneButtonFace);
       /// <summary>Quietly replace all items and selection flags on a stock list, without emitting select events.</summary>
       /// <remarks>As with any raw patch, do not write facets owned by a binding session.</remarks>
       procedure PatchListItemsJson(const Id, Json: string);
@@ -1779,6 +1787,39 @@ begin
   N:=WireName(Id);P:=WireEncode(Json);Reply:=Default(TRuneTableCellReplyV1);
   CheckRune('reply owner cell',rune_bridge_table_cell_reply_v1(FHost,PAnsiChar(N),ClaimId,PAnsiChar(P),@Reply,SizeOf(Reply)));
   if Reply.Terminal<>0 then begin FCellClaimId:=0;FCellClaimNode:='' end
+end;
+
+procedure TRuneHostController.PatchButtonFaces(const Patches: TRuneButtonFacePatches);
+begin
+  PatchButtonFacesAt(Generation, Patches)
+end;
+
+procedure TRuneHostController.PatchButtonFacesAt(ExpectedGeneration: UInt64; const Patches: TRuneButtonFacePatches);
+var P: UTF8String;
+begin
+  RequireTree;
+  if (ExpectedGeneration = 0) or (ExpectedGeneration <> Generation) then
+    raise ERuneBridgeInputError.CreateStatus('patch button faces', RUNE_STALE, 'retired tree generation');
+  // Resolve any *previous* deferred callback error before a mutation. This
+  // quiet native write never generates a callback, so its returned status
+  // alone describes whether it committed; do not surface an unrelated past
+  // callback failure after a successful assignment and invite a replay.
+  if NativeCallbackDepth = 0 then CheckCallbackError;
+  P := WireEncode(RuneButtonFacesPatchJson(Patches));
+  if (Length(P) = 0) or (Length(P) > RuneButtonFaceMaxPatchBytes) then
+    raise ERuneProtocolError.Create('Button face patch UTF-8 length outside 1..2097152 bytes');
+  if ExpectedGeneration <> Generation then
+    raise ERuneBridgeInputError.CreateStatus('patch button faces', RUNE_STALE, 'retired tree generation');
+  // The raw symbol and contract are generated with the paired native wave.
+  // Owner-thread, no message pumping between exact generation and FIFO call.
+  CheckRune('patch button faces', rune_bridge_patch_button_faces_v1(FHost, PByte(PAnsiChar(P)), NativeUInt(Length(P))));
+end;
+
+procedure TRuneHostController.SetButtonFace(const Id: string; const Face: TRuneButtonFace);
+var P: TRuneButtonFacePatches;
+begin
+  SetLength(P, 1); P[0] := TRuneButtonFacePatch.SetFace(Id, Face);
+  PatchButtonFaces(P)
 end;
 
 procedure TRuneHostController.PatchEditJson(const Id, Patch: string);

@@ -97,7 +97,7 @@ class ArchiveTests(unittest.TestCase):
         starter = "examples/pascal/RuneMvvmExample/"
         self.assertTrue({starter + f for f in ("RuneMvvmExample.dpr", "RuneMvvmExample.dproj", "README.md")} <= sdk.P_EXAMPLES)
         self.assertIn("MVVM", sdk.GUIDES)
-        self.assertTrue({"RuneViewModel", "RuneBindings", "RuneBindingJson", "RuneProjectionSync", "RuneProjectionAdapters", "RuneProjectionFamilies", "RuneProjectionStandard", "RuneRibbonCommandBindings"} <= sdk.PORTABLE)
+        self.assertTrue({"RuneViewModel", "RuneBindings", "RuneBindingJson", "RuneProjectionSync", "RuneProjectionAdapters", "RuneProjectionFamilies", "RuneProjectionStandard", "RuneRibbonCommandBindings", "RuneButtonFaces", "RuneTableCellPresentation"} <= sdk.PORTABLE)
         self.assertIn("RuneProjectionStandardVcl", sdk.WINDOWS)
         self.assertIn("RuneProjectionStandardLcl", sdk.LCL)
         guide = (ROOT / "docs/MVVM.md").read_text(encoding="utf-8")

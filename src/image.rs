@@ -12,16 +12,22 @@ pub(crate) struct Raster {
     pixels: Pixels,
     w: u32,
     h: u32,
+    has_ink: bool,
 }
 
 impl Raster {
     pub(crate) fn from_rgba(w: u32, h: u32, rgba: Vec<u8>) -> Self {
+        // Record only the decoded alpha witness once; never re-decode an asset
+        // or use a per-pixel source hit mask. Ordinary transparent images remain valid.
+        let has_ink = rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
         Self {
             pixels: Pixels::from_rgba(w, h, rgba),
             w,
             h,
+            has_ink,
         }
     }
+    pub(crate) fn has_ink(&self) -> bool { self.has_ink }
     pub(crate) fn area(&self) -> u64 {
         u64::from(self.w) * u64::from(self.h)
     }
@@ -79,11 +85,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Raster, Code> {
             .collect(),
         png::ColorType::Indexed => return Err(INVALID_SCHEMA),
     };
-    Ok(Raster {
-        pixels: Pixels::from_rgba(w, h, rgba),
-        w,
-        h,
-    })
+    Ok(Raster::from_rgba(w, h, rgba))
 }
 pub(crate) fn paint(frame: El, image: Option<&Raster>, mode: Option<&str>, w: f32, h: f32) -> El {
     let Some(i) = image else { return frame };

@@ -70,9 +70,9 @@ impl PartialEq for RibbonIcon {
 }
 impl Eq for RibbonIcon {}
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub(super) enum IconInput {
+pub(crate) enum IconInput {
     Font { family: String, glyph: String },
     Svg { svg: String },
     Png { png: String },
@@ -200,7 +200,7 @@ fn local_fragment(s: &str) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct IconAssets {
+pub(crate) struct IconAssets {
     unique_count: usize,
     unique_bytes: usize,
     unique_pixels: u64,
@@ -239,7 +239,7 @@ impl IconAssets {
         self.unique_pixels += area;
         Ok(())
     }
-    pub(super) fn seed(&mut self, icon: &RibbonIcon) {
+    pub(crate) fn seed(&mut self, icon: &RibbonIcon) {
         match icon {
             RibbonIcon::Svg { svg, raster } => {
                 self.old_svg
@@ -254,7 +254,7 @@ impl IconAssets {
             RibbonIcon::Font { .. } => {}
         }
     }
-    pub(super) fn keep(&mut self, icon: &RibbonIcon) -> Result<(), Code> {
+    pub(crate) fn keep(&mut self, icon: &RibbonIcon) -> Result<(), Code> {
         match icon {
             RibbonIcon::Svg { svg, raster } => {
                 self.reserve_reference(svg.len())?;
@@ -338,7 +338,7 @@ impl IconAssets {
         self.png.insert(png.clone(), raster.clone());
         Ok(RibbonIcon::Png { png, raster })
     }
-    pub(super) fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         input: IconInput,
         old: Option<&RibbonIcon>,

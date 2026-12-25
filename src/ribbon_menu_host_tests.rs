@@ -592,3 +592,20 @@ fn nested_checked_cannot_borrow_ordinary_ancestor_draw_after_external_patch(){
         }
     }
 }
+
+#[test]
+fn exact_owner_finish_wrong_ticket_and_alien_thread_are_nonconsuming(){
+    let now=Instant::now();let mut h=fixture();begin(&mut h,1,1,now);
+    let thread=std::thread::current().id();let alien=std::thread::spawn(||std::thread::current().id()).join().unwrap();
+    let mut state=State::default();state.owner_menu=Some(h);
+    state.menu_gui_scope=Some(MenuGuiScope{id:1,thread,embedded:true,native_eligible:true,viewport:1});
+    let offer=state.owner_menu_next(thread,now).unwrap().unwrap();let ticket=t(&offer);
+    assert!(state.owner_menu_claim(thread,ticket,true,now).unwrap());
+    assert_eq!(state.owner_menu_finish(alien,ticket,true),Err(crate::WRONG_THREAD));
+    assert_eq!(state.owner_menu_finish(thread,ticket+1,true),Err(STALE));
+    let live=state.owner_menu.as_ref().unwrap();assert_eq!(live.turn_thread,Some(thread));assert!(live.turn.is_some());
+    // Exact rightful owner can still consume its one terminal turn. Rejection
+    // avoids model publication (this unit test has no actual UiNode tree).
+    assert_eq!(state.owner_menu_finish(thread,ticket,false),Ok(true));
+    let done=state.owner_menu.as_ref().unwrap();assert_eq!(done.turn_thread,None);assert!(done.turn.is_none());
+}

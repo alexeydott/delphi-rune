@@ -443,6 +443,10 @@ type
     property OnResolve: TRuneRibbonProvider read FOnResolve write FOnResolve;
   end;
 
+/// <summary>Encode one typed caller-owned icon source as a JSON object, or null for rikNone.
+/// The native worker validates the actual raster/vector/font before publishing it.</summary>
+function RuneRibbonIconJson(const Icon: TRuneRibbonIcon): string;
+
 implementation
 
 uses
@@ -985,6 +989,25 @@ end;
 
 function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string; forward;
 {$I RuneRibbon.SurfaceWire.inc}
+
+function RuneRibbonIconJson(const Icon: TRuneRibbonIcon): string;
+begin
+  // Bound the active variant before building its escaped JSON. Validation of
+  // the actual SVG/PNG/font and the final retained cohort remains native.
+  case Icon.Kind of
+    rikNone: ;
+    rikFont:
+      if (Length(Icon.FontFamily) > 256) or (Length(Icon.GlyphText) > 96) or
+        (Length(Encoded(Icon.FontFamily)) > 256) or (Length(Encoded(Icon.GlyphText)) > 96) then
+        Bad('icon source', 'Font source exceeds its UTF-8 bound');
+    rikSvg:
+      if (Length(Icon.SvgText) > MaxSvg) or (Length(Encoded(Icon.SvgText)) > MaxSvg) then
+        Bad('icon source', 'SVG source exceeds its UTF-8 bound');
+    rikPng:
+      if Length(Icon.PngBytes) > MaxSvg then Bad('icon source', 'PNG source exceeds its encoded bound');
+  end;
+  Result := SurfaceIconJson(Icon)
+end;
 
 function DecodeFontSource(const S: string; Optional: Boolean): TRuneRibbonFontSource;
 begin

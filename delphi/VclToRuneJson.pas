@@ -1763,7 +1763,7 @@ begin
             raise ERuneSerializationError.Create('Projected leaf hover directions changed; reload the blueprint')
         end;
         SyncRuneProjectionValues(FController, FLastValues, Candidate.FDoc.CopyValues, FDirty,
-          FLastFamilies, Candidate.FDoc.CopyFamilyValues, FWitnesses, ExplicitRefresh);
+          FLastFamilies, Candidate.FDoc.CopyFamilyValues, FWitnesses, ExplicitRefresh, FGeneration);
         FLastGeometry := NextGeometry;
       finally
         Candidate.Free

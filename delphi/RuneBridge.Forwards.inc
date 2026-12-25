@@ -92,6 +92,11 @@ begin
   Result := TTableCellReplyV1(RequireBridgeProc(rbTableCellReplyV1))(AHost, AName, AClaimId, AReply, AOut, AOutSize);
 end;
 
+function rune_bridge_patch_button_faces_v1(AHost: PRuneHost; AData: PByte; ALength: NativeUInt): Integer; cdecl;
+begin
+  Result := TPatchButtonFacesV1(RequireBridgeProc(rbPatchButtonFacesV1))(AHost, AData, ALength);
+end;
+
 function rune_host_create(ACallback: TRuneEventCallback; AUserData: Pointer): PRuneHost; cdecl;
 begin
   Result := THostCreate(RequireBridgeProc(rbHostCreate))(ACallback, AUserData);

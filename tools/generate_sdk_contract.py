@@ -257,6 +257,55 @@ def source_wire_check(obj, root):
     for key,fields in actual_patch.items():
         compare("owner table patch "+key, fields, owner_patch[key])
 
+    # Opt-in artwork and exact owner-cell receipts are published wire contracts
+    # even though their fixed C record sizes and old function signatures remain.
+    face = w["tree"]["button_face"]
+    face_patch = w["owner_mutations"]["patch_button_faces_v1"]
+    presentation = w["data_navigation"]["owner_cell"]["presentation"]
+    cell_wire = w["data_navigation"]["owner_cell"]
+    for file, name, wanted in [
+        ("button_face.rs", "FaceInput", face["fields"]),
+        ("button_face.rs", "Patch", face_patch["top"]),
+        ("button_face.rs", "PatchEntry", face_patch["entry"]),
+        ("owner_cell.rs", "Cell", cell_wire["cell"]),
+        ("owner_cell.rs", "Capabilities", cell_wire["capabilities"]),
+        ("owner_cell.rs", "Stamp", cell_wire["stamp"]),
+        ("owner_cell.rs", "ActionWire", cell_wire["event"]["action"]),
+        ("owner_cell_wire.rs", "Snapshot", cell_wire["snapshot"]),
+        ("owner_cell_wire.rs", "PatchWire", set().union(*cell_wire["patch"].values())),
+        ("owner_cell_presentation.rs", "Input", presentation["fields"]),
+        ("owner_cell_presentation.rs", "Presentation", presentation["fields"]),
+        ("owner_cell_presentation.rs", "AssetInput", presentation["asset"]["fields"]),
+        ("owner_cell_presentation.rs", "RowHeight", presentation["row_height"]["fields"]),
+        ("owner_cell_presentation.rs", "CellInput", presentation["cell"]["required"] + presentation["cell"]["optional"]),
+        ("owner_cell_presentation.rs", "Decoration", presentation["cell"]["required"] + presentation["cell"]["optional"]),
+        ("owner_cell_presentation.rs", "Hint", presentation["cell"]["hint"]["fields"]),
+    ]:
+        compare(file+"::"+name, _rust_fields(body(file,"struct",name)), wanted)
+    # Readback and event receipt flatten exactly one named inner record.
+    actual_read = _rust_fields(body("owner_cell_wire.rs","struct","Readback"))
+    if actual_read.count("view") != 1:
+        raise ValueError("owner cell readback lost its view record")
+    compare("owner cell readback", [x for x in actual_read if x != "view"] +
+            _rust_fields(body("owner_cell.rs","struct","View")), cell_wire["read"])
+    actual_receipt = _rust_fields(body("owner_cell.rs","struct","ReceiptWire"))
+    if actual_receipt.count("stamp") != 1:
+        raise ValueError("owner cell receipt lost its stamp")
+    compare("owner cell event receipt", [x for x in actual_receipt if x != "stamp"] +
+            _rust_fields(body("owner_cell.rs","struct","Stamp")), cell_wire["event"]["receipt"])
+    def snake(name):
+        return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+    actions = [snake(item) for item in split_commas(body("owner_cell.rs","enum","Action"))]
+    compare("owner cell action names", actions, cell_wire["event"]["ops"])
+    action_codes = re.findall(r"Self::(\w+)\s*=>\s*(\d+)\b", body("owner_cell.rs","impl","Action"))
+    if len(action_codes) != len(actions) or {snake(k):int(v) for k,v in action_codes} != cell_wire["claim_action"]:
+        raise ValueError("owner cell fixed claim action code drift")
+    for file, tag, wanted in [
+        ("owner_cell_presentation.rs","Mode",presentation["cell"]["mode"]),
+        ("owner_cell_presentation.rs","HintRegion",presentation["cell"]["hint"]["region"]),
+    ]:
+        compare(file+"::"+tag, [snake(item) for item in split_commas(body(file,"enum",tag))], wanted)
+
     rich = {"Chart": ("rich_controls.rs","ChartSpec"), "CodeEditor": ("rich_controls.rs","EditorSpec"),
             "Markdown": ("rich_controls.rs","MarkdownSpec"), "Media": ("rich_media.rs","MediaSpec"),
             "NodeGraph": ("rich_graph.rs","GraphSpec")}

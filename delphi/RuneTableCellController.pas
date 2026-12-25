@@ -10,7 +10,7 @@ interface
 
 uses
 {$IFDEF FPC}Classes, SysUtils, {$ELSE}System.Classes, System.SysUtils, {$ENDIF}
-  RuneBridge, RuneErrors, RuneHostController, RuneTableModel, RuneTableCellModel, RuneWireUtf8;
+  RuneBridge, RuneErrors, RuneHostController, RuneTableModel, RuneTableCellModel, RuneTableCellPresentation, RuneWireUtf8;
 
 type
   TRuneTableCellController = class;
@@ -30,7 +30,7 @@ type
     FController:TRuneTableCellController;
     FProposal:TRuneTableCellProposal;
     FClaimId:UInt64;
-    FCommitted:Boolean;
+    FCommitted,FUncertain:Boolean;
     FReply:string;
     constructor Create(AController:TRuneTableCellController;const Proposal:TRuneTableCellProposal;ClaimId:UInt64);
   public
@@ -38,11 +38,16 @@ type
     property Proposal:TRuneTableCellProposal read FProposal;
     /// <summary>Record irreversible owner effect immediately, before any further work or modal message pump.</summary>
     procedure MarkSourceCommitted;
-    /// <summary>Accept the exact proposed cell at its captured revision; only valid for select/press.</summary>
+    /// <summary>Retire this claim when an attempted source effect cannot be verified.</summary>
+    /// <remarks>Sticky until terminal cleanup after the callback returns. A known committed
+    /// effect remains committed; the view is retired. Never replay the operation.
+    /// Replace the affected source page with an independently verified newer epoch.</remarks>
+    procedure ReportIndeterminate;
+    /// <summary>Accept the exact proposed cell at its captured revision; only valid for select, press or icon press.</summary>
     procedure AcceptSelection;
     /// <summary>Acknowledge a command without publishing a selection or modifying display data.</summary>
     procedure AcknowledgeCommand;
-    /// <summary>Decline the proposal. A prior committed marker is never erased.</summary>
+    /// <summary>Decline only a verified no-effect proposal. A prior committed or unknown effect is never erased.</summary>
     procedure Reject;
   end;
 
@@ -61,7 +66,7 @@ type
     procedure Deliver(Command:TRuneTableCellCommand; const Current:TRuneTableCellState); virtual; abstract;
   end;
 
-  /// <summary>Deferred dispatch outcome; busy means no claim or source action was attempted.</summary>
+  /// <summary>Deferred dispatch outcome; busy means no claim or source action was attempted. Delivered reports a source attempt, not necessarily success; inspect the typed outcome.</summary>
   TRuneTableCellDrainResult = (rtcdIdle, rtcdBusy, rtcdRejected, rtcdDelivered);
 
   /// <summary>One finite source-owned read-only cell table, attached to an existing Rune document.</summary>
@@ -106,6 +111,14 @@ type
     /// <summary>Publish a bounded complete source page and exact active cell at the expected revision.</summary>
     function ReplaceAt(const Expected:TRuneTableVersion; SourceEpoch:UInt64;
       const Data:TRuneTableSnapshot; const Active:TRuneTableActiveCell):TRuneTableVersion;
+    /// <summary>Enable read-only cell mode with immutable optional artwork and explicit row heights.</summary>
+    function EnablePresented(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+      const Capabilities:TRuneTableCellCapabilities;const Active:TRuneTableActiveCell;
+      const Presentation:TRuneTableCellPresentation):TRuneTableVersion;
+    /// <summary>Replace the complete bounded page and its immutable presentation, retiring earlier drawn receipts.</summary>
+    function ReplacePresentedAt(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+      const Data:TRuneTableSnapshot;const Active:TRuneTableActiveCell;
+      const Presentation:TRuneTableCellPresentation):TRuneTableVersion;
     /// <summary>Change only the selected cell, preserving the data incarnation.</summary>
     function SelectAt(const Expected:TRuneTableVersion; const Active:TRuneTableActiveCell):TRuneTableVersion;
     /// <summary>Read the current detached authoritative state.</summary>
@@ -151,12 +164,19 @@ begin
   if O.Terminal or (O.SourceStatus<>rtcsCommitted) then raise ERuneProtocolError.Create('Invalid source commit acknowledgement')
 end;
 
+procedure TRuneTableCellCommand.ReportIndeterminate;
+begin
+  FUncertain:=True;
+  // Keep the native exact claim active until Deliver returns. A later
+  // acknowledgement or local retirement must not erase an uncertain effect.
+  FReply:='{"op":"abandon"}'
+end;
 procedure TRuneTableCellCommand.AcceptSelection;
-begin FReply:=RuneTableCellAcceptJson(FProposal) end;
+begin if not FUncertain then FReply:=RuneTableCellAcceptJson(FProposal) end;
 procedure TRuneTableCellCommand.AcknowledgeCommand;
-begin FReply:='{"op":"command"}' end;
+begin if not FUncertain then FReply:='{"op":"command"}' end;
 procedure TRuneTableCellCommand.Reject;
-begin FReply:='{"op":"reject"}' end;
+begin if not FUncertain then FReply:='{"op":"reject"}' end;
 
 procedure TRuneTableCellProvider.BeforeDestruction;
 begin
@@ -237,6 +257,14 @@ begin Idle;Result:=NativePatch(RuneTableCellEnableJson(Expected,SourceEpoch,Capa
 function TRuneTableCellController.ReplaceAt(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
   const Data:TRuneTableSnapshot;const Active:TRuneTableActiveCell):TRuneTableVersion;
 begin Idle;Result:=NativePatch(RuneTableCellReplaceJson(Expected,SourceEpoch,Data,Active));InvalidateReceipts end;
+function TRuneTableCellController.EnablePresented(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Capabilities:TRuneTableCellCapabilities;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):TRuneTableVersion;
+begin Idle;Result:=NativePatch(RuneTableCellEnablePresentedJson(Expected,SourceEpoch,Capabilities,Active,Presentation));FOwnerGeneration:=Result.Generation end;
+function TRuneTableCellController.ReplacePresentedAt(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Data:TRuneTableSnapshot;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):TRuneTableVersion;
+begin Idle;Result:=NativePatch(RuneTableCellReplacePresentedJson(Expected,SourceEpoch,Data,Active,Presentation));InvalidateReceipts end;
 function TRuneTableCellController.SelectAt(const Expected:TRuneTableVersion;const Active:TRuneTableActiveCell):TRuneTableVersion;
 begin Idle;Result:=NativePatch(RuneTableCellSelectJson(Expected,Active));if not Result.Matches(Expected) then InvalidateReceipts end;
 function TRuneTableCellController.ReadState:TRuneTableCellState;
@@ -328,6 +356,11 @@ begin
       Outcome:=SendReply(Raw.ClaimId,Command.FReply);ClaimActive:=False;
       if not Outcome.Terminal then raise ERuneProtocolError.Create('Owner cell terminal reply did not complete');
       if Command.FCommitted then Outcome.SourceStatus:=rtcsCommitted;
+      if Command.FUncertain then
+      begin
+        if not Command.FCommitted and (Outcome.SourceStatus<>rtcsCommitted) then Outcome.SourceStatus:=rtcsIndeterminate;
+        Outcome.ViewStatus:=rtcvRetired;
+      end;
       if (Command.FReply<>'{"op":"reject"}') or Command.FCommitted then Result:=rtcdDelivered;
     except
       on E:Exception do

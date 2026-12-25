@@ -14,8 +14,7 @@ use crate::{Code, INVALID_SCHEMA, OUT_OF_RANGE, STALE, UNKNOWN_CONTROL};
 
 #[path = "ribbon_icon.rs"]
 mod icon;
-pub(crate) use icon::RibbonIcon;
-use icon::{IconAssets, IconInput};
+pub(crate) use icon::{RibbonIcon, IconAssets, IconInput};
 #[path = "ribbon_toggle.rs"]
 mod toggle;
 pub(crate) use toggle::TogglePresentation;

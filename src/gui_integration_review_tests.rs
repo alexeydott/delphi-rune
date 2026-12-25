@@ -786,3 +786,68 @@ fn button_feedback_requires_a_boolean_on_buttons_only() {
         assert!(serde_json::from_value::<UiNode>(json!({"name":"B","kind":"button","button_feedback":bad})).is_err());
     }
 }
+
+#[test]
+fn stock_button_face_real_icon_caption_focus_and_disabled_art() {
+    use rune::render::cpu_boot::{attach_text,CpuPainter,Scene,Target};
+    const W:u32=260; const H:u32=160;
+    const PNG:&str="89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000001549444154789c6310f920f21f8819188044038801003a1405e043ecdda80000000049454e44ae426082";
+    const DISABLED_PNG:&str="89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000001549444154789c63f82022f21f8819188044038801003d8405e06b544be30000000049454e44ae426082";
+    const SVG:&str="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='1' y='1' width='22' height='22' fill='#22dd44'/></svg>";
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for dark in [false,true] {
+      let mut events=Events::new(Vec::new());
+      let mut host=RuneHost::start(Some(record),(&mut events as *mut Events).cast()).unwrap();
+      let mut tree:UiNode=serde_json::from_value(json!({"name":"Root","kind":"form","w":W,"h":H, "children":[
+        {"name":"Action","kind":"button","text":"Store","x":12,"y":12,"w":150,"h":44,"button_feedback":false,
+         "button_face":{"icon":{"kind":"png","png":PNG},"size":28,"gap":6}},
+        {"name":"Disabled","kind":"button","text":"Inactive","x":12,"y":70,"w":150,"h":44,"enabled":false,
+         "button_face":{"icon":{"kind":"png","png":PNG},"disabled_icon":{"kind":"png","png":DISABLED_PNG},"size":28}},
+        {"name":"Only","kind":"button","text":"","x":180,"y":12,"w":58,"h":44,
+         "button_face":{"icon":{"kind":"svg","svg":SVG},"caption_visible":false,"accessible_name":"Open details","size":28}}
+      ]})).unwrap();
+      tree.prepare(&mut Default::default()).unwrap();
+      host.change(|s|{s.replace_tree(tree);Ok(())}).unwrap();
+      let scope=host.open_gui().unwrap();let client=scope.client();
+      let view=client.snapshot(None).unwrap().unwrap();let stamp=view.stamp;
+      let key=view::node_key(stamp,"Action");
+      let mut spec=rune::AppSpec::without_init("button-face",(W as f32,H as f32),view::view);
+      spec.poll=Some(poll);
+      let mut state=WindowState::from_snapshot(client,view,None);
+      state.theme=crate::theme::WindowTheme::preview(dark);
+      let mut rt=spec.with_state(state).headless_runtime((W as f32,H as f32),rune::Env::new(dark,1.));
+      attach_text(&mut rt.text.atlas);
+      let mut painter=CpuPainter::new(1);
+      let mut pixels=vec![0;W as usize*H as usize*4];
+      let mut draw=|rt:&mut rune::Runtime<WindowState>|{
+        for _ in 0..4{rt.frame(1./60.);}
+        painter.fill_masks(&mut rt.text.atlas);
+        let scene=Scene::new(&rt.instances,&rt.text.atlas,&rt.images,(W,H),rt.clear_color()).spatial_nodes(rt.spatial_nodes());
+        painter.paint(&scene,&mut Target::new(&mut pixels,W,H)).unwrap();
+        pixels.clone()
+      };
+      let first=draw(&mut rt);
+      let color_count=|image:&[u8],x0:u32,y0:u32,x1:u32,y1:u32,red:bool|->usize{
+        let mut n=0;for y in y0..y1{for x in x0..x1{let i=((y*W+x)*4) as usize;
+          let [b,g,r,_]:[u8;4]=image[i..i+4].try_into().unwrap();
+          if if red {r>g.saturating_add(35)&&r>b.saturating_add(35)} else {g>r.saturating_add(35)&&g>b.saturating_add(35)}{n+=1;}
+        }}n
+      };
+      assert!(color_count(&first,18,16,50,52,false)>20,"genuine green PNG rendered");
+      assert!(color_count(&first,18,74,50,110,true)>20,"genuine disabled red PNG rendered");
+      for (x,y) in [(25.,28.),(96.,32.)] { rt.pointer_move(x,y);rt.pointer_down(x,y);rt.pointer_up(x,y);draw(&mut rt); }
+      assert_eq!(rt.presented_focus_key(),Some(key.as_str()));
+      let p=json!({"buttons":[{"id":"Action","face":{"icon":{"kind":"svg","svg":SVG},"position":"right","size":28},"text":"Store updated"}]}).to_string();
+      assert_eq!(unsafe{crate::rune_bridge_patch_button_faces_v1(&mut host,p.as_ptr(),p.len())},crate::OK);
+      rt.update_if(|s,_|s.refresh());let updated=draw(&mut rt);
+      assert_eq!(rt.state.snapshot.stamp.epoch,stamp.epoch);
+      assert_eq!(rt.presented_focus_key(),Some(key.as_str()));
+      assert!(color_count(&updated,125,16,157,52,false)>20,"right SVG pixels");
+      rt.key(rune::KeyEvent{key:rune::Key::Enter,mods:Default::default()});draw(&mut rt);
+      rt.pointer_move(25.,88.);rt.pointer_down(25.,88.);rt.pointer_up(25.,88.);draw(&mut rt);
+      rt.pointer_move(204.,32.);rt.pointer_down(204.,32.);rt.pointer_up(204.,32.);draw(&mut rt);
+      let actual:Vec<_>=events.borrow().iter().filter(|(_,kind)|kind=="press").cloned().collect();
+      assert_eq!(actual,[("Action".to_owned(),"press".to_owned()),("Action".to_owned(),"press".to_owned()),
+        ("Action".to_owned(),"press".to_owned()),("Only".to_owned(),"press".to_owned())]);
+    }
+}

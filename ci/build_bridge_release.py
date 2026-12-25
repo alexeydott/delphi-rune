@@ -322,6 +322,8 @@ def check_fpc(lib, work):
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("rune-managed-menu-wire-tests", "tests/acceptance/RuneManagedMenuWireTests.dpr"),
                          ("rune-table-cell-model-tests", "tests/acceptance/RuneTableCellModelTests.dpr"),
+                         ("rune-button-face-wire-tests", "tests/acceptance/RuneButtonFaceWireTests.dpr"),
+                         ("rune-projection-button-face-tests", "tests/acceptance/mvvm/RuneProjectionButtonFaceTests.dpr"),
                          ("rune-ribbon-surface-tests", "tests/acceptance/RuneRibbonSurfaceTests.dpr"),
                          ("rune-ribbon-utilities-tests", "tests/acceptance/RuneRibbonUtilitiesTests.dpr"),
                          ("rune-controls-consumer-tests", "tests/acceptance/RuneControlsConsumerTests.dpr"),
@@ -430,6 +432,10 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
     run(stage / "rune-managed-menu-wire-tests", cwd=stage, env=env)
     run(stage / "rune-table-cell-model-tests", cwd=stage, env=env)
+    run(stage / "rune-button-face-wire-tests", cwd=stage, env=env)
+    face_evidence = stage / "button-face-evidence"
+    face_evidence.mkdir()
+    run(stage / "rune-projection-button-face-tests", lib, face_evidence, cwd=stage, env=bare_env)
     run(stage / "mfc-ribbon-api-tests", cwd=stage, env=env)
     run(sys.executable, "-B", ROOT / "tests" / "acceptance" / "verify_mfc_parser_contract.py",
         "--probe", stage / "mfc-parser-contract", "--check-linux-providers", cwd=stage, env=env)

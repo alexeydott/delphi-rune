@@ -82,6 +82,11 @@ pub struct UiNode {
     /// Optional visual button feedback; never changes hit testing, focus, or activation.
     #[serde(default, deserialize_with = "present_button_feedback")]
     pub(crate) button_feedback: Option<bool>,
+    /// Optional authored, bounded artwork for one semantic stock button.
+    #[serde(default, rename = "button_face", deserialize_with = "crate::button_face::present_face")]
+    button_face_input: Option<crate::button_face::FaceInput>,
+    #[serde(skip)]
+    pub(crate) button_face: Option<crate::button_face::Face>,
     #[serde(default)]
     pub align: String,
     #[serde(default)]
@@ -306,7 +311,8 @@ impl UiNode {
     }
     pub(crate) fn prepare(&mut self, names: &mut HashSet<String>) -> Result<(), Code> {
         let mut remaining = crate::image::MAX_TREE_PIXELS;
-        self.prepare_with_budget(names, &mut remaining, true)?;
+        let mut button_budget = crate::button_face::Budget::default();
+        self.prepare_with_budget(names, &mut remaining, &mut button_budget, true)?;
         if self.has_widgets {
             crate::controls::validate_scene(self)?;
         }
@@ -316,6 +322,7 @@ impl UiNode {
         &mut self,
         names: &mut HashSet<String>,
         remaining: &mut u64,
+        button_budget: &mut crate::button_face::Budget,
         is_root: bool,
     ) -> Result<(), Code> {
         if (self.max_length != 0
@@ -402,6 +409,17 @@ impl UiNode {
             return Err(INVALID_SCHEMA);
         }
         crate::event_graphics::prepare(self, remaining)?;
+        if self.button_face_input.is_some() || self.button_face.is_some() {
+            if self.kind != "button" || !self.children.is_empty() || !crate::button_face::valid_plain(&self.name, 256) {
+                return Err(INVALID_SCHEMA);
+            }
+            if let Some(input) = self.button_face_input.take() {
+                let face = button_budget.prepare(input, self.display_text(), self.button_face.as_ref())?;
+                self.button_face = Some(face);
+            } else if let Some(face) = &self.button_face {
+                button_budget.keep(face, self.display_text())?;
+            }
+        }
         if self.kind == "image" {
             if self.image_mode.as_deref().is_some_and(|s| {
                 !matches!(
@@ -469,7 +487,7 @@ impl UiNode {
         }
         self.has_widgets = self.widget.is_some();
         for child in &mut self.children {
-            child.prepare_with_budget(names, remaining, false)?;
+            child.prepare_with_budget(names, remaining, button_budget, false)?;
             self.has_widgets |= child.has_widgets;
         }
         Ok(())
@@ -616,6 +634,7 @@ impl UiNode {
                 error: None,
             }),
             _ if self.has_mutable_caption() => {
+                if let Some(face) = &self.button_face { face.check_caption(&text)?; }
                 self.text = Some(text);
                 Ok(())
             }

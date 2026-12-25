@@ -1284,7 +1284,7 @@ begin
           if (FNodes[I].HoverEnter <> Candidate.FNodes[I].HoverEnter) or (FNodes[I].HoverLeave <> Candidate.FNodes[I].HoverLeave) then
             raise ERuneSerializationError.Create('Projected leaf hover directions changed; reload the blueprint');
         SyncRuneProjectionValues(FController, FLastValues, Candidate.FDoc.CopyValues, FDirty,
-          FLastFamilies, Candidate.FDoc.CopyFamilyValues, FWitnesses, ExplicitRefresh);
+          FLastFamilies, Candidate.FDoc.CopyFamilyValues, FWitnesses, ExplicitRefresh, FGeneration);
         FLastGeometry := NextGeometry;
       finally
         Candidate.Free

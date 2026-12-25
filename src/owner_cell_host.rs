@@ -7,6 +7,7 @@ use crate::{Code,INVALID_SCHEMA,STALE,OUT_OF_RANGE,UNKNOWN_CONTROL,HOST_ERROR};
 use crate::data_nav::{Spec,owner::{self,Version,Selection}};
 use crate::owner_cell::{Cell,Gesture,NativeLease,Page,Reply,Stamp,View,RuneTableCellClaimV1,RuneTableCellReplyV1};
 use crate::owner_cell_wire::Patch;
+use crate::owner_cell_presentation::Presentation;
 use std::{sync::Arc,thread::ThreadId};
 
 /// Actual embedded native observation owner, not a public declaration.
@@ -61,31 +62,40 @@ impl State {
     }
     fn owner_cell_patch(&mut self,name:&str,patch:Patch)->Result<(Version,bool),Code>{
         match patch {
-            Patch::Enable{expected,source_epoch,caps,active}=>{
+            Patch::Enable{expected,source_epoch,caps,active,presentation}=>{
                 if !cfg!(all(windows,target_pointer_width="64")){return Err(crate::UNSUPPORTED)}
                 let prior=self.cell_spec(name)?;
                 if prior.owner_version!=Some(expected)||prior.owner_cell.is_some(){return Err(STALE)}
                 if prior.columns.iter().any(|c|c.editable){return Err(INVALID_SCHEMA)}
-                crate::owner_cell_wire::check_readback_capacity(&prior)?;
-                let page=Page::new(prior.rows.iter().map(|r|r.key.as_str()),prior.columns.iter().map(|c|c.key.as_str()))?;
+                let presentation=presentation.map(|p|Presentation::prepare(p,&prior.rows,&prior.columns,caps.press,None)).transpose()?.map(Arc::new);
+                crate::owner_cell_wire::check_readback_capacity_with(&prior,presentation.as_deref())?;
+                let mut page=Page::new(prior.rows.iter().map(|r|r.key.as_str()),prior.columns.iter().map(|c|c.key.as_str()))?;
+                if let Some(p)=&presentation{page=page.with_icon_actions(p.icon_actions())?;}
                 let next=Version{generation:expected.generation,revision:expected.revision.checked_add(1).ok_or(OUT_OF_RANGE)?};
                 let lease=self.desired_cell_lease(name)?;
                 let view=self.owner_cells.install_with_lease(name,next,source_epoch,page,caps,active,lease)?;
+                if presentation.is_some(){Arc::make_mut(&mut self.node(name,false)?.data_nav.as_mut().ok_or(UNKNOWN_CONTROL)?.0).owner_cell_presentation=presentation;}
                 self.publish_cell_view(name,view)?;Ok((next,true))
             }
             Patch::ReplaceData{expected,source_epoch,snapshot}=>{
                 let prior=self.cell_spec(name)?;
                 if prior.owner_version!=Some(expected)||prior.owner_cell.is_none(){return Err(STALE)}
-                let page=Page::new(snapshot.rows.iter().map(|r|r.key.as_str()),snapshot.columns.iter().map(|c|c.key.as_str()))?;
                 if snapshot.columns.iter().any(|c|c.editable){return Err(INVALID_SCHEMA)}
-                let active=snapshot.active;
+                let active=snapshot.active;let presentation=snapshot.presentation;
                 let row_selection=active.as_ref().map_or(Selection::Clear,|c|Selection::Key(c.row.clone()));
                 // Validate the complete existing strict data representation in a
                 // detached candidate before changing the authoritative cell book.
                 let mut candidate=self.node(name,false)?.clone();
                 let next=owner::Snapshot{columns:snapshot.columns,rows:snapshot.rows,selection:row_selection,sort:snapshot.sort}.replace(&mut candidate,expected)?;
-                let candidate_spec=candidate.data_nav.as_ref().ok_or(UNKNOWN_CONTROL)?;
-                crate::owner_cell_wire::check_readback_capacity(&candidate_spec.0)?;
+                let candidate_spec=Arc::make_mut(&mut candidate.data_nav.as_mut().ok_or(UNKNOWN_CONTROL)?.0);
+                // Full replacement: omission clears prior presentation; all art and
+                // exact source key/viewport-independent row extents validate before
+                // moving either book or model to a new source page.
+                let press=prior.owner_cell.as_ref().ok_or(STALE)?.capabilities.press;
+                candidate_spec.owner_cell_presentation=presentation.map(|p|Presentation::prepare(p,&candidate_spec.rows,&candidate_spec.columns,press,prior.owner_cell_presentation.as_deref())).transpose()?.map(Arc::new);
+                crate::owner_cell_wire::check_readback_capacity(candidate_spec)?;
+                let mut page=Page::new(candidate_spec.rows.iter().map(|r|r.key.as_str()),candidate_spec.columns.iter().map(|c|c.key.as_str()))?;
+                if let Some(p)=&candidate_spec.owner_cell_presentation{page=page.with_icon_actions(p.icon_actions())?;}
                 let view=self.owner_cells.replace_data(name,expected,source_epoch,page,active)?;
                 debug_assert_eq!(next,view.stamp.version());
                 self.node(name,false)?.data_nav=candidate.data_nav;
@@ -112,7 +122,8 @@ impl State {
     fn owner_cell_reply(&mut self,name:&str,claim_id:u64,reply:Reply,thread:ThreadId)->Result<(Result<RuneTableCellReplyV1,Code>,bool),Code>{
         self.owner_cells.check_reply_owner(name,claim_id,thread)?;
         let mut changed=false;
-        if self.owner_cells.contains(name){
+        let exact_page=self.owner_cells.claim_targets_live_page(name,claim_id);
+        if exact_page{
             match self.reconcile_cell_scope(name){
                 Ok(c)=>changed|=c,
                 Err(_)=>{
@@ -131,7 +142,7 @@ impl State {
                 if let Some(v)=view{
                     match self.publish_cell_view(name,v){
                         Ok(c)=>changed|=c,
-                        Err(_)=>{out.view_status=2;self.owner_cells.invalidate_live(name);}
+                        Err(_)=>{out.view_status=2;if exact_page{self.owner_cells.invalidate_live(name);}}
                     }
                 }
                 Ok((Ok(out),changed))
@@ -176,9 +187,9 @@ impl State {
         Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
-    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
+    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
         self.check_origin(origin,name)?;let mut changed=self.reconcile_cell_scope(name)?;
-        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented(name,stamp,lease,&visible);
+        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_parts(name,stamp,lease,&visible,&icons);
         let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
     }
     #[cfg(any(windows,target_os="linux"))]
@@ -219,9 +230,9 @@ impl super::GuiClient {
         e.queue.run(move |s|s.mutate_if(false,|s|s.cell_native_boundary(session,attachment,thread,keep).map(|changed|((),changed))))
     }
     pub(crate) fn owner_cell_native_detach(&self,session:u64,attachment:u64)->Result<(),Code>{let e=self.0.upgrade().ok_or(HOST_ERROR)?;e.queue.run(move |s|s.mutate_if(false,|s|s.cell_scope_detach(session,attachment).map(|changed|((),changed))))}
-    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>)->Result<(),Code>{
+    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>)->Result<(),Code>{
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=name.clone();
-        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible)))??;
+        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible,icons)))??;
         if let Some((serial,json))=promoted{Self::emit_cell_offer(&e,name,serial,json)?;}
         Ok(())
     }
@@ -240,5 +251,35 @@ impl super::GuiClient {
             }));return Err(code)
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod uncertainty_replacement_tests {
+    use super::*;
+    use crate::owner_cell::Capabilities;
+    #[test]
+    fn old_terminal_reconciliation_failure_does_not_disable_replacement_page(){
+        let mut s=State::default();let thread=std::thread::current().id();
+        let l=NativeLease{session:1,attachment:1,scope_epoch:1,geometry_epoch:1,focus_epoch:1,thread,interactive:true};
+        let key=Cell{row:"row".into(),column:"col".into()};
+        let page=||Page::new(["row"].into_iter(),["col"].into_iter()).unwrap();
+        let v=Version{generation:1,revision:1};
+        s.owner_cells.install_with_lease("Table",v,1,page(),Capabilities{press:true,double:false,enter:false,copy:false},None,Some(l)).unwrap();
+        let stamp=s.owner_cells.view("Table").unwrap().stamp;
+        s.owner_cells.presented("Table",stamp,l,&[key.clone()]).unwrap();
+        let serial=s.owner_cells.offer("Table",stamp,l,key.clone(),Gesture::Press{arm:false}).unwrap().0;
+        let c=s.owner_cells.claim("Table",serial,v,1,thread).unwrap();
+        let newer=s.owner_cells.replace_data("Table",v,2,page(),None).unwrap();
+        // Deliberately missing native tree makes any name-only reconciliation
+        // and publication fail. Only the matching old busy token may change.
+        assert!(s.tree.is_none()&&!s.owner_cells.claim_targets_live_page("Table",c.claim_id));
+        let (marked,_)=s.owner_cell_reply("Table",c.claim_id,Reply::MarkCommitted,thread).unwrap();
+        assert!(!s.owner_cells.view("Table").unwrap().presented);
+        assert_eq!(marked.unwrap().source_status,1);
+        let (out,_)=s.owner_cell_reply("Table",c.claim_id,Reply::Abandon,thread).unwrap();
+        let out=out.unwrap();assert_eq!((out.terminal,out.source_status,out.view_status),(1,1,2));
+        let live=s.owner_cells.view("Table").unwrap();assert!(live.interactive&&!live.busy);assert_eq!(live.stamp,newer.stamp);
+        assert!(!s.owner_cells.has_active_claims());
     }
 }

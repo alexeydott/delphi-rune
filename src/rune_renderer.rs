@@ -197,7 +197,12 @@ pub(crate) fn snapshot_control(
             s
         };
         let inset = if kind == "label" { 0.0 } else { 6.0 };
-        node_el = node_el.child(caption(
+        if let Some(face) = &node.button_face {
+            let ink = t.authored(node.text_color.as_deref(), Color::srgb(if node.fill.is_none() { t.button_ink } else { t.ink }));
+            node_el = crate::button_face::paint(node_el, node, face, s, w, h,
+                node.font_size.unwrap_or(15.), ink, inherited && node.enabled);
+        } else {
+            node_el = node_el.child(caption(
             s,
             inset,
             ((h - node.font_size.map_or(18.,|s|s.min(h)*1.25)) / 2.0).max(0.0),
@@ -205,6 +210,7 @@ pub(crate) fn snapshot_control(
             node.font_size.unwrap_or(14.),
             if placeholder { Color::srgb(t.muted) } else { t.authored(node.text_color.as_deref(), Color::srgb(if kind=="button" && node.fill.is_none(){ t.button_ink }else{ t.ink })) },
         ).font(crate::fonts::style(node,node.font_size.unwrap_or(14.))));
+        }
         if kind == "edit" && node.edit_state().is_some_and(|s| s.error.is_some()) {
             node_el = node_el.border(1.0, Color::srgb(t.error));
         }

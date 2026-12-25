@@ -14,6 +14,7 @@ pascal-fragment	delphi/RuneBridge.Forwards.inc
 pascal-fragment	delphi/RuneBridge.Imports.inc
 pascal-fragment	delphi/RuneBridge.Loader.inc
 pascal-unit	delphi/RuneBridge.pas
+pascal-unit	delphi/RuneButtonFaces.pas
 pascal-fragment	delphi/RuneControlWire.Read.inc
 pascal-fragment	delphi/RuneControlWire.Write.inc
 pascal-unit	delphi/RuneControllerBinding.pas
@@ -68,6 +69,7 @@ pascal-unit	delphi/RuneRichControls.pas
 pascal-fragment	delphi/RuneSdkContract.inc
 pascal-unit	delphi/RuneTableCellController.pas
 pascal-unit	delphi/RuneTableCellModel.pas
+pascal-unit	delphi/RuneTableCellPresentation.pas
 pascal-unit	delphi/RuneTableController.pas
 pascal-unit	delphi/RuneTableModel.pas
 pascal-unit	delphi/RuneTheme.pas
@@ -166,6 +168,8 @@ rust	src/animation.rs
 rust	src/animation_index.rs
 rust	src/bridge_properties.rs
 rust	src/bridge_tests.rs
+rust	src/button_face.rs
+rust	src/button_face_tests.rs
 rust	src/control_ffi.rs
 rust	src/control_host.rs
 rust	src/control_tests.rs
@@ -253,6 +257,7 @@ rust	src/gui_studio_media.rs
 rust	src/gui_studio_tests.rs
 rust	src/gui_view.rs
 rust	src/host.rs
+rust	src/icon_paint.rs
 rust	src/image.rs
 rust	src/input_contract_tests.rs
 rust	src/input_preview.rs
@@ -265,6 +270,8 @@ rust	src/model.rs
 rust	src/overlay_model.rs
 rust	src/owner_cell.rs
 rust	src/owner_cell_host.rs
+rust	src/owner_cell_presentation.rs
+rust	src/owner_cell_presentation_tests.rs
 rust	src/owner_cell_wire.rs
 rust	src/owner_tree_host.rs
 rust	src/receipt_generation_tests.rs
@@ -309,6 +316,7 @@ rust	src/theme_ffi.rs
 pascal-project	tests/acceptance/ExternalRuneFmxProof.dpr
 pascal-project	tests/acceptance/ExternalRuneSdkContract.dpr
 pascal-project	tests/acceptance/RuneAtlasTests.dpr
+pascal-project	tests/acceptance/RuneButtonFaceWireTests.dpr
 pascal-project	tests/acceptance/RuneControlsConsumerTests.dpr
 pascal-project	tests/acceptance/RuneControlsFmxTests.dpr
 pascal-project	tests/acceptance/RuneControlsInteractionProbe.dpr
@@ -381,6 +389,7 @@ pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiLegacy.pas
 pascal-unit	tests/acceptance/mvvm/RuneMvvmGuiModel.pas
 pascal-project	tests/acceptance/mvvm/RuneMvvmGuiVcl.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionAdapterTests.dpr
+pascal-project	tests/acceptance/mvvm/RuneProjectionButtonFaceTests.dpr
 pascal-project	tests/acceptance/mvvm/RuneProjectionDockTests.dpr
 pascal-unit	tests/acceptance/mvvm/RuneProjectionFamiliesGuiForm.pas
 pascal-project	tests/acceptance/mvvm/RuneProjectionFamiliesGuiLcl.lpr

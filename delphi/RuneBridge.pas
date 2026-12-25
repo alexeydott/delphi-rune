@@ -380,6 +380,9 @@ function rune_bridge_table_cell_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiC
 function rune_bridge_table_cell_claim_v1(AHost: PRuneHost; AName: PAnsiChar; ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource: UInt64; AOut: PRuneTableCellClaimV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Mark source committed or finish one exact claimed command; never retry irreversible source effects.</summary>
 function rune_bridge_table_cell_reply_v1(AHost: PRuneHost; AName: PAnsiChar; AClaimId: UInt64; AReply: PAnsiChar; AOut: PRuneTableCellReplyV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Atomically replace optional artwork and captions of exact current ordinary buttons from a length-delimited UTF-8 batch.</summary>
+/// <remarks>No source callbacks or tree replacement. The synchronous owner must serialize tree retirement; this is not async CAS.</remarks>
+function rune_bridge_patch_button_faces_v1(AHost: PRuneHost; AData: PByte; ALength: NativeUInt): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read the current SDK contract's 32 raw digest bytes. Nil returns RUNE_BAD_ARGUMENT; insufficient capacity returns RUNE_BUFFER_TOO_SMALL without writes.</summary>
 /// <remarks>The SDK loader verifies this digest and every required owned symbol before accepting the library. It is not a GPU, codec or operating-system capability flag.</remarks>
 function rune_bridge_sdk_contract_v1(ABuffer: PByte; ACapacity: Cardinal): Integer; cdecl;

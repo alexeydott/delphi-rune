@@ -1297,7 +1297,7 @@ impl State {
         }
         let old = m.actor.doc.model.clone();
         let result=m.finish(ticket,success);
-        m.turn_thread=None;
+        if m.turn.is_none(){m.turn_thread=None;}
         result?;
         let target = m.target.clone();
         let registered = m.registered;

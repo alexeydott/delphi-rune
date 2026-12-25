@@ -6,20 +6,116 @@ program RuneTableCellModelTests;
 {$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
 uses
 {$IFDEF FPC}{$IFDEF UNIX}cthreads,{$ENDIF}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
- RuneBridge, RuneErrors, RuneHostController, RuneTableModel, RuneTableCellModel, RuneTableCellController, RuneEmbedded;
+ RuneBridge, RuneErrors, RuneHostController, RuneTableModel, RuneTableCellModel, RuneTableCellController, RuneTableCellPresentation, RuneRibbon, RuneBindingJson, RuneWireUtf8, RuneEmbedded;
 var P:TRuneTableCellProposal; R:TRuneTableCellClaimV1; O:TRuneTableCellReplyV1;
  S:TRuneTableCellState; Data:TRuneTableSnapshot; Active:TRuneTableActiveCell; C:TRuneTableCellController;
  A:TRuneTableCellOutcome; I,Checks:Integer; T:UTF8String; J:string;
 procedure Check(Cond:Boolean; const Name:string);
-begin if not Cond then raise Exception.Create(Name);Inc(Checks) end;
+begin if not Cond then raise Exception.Create({$IFDEF FPC}UTF8Encode(Name){$ELSE}Name{$ENDIF});Inc(Checks) end;
+function ReplaceOnce(const Source,Before,After:string):string;
+var I:Integer;
+begin
+  I:=Pos(Before,Source);if I=0 then raise Exception.Create('Test replacement anchor absent');
+  Result:=Copy(Source,1,I-1)+After+Copy(Source,I+Length(Before),MaxInt)
+end;
 procedure Reject(const Json:string);
 begin
-  try P:=ReadRuneTableCellProposal(Json);raise Exception.Create('malformed proposal accepted: '+Json)
+  try P:=ReadRuneTableCellProposal(Json);raise Exception.Create({$IFDEF FPC}UTF8Encode('malformed proposal accepted: '+Json){$ELSE}'malformed proposal accepted: '+Json{$ENDIF})
   except on ERuneProtocolError do Inc(Checks) end
 end;
 const
  Receipt='{"receipt":{"serial":18446744073709551615,"generation":9007199254740993,"revision":1,"data_epoch":2,"scope_epoch":3,"geometry_epoch":4,"attachment":5,"focus_epoch":6,"source_epoch":7},"action":{"op":"press","row":"i:9007199254740993","column":"s:YWJj"}}';
  StateJson='{"stamp":{"generation":9007199254740993,"revision":1,"data_epoch":2,"scope_epoch":3,"geometry_epoch":4,"attachment":5,"focus_epoch":6,"source_epoch":7},"active":{"row":"i:9007199254740993","column":"s:YWJj"},"capabilities":{"press":true,"double":true,"enter":false,"copy":true},"interactive":true,"presented":true,"accepted_first":null,"pending":null,"busy":false,"columns":[{"key":"s:YWJj","label":"Column","width":80,"editable":false}],"rows":[{"key":"i:9007199254740993","cells":["Value"]}],"sort":null}';
+procedure PresentationTests;
+var K,Row,Col:TRuneTableKey;Assets:TRuneTableCellAssets;Heights:TRuneTableCellRowHeights;
+  Ds,CopyDs:TRuneTableCellDecorations;CopyAssets:TRuneTableCellAssets;Bytes:TBytes;
+  V,ReadBack:TRuneTableCellPresentation;D:TRuneBindingJson;Wire,Hint,Name,Plain:string;
+  Caps:TRuneTableCellCapabilities;PageCopy:TRuneTableSnapshot;Proposal:TRuneTableCellProposal;U:UTF8String;
+{$IFDEF FPC}OldCP:TSystemCodePage;{$ENDIF}
+  procedure RejectState(const Text:string);
+  begin
+    try ReadRuneTableCellState(Text);raise Exception.Create('malformed presentation accepted')
+    except on ERuneProtocolError do Inc(Checks) end
+  end;
+begin
+  Check(not S.Presentation.Present,'legacy state lacks explicit presentation');
+  Row:=S.Active.Cell.RowKey;Col:=S.Active.Cell.ColumnKey;K:=TRuneTableKey.Text('art');
+  SetLength(Bytes,3);Bytes[0]:=1;Bytes[1]:=2;Bytes[2]:=3;
+  SetLength(Assets,1);Assets[0]:=TRuneTableCellAsset.Make(K,TRuneRibbonIcon.Png(Bytes));
+  SetLength(Heights,1);Heights[0]:=TRuneTableCellRowHeight.Make(Row,44.5);
+  SetLength(Ds,1);SetLength(Hint,6);Hint[1]:=WideChar($0422);Hint[2]:=WideChar($4E2D);
+  Hint[3]:=#13;Hint[4]:=#10;Hint[5]:=WideChar($D801);Hint[6]:=WideChar($DC00);
+  SetLength(Name,2);Name[1]:=WideChar($0418);Name[2]:=WideChar($4E2D);
+  Ds[0]:=TRuneTableCellDecoration.IconText(Row,Col,K,16,4,True).WithAccessibleName(Name).WithHint(Hint,rtchrIcon).WithIconAction;
+  V:=TRuneTableCellPresentation.Make(Assets,Heights,Ds);
+  V.ValidateFor(S.Data,True);
+  Bytes[0]:=9;Assets[0].Icon.PngBytes[1]:=9;Ds[0].HintText:='mutated';Heights[0].HeightDIP:=90;
+  CopyAssets:=V.Assets;CopyAssets[0].Icon.PngBytes[2]:=9;CopyDs:=V.Cells;CopyDs[0].AccessibleName:='mutated';
+  Check(V.Assets[0].Icon.PngBytes[0]=1,'immutable input PNG first byte');
+  Check(V.Assets[0].Icon.PngBytes[1]=2,'immutable catalogue PNG');
+  Check(V.Assets[0].Icon.PngBytes[2]=3,'independent readback PNG');
+  Check(V.RowHeights[0].HeightDIP=44.5,'immutable row height');
+  Check(V.Cells[0].AccessibleName=Name,'immutable cell name');
+  Check(V.Cells[0].HintText=ReplaceOnce(Hint,#13#10,#10),'canonical LF hint');
+{$IFDEF FPC}
+  OldCP:=DefaultSystemCodePage;SetMultiByteConversionCodePage(1252);
+  try
+{$ENDIF}
+    Wire:=V.ToJson;
+    Check(Pos('"height_dip":44.5',Wire)>0,'invariant finite row height');
+    Check(Pos('"png":"010203"',Wire)>0,'exact immutable artwork wire');
+    D:=TRuneBindingJson.Create(Wire);
+    try ReadBack:=ReadRuneTableCellPresentation(D.Root);Check(ReadBack.ToJson=Wire,'exact typed presentation JSON roundtrip')
+    finally D.Free end;
+    ReadBack.ValidateFor(S.Data,True);
+    Check(ReadBack.Cells[0].AccessibleName=Name,'Unicode source name roundtrip');
+    Check(ReadBack.Cells[0].HintText=V.Cells[0].HintText,'Cyrillic CJK supplementary hint roundtrip');
+    U:=WireEncode(ReadBack.Cells[0].HintText);
+    Check((Length(U)=10) and (Ord(U[1])=$D0) and (Ord(U[2])=$A2) and
+      (Ord(U[3])=$E4) and (Ord(U[4])=$B8) and (Ord(U[5])=$AD) and (Ord(U[6])=10) and
+      (Ord(U[7])=$F0) and (Ord(U[8])=$90) and (Ord(U[9])=$90) and (Ord(U[10])=$80),
+      'exact UTF-8 independent of process code page');
+    Plain:=UnicodeString(StateJson);
+    S:=ReadRuneTableCellState(Copy(Plain,1,Length(Plain)-1)+',"presentation":'+Wire+'}');
+    Check(S.Presentation.Present and S.Presentation.Cells[0].IconAction,'strict optional native readback');
+    RejectState(Copy(Plain,1,Length(Plain)-1)+',"presentation":null}');
+    RejectState(Copy(Plain,1,Length(Plain)-1)+',"presentation":'+ReplaceOnce(Wire,'"icon_size":16','"icon_size":0')+'}');
+    RejectState(Copy(Plain,1,Length(Plain)-1)+',"presentation":'+ReplaceOnce(Wire,'"mode":"icon_text"','"mode":"text"')+'}');
+    RejectState(Copy(Plain,1,Length(Plain)-1)+',"presentation":'+ReplaceOnce(Wire,'"height_dip":44.5','"height_dip":513')+'}');
+    RejectState(Copy(Plain,1,Length(Plain)-1)+',"presentation":'+ReplaceOnce(Wire,'"icon_action":true','"icon_action":null')+'}');
+    Caps:=S.Capabilities;
+    Wire:=RuneTableCellEnablePresentedJson(S.Stamp.Version,S.Stamp.SourceEpoch,Caps,Active,V);
+    D:=TRuneBindingJson.Create(Wire);try Check(D.Root.Field('presentation')<>nil,'explicit enable object') finally D.Free end;
+    Wire:=RuneTableCellReplacePresentedJson(S.Stamp.Version,S.Stamp.SourceEpoch,Data,Active,V);
+    D:=TRuneBindingJson.Create(Wire);try Check((D.Root.Field('presentation')=nil) and (D.Root.Field('snapshot').Field('presentation')<>nil),'replacement nested object') finally D.Free end;
+    Check(RuneTableCellReplacePresentedJson(S.Stamp.Version,S.Stamp.SourceEpoch,Data,Active,TRuneTableCellPresentation.None)=
+      RuneTableCellReplaceJson(S.Stamp.Version,S.Stamp.SourceEpoch,Data,Active),'omission byte-identical clear');
+    PageCopy:=Data.Clone;PageCopy.Rows[0].Cells[0]:=WideChar($A0);
+    Ds[0]:=TRuneTableCellDecoration.IconText(Row,Col,K);
+    V:=TRuneTableCellPresentation.Make(Copy(V.Assets,0,1),V.RowHeights,Ds);
+    try V.ValidateFor(PageCopy,True);raise Exception.Create('blank source icon has no name')
+    except on ERuneProtocolError do Inc(Checks) end;
+    Ds[0]:=Ds[0].WithAccessibleName(Name).WithIconAction;
+    V:=TRuneTableCellPresentation.Make(V.Assets,V.RowHeights,Ds);
+    V.ValidateFor(PageCopy,True);Inc(Checks);
+    try V.ValidateFor(PageCopy,False);raise Exception.Create('disabled press capability accepted')
+    except on ERuneProtocolError do Inc(Checks) end;
+    try TRuneTableCellPresentation.Make(V.Assets,V.RowHeights,[Ds[0],Ds[0]]);raise Exception.Create('duplicate decoration accepted')
+    except on ERuneProtocolError do Inc(Checks) end;
+    try TRuneTableCellPresentation.Make(V.Assets,V.RowHeights,[]);raise Exception.Create('orphan artwork accepted')
+    except on ERuneProtocolError do Inc(Checks) end;
+    Ds[0].RowKey:=TRuneTableKey.Signed(-9);
+    V:=TRuneTableCellPresentation.Make(V.Assets,V.RowHeights,Ds);
+    try V.ValidateFor(PageCopy,True);raise Exception.Create('missing decorated row accepted')
+    except on ERuneProtocolError do Inc(Checks) end;
+    Proposal:=ReadRuneTableCellProposal(ReplaceOnce(UnicodeString(Receipt),'"op":"press"','"op":"press_icon"'));
+    Check(Proposal.Action=rtcPressIcon,'exclusive icon-release opcode');
+    R.Row[255]:=0;R.Action:=6;VerifyRuneTableCellClaim(R,Proposal);Inc(Checks);
+    Check(Pos('"op":"accept_selection"',RuneTableCellAcceptJson(Proposal))>0,'exact icon selection acknowledgement');
+{$IFDEF FPC}
+  finally SetMultiByteConversionCodePage(OldCP) end;
+{$ENDIF}
+end;
 begin
   Check(RUNE_EMBED_WIN32_OWNER_CELL=4,'strict surface kind');Check(SizeOf(R)=608,'claim size');Check(SizeOf(O)=40,'reply size');
   Check(NativeUInt(@R.ClaimId)-NativeUInt(@R)=16,'claim ID offset');
@@ -40,15 +136,16 @@ begin
   R.Row[255]:=1;try VerifyRuneTableCellClaim(R,P);raise Exception.Create('padding accepted') except on ERuneProtocolError do Inc(Checks) end;
   O:=Default(TRuneTableCellReplyV1);O.Size:=40;O.ClaimId:=42;O.Terminal:=1;O.SourceStatus:=1;O.ViewStatus:=2;O.Generation:=R.Generation;O.Revision:=R.Revision;
   A:=ReadRuneTableCellOutcome(O,42);Check(A.Terminal and (A.SourceStatus=rtcsCommitted) and (A.ViewStatus=rtcvRetired),'committed, retired view');
-  Reject(StringReplace(UnicodeString(Receipt),'"revision":1','"revision":1.0',[]));
-  Reject(StringReplace(UnicodeString(Receipt),'"serial":18446744073709551615','"serial":18446744073709551616',[]));
-  Reject(StringReplace(UnicodeString(Receipt),'"focus_epoch":6','"focus_epoch":0',[]));
-  Reject(StringReplace(UnicodeString(Receipt),'"op":"press"','"op":"sort"',[]));
-  Reject(StringReplace(UnicodeString(Receipt),'"row":"i:9007199254740993"','"row":" "',[]));
+  Reject(ReplaceOnce(UnicodeString(Receipt),'"revision":1','"revision":1.0'));
+  Reject(ReplaceOnce(UnicodeString(Receipt),'"serial":18446744073709551615','"serial":18446744073709551616'));
+  Reject(ReplaceOnce(UnicodeString(Receipt),'"focus_epoch":6','"focus_epoch":0'));
+  Reject(ReplaceOnce(UnicodeString(Receipt),'"op":"press"','"op":"sort"'));
+  Reject(ReplaceOnce(UnicodeString(Receipt),'"row":"i:9007199254740993"','"row":" "'));
   S:=ReadRuneTableCellState(StateJson);Check(S.Active.Present and S.Presented and S.Interactive,'read active state');
   Data:=S.Data;Active:=S.Active;J:=RuneTableCellReplaceJson(S.Stamp.Version,S.Stamp.SourceEpoch,Data,Active);
   Check(Pos('"active":{"row":"i:9007199254740993","column":"s:YWJj"}',J)>0,'exact active cell on replace');
   Check(Pos('"selection":',J)=0,'not row-only wire');
   C:=TRuneTableCellController.Create(nil);try Check(not C.Active,'no native load from controller create') finally C.Free end;
+  PresentationTests;
   Writeln('PASS ',Checks,' structural typed owner-cell checks; no production DLL or GUI');
 end.

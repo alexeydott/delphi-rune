@@ -56,6 +56,9 @@ pub(crate) struct Spec {
     /// Explicit cell ownership is internal; authored designer JSON cannot enable it.
     #[serde(skip)]
     pub(crate) owner_cell:Option<Arc<crate::owner_cell::View>>,
+    /// Immutable opt-in sparse visual metadata, only installed through owner-cell CAS.
+    #[serde(skip)]
+    pub(crate) owner_cell_presentation:Option<Arc<crate::owner_cell_presentation::Presentation>>,
 }
 fn half() -> f32 {
     0.5

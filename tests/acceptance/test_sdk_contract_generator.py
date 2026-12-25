@@ -45,6 +45,7 @@ class ContractTests(unittest.TestCase):
         # only the current-width or calling-convention check can fail.
         for file, before, after in (
             ("RuneBridge.Imports.inc", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Single)", "TSetValue = function(AHost: PRuneHost; AName: PAnsiChar; AValue: Double)"),
+            ("RuneBridge.Imports.inc", "TPatchButtonFacesV1 = function(AHost: PRuneHost; AData: PByte; ALength: NativeUInt)", "TPatchButtonFacesV1 = function(AHost: PRuneHost; AData: PByte; ALength: Cardinal)"),
             ("RuneBridge.Imports.inc", "THostDestroy = function(AHost: PRuneHost): Integer; cdecl;", "THostDestroy = function(AHost: PRuneHost): Integer; stdcall;"),
             ("RuneBridge.pas", "RUNE_BAD_UTF8 = -2;", "RUNE_BAD_UTF8 = -3;"),
             ("RuneBridge.pas", "Position, Target: Single;", "Target, Position: Single;"),
@@ -90,7 +91,7 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(58, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(59, sum(r["group"] == "app" for r in rows))
         observed = next(r for r in rows if r["name"] == "rune_bridge_embed_popup_dismiss_v2")
         self.assertEqual(["u64","u32","u64","u64","u64","u32","u32_out"],[t for _,t in observed["args"]])
         menu=self.current["wire"]["ribbon"]["managed_menu"]
@@ -100,6 +101,13 @@ class ContractTests(unittest.TestCase):
         self.assertEqual({"rune_bridge_table_cell_get_v1", "rune_bridge_table_cell_patch_v1",
                           "rune_bridge_table_cell_claim_v1", "rune_bridge_table_cell_reply_v1"},
                          {r["name"] for r in rows if r["name"].startswith("rune_bridge_table_cell_")})
+        face = next(r for r in rows if r["name"] == "rune_bridge_patch_button_faces_v1")
+        self.assertEqual(["host","bytes","size"], [t for _,t in face["args"]])
+        self.assertEqual(2097152, self.current["wire"]["owner_mutations"]["patch_button_faces_v1"]["max_utf8_bytes"])
+        cell = self.current["wire"]["data_navigation"]["owner_cell"]
+        self.assertEqual(6, cell["claim_action"]["press_icon"])
+        self.assertIn("abandon", cell)
+        self.assertEqual(1048576, cell["presentation"]["row_height"]["prefix_max_dip"])
         self.assertEqual(4, self.current["wire"]["embedded_surface"]["surface_kind"]["win32_owner_cell_strict"])
         self.assertEqual(2, self.current["wire"]["embedded_surface"]["input_v2"]["flags"]["native_double_down"])
         self.assertEqual({"rune_bridge_stress_protocol_version", "rune_bridge_run_stress",
@@ -130,6 +138,20 @@ class ContractTests(unittest.TestCase):
         bad["wire"]["control"]["records"]["edge"].remove("from_port")
         with self.assertRaisesRegex(ValueError, "GraphEdge"):
             gen.source_wire_check(bad, ROOT)
+
+    def test_cell_and_face_wire_drift_fails_despite_same_abi_signatures(self):
+        for section, field in (("face","caption_visible"), ("cell","icon_action"), ("code","press_icon")):
+            with self.subTest(section=section):
+                bad = copy.deepcopy(self.current)
+                if section == "face":
+                    bad["wire"]["tree"]["button_face"]["fields"].remove(field)
+                elif section == "cell":
+                    bad["wire"]["data_navigation"]["owner_cell"]["presentation"]["cell"]["optional"].remove(field)
+                else:
+                    bad["wire"]["data_navigation"]["owner_cell"]["claim_action"][field] = 7
+                gen.source_check(bad, ROOT)
+                with self.assertRaisesRegex(ValueError, "FaceInput|CellInput|claim action code"):
+                    gen.source_wire_check(bad, ROOT)
 
     def test_export_and_argument_identity_are_unambiguous(self):
         for change in ("duplicate", "parameter", "group", "bootstrap"):

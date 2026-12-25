@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Built-in Rune vectors and caller-owned, prevalidated Ribbon artwork.
 use super::{Control, Kind, Model};
-use crate::ribbon::RibbonIcon;
-use rune::{el, icon, text, Align, Color, El, Icon};
+use rune::{icon, Color, El, Icon};
 
 static PASTE: Icon = Icon {
     name: "ribbon-paste",
@@ -118,26 +117,4 @@ pub(super) fn command_symbol(c: &Control, points: f32, color: Color) -> Option<E
     glyph(c).map(|g| icon(g, points).color(color))
 }
 /// Image data and font handles were resolved on the owner side, never during paint.
-pub(super) fn custom_symbol(source: &RibbonIcon, points: f32, color: Color) -> Option<El> {
-    match source {
-        RibbonIcon::Font { face, glyph, .. } => Some(
-            text(glyph.as_str())
-                .font(
-                    rune::TextStyle::new(points, 400.)
-                        .family(*face)
-                        .features("'liga' 1"),
-                )
-                .align(Align::Center)
-                .align_y(Align::Center)
-                .color(color)
-                .size(points, points),
-        ),
-        RibbonIcon::Svg { raster, .. } | RibbonIcon::Png { raster, .. } => Some(crate::image::paint(
-            el().size(points, points),
-            Some(raster),
-            Some("fit"),
-            points,
-            points,
-        )),
-    }
-}
+pub(super) use crate::icon_paint::custom_symbol;

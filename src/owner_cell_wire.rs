@@ -5,10 +5,11 @@
 use crate::{Code,RuneHost,BAD_ARGUMENT,BUFFER_SHORT,INVALID_SCHEMA,OUT_OF_RANGE,HOST_ERROR,BUSY};
 use crate::data_nav::{Column,Row,Spec,owner::{self,Version,Sort}};
 use crate::owner_cell::{Cell,Capabilities,Stamp,View,Reply,RuneTableCellClaimV1,RuneTableCellReplyV1};
+use crate::owner_cell_presentation::{self as presentation, Input as PresentationInput, Presentation};
 use serde::{Deserialize,Deserializer,Serialize,de::{MapAccess,Visitor,value::MapAccessDeserializer}};
 use std::{ffi::c_char,fmt,marker::PhantomData,mem::{size_of,align_of}};
 
-struct Object<T>(T);
+pub(crate) struct Object<T>(pub(crate) T);
 impl<'de,T:Deserialize<'de>> Deserialize<'de> for Object<T>{
     fn deserialize<D:Deserializer<'de>>(d:D)->Result<Self,D::Error>{
         struct Named<T>(PhantomData<T>);
@@ -26,17 +27,18 @@ fn present_u64<'de,D:Deserializer<'de>>(d:D)->Result<Option<u64>,D::Error>{u64::
 fn optional_cell<'de,D:Deserializer<'de>>(d:D)->Result<Option<Cell>,D::Error>{Option::<Object<Cell>>::deserialize(d).map(|o|o.map(|x|x.0))}
 fn present_cell<'de,D:Deserializer<'de>>(d:D)->Result<Option<Option<Cell>>,D::Error>{optional_cell(d).map(Some)}
 
-#[derive(Clone,Debug,Deserialize)]
+#[derive(Debug,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {
     #[serde(deserialize_with="owner::decode_columns")]pub columns:Vec<Column>,
     #[serde(deserialize_with="owner::decode_rows")]pub rows:Vec<Row>,
     #[serde(deserialize_with="owner::decode_sort")]pub sort:Option<Sort>,
     #[serde(deserialize_with="optional_cell")]pub active:Option<Cell>,
+    #[serde(default,deserialize_with="present_object")]pub presentation:Option<PresentationInput>,
 }
 #[derive(Debug)]
 pub(crate) enum Patch {
-    Enable{expected:Version,source_epoch:u64,caps:Capabilities,active:Option<Cell>},
+    Enable{expected:Version,source_epoch:u64,caps:Capabilities,active:Option<Cell>,presentation:Option<PresentationInput>},
     ReplaceData{expected:Version,source_epoch:u64,snapshot:Snapshot},
     Select{expected:Version,active:Option<Cell>},
 }
@@ -49,19 +51,20 @@ struct PatchWire {
     #[serde(default,deserialize_with="present_object")]capabilities:Option<Capabilities>,
     #[serde(default,deserialize_with="present_cell")]active:Option<Option<Cell>>,
     #[serde(default,deserialize_with="present_object")]snapshot:Option<Snapshot>,
+    #[serde(default,deserialize_with="present_object")]presentation:Option<PresentationInput>,
 }
 fn schema_error(e:serde_json::Error)->Code{
-    if e.is_data()&&e.to_string().starts_with(owner::OWNER_SEQUENCE_LIMIT){OUT_OF_RANGE}else{INVALID_SCHEMA}
+    if e.is_data()&&(e.to_string().starts_with(owner::OWNER_SEQUENCE_LIMIT)||e.to_string().starts_with(presentation::SEQUENCE_LIMIT)){OUT_OF_RANGE}else{INVALID_SCHEMA}
 }
 fn version_ok(v:Version)->bool{v.generation!=0&&v.revision!=0}
 fn cell_ok(c:&Option<Cell>)->bool{c.as_ref().is_none_or(Cell::valid)}
 pub(crate) fn parse_patch(text:&str)->Result<Patch,Code>{
     let Object(w):Object<PatchWire>=serde_json::from_str(text).map_err(schema_error)?;
     if !version_ok(w.expected){return Err(INVALID_SCHEMA)}
-    match(w.op.as_str(),w.source_epoch,w.capabilities,w.active,w.snapshot){
-        ("enable",Some(source_epoch),Some(caps),Some(active),None) if source_epoch!=0&&cell_ok(&active)&&(!caps.double||caps.press)=>Ok(Patch::Enable{expected:w.expected,source_epoch,caps,active}),
-        ("replace_data",Some(source_epoch),None,None,Some(snapshot)) if source_epoch!=0&&cell_ok(&snapshot.active)&&snapshot.columns.iter().all(|c|!c.editable)=>Ok(Patch::ReplaceData{expected:w.expected,source_epoch,snapshot}),
-        ("select",None,None,Some(active),None) if cell_ok(&active)=>Ok(Patch::Select{expected:w.expected,active}),
+    match(w.op.as_str(),w.source_epoch,w.capabilities,w.active,w.snapshot,w.presentation){
+        ("enable",Some(source_epoch),Some(caps),Some(active),None,presentation) if source_epoch!=0&&cell_ok(&active)&&(!caps.double||caps.press)=>Ok(Patch::Enable{expected:w.expected,source_epoch,caps,active,presentation}),
+        ("replace_data",Some(source_epoch),None,None,Some(snapshot),None) if source_epoch!=0&&cell_ok(&snapshot.active)&&snapshot.columns.iter().all(|c|!c.editable)=>Ok(Patch::ReplaceData{expected:w.expected,source_epoch,snapshot}),
+        ("select",None,None,Some(active),None,None) if cell_ok(&active)=>Ok(Patch::Select{expected:w.expected,active}),
         _=>Err(INVALID_SCHEMA)
     }
 }
@@ -86,12 +89,16 @@ pub(crate) fn parse_reply(text:&str)->Result<Reply,Code>{
 #[derive(Serialize)]
 pub(crate) struct Readback<'a> {
     #[serde(flatten)]pub view:View,pub columns:&'a[Column],pub rows:&'a[Row],pub sort:Option<Sort>,
+    #[serde(skip_serializing_if="Option::is_none")]pub presentation:Option<&'a Presentation>,
 }
 
 /// Check the largest possible subsequent readback before installing a page.
 /// Quotes/backslashes may double each 256-byte stable key on the JSON wire.
 /// This is independent of the earlier owner-row snapshot's 1024-byte reserve.
 pub(crate) fn check_readback_capacity(spec:&Spec)->Result<(),Code>{
+    check_readback_capacity_with(spec,spec.owner_cell_presentation.as_deref())
+}
+pub(crate) fn check_readback_capacity_with(spec:&Spec,presentation:Option<&Presentation>)->Result<(),Code>{
     struct Count(usize);
     impl std::io::Write for Count{
         fn write(&mut self,b:&[u8])->std::io::Result<usize>{
@@ -103,7 +110,7 @@ pub(crate) fn check_readback_capacity(spec:&Spec)->Result<(),Code>{
     let mut count=Count(0);let n=u64::MAX;
     let worst=View{stamp:Stamp{generation:n,revision:n,data_epoch:n,scope_epoch:n,geometry_epoch:n,attachment:n,focus_epoch:n,source_epoch:n},
         active:Some(Cell{row:String::from(char::from(92)).repeat(256),column:String::from(char::from(92)).repeat(256)}),capabilities:Capabilities::default(),interactive:false,presented:false,accepted_first:Some(n),pending:Some(n),busy:false};
-    let read=Readback{view:worst,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending})};
+    let read=Readback{view:worst,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending}),presentation};
     serde_json::to_writer(&mut count,&read).map_err(|_|OUT_OF_RANGE)
 }
 
@@ -144,7 +151,7 @@ pub unsafe extern "C" fn rune_bridge_table_cell_get_v1(host:*mut RuneHost,name:*
         unsafe{required.write(0)};
         let h=unsafe{crate::host_ref(host)?};let id=unsafe{crate::string(name)?};
         let (view,spec)=h.owner_cell_read(id)?;
-        let read=Readback{view,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending})};
+        let read=Readback{view,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending}),presentation:spec.owner_cell_presentation.as_deref()};
         let data=serde_json::to_vec(&read).map_err(|_|HOST_ERROR)?;
         let len=u32::try_from(data.len()+1).map_err(|_|OUT_OF_RANGE)?;
         if len as usize>crate::MAX_INPUT_BYTES{return Err(OUT_OF_RANGE)}unsafe{required.write(len)};
@@ -254,4 +261,35 @@ pub unsafe extern "C" fn rune_bridge_table_cell_reply_v1(host:*mut RuneHost,name
         let mut reply=RuneTableCellReplyV1::default();assert!(fixed(&mut reply,40).is_ok());assert_eq!(fixed(&mut reply,39),Err(BUFFER_SHORT));
         let bytes=b"test\0";let r=range(bytes.as_ptr() as usize,4).unwrap();assert_eq!(unsafe{disjoint_input(r,bytes.as_ptr().cast())},Err(BAD_ARGUMENT));
     }
+
+    #[test] fn presentation_optional_only_at_enable_or_complete_snapshot(){
+        let plain=r#"{"op":"enable","expected":{"generation":1,"revision":1},"source_epoch":1,"capabilities":{"press":true,"double":true,"enter":false,"copy":true},"active":null}"#;
+        assert!(matches!(parse_patch(plain),Ok(Patch::Enable{presentation:None,..})));
+        let visual=plain.trim_end_matches('}').to_owned()+r#", "presentation":{"assets":[],"row_heights":[],"cells":[]}}"#;
+        assert!(matches!(parse_patch(&visual),Ok(Patch::Enable{presentation:Some(_),..})));
+        let null=plain.trim_end_matches('}').to_owned()+r#", "presentation":null}"#;
+        assert_eq!(parse_patch(&null).err(),Some(INVALID_SCHEMA));
+        let replacement=r#"{"op":"replace_data","expected":{"generation":1,"revision":2},"source_epoch":2,"snapshot":{"columns":[],"rows":[],"sort":null,"active":null}}"#;
+        assert!(matches!(parse_patch(replacement),Ok(Patch::ReplaceData{snapshot:Snapshot{presentation:None,..},..})));
+        let visual=replacement.replace(r#""active":null"#,r#""active":null,"presentation":{"assets":[],"row_heights":[],"cells":[]}"#);
+        assert!(matches!(parse_patch(&visual),Ok(Patch::ReplaceData{snapshot:Snapshot{presentation:Some(_),..},..})));
+        assert_eq!(parse_patch(&replacement.replace(r#""active":null"#,r#""active":null,"presentation":null"#)).err(),Some(INVALID_SCHEMA));
+        assert_eq!(parse_patch(r#"{"op":"select","expected":{"generation":1,"revision":1},"active":null,"presentation":{"assets":[],"row_heights":[],"cells":[]}}"#).err(),Some(INVALID_SCHEMA));
+    }
+    #[test] fn presentation_legacy_omission_and_combined_readback_limit(){
+        let escaped=String::from(char::from(92));let mut spec=Spec::default();
+        spec.columns=(0..64).map(|i|Column{key:format!("{i:02}{}",escaped.repeat(254)),label:format!("Column {i}"),width:80.,editable:false}).collect();
+        spec.rows=(0..64).map(|i|Row{key:format!("{i:02}{}",escaped.repeat(254)),cells:vec!["x".repeat(4000);64]}).collect();
+        assert!(check_readback_capacity(&spec).is_ok());
+        let plain=serde_json::json!({"assets":[],"row_heights":[],"cells":[]});
+        let Object(input)=serde_json::from_value::<Object<PresentationInput>>(plain).unwrap();
+        let p=Presentation::prepare(input,&spec.rows,&spec.columns,true,None).unwrap();assert!(check_readback_capacity_with(&spec,Some(&p)).is_ok());
+        // Exact combined encoded limit, not just separate model and visual sizes.
+        let cells=(0..128).map(|n|serde_json::json!({"row":spec.rows[n/64].key,"column":spec.columns[n%64].key,"mode":"text","hint":{"region":"cell","text":escaped.repeat(4096)}})).collect::<Vec<_>>();
+        let data=serde_json::json!({"assets":[],"row_heights":[],"cells":cells});let Object(input)=serde_json::from_value::<Object<PresentationInput>>(data).unwrap();
+        let p=Presentation::prepare(input,&spec.rows,&spec.columns,true,None).unwrap();
+        assert_eq!(check_readback_capacity_with(&spec,Some(&p)),Err(OUT_OF_RANGE));
+        assert!(check_readback_capacity(&spec).is_ok());
+    }
+
 }

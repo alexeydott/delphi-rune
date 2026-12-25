@@ -526,10 +526,14 @@ pub(super) fn control(
                 .clip_rounded(radius)
                 .center()
                 .role("button")
-                .label(text.to_owned())
+                .label(node.button_face.as_ref().map_or(text, |face| face.label(text)).to_owned())
                 .disabled(!enabled)
-                .focusable(enabled)
-                .child(caption(text, font, ink, rect.w - 16.0).font(crate::fonts::style(node,font)).align(Align::Center));
+                .focusable(enabled);
+            out = if let Some(face) = &node.button_face {
+                crate::button_face::paint(out, node, face, text, rect.w, rect.h, font, ink, enabled)
+            } else {
+                out.child(caption(text, font, ink, rect.w - 16.0).font(crate::fonts::style(node,font)).align(Align::Center))
+            };
             #[cfg(feature = "render-stress")]
             {
                 let preserve_focus = stress_button;

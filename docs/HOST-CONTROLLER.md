@@ -47,6 +47,19 @@ The headless run paints a 480 x 160 PNG whose label reads **Count: 1**. The inte
 * The registered handler may patch ordinary state, including labels, theme or enabled status. Exceptions, including non-`Exception` raises, do not unwind through C; `Press` and the checked standalone loop report the first pending failure after returning to normal Pascal code. Check `CheckCallbackError` after an operation made through a borrowed SDK wrapper or the raw ABI. A close-query exception vetoes *that* close attempt. There is no standalone programmatic close operation in this API.
 * Treat every controller and its component owner as thread-affine. Do not free an owner, close a host, recursively press a control, or replace a tree from a native callback (this also applies to foreign, hand-written C callbacks). Post the operation to the normal framework loop. Checked native destruction also refuses shutdown inside an unrelated raw callback: the owning controller and Ribbon references remain live on BUSY. No library can reverse an already running external component owner's destructor.
 
+## Ordinary button artwork
+
+Plain buttons keep their current behavior. Use the portable `RuneButtonFaces` unit for explicit caller-owned art on an ordinary button leaf. For example, given an existing exact button ID `Save` and actual PNG bytes:
+
+```pascal
+Face := TRuneButtonFace.Make(TRuneRibbonIcon.Png(OriginalPngBytes), 20, 6);
+Doc.SetButtonFace('Save', Face);
+```
+
+Use `WithDisabledIcon` for a separately supplied disabled icon, or `None` to clear the face. Font glyphs and bounded inline SVG are also supported; no file or URI is opened. Physical positions are left, right, top and bottom. Icon-only controls still need a meaningful caption or explicit accessible name. Visual children do not create extra semantic buttons, focus or callbacks. This is not a new native dialog default/cancel, mnemonic or tooltip policy.
+
+For a simultaneous caption and artwork change use `TRuneButtonFacePatch.SetFaceAndText` in a `PatchButtonFaces` batch. The bridge validates the complete final artwork and caption cohort before any mutation, preserves the tree and routes, and does not emit an application callback. Identical writes are quiet. For a retained source projection use `PatchButtonFacesAt(ExpectedGeneration, Patches)` with the exact controller generation captured with those source values; the raw native write is synchronous current-tree FIFO, not a queued compare-and-swap. Do not compete with an automatically synchronized owner facet. See [projection adapters](PROJECTION.md#register-a-custom-leaf-adapter).
+
 ## Toolkit binding contract
 
 Prefer a packaged toolkit binding where available. Authors of new native shell adapters should:

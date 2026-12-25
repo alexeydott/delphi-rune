@@ -10,7 +10,7 @@ interface
 
 uses
 {$IFDEF FPC}Classes, SysUtils, Generics.Collections, {$ELSE}System.Classes, System.SysUtils, System.Generics.Collections, {$ENDIF}
-  RuneProjection, RuneProjectionFamilies, RuneErrors;
+  RuneProjection, RuneProjectionFamilies, RuneErrors, RuneButtonFaces;
 
 const
   /// <summary>Maximum declared implementation children of one custom leaf.</summary>
@@ -25,6 +25,8 @@ type
     Kind: TRuneProjectionKind;
     /// <summary>Plain Unicode caption or current edit text.</summary>
     Text: UnicodeString;
+    /// <summary>Optional caller-owned actual artwork of this exact registered button class. Never return a fake child button.</summary>
+    ButtonFace: TRuneButtonFace;
     /// <summary>Single-line edit placeholder; empty for all other kinds.</summary>
     Placeholder: UnicodeString;
     /// <summary>Ordinary checkbox value; false for other kinds.</summary>
@@ -504,6 +506,15 @@ begin
       Reason := 'Only an edit has edit constraints';
       Exit
     end;
+    if State.ButtonFace.Present then
+    begin
+      if State.Kind <> rpkButton then
+      begin Prop := 'ButtonFace'; Reason := 'Only an ordinary button supports artwork'; Exit end;
+      try State.ButtonFace.ValidateCaption(State.Text)
+      except on ERuneError do
+      begin Prop := 'ButtonFace'; Reason := 'Invalid ordinary button face caption or accessible name'; Exit end
+      end;
+    end;
     if (State.Kind <> rpkCheckBox) and State.Checked then
     begin
       Prop := 'Checked';
@@ -536,8 +547,10 @@ end;
 procedure WriteRuneProjectionLeaf(Doc: TRuneProjectionDocument; Node: Integer; const State: TRuneProjectionLeafState);
 begin
   case State.Kind of
-    rpkLabel, rpkButton:
+    rpkLabel:
       Doc.SetCaption(Node, State.Text);
+    rpkButton:
+      Doc.SetButton(Node, State.Text, State.ButtonFace);
     rpkCheckBox:
       begin
         Doc.SetCaption(Node, State.Text);

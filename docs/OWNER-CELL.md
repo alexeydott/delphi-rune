@@ -32,9 +32,95 @@ begin
 end;
 ```
 
-The provider's `Accept` is a pure eligibility/authorization predicate: check the current source incarnation and exact stable row and column against source state, not visual ordinals. The framework reattests actual authority after the predicate. `Deliver` receives an exact scoped command outside the native callback. After an irreversible source effect, immediately call `MarkSourceCommitted`, before any further processing or legitimate modal loop. Call `AcceptSelection` only for the exact proposed select/press cell; `AcknowledgeCommand` for command-only behavior. If declined, call `Reject` or simply return without an explicit acknowledgement. Distinguish the outcome's source status (no effect, committed, indeterminate) from its view status (unchanged, synchronized, retired). Never retry a committed or indeterminate source operation because publication or transport failed.
+The provider's `Accept` is a pure eligibility/authorization predicate: check the current source incarnation and exact stable row and column against source state, not visual ordinals. The framework reattests actual authority after the predicate. `Deliver` receives an exact scoped command outside the native callback. After an irreversible source effect, immediately call `MarkSourceCommitted`, before any further processing or legitimate modal loop. Call `AcceptSelection` only for the exact proposed select/press/icon-press cell; `AcknowledgeCommand` for command-only behavior. If verified no source effect occurred, call `Reject` or simply return without an explicit acknowledgement. If a source operation was attempted and its outcome is not known (including a native focus callback that could have moved away and back), call `ReportIndeterminate` instead of inventing success, rejection or an exception. Its terminal intent is sticky: later acknowledgement/rejection and local input retirement cannot erase uncertainty, and a known irreversible effect already marked remains committed. No new source command is authorized from an uncertain page: even new Drawn, visibility and focus cannot restore it. Re-read the actual source independently, publish a complete authoritative `ReplaceAt` (or `ReplacePresentedAt` to preserve/re-author artwork and row metadata) at the exact current version with a strictly newer source epoch, and wait for actual Drawn. An old claim cannot retire an independently replaced page or tree. Keep the returned outcome in the owner state: `ReadState.Interactive=False` alone does not distinguish uncertainty from ordinary native focus or visibility retirement. Distinguish the outcome's source status (no effect, committed, indeterminate) from its view status (unchanged, synchronized, retired). Never retry a committed or indeterminate source operation because publication or transport failed.
 
 Use the provider's own source state for business actions and copy; copying is explicit capability and application decision. A copy handler may write the clipboard itself only after validating the exact current legal source cell. The renderer never writes it by default.
+
+## Optional cell presentation
+
+Use the separate `RuneTableCellPresentation` unit when the source page needs an icon
+catalogue, explicit row heights, text wrapping, accessible names or passive hover
+hints. Ordinary cells and existing `Enable` / `ReplaceAt` calls retain their plain
+appearance and behavior. Presentation is not a second data source or an
+automatic clone of a native grid's custom drawing.
+
+Construct the metadata from the same finite stable row and column keys as the
+owner data. Each asset has one key and a bounded `TRuneRibbonIcon` (font, SVG or
+PNG source); sparse cells reference that key instead of carrying duplicate art.
+The immutable presentation copies supplied arrays and PNG bytes. A complete
+candidate is validated before page publication. Asset, row and column keys must
+be unique in their respective collections, every reference must exist, and every
+catalogue asset must be used.
+
+For example, after installing the ordinary read-only owner page, with a
+nonempty `Data` and press capability enabled, use:
+
+```pascal
+var
+  ArtKey: TRuneTableKey;
+  Art: TRuneTableCellAsset;
+  Decoration: TRuneTableCellDecoration;
+  View: TRuneTableCellPresentation;
+begin
+  ArtKey := TRuneTableKey.Text('check-mark');
+  Art := TRuneTableCellAsset.Make(ArtKey, TRuneRibbonIcon.Svg(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    '<path d="M4 12 L9 17 L20 6" stroke="#008855" ' +
+    'stroke-width="3" fill="none"/></svg>'));
+  Decoration := TRuneTableCellDecoration.IconText(
+    Data.Rows[0].Key, Data.Columns[0].Key, ArtKey, 20, 4)
+    .WithHint('Ready', rtchrIcon).WithIconAction;
+  View := TRuneTableCellPresentation.Make([Art],
+    [TRuneTableCellRowHeight.Make(Data.Rows[0].Key, 44)], [Decoration]);
+  View.ValidateFor(Data, True); // exact membership; press capability is enabled
+  Version := Table.EnablePresented(Version, SourceEpoch, Capabilities,
+    TRuneTableActiveCell.None, View);
+end;
+```
+
+In a real provider, `Accept` must recognize `rtcPressIcon` separately from
+`rtcPress` and authorize the exact current owner cell and action. `Deliver`
+may acknowledge a command-only result or select that exact cell, but must use
+the same source-commit and uncertainty rules as other owner commands. It must
+not replay a body click or fabricate a native event. Artwork by itself never
+creates an action; `WithIconAction` opts in explicitly.
+
+Icon-only cells require a meaningful explicit accessible name.
+Icon-text cells whose actual source display text is blank or whitespace require
+one as well. The cell has one semantic accessibility identity; the optional
+icon subregion is initially pointer-only, not an extra keyboard or accessibility
+action. Do not place an essential keyboard-only workflow behind this subregion.
+Enter and copy retain the explicit active-cell owner policies above. Passive
+hints use the authored text (maximum sixteen lines) and do not call into the
+owner. They may not be used as a hidden lookup or business action.
+
+The genuine icon command uses an exclusive unmodified left release on the same,
+fully visible, actually drawn icon holder. A partially clipped or retired
+action region never falls through to a body press. The remaining valid body
+region retains ordinary press behavior. The icon action does not arm or become
+a body double-click. Entirely transparent decoded raster artwork cannot be an
+actionable icon. The hit test uses the measured holder geometry, not the alpha
+value of an individual pixel. This is not arbitrary native cell hit testing,
+and passive tooltip presentation is bounded by the current embedded surface.
+
+Unspecified heights use 28 DIP. Explicit heights must be finite, 12..512 DIP,
+with the complete page extent at most 1,048,576 DIP. Text wrapping stays within
+the supplied height; there is no automatic native row measurement. Each page
+allows at most 128 shared assets and 32,768 sparse decorations, with 4 MiB of
+metadata, bounded 256-byte stable keys and the existing 16 MiB complete
+readback limit. The native bridge also independently enforces the unique raster
+source, decoded and expanded artwork budgets (512 KiB unique encoded raster
+source, 1 MiB expanded source, 128 unique rasters, 1,179,648 raster pixels).
+Malformed input or any exceeded budget rejects the complete candidate.
+
+To publish a new verified source page, call `ReplacePresentedAt` with the exact
+current revision, new data/source epoch, and its complete presentation. Old
+drawn geometry and action receipts retire; no old art or hint can leak onto the
+new stable keys. Omit presentation with ordinary `ReplaceAt`, or pass
+`TRuneTableCellPresentation.None`; omission clears old decoration and artwork.
+An explicitly empty `Make([], [], [])` is different from omission. It is never a
+partial visual patch. In raw JSON a named `presentation` record is optional;
+explicit null and positional records are invalid.
 
 ## Actual input and visibility
 
@@ -44,4 +130,4 @@ Arrow navigation uses the finite page's stable identities. An offscreen target r
 
 Set `Table.InputAllowed := False` and call `InvalidateReceipts` when the native presentation is hidden, deactivated, modal/authorization changes or source is retired. Keep the local invalidation sticky even if the native parent later returns. Source code may legitimately pump modal UI, but must defer destroying the borrowed provider/controller/document until the claimed command completes. Update source epoch and publish a complete finite page only using exact version from the owner. `SelectAt` changes the authoritative cell only; equal selection is an idempotent no-op.
 
-See the neutral VCL fixture for full exact event wiring, deferred owner timer, synthetic source keys, native sibling/stock controls and diagnostic scenarios. Its copy action proves authorization only and never modifies the machine clipboard. It is designed to exercise ordinary press, OS double-click and third press, delayed first/second and latest pending receipt, true horizontal/vertical offscreen navigation, foreign capture and focus loss/reentry, stale source replacement, predicate mutation before delivery, committed versus indeterminate source outcomes, and no invented fallback.
+See the neutral VCL fixture (use its optional `--presentation` scenario for artwork, explicit heights, wrapping and passive hints) for full exact event wiring, deferred owner timer, synthetic source keys, native sibling/stock controls and diagnostic scenarios. Its copy action proves authorization only and never modifies the machine clipboard. It is designed to exercise ordinary press, OS double-click and third press, delayed first/second and latest pending receipt, true horizontal/vertical offscreen navigation, foreign capture and focus loss/reentry, stale source replacement, predicate mutation before delivery, committed versus indeterminate source outcomes, and no invented fallback.

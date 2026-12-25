@@ -289,6 +289,14 @@ try {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneTableCellModelTests.dproj') $testOut $waveUnits
         & (Join-Path $testOut 'RuneTableCellModelTests.exe')
         Assert-ExitCode 'Delphi owner-cell model and exact command receipts' $LASTEXITCODE
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneButtonFaceWireTests.dproj') $testOut $waveUnits
+        & (Join-Path $testOut 'RuneButtonFaceWireTests.exe')
+        Assert-ExitCode 'Delphi typed button-face wire' $LASTEXITCODE
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'mvvm/RuneProjectionButtonFaceTests.dproj') $testOut $waveUnits
+        $faceEvidence = Join-Path $testOut ('button-face-' + [Guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($faceEvidence)
+        & (Join-Path $testOut 'RuneProjectionButtonFaceTests.exe') $dll $faceEvidence
+        Assert-ExitCode 'Delphi actual native button-face projection' $LASTEXITCODE
         # The actual bounded VCL fixture needs a foreground interactive desktop.
         # Build it here; run --self-test explicitly under the local GUI acceptance lease.
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneVclManagedMenuTests.dproj') $testOut $waveUnits

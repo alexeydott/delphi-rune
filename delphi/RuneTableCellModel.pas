@@ -10,7 +10,7 @@ interface
 
 uses
 {$IFDEF FPC}SysUtils, {$ELSE}System.SysUtils, {$ENDIF}
-  RuneBridge, RuneErrors, RuneBindingJson, RuneTableModel, RuneWireUtf8;
+  RuneBridge, RuneErrors, RuneBindingJson, RuneTableModel, RuneTableCellPresentation, RuneWireUtf8;
 
 type
   /// <summary>One stable source row and column, never a row ordinal or display string.</summary>
@@ -53,8 +53,8 @@ type
     function NativeValid: Boolean;
   end;
 
-  /// <summary>Distinct owner actions. A physical double is not a second cell press.</summary>
-  TRuneTableCellAction = (rtcSelectCell, rtcPress, rtcActivateDouble, rtcActivateEnter, rtcCopy);
+  /// <summary>Distinct owner actions. Icon release is pointer-only and never a body press/double.</summary>
+  TRuneTableCellAction = (rtcSelectCell, rtcPress, rtcActivateDouble, rtcActivateEnter, rtcCopy, rtcPressIcon);
 
   /// <summary>Immutable value copied from a bounded native proposal event.</summary>
   TRuneTableCellProposal = record
@@ -72,6 +72,8 @@ type
     Interactive, Presented, Busy: Boolean;
     PendingSerial, AcceptedFirst: UInt64;
     Data: TRuneTableSnapshot;
+    /// <summary>Detached optional artwork, sparse decoration and explicit row heights.</summary>
+    Presentation: TRuneTableCellPresentation;
   end;
 
   /// <summary>Result of a claimed source command, independent of transport errors.</summary>
@@ -93,6 +95,14 @@ function RuneTableCellEnableJson(const Expected: TRuneTableVersion; SourceEpoch:
 /// <summary>Replace the complete finite page, with a separately owned active cell.</summary>
 function RuneTableCellReplaceJson(const Expected: TRuneTableVersion; SourceEpoch: UInt64;
   const Data: TRuneTableSnapshot; const Active: TRuneTableActiveCell): string;
+/// <summary>Enable owner cell mode with optional immutable presentation, validated against the current page natively.</summary>
+function RuneTableCellEnablePresentedJson(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Capabilities:TRuneTableCellCapabilities;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):string;
+/// <summary>Replace the complete page and immutable presentation; omission clears old artwork.</summary>
+function RuneTableCellReplacePresentedJson(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Data:TRuneTableSnapshot;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):string;
 /// <summary>Change only authoritative cell selection at an exact revision.</summary>
 function RuneTableCellSelectJson(const Expected: TRuneTableVersion; const Active: TRuneTableActiveCell): string;
 /// <summary>Decode a strict, exact source proposal without floating-point conversions.</summary>
@@ -189,6 +199,38 @@ begin
     ',"snapshot":'+RuneTableCellDataJson(Data, Active.Cell.RowKey, Active.Cell.ColumnKey, Active.Present)+'}'
 end;
 
+function AddPresentation(const Plain:string;const Presentation:TRuneTableCellPresentation;Nested:Boolean):string;
+const MaxWire=16*1024*1024;
+var P: string;Cut,Bytes,Extra:Integer;
+begin
+  if not Presentation.Present then Exit(Plain);
+  P:=Presentation.ToJson;
+  Bytes:=Length(WireEncode(Plain)); Extra:=Length(WireEncode(P))+Length(',"presentation":');
+  if (Bytes>=MaxWire) or (Extra>=MaxWire-Bytes) then Bad('combined presentation exceeds the bounded UTF-8 envelope');
+  Cut:=1;if Nested then Cut:=2;
+  Result:=Copy(Plain,1,Length(Plain)-Cut)+',"presentation":'+P+Copy(Plain,Length(Plain)-Cut+1,Cut)
+end;
+
+function RuneTableCellEnablePresentedJson(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Capabilities:TRuneTableCellCapabilities;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):string;
+var C:TRuneTableCellDecoration;
+begin
+  if not Capabilities.Press then
+    for C in Presentation.Cells do if C.IconAction then Bad('icon action requires press capability');
+  Result:=AddPresentation(RuneTableCellEnableJson(Expected,SourceEpoch,Capabilities,Active),Presentation,False)
+end;
+
+function RuneTableCellReplacePresentedJson(const Expected:TRuneTableVersion;SourceEpoch:UInt64;
+  const Data:TRuneTableSnapshot;const Active:TRuneTableActiveCell;
+  const Presentation:TRuneTableCellPresentation):string;
+begin
+  // Membership and accessible names are checked locally; actual enabled
+  // capabilities and the combined retained assets are authoritative natively.
+  Presentation.ValidateFor(Data,True);
+  Result:=AddPresentation(RuneTableCellReplaceJson(Expected,SourceEpoch,Data,Active),Presentation,True)
+end;
+
 function RuneTableCellSelectJson(const Expected: TRuneTableVersion; const Active: TRuneTableActiveCell): string;
 begin Result := '{"op":"select","expected":'+VersionWire(Expected)+',"active":'+ActiveWire(Active)+'}' end;
 
@@ -229,6 +271,7 @@ begin
   if Value='activate_double' then Exit(rtcActivateDouble);
   if Value='activate_enter' then Exit(rtcActivateEnter);
   if Value='copy' then Exit(rtcCopy);
+  if Value='press_icon' then Exit(rtcPressIcon);
   Bad('unknown cell action');Result:=rtcSelectCell
 end;
 
@@ -250,7 +293,9 @@ var D:TRuneBindingJson;N,V,C:TRuneJsonValue;Selection:TRuneTableSelection;Column
 begin
   D:=TRuneBindingJson.Create(Json);
   try
-    N:=D.Root;Shape(N,jkObject,11);V:=N.Field('stamp');Shape(V,jkObject,8);Result.Stamp:=ReadStamp(V);
+    N:=D.Root;Shape(N,jkObject);
+    if N.Field('presentation')=nil then Shape(N,jkObject,11) else Shape(N,jkObject,12);
+    V:=N.Field('stamp');Shape(V,jkObject,8);Result.Stamp:=ReadStamp(V);
     Result.Active:=ReadActive(N.Field('active'));C:=N.Field('capabilities');Shape(C,jkObject,4);
     Result.Capabilities.Press:=BoolField(C,'press');Result.Capabilities.DoubleClick:=BoolField(C,'double');
     Result.Capabilities.Enter:=BoolField(C,'enter');Result.Capabilities.CopyCell:=BoolField(C,'copy');
@@ -264,7 +309,13 @@ begin
     try Result.Data:=ReadRuneTableData(N,Selection)
     except on E:ERuneTableModelError do Bad(string(E.Message)) end;
     for Column in Result.Data.Columns do if Column.Editable then Bad('owner cell mode is read-only');
-    if Result.Active.Present and (Result.Data.ColumnIndex(Result.Active.Cell.ColumnKey)<0) then Bad('active column absent from page')
+    if Result.Active.Present and (Result.Data.ColumnIndex(Result.Active.Cell.ColumnKey)<0) then Bad('active column absent from page');
+    V:=N.Field('presentation');
+    if V=nil then Result.Presentation:=TRuneTableCellPresentation.None
+    else begin
+      Result.Presentation:=ReadRuneTableCellPresentation(V);
+      Result.Presentation.ValidateFor(Result.Data,Result.Capabilities.Press)
+    end
   finally D.Free end
 end;
 
@@ -302,7 +353,7 @@ end;
 
 function RuneTableCellAcceptJson(const Proposal: TRuneTableCellProposal): string;
 begin
-  if not (Proposal.Action in [rtcSelectCell,rtcPress]) then Bad('selection acknowledgement requires select or press');
+  if not (Proposal.Action in [rtcSelectCell,rtcPress,rtcPressIcon]) then Bad('selection acknowledgement requires select, press or icon press');
   Result:='{"op":"accept_selection","expected":'+VersionWire(Proposal.Stamp.Version)+',"active":'+CellWire(Proposal.Cell)+'}'
 end;
 end.

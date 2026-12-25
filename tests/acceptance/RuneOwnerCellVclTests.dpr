@@ -8,7 +8,7 @@ program RuneOwnerCellVclTests;
 uses Winapi.Windows, Winapi.Messages, Winapi.CommCtrl, System.Classes, System.SysUtils,
   Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls,
   RuneBridge, RuneErrors, RuneHostController, RuneTableModel, RuneTableCellModel,
-  RuneTableCellController, RuneEmbeddedVcl, RuneControllerVcl, RuneControllerBinding
+  RuneTableCellController, RuneTableCellPresentation, RuneRibbon, RuneEmbeddedVcl, RuneControllerVcl, RuneControllerBinding
 {$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
 
 const
@@ -21,7 +21,7 @@ type
     Doc: TRuneHostController;
     Table: TRuneTableCellController;
     SourceEpoch, LastSerial: UInt64;
-    Selections, Presses, Doubles, Enters, Copies, Accepts: Integer;
+    Selections, Presses, IconPresses, Doubles, Enters, Copies, Accepts: Integer;
     LastCell, LastAction: string;
     Mode: Integer;
     function Accept(const Proposal:TRuneTableCellProposal;const Current:TRuneTableCellState):Boolean;override;
@@ -47,7 +47,7 @@ type
     FStatus: TLabel;
     FStock, FNative, FQueued, FRejected, FFallback, FDelivered, FErrors: Integer;
     FLastOutcome, FLastError: string;
-    FDrainAllowed,FStealCapture:Boolean;
+    FDrainAllowed,FStealCapture,FPresentationMode:Boolean;
     FRebinds,FNativeDowns,FNativeDoubles,FNativeUps:Integer;
     FTraceChild:HWND;
     procedure AttachTrace;
@@ -73,6 +73,8 @@ type
     procedure SetNearAnchor(Value:Boolean);
     procedure SetRebind(Value:Boolean);
     function GetBinding:string;
+    function GetPresentation:string;
+    procedure SetClearPresentation(Value:Boolean);
     function Px(Dips:Integer):Integer;
   published
     property DiagnosticReady:Boolean read GetReady;
@@ -86,6 +88,8 @@ type
     property DiagnosticNearAnchor:Boolean read GetFalse write SetNearAnchor;
     property DiagnosticRebind:Boolean read GetFalse write SetRebind;
     property DiagnosticBinding:string read GetBinding;
+    property DiagnosticPresentation:string read GetPresentation;
+    property DiagnosticClearPresentation:Boolean read GetFalse write SetClearPresentation;
     property DiagnosticNativeDowns:Integer read FNativeDowns;
     property DiagnosticNativeDoubles:Integer read FNativeDoubles;
     property DiagnosticNativeUps:Integer read FNativeUps;
@@ -96,7 +100,7 @@ type
     destructor Destroy;override;
   end;
 
-function FirstData(Epoch:UInt64):TRuneTableSnapshot;
+function FirstData(Epoch:UInt64; Presented:Boolean=False):TRuneTableSnapshot;
 var I:Integer;
 begin
   Result:=Default(TRuneTableSnapshot);
@@ -109,12 +113,44 @@ begin
   for I:=0 to High(Result.Rows) do
     Result.Rows[I]:=TRuneTableRow.Make(TRuneTableKey.Signed(9007199254740993+I),
       ['Item '+IntToStr(I),'Code '+IntToStr(I),'Page '+UIntToStr(Epoch)+' / '+IntToStr(I),'Tail '+IntToStr(I)]);
+  if Presented then
+    Result.Rows[2].Cells[1]:='First line of a deliberately long source-owned caption. Second line wraps inside the explicit height.';
   Result.Selection:=TRuneTableSelection.Clear;
   Result.Sort:=TRuneTableSort.None
 end;
 
+function FirstPresentation(const Data:TRuneTableSnapshot;Epoch:UInt64):TRuneTableCellPresentation;
+var Mark:TRuneTableKey;Assets:TRuneTableCellAssets;Heights:TRuneTableCellRowHeights;Cells:TRuneTableCellDecorations;
+begin
+  Mark:=TRuneTableKey.Text('synthetic-mark');
+  SetLength(Assets,1);
+  Assets[0]:=TRuneTableCellAsset.Make(Mark,TRuneRibbonIcon.Svg(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="2" fill="#11cc77"/><path d="M6 12 L10 16 L18 7" stroke="#ffffff" stroke-width="2" fill="none"/></svg>'));
+  SetLength(Heights,4);
+  Heights[0]:=TRuneTableCellRowHeight.Make(Data.Rows[0].Key,48+Single(Epoch mod 2)*8);
+  Heights[1]:=TRuneTableCellRowHeight.Make(Data.Rows[1].Key,40);
+  Heights[2]:=TRuneTableCellRowHeight.Make(Data.Rows[2].Key,84);
+  Heights[3]:=TRuneTableCellRowHeight.Make(Data.Rows[63].Key,52);
+  SetLength(Cells,5);
+  Cells[0]:=TRuneTableCellDecoration.IconText(Data.Rows[0].Key,Data.Columns[0].Key,Mark,24,4)
+    .WithHint('Passive icon hint'+#10+'No source callback',rtchrIcon).WithIconAction;
+  Cells[1]:=TRuneTableCellDecoration.IconOnly(Data.Rows[1].Key,Data.Columns[0].Key,Mark,'Second visible icon',20).WithIconAction;
+  Cells[2]:=TRuneTableCellDecoration.Text(Data.Rows[0].Key,Data.Columns[1].Key).WithHint('Passive cell hint');
+  Cells[3]:=TRuneTableCellDecoration.Text(Data.Rows[2].Key,Data.Columns[1].Key,True);
+  Cells[4]:=TRuneTableCellDecoration.IconText(Data.Rows[63].Key,Data.Columns[3].Key,Mark,24,4).WithIconAction;
+  Result:=TRuneTableCellPresentation.Make(Assets,Heights,Cells);
+  Result.ValidateFor(Data,True)
+end;
+
+function PresentationRequested:Boolean;
+var I:Integer;
+begin
+  for I:=1 to ParamCount do if ParamStr(I)='--presentation' then Exit(True);
+  Result:=False
+end;
+
 function TProvider.Accept(const Proposal:TRuneTableCellProposal;const Current:TRuneTableCellState):Boolean;
-var G,R:UInt64;A:TRuneTableActiveCell;
+var G,R:UInt64;A:TRuneTableActiveCell;D:TRuneTableCellDecoration;Allowed:Boolean;
 begin
   if RuneHostCallbackActive or not Doc.CallbackActive then
     raise Exception.Create('Owner validation is not in a claimed deferred turn');
@@ -123,6 +159,13 @@ begin
     (Proposal.Stamp.SourceEpoch=SourceEpoch) and (Proposal.Serial>LastSerial) and
     (Current.Data.RowIndex(Proposal.Cell.RowKey)>=0) and
     (Current.Data.ColumnIndex(Proposal.Cell.ColumnKey)>=0);
+  if Result and (Proposal.Action=rtcPressIcon) then
+  begin
+    Allowed:=False;
+    for D in Current.Presentation.Cells do
+      if D.IconAction and D.RowKey.Matches(Proposal.Cell.RowKey) and D.ColumnKey.Matches(Proposal.Cell.ColumnKey) then Allowed:=True;
+    Result:=Allowed
+  end;
   if Result and (Mode=4) then
   begin
     // An adversarial predicate mutates the raw source selection, which must
@@ -152,11 +195,18 @@ begin
   case P.Action of
     rtcSelectCell:Inc(Selections);
     rtcPress:Inc(Presses);
+    rtcPressIcon:Inc(IconPresses);
     rtcActivateDouble:Inc(Doubles);
     rtcActivateEnter:Inc(Enters);
     rtcCopy:Inc(Copies); // authorization receipt only; never touch system clipboard in fixture
   end;
   if Mode=2 then raise Exception.Create('Source effect outcome intentionally unmarked');
+  // Actual deferred owner command, showing uncertainty without simulated
+  // exception, sticky through conflicting intent and local invalidation.
+  if Mode=7 then begin Command.ReportIndeterminate;Command.AcceptSelection;Command.AcknowledgeCommand;Command.Reject;Exit end;
+  if Mode=8 then begin Command.ReportIndeterminate;Table.InvalidateReceipts;Exit end;
+  if Mode=9 then begin Command.MarkSourceCommitted;Command.ReportIndeterminate;Exit end;
+  if Mode=10 then begin Command.ReportIndeterminate;Command.MarkSourceCommitted;Command.AcknowledgeCommand;Exit end;
   Command.MarkSourceCommitted;
   if Mode=3 then
   begin
@@ -164,7 +214,7 @@ begin
     Table.InvalidateReceipts;
     Application.ProcessMessages;
   end;
-  if P.Action in [rtcSelectCell,rtcPress] then Command.AcceptSelection
+  if P.Action in [rtcSelectCell,rtcPress,rtcPressIcon] then Command.AcceptSelection
   else Command.AcknowledgeCommand
 end;
 
@@ -201,10 +251,12 @@ begin
   FDoc:=TRuneHostController.Create(Self);FDoc.LoadTree(Tree);
   FProvider:=TProvider.Create(Self);FProvider.Doc:=FDoc;FProvider.SourceEpoch:=1;
   FCells:=TRuneTableCellController.Create(Self);FProvider.Table:=FCells;FCells.Attach(FDoc,'cells',FProvider);
-  Data:=FirstData(1);
+  FPresentationMode:=PresentationRequested;Data:=FirstData(1,FPresentationMode);
   FDoc.PatchTableJson('cells',RuneTableInstallJson(Data),V.Generation,V.Revision);
   Caps:=TRuneTableCellCapabilities.ReadOnlyPress;Caps.DoubleClick:=True;Caps.Enter:=True;Caps.CopyCell:=True;
-  FCells.Enable(V,1,Caps,TRuneTableActiveCell.None);
+  if FPresentationMode then
+    FCells.EnablePresented(V,1,Caps,TRuneTableActiveCell.None,FirstPresentation(Data,1))
+  else FCells.Enable(V,1,Caps,TRuneTableActiveCell.None);
   FDoc.RegisterHandler('cells','table_cell_proposal',CellEvent);
   FDoc.RegisterHandler('stock','press',StockEvent);
   FDoc.OnControlEvent:=Fallback;
@@ -332,18 +384,36 @@ begin
 end;
 
 procedure TFixture.ReplacePage(Sender:TObject);
-var S:TRuneTableCellState;
+var S:TRuneTableCellState;D:TRuneTableSnapshot;
 begin
   S:=FCells.ReadState;Inc(FProvider.SourceEpoch);
-  FCells.ReplaceAt(S.Stamp.Version,FProvider.SourceEpoch,FirstData(FProvider.SourceEpoch),TRuneTableActiveCell.None)
+  D:=FirstData(FProvider.SourceEpoch,FPresentationMode);
+  if FPresentationMode then FCells.ReplacePresentedAt(S.Stamp.Version,FProvider.SourceEpoch,D,TRuneTableActiveCell.None,FirstPresentation(D,FProvider.SourceEpoch))
+  else FCells.ReplaceAt(S.Stamp.Version,FProvider.SourceEpoch,D,TRuneTableActiveCell.None)
+end;
+
+procedure TFixture.SetClearPresentation(Value:Boolean);
+var S:TRuneTableCellState;
+begin
+  if not Value or not FPresentationMode then Exit;
+  S:=FCells.ReadState;Inc(FProvider.SourceEpoch);
+  FCells.ReplaceAt(S.Stamp.Version,FProvider.SourceEpoch,FirstData(FProvider.SourceEpoch,True),TRuneTableActiveCell.None)
+end;
+
+function TFixture.GetPresentation:string;
+var S:TRuneTableCellState;H:TRuneTableCellRowHeights;
+begin
+  S:=FCells.ReadState;H:=S.Presentation.RowHeights;
+  Result:=Format('present=%d assets=%d heights=%d cells=%d',[Ord(S.Presentation.Present),Length(S.Presentation.Assets),Length(H),Length(S.Presentation.Cells)]);
+  if Length(H)>0 then Result:=Result+' first_height='+IntToStr(Round(H[0].HeightDIP))
 end;
 
 function TFixture.GetReady:Boolean;
 begin Result:=(FSlot<>nil) and FSlot.HasDrawnCurrentSurface and (FErrors=0) end;
 function TFixture.GetCounters:string;
 begin
-  Result:=Format('queued=%d rejected=%d delivered=%d accepts=%d select=%d press=%d double=%d enter=%d copy=%d stock=%d native=%d fallback=%d errors=%d last=%s action=%s',
-    [FQueued,FRejected,FDelivered,FProvider.Accepts,FProvider.Selections,FProvider.Presses,FProvider.Doubles,FProvider.Enters,FProvider.Copies,FStock,FNative,FFallback,FErrors,FProvider.LastCell,FProvider.LastAction])
+  Result:=Format('queued=%d rejected=%d delivered=%d accepts=%d select=%d press=%d double=%d enter=%d copy=%d stock=%d native=%d fallback=%d errors=%d last=%s action=%s icon=%d',
+    [FQueued,FRejected,FDelivered,FProvider.Accepts,FProvider.Selections,FProvider.Presses,FProvider.Doubles,FProvider.Enters,FProvider.Copies,FStock,FNative,FFallback,FErrors,FProvider.LastCell,FProvider.LastAction,FProvider.IconPresses])
 end;
 function TFixture.GetState:string;
 var S:TRuneTableCellState;
@@ -356,7 +426,7 @@ end;
 function TFixture.GetMode:Integer;
 begin Result:=FProvider.Mode end;
 procedure TFixture.SetMode(Value:Integer);
-begin if (Value<0) or (Value>6) then raise Exception.Create('Invalid fixture mode');FProvider.Mode:=Value end;
+begin if (Value<0) or (Value>10) then raise Exception.Create('Invalid fixture mode');FProvider.Mode:=Value end;
 
 var Fixture:TFixture;
 begin

@@ -1861,6 +1861,25 @@
           "u32"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_patch_button_faces_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "data",
+          "bytes"
+        ],
+        [
+          "length",
+          "size"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -1907,7 +1926,8 @@
         "input",
         "data_nav",
         "event_graphics",
-        "overlay"
+        "overlay",
+        "button_face"
       ],
       "list_item_fields": [
         "key",
@@ -1915,7 +1935,56 @@
         "detail",
         "selected",
         "enabled"
-      ]
+      ],
+      "button_face": {
+        "target": "Optional authored ordinary button leaf only, no children. Omission preserves the existing plain caption behavior; authored explicit null, positional records and unknown/duplicate fields reject.",
+        "fields": [
+          "icon",
+          "disabled_icon",
+          "size",
+          "gap",
+          "position",
+          "caption_visible",
+          "accessible_name"
+        ],
+        "required": [
+          "icon"
+        ],
+        "icon": "Same immutable bounded inline font/SVG/PNG artwork union as Ribbon. No file, URI, system bitmap handle or implicit default artwork. Disabled original artwork optional; absent uses the same source under existing theme opacity.",
+        "positions": [
+          "left",
+          "right",
+          "top",
+          "bottom"
+        ],
+        "defaults": {
+          "size": 16,
+          "gap": 4,
+          "position": "left",
+          "caption_visible": true
+        },
+        "bounds": {
+          "size_dip": [
+            4,
+            96
+          ],
+          "gap_dip": [
+            0,
+            32
+          ],
+          "id_utf8_bytes": 256,
+          "caption_utf8_bytes": 4096,
+          "accessible_name_utf8_bytes": 2048,
+          "faces": 4096,
+          "metadata_utf8_bytes": 1048576,
+          "unique_rasters": 128,
+          "unique_encoded_raster_source_bytes": 524288,
+          "expanded_raster_source_bytes": 1048576,
+          "unique_raster_pixels": 1179648
+        },
+        "caption": "Single-line plain UTF-8; meaningful caption or explicit meaningful accessibility name. Disabled artwork counted independently. No geometry or input handler added for the decorative child; one original semantic button, label, hit and callback.",
+        "ownership": "Caller owns artwork and caption; the native renderer never calls the source to paint. No new default/cancel, mnemonic, modal or native tooltip semantics."
+      }
     },
     "editing": {
       "read": [
@@ -2480,7 +2549,8 @@
             "expected",
             "source_epoch",
             "capabilities",
-            "active"
+            "active",
+            "presentation"
           ],
           "replace_data": [
             "op",
@@ -2498,7 +2568,8 @@
           "columns",
           "rows",
           "sort",
-          "active"
+          "active",
+          "presentation"
         ],
         "cell": [
           "row",
@@ -2531,7 +2602,8 @@
           "busy",
           "columns",
           "rows",
-          "sort"
+          "sort",
+          "presentation"
         ],
         "event": {
           "kind": "table_cell_proposal",
@@ -2556,7 +2628,8 @@
             "press",
             "activate_double",
             "activate_enter",
-            "copy"
+            "copy",
+            "press_icon"
           ]
         },
         "reply": [
@@ -2588,8 +2661,98 @@
         "double": "One actual same-cell second physical release can reserve a bounded continuation against exact first serial/lease/stamp. No callback until exact first accepted terminal with same active cell and fresh actual Drawn at its accepted selection revision; preserve original physical arrival deadline. Reject, indeterminate, retired view, unrelated input/third click, source/geometry/focus/attachment change cancels. No reinterpreted synthetic second action. Actual toolkit WM_LBUTTONDBLCLK edge required; native system double time, exact cell and physical release, separate DPI-native drag threshold. Ordinary mode cannot submit flag 2.",
         "keyboard_reveal": "Actual unmodified arrow plans stable cell using exact finite owner page and previous actual Drawn scroll offset/range/viewport. One scoped real XY instant scroll; exact resulting offset/viewport and visible target required at fresh geometry epoch. One extra materialization fence only when exact intended key is visible at requested offset. Other meaningful input/native or source retirement cancels. No source callback for unpresented target.",
         "callback_provenance": "Reserved table_cell_proposal cannot be injected through rune_bridge_emit_test_event. Pascal capture accepts only exact current copied native callback; latest valid newer serial may replace an unclaimed local slot, even during a previous terminal cleanup. Deferred claim revalidates the actual actor token; provider pure acceptance is followed by a second exact live actor-state check.",
-        "readback_limit": "At enable/replace, count worst possible readback (both maximally escaped 256-byte active keys, maximal UInt64 stamps and nullable receipt envelope) before any mutation. Required count includes NUL and cannot exceed 16777216 bytes.",
-        "copy_enter": "Only exact visible authoritative active cell, real nonrepeated unmodified Enter or exact Ctrl+C, capability explicitly enabled; owner performs business/clipboard effect. No cached copy and no action while active cell is not presented."
+        "readback_limit": "At enable/replace, count worst possible complete readback with optional canonical presentation (both maximally escaped 256-byte active keys, maximal UInt64 stamps and nullable receipt envelope) before mutation. Required includes NUL and cannot exceed 16777216 bytes.",
+        "copy_enter": "Only exact visible authoritative active cell, real nonrepeated unmodified Enter or exact Ctrl+C, capability explicitly enabled; owner performs business/clipboard effect. No cached copy and no action while active cell is not presented.",
+        "abandon": "An explicit or exceptional uncertain source attempt terminates the exact claimed token, keeps a known source commit if marked, and retires the affected source page authority (same generation, data epoch and source epoch). SelectAt, new Drawn, focus and native rebind cannot renew that page. Exact full owner replacement with a strictly newer source epoch and fresh Drawn restores authority. Older claims cannot poison an independently replaced page or tree; no retry.",
+        "claim_action": {
+          "select_cell": 1,
+          "press": 2,
+          "activate_double": 3,
+          "activate_enter": 4,
+          "copy": 5,
+          "press_icon": 6
+        },
+        "presentation": {
+          "scope": "Optional strict named object at enable and in the complete replace_data snapshot. Omission clears or omits all presentation; explicit null and positional records are invalid. Readback omits when absent; canonical stable source keys, no native raster handles.",
+          "fields": [
+            "assets",
+            "row_heights",
+            "cells"
+          ],
+          "asset": {
+            "fields": [
+              "key",
+              "icon"
+            ],
+            "icon": "same bounded immutable font/SVG/PNG named object as Ribbon, no filename, URI or inline source per cell; all catalogue keys must be referenced"
+          },
+          "row_height": {
+            "fields": [
+              "row",
+              "height_dip"
+            ],
+            "default_dip": 28,
+            "min_dip": 12,
+            "max_dip": 512,
+            "prefix_max_dip": 1048576
+          },
+          "cell": {
+            "required": [
+              "row",
+              "column",
+              "mode"
+            ],
+            "mode": [
+              "text",
+              "icon_only",
+              "icon_text"
+            ],
+            "optional": [
+              "icon",
+              "icon_size",
+              "gap",
+              "wrap",
+              "accessible_name",
+              "hint",
+              "icon_action"
+            ],
+            "hint": {
+              "fields": [
+                "region",
+                "text"
+              ],
+              "region": [
+                "cell",
+                "icon"
+              ]
+            },
+            "semantics": "All stable row/column/asset references must exist uniquely. Icon-only requires meaningful accessible name; icon-text with blank/whitespace source text also needs a name. Text-only cannot carry icon fields or an icon hint/action. Icon-only cannot wrap or specify gap. Canonical icon size/gap defaults16/4; wrap and icon_action default false. Passive hints use LF only and no source callback. Explicit row height bounds wrapped text; no automatic native row measurement."
+          },
+          "bounds": {
+            "assets": 128,
+            "sparse_cells": 32768,
+            "row_heights": 4096,
+            "metadata_utf8_bytes": 4194304,
+            "hint_utf8_bytes": 4096,
+            "hint_lines": 16,
+            "accessible_name_utf8_bytes": 2048,
+            "icon_size_dip": [
+              4,
+              96
+            ],
+            "gap_dip": [
+              0,
+              32
+            ],
+            "stable_key_utf8_bytes": 256,
+            "unique_encoded_raster_source_bytes": 524288,
+            "expanded_raster_source_bytes": 1048576,
+            "unique_rasters": 128,
+            "unique_raster_pixels": 1179648
+          },
+          "icon_action": "Requires press capability. Separate exclusive genuine unmodified left release on the same fully visible Drawn authored icon holder, never a body press fallback for clipped/reserved region, never arm double. Exact one-use existing claim and source/geometry/focus epochs; exact same-cell selection or command-only acknowledgement, no implicit source action. Entirely transparent decoded raster rejected for actionable use; no per-pixel alpha mask or additional keyboard/accessibility action. One semantic cell with meaningful name.",
+          "transaction": "Complete presentation references, bounded finite extent prefix, decoded immutable asset validation/accounting and worst encoded readback preflight precede source-owned page mutation. Failure retains all old data, layout and receipt authority. Full page replacement retires all old icon/geometry receipts."
+        }
       }
     },
     "canvas": {
@@ -2735,7 +2898,24 @@
         "max_faces": 32,
         "scope": "Process-private single-face SFNT; exact family; no OS installation. Register before first renderer; byte-identical registration is idempotent."
       },
-      "run_window": "Blocking owning-thread entry; one active native window per host. Do not reenter a window call or destroy the host from its callback."
+      "run_window": "Blocking owning-thread entry; one active native window per host. Do not reenter a window call or destroy the host from its callback.",
+      "patch_button_faces_v1": {
+        "top": [
+          "buttons"
+        ],
+        "entry": [
+          "id",
+          "face",
+          "text"
+        ],
+        "required": [
+          "id",
+          "face"
+        ],
+        "max_entries": 4096,
+        "max_utf8_bytes": 2097152,
+        "semantics": "Length-delimited UTF-8 byte buffer, strict named objects. Exact current unique ordinary button leaves. Complete face replacement or explicit null to clear; omitted text unchanged; empty text distinct and bounded, explicit null invalid. Validate the entire final retained artwork/caption quota and all targets before publication; a failing member leaves the current tree unchanged. Empty or identical batch is quiet. No callback, no tree or route replacement, no additional semantic hit. Raw synchronous FIFO write to current tree; caller serializes retirement/replacement, not an asynchronous CAS."
+      }
     },
     "embedded_surface": {
       "surface_kind": {

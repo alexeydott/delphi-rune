@@ -18,7 +18,7 @@ const OFFER_LIFETIME:Duration=Duration::from_secs(2);
 static RECEIPTS:AtomicU64=AtomicU64::new(1);
 static CLAIMS:AtomicU64=AtomicU64::new(1);
 fn next(source:&AtomicU64)->Result<u64,Code>{source.try_update(Ordering::Relaxed,Ordering::Relaxed,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)}
-fn valid_key(s:&str)->bool{!s.trim().is_empty()&&s.len()<=MAX_KEY&&!s.chars().any(char::is_control)}
+pub(crate) fn valid_key(s:&str)->bool{!s.trim().is_empty()&&s.len()<=MAX_KEY&&!s.chars().any(char::is_control)}
 
 #[derive(Clone,Debug,PartialEq,Eq,Hash,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,14 +31,19 @@ impl Capabilities { fn validate(self)->Result<Self,Code>{if self.double&&!self.p
 /// Page identity is bounded and independent of source display strings. The
 /// worker resolves indices only inside the current, exact data incarnation.
 #[derive(Clone,Debug)]
-pub(crate) struct Page { rows:HashMap<String,u32>,columns:HashMap<String,u32> }
+pub(crate) struct Page { rows:HashMap<String,u32>,columns:HashMap<String,u32>,icon_actions:HashSet<(u32,u32)> }
 impl Page {
     pub(crate) fn new<'a>(rows:impl ExactSizeIterator<Item=&'a str>,columns:impl ExactSizeIterator<Item=&'a str>)->Result<Self,Code>{
         fn keys<'a>(iter:impl ExactSizeIterator<Item=&'a str>,max:usize)->Result<HashMap<String,u32>,Code>{
             if iter.len()>max{return Err(OUT_OF_RANGE)}let mut map=HashMap::with_capacity(iter.len());
             for (i,key) in iter.enumerate(){if !valid_key(key)||map.insert(key.to_owned(),i as u32).is_some(){return Err(INVALID_SCHEMA)}}Ok(map)
         }
-        Ok(Self{rows:keys(rows,MAX_ROWS)?,columns:keys(columns,MAX_COLUMNS)?})
+        Ok(Self{rows:keys(rows,MAX_ROWS)?,columns:keys(columns,MAX_COLUMNS)?,icon_actions:HashSet::new()})
+    }
+    /// Complete stable icon-action membership is prevalidated with the immutable page.
+    pub(crate) fn with_icon_actions(mut self,icons:impl Iterator<Item=Cell>)->Result<Self,Code>{
+        for cell in icons{let index=self.index(&cell).ok_or(INVALID_SCHEMA)?;if !self.icon_actions.insert(index){return Err(INVALID_SCHEMA)}}
+        Ok(self)
     }
     fn index(&self,cell:&Cell)->Option<(u32,u32)>{Some((*self.rows.get(&cell.row)?,*self.columns.get(&cell.column)?))}
     fn selection(&self,active:&Option<Cell>)->Result<(),Code>{if active.as_ref().is_some_and(|c|self.index(c).is_none()){Err(INVALID_SCHEMA)}else{Ok(())}}
@@ -66,13 +71,13 @@ pub(crate) struct View {
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum Action { SelectCell,Press,ActivateDouble,ActivateEnter,Copy }
-impl Action { fn code(self)->u32{match self{Self::SelectCell=>1,Self::Press=>2,Self::ActivateDouble=>3,Self::ActivateEnter=>4,Self::Copy=>5}} }
+pub(crate) enum Action { SelectCell,Press,ActivateDouble,ActivateEnter,Copy,PressIcon }
+impl Action { fn code(self)->u32{match self{Self::SelectCell=>1,Self::Press=>2,Self::ActivateDouble=>3,Self::ActivateEnter=>4,Self::Copy=>5,Self::PressIcon=>6}} }
 /// The GUI classifier identifies only actual native physical gesture classes.
 /// The actor independently checks the accepted first pair before a double.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum Gesture { Select,Press{arm:bool},Double{first:u64},Enter,Copy }
-impl Gesture {fn action(self)->Action{match self{Self::Select=>Action::SelectCell,Self::Press{..}=>Action::Press,Self::Double{..}=>Action::ActivateDouble,Self::Enter=>Action::ActivateEnter,Self::Copy=>Action::Copy}}}
+pub(crate) enum Gesture { Select,Press{arm:bool},Double{first:u64},Enter,Copy,PressIcon }
+impl Gesture {fn action(self)->Action{match self{Self::Select=>Action::SelectCell,Self::Press{..}=>Action::Press,Self::Double{..}=>Action::ActivateDouble,Self::Enter=>Action::ActivateEnter,Self::Copy=>Action::Copy,Self::PressIcon=>Action::PressIcon}}}
 #[derive(Clone,Debug)]
 struct Receipt { serial:u64,stamp:Stamp,lease:NativeLease,cell:Cell,action:Action,arm:bool,offered_at:Instant }
 #[derive(Serialize)]
@@ -92,17 +97,17 @@ struct First { serial:u64,stamp:Stamp,lease:NativeLease,cell:Cell }
 /// a fresh actual Drawn witnesses that same cell at the accepted revision.
 struct Continuation { first:u64,stamp:Stamp,lease:NativeLease,cell:Cell,arrived:Instant }
 #[derive(Default)]
-struct Presented { stamp:Option<Stamp>,visible:HashSet<(u32,u32)> }
+struct Presented { stamp:Option<Stamp>,visible:HashSet<(u32,u32)>,icons:HashSet<(u32,u32)> }
 struct State {
     stamp:Stamp,page:Page,caps:Capabilities,active:Option<Cell>,lease:Option<NativeLease>,
-    lease_floor:Option<NativeLease>,blocked_geometry:bool,presented:Presented,pending:Option<Receipt>,busy:Option<u64>,first:Option<First>,continuation:Option<Continuation>,
+    lease_floor:Option<NativeLease>,blocked_geometry:bool,source_uncertain:bool,presented:Presented,pending:Option<Receipt>,busy:Option<u64>,first:Option<First>,continuation:Option<Continuation>,
 }
 impl State {
     fn view(&self)->View{View{stamp:self.stamp,active:self.active.clone(),capabilities:self.caps,
-        interactive:!self.blocked_geometry&&self.lease.is_some_and(|l|l.interactive),presented:self.presented.stamp==Some(self.stamp),accepted_first:self.first.as_ref().map(|f|f.serial),pending:self.pending.as_ref().map(|r|r.serial),busy:self.busy.is_some()}}
+        interactive:!self.blocked_geometry&&!self.source_uncertain&&self.lease.is_some_and(|l|l.interactive),presented:self.presented.stamp==Some(self.stamp),accepted_first:self.first.as_ref().map(|f|f.serial),pending:self.pending.as_ref().map(|r|r.serial),busy:self.busy.is_some()}}
     fn check_version(&self,expected:Version)->Result<(),Code>{if expected==self.stamp.version(){Ok(())}else{Err(STALE)}}
     fn retire(&mut self){self.presented=Presented::default();self.first=None;self.pending=None;self.continuation=None;}
-    fn current(&self,r:&Receipt)->bool{!self.blocked_geometry&&self.stamp==r.stamp&&self.lease==Some(r.lease)&&r.lease.interactive&&self.presented.stamp==Some(r.stamp)&&self.page.index(&r.cell).is_some_and(|i|self.presented.visible.contains(&i))}
+    fn current(&self,r:&Receipt)->bool{!self.blocked_geometry&&!self.source_uncertain&&self.stamp==r.stamp&&self.lease==Some(r.lease)&&r.lease.interactive&&self.presented.stamp==Some(r.stamp)&&self.page.index(&r.cell).is_some_and(|i|self.presented.visible.contains(&i)&&(r.action!=Action::PressIcon||(self.page.icon_actions.contains(&i)&&self.presented.icons.contains(&i))))}
     fn render_stamp(&mut self,lease:NativeLease){self.stamp.scope_epoch=lease.scope_epoch;self.stamp.geometry_epoch=lease.geometry_epoch;self.stamp.attachment=lease.attachment;self.stamp.focus_epoch=lease.focus_epoch;}
     fn bump_revision(&mut self)->Result<(),Code>{self.stamp.revision=self.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;Ok(())}
 }
@@ -145,7 +150,6 @@ pub(crate) struct Book { live:HashMap<String,State>,claims:HashMap<u64,Claim> }
 impl Book {
     pub(crate) fn has_active_claims(&self)->bool{!self.claims.is_empty()}
     pub(crate) fn has_mode(&self)->bool{!self.live.is_empty()}
-    pub(crate) fn contains(&self,name:&str)->bool{self.live.contains_key(name)}
     pub(crate) fn names(&self)->Vec<String>{self.live.keys().cloned().collect()}
     pub(crate) fn lease(&self,name:&str)->Option<NativeLease>{self.live.get(name).and_then(|s|s.lease)}
     pub(crate) fn retire_all(&mut self){self.live.clear();}
@@ -158,19 +162,19 @@ impl Book {
         if name.is_empty()||version.generation==0||version.revision==0||source_epoch==0||lease.is_some_and(|l|!l.valid()){return Err(INVALID_SCHEMA)}
         if self.live.contains_key(name){return Err(BUSY)}
         if self.live.len()>=MAX_TABLES{return Err(OUT_OF_RANGE)}
-        page.selection(&active)?;let caps=caps.validate()?;
-        let mut state=State{stamp:Stamp{generation:version.generation,revision:version.revision,data_epoch:1,source_epoch,scope_epoch:0,geometry_epoch:0,attachment:0,focus_epoch:0},page,caps,active,lease,lease_floor:lease,blocked_geometry:false,presented:Presented::default(),pending:None,busy:None,first:None,continuation:None};
+        page.selection(&active)?;let caps=caps.validate()?;if !caps.press&&!page.icon_actions.is_empty(){return Err(INVALID_SCHEMA)}
+        let mut state=State{stamp:Stamp{generation:version.generation,revision:version.revision,data_epoch:1,source_epoch,scope_epoch:0,geometry_epoch:0,attachment:0,focus_epoch:0},page,caps,active,lease,lease_floor:lease,blocked_geometry:false,source_uncertain:false,presented:Presented::default(),pending:None,busy:None,first:None,continuation:None};
         if let Some(l)=lease{state.render_stamp(l)}
         let view=state.view();self.live.insert(name.to_owned(),state);Ok(view)
     }
     pub(crate) fn replace_data(&mut self,name:&str,expected:Version,source_epoch:u64,page:Page,active:Option<Cell>)->Result<View,Code>{
         let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;state.check_version(expected)?;
-        if source_epoch<state.stamp.source_epoch{return Err(STALE)}page.selection(&active)?;
+        if source_epoch<state.stamp.source_epoch||(state.source_uncertain&&source_epoch==state.stamp.source_epoch){return Err(STALE)}page.selection(&active)?;if !state.caps.press&&!page.icon_actions.is_empty(){return Err(INVALID_SCHEMA)}
         let data=state.stamp.data_epoch.checked_add(1).ok_or(OUT_OF_RANGE)?;let revision=state.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
-        state.stamp.data_epoch=data;state.stamp.revision=revision;state.stamp.source_epoch=source_epoch;state.page=page;state.active=active;state.retire();state.blocked_geometry=false;Ok(state.view())
+        state.stamp.data_epoch=data;state.stamp.revision=revision;state.stamp.source_epoch=source_epoch;state.page=page;state.active=active;state.retire();state.blocked_geometry=false;state.source_uncertain=false;Ok(state.view())
     }
     pub(crate) fn select(&mut self,name:&str,expected:Version,active:Option<Cell>)->Result<(View,bool),Code>{
-        let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;state.check_version(expected)?;state.page.selection(&active)?;
+        let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;state.check_version(expected)?;if state.source_uncertain{return Err(STALE)}state.page.selection(&active)?;
         if state.active==active{return Ok((state.view(),false))}
         state.bump_revision()?;state.active=active;state.retire();Ok((state.view(),true))
     }
@@ -210,21 +214,33 @@ impl Book {
     }
     /// Only actual Drawn may install an exact per-cell hit witness. Empty or
     /// partially clipped cells are excluded by the renderer, not guessed here.
+    #[cfg(test)]
     pub(crate) fn presented(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell])->Result<Option<(u64,String)>,Code>{
         self.presented_at(name,stamp,lease,visible,Instant::now())
     }
+    #[cfg(test)]
     fn presented_at(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],now:Instant)->Result<Option<(u64,String)>,Code>{
+        self.presented_parts_at(name,stamp,lease,visible,&[],now)
+    }
+    pub(crate) fn presented_parts(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell])->Result<Option<(u64,String)>,Code>{
+        self.presented_parts_at(name,stamp,lease,visible,icons,Instant::now())
+    }
+    fn presented_parts_at(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell],now:Instant)->Result<Option<(u64,String)>,Code>{
         let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;
-        if !lease.interactive||state.lease!=Some(lease)||state.stamp!=stamp||state.blocked_geometry{return Err(STALE)}
-        if visible.len()>MAX_ROWS*MAX_COLUMNS{state.retire();state.blocked_geometry=true;return Err(OUT_OF_RANGE)}
+        if !lease.interactive||state.lease!=Some(lease)||state.stamp!=stamp||state.blocked_geometry||state.source_uncertain{return Err(STALE)}
+        if visible.len()>MAX_ROWS*MAX_COLUMNS||icons.len()>visible.len(){state.retire();state.blocked_geometry=true;return Err(OUT_OF_RANGE)}
         let mut indices=HashSet::with_capacity(visible.len());
         for cell in visible {if !state.page.index(cell).is_some_and(|index|indices.insert(index)){state.retire();state.blocked_geometry=true;return Err(INVALID_SCHEMA)}}
+        // Only exact, fully drawn opted-in icon regions are authorized. A
+        // decorative, unknown, duplicate or clipped icon is not an input target.
+        let mut visible_icons=HashSet::with_capacity(icons.len());
+        for cell in icons{if !state.page.index(cell).is_some_and(|i|indices.contains(&i)&&state.page.icon_actions.contains(&i)&&visible_icons.insert(i)){state.retire();state.blocked_geometry=true;return Err(INVALID_SCHEMA)}}
         // A changed visible set with the same geometry incarnation is an
         // internal contract violation, not permission to preserve a pair.
-        if state.presented.stamp.is_some_and(|p|p.same_incarnation(stamp))&&state.presented.visible!=indices{
+        if state.presented.stamp.is_some_and(|p|p.same_incarnation(stamp))&&(state.presented.visible!=indices||state.presented.icons!=visible_icons){
             state.retire();state.blocked_geometry=true;return Err(STALE)
         }
-        state.presented=Presented{stamp:Some(stamp),visible:indices};
+        state.presented=Presented{stamp:Some(stamp),visible:indices,icons:visible_icons};
         let Some(c)=state.continuation.as_ref() else{return Ok(None)};
         if now.checked_duration_since(c.arrived).is_none_or(|age|age>=OFFER_LIFETIME){
             state.continuation=None;state.first=None;return Ok(None)
@@ -297,7 +313,7 @@ impl Book {
             return Err(BUSY)
         }
         match gesture {
-            Gesture::Press{..} if !state.caps.press=>{state.first=None;return Err(STALE)},
+            Gesture::Press{..}|Gesture::PressIcon if !state.caps.press=>{state.first=None;return Err(STALE)},
             Gesture::Double{first}=>{
                 let prior=state.first.take().ok_or(STALE)?;
                 if !state.caps.double||first!=prior.serial||prior.cell!=r.cell||prior.lease!=lease||!prior.stamp.same_incarnation(stamp)||state.active.as_ref()!=Some(&r.cell){return Err(STALE)}
@@ -330,6 +346,15 @@ impl Book {
         let claim_id=next(&CLAIMS)?;let out=RuneTableCellClaimV1::from_claim(claim_id,&r);
         state.busy=Some(claim_id);self.claims.insert(claim_id,Claim{table:name.to_owned(),receipt:r,committed:false});Ok(out)
     }
+    /// Only this immutable source page may be reconciled/invalidated by
+    /// its claim. A terminal old tombstone may still clear a matching busy
+    /// flag after replacement, but never revoke a different page's authority.
+    pub(crate) fn claim_targets_live_page(&self,name:&str,claim_id:u64)->bool{
+        let Some(claim)=self.claims.get(&claim_id).filter(|c|c.table==name) else{return false};
+        self.live.get(name).is_some_and(|state|state.busy==Some(claim_id)&&
+            state.stamp.generation==claim.receipt.stamp.generation&&state.stamp.data_epoch==claim.receipt.stamp.data_epoch&&
+            state.stamp.source_epoch==claim.receipt.stamp.source_epoch)
+    }
     pub(crate) fn check_reply_owner(&self,name:&str,claim_id:u64,thread:ThreadId)->Result<(),Code>{
         let claim=self.claims.get(&claim_id).filter(|c|c.table==name).ok_or(STALE)?;
         if claim.receipt.lease.thread!=thread{return Err(WRONG_THREAD)}Ok(())
@@ -339,13 +364,21 @@ impl Book {
         let claim=self.claims.get_mut(&claim_id).ok_or(STALE)?;
         if reply==Reply::MarkCommitted {claim.committed=true;return Ok((RuneTableCellReplyV1::result(claim_id,false,1,3,claim.receipt.stamp.version()),None))}
         let claim=self.claims.remove(&claim_id).expect("exact claim");let r=claim.receipt;
-        let mut outcome=RuneTableCellReplyV1::result(claim_id,true,if claim.committed{1}else if reply==Reply::Abandon{2}else{0},if claim.committed{2}else{0},r.stamp.version());
+        let mut outcome=RuneTableCellReplyV1::result(claim_id,true,if claim.committed{1}else if reply==Reply::Abandon{2}else{0},if claim.committed||reply==Reply::Abandon{2}else{0},r.stamp.version());
         let Some(state)=self.live.get_mut(name).filter(|s|s.busy==Some(claim_id)) else{outcome.view_status=2;return Ok((outcome,None))};
         state.busy=None;
+        // An attempted source effect with unknown outcome cannot certify the
+        // old displayed data, even if native focus/geometry has since changed.
+        // Never retire an independently replaced source page or generation.
+        if reply==Reply::Abandon&&state.stamp.generation==r.stamp.generation&&
+            state.stamp.data_epoch==r.stamp.data_epoch&&state.stamp.source_epoch==r.stamp.source_epoch{
+            state.source_uncertain=true;state.retire();
+            return Ok((outcome,Some(state.view())))
+        }
         if !state.current(&r){state.first=None;state.continuation=None;outcome.view_status=2;return Ok((outcome,Some(state.view())))}
         let mut accepted=false;
         match reply {
-            Reply::Selection{expected,active} if matches!(r.action,Action::SelectCell|Action::Press)&&expected==r.stamp.version()&&active==r.cell=>{
+            Reply::Selection{expected,active} if matches!(r.action,Action::SelectCell|Action::Press|Action::PressIcon)&&expected==r.stamp.version()&&active==r.cell=>{
                 if state.active.as_ref()!=Some(&active){if state.bump_revision().is_err(){state.first=None;state.continuation=None;outcome.view_status=2;return Ok((outcome,Some(state.view())))}state.active=Some(active);state.presented=Presented::default();}
                 accepted=true;outcome.view_status=1;outcome.generation=state.stamp.generation;outcome.revision=state.stamp.revision;
             }
@@ -539,4 +572,115 @@ mod tests {
         let copy=offer(&mut book,l,b(),Gesture::Copy);let c=claim(&mut book,l,copy);assert_eq!(c.action,5);
         book.reply("Table",c.claim_id,Reply::Command,l.thread).unwrap();let en=offer(&mut book,l,b(),Gesture::Enter);assert_eq!(claim(&mut book,l,en).action,4);
     }
+
+    #[test] fn explicit_abandon_retired_current_source_requires_verified_full_replace(){
+        let (mut book,l)=fixture();let first=offer(&mut book,l,a(),Gesture::Press{arm:true});let c=claim(&mut book,l,first);
+        let stamp=book.view("Table").unwrap().stamp;
+        assert!(book.claim_targets_live_page("Table",c.claim_id));
+        assert!(!book.claim_targets_live_page("other",c.claim_id));
+        assert_eq!(book.offer("Table",stamp,l,a(),Gesture::Double{first}),Ok((0,None)));
+        let (out,v)=book.reply("Table",c.claim_id,Reply::Abandon,l.thread).unwrap();let v=v.unwrap();
+        assert_eq!((out.terminal,out.source_status,out.view_status),(1,2,2));
+        assert!(!v.interactive&&!v.presented&&!v.busy);assert_eq!((v.pending,v.accepted_first),(None,None));
+        assert_eq!(book.reply("Table",c.claim_id,Reply::Abandon,l.thread).err(),Some(STALE));
+        assert_eq!(book.presented("Table",stamp,l,&[a(),b()]).err(),Some(STALE));
+        assert_eq!(book.offer("Table",stamp,l,a(),Gesture::Press{arm:true}).err(),Some(STALE));
+        assert_eq!(book.select("Table",stamp.version(),None).err(),Some(STALE));
+        assert_eq!(book.replace_data("Table",stamp.version(),stamp.source_epoch,page(),None).err(),Some(STALE));
+        let new=NativeLease{geometry_epoch:2,focus_epoch:2,..l};let (v,_)=book.native_scope("Table",new).unwrap();
+        assert!(!v.interactive&&!v.presented);assert_eq!(book.presented("Table",v.stamp,new,&[a(),b()]).err(),Some(STALE));
+        let v=book.replace_data("Table",v.stamp.version(),stamp.source_epoch+1,page(),Some(a())).unwrap();
+        assert!(v.interactive&&!v.presented);assert_eq!(book.offer("Table",v.stamp,new,a(),Gesture::Press{arm:true}).err(),Some(STALE));
+        draw(&mut book,new);let next=offer(&mut book,new,a(),Gesture::Press{arm:true});assert_ne!(next,first);
+    }
+    #[test] fn abandon_after_known_partial_commit_preserves_source_truth_and_retires_same_page(){
+        let (mut book,l)=fixture();let serial=offer(&mut book,l,a(),Gesture::Press{arm:true});let c=claim(&mut book,l,serial);
+        book.reply("Table",c.claim_id,Reply::MarkCommitted,l.thread).unwrap();
+        // A legitimate owner loop may change selection/native scope before the
+        // uncertain remainder is known. It is still the same source data page.
+        book.select("Table",ver(101,1),Some(b())).unwrap();
+        let n=NativeLease{focus_epoch:2,..l};book.native_scope("Table",n).unwrap();draw(&mut book,n);
+        let (out,v)=book.reply("Table",c.claim_id,Reply::Abandon,l.thread).unwrap();let v=v.unwrap();
+        assert_eq!((out.terminal,out.source_status,out.view_status),(1,1,2));assert!(!v.interactive&&!v.presented&&!v.busy);
+        assert_eq!(v.active,Some(b()));assert!(!book.has_active_claims());
+        assert_eq!(book.presented("Table",v.stamp,n,&[a(),b()]).err(),Some(STALE));
+    }
+    #[test] fn abandon_of_old_claim_does_not_poison_new_page_or_new_tree(){
+        for new_tree in [false,true]{
+            let (mut book,l)=fixture();let s=offer(&mut book,l,a(),Gesture::Press{arm:true});let c=claim(&mut book,l,s);
+            let new=if new_tree{
+                book.retire_all();book.install("Table",ver(102,1),2,page(),caps(),None).unwrap();
+                let n=NativeLease{session:11,..l};book.native_scope("Table",n).unwrap();n
+            }else{book.replace_data("Table",ver(101,1),2,page(),None).unwrap();l};
+            assert!(!book.claim_targets_live_page("Table",c.claim_id));
+            let (out,_)=book.reply("Table",c.claim_id,Reply::Abandon,l.thread).unwrap();
+            assert_eq!((out.source_status,out.view_status),(2,2));assert!(book.view("Table").unwrap().interactive);draw(&mut book,new);
+            let next=offer(&mut book,new,b(),Gesture::Press{arm:false});assert_ne!(next,s);
+        }
+    }
+    #[test] fn verified_no_effect_reject_and_known_command_ack_do_not_fence_page(){
+        let (mut book,l)=fixture();let s=offer(&mut book,l,a(),Gesture::Press{arm:true});let c=claim(&mut book,l,s);
+        let (out,v)=book.reply("Table",c.claim_id,Reply::Reject,l.thread).unwrap();let v=v.unwrap();
+        assert_eq!((out.source_status,out.view_status),(0,0));assert!(v.interactive&&v.presented);
+        let s=offer(&mut book,l,b(),Gesture::Press{arm:false});let c=claim(&mut book,l,s);
+        book.reply("Table",c.claim_id,Reply::MarkCommitted,l.thread).unwrap();let (out,v)=book.reply("Table",c.claim_id,Reply::Command,l.thread).unwrap();
+        assert_eq!((out.source_status,out.view_status),(1,0));assert!(v.unwrap().interactive);
+    }
+
+    fn icon_fixture(drawn:bool)->(Book,NativeLease){
+        let mut book=Book::default();let l=lease();
+        book.install("Table",ver(101,1),1,page().with_icon_actions([a()].into_iter()).unwrap(),caps(),None).unwrap();
+        let (v,_)=book.native_scope("Table",l).unwrap();let icons=if drawn{vec![a()]}else{vec![]};
+        book.presented_parts("Table",v.stamp,l,&[a(),b()],&icons).unwrap();(book,l)
+    }
+    #[test] fn icon_only_exact_presented_authority_and_distinct_claim(){
+        let (mut book,l)=icon_fixture(true);let v=book.view("Table").unwrap();
+        assert_eq!(book.offer("Table",v.stamp,l,b(),Gesture::PressIcon).err(),Some(STALE));
+        let (serial,json)=book.offer("Table",v.stamp,l,a(),Gesture::PressIcon).unwrap();
+        assert!(json.unwrap().contains(r#""op":"press_icon""#));
+        let raw=claim(&mut book,l,serial);assert_eq!(raw.action,6);
+        assert_eq!(book.claim("Table",serial,v.stamp.version(),v.stamp.source_epoch,l.thread).err(),Some(STALE));
+        // An icon release never arms or reserves a double, even when ordinary
+        // body double activation is explicitly enabled on the same cell.
+        assert_eq!(book.offer("Table",v.stamp,l,a(),Gesture::Double{first:serial}).err(),Some(BUSY));
+        book.reply("Table",raw.claim_id,Reply::MarkCommitted,l.thread).unwrap();
+        let (o,state)=book.reply("Table",raw.claim_id,Reply::Selection{expected:v.stamp.version(),active:a()},l.thread).unwrap();
+        let state=state.unwrap();assert_eq!((o.source_status,o.view_status),(1,1));assert_eq!(state.active,Some(a()));assert!(state.accepted_first.is_none());
+        book.presented_parts("Table",state.stamp,l,&[a(),b()],&[a()]).unwrap();
+        assert_eq!(book.offer("Table",state.stamp,l,a(),Gesture::Double{first:serial}).err(),Some(STALE));
+        let ordinary=offer(&mut book,l,a(),Gesture::Press{arm:true});let ordinary=claim(&mut book,l,ordinary);assert_eq!(ordinary.action,2);
+    }
+    #[test] fn declared_but_clipped_or_absent_drawn_icon_has_no_claim(){
+        let (mut book,l)=icon_fixture(false);let v=book.view("Table").unwrap();
+        assert_eq!(book.offer("Table",v.stamp,l,a(),Gesture::PressIcon).err(),Some(STALE));
+        // This is a different explicit body gesture, not fallback from the icon.
+        let id=offer(&mut book,l,a(),Gesture::Press{arm:false});let c=claim(&mut book,l,id);assert_eq!(c.action,2);
+        book.reply("Table",c.claim_id,Reply::Reject,l.thread).unwrap();
+        let mut book=Book::default();let no_press=Capabilities{press:false,double:false,..caps()};
+        assert_eq!(book.install("Table",ver(101,1),1,page().with_icon_actions([a()].into_iter()).unwrap(),no_press,None).err(),Some(INVALID_SCHEMA));
+    }
+    #[test] fn icon_geometry_aba_or_forged_visible_subset_blocks_old_receipt(){
+        let (mut book,l)=icon_fixture(true);let v=book.view("Table").unwrap();let id=offer(&mut book,l,a(),Gesture::PressIcon);
+        // No source command may survive an actual changed icon region without
+        // a newer exact native geometry incarnation.
+        assert_eq!(book.presented_parts("Table",v.stamp,l,&[a(),b()],&[]).err(),Some(STALE));
+        assert_eq!(book.claim("Table",id,v.stamp.version(),v.stamp.source_epoch,l.thread).err(),Some(STALE));
+        assert!(!book.view("Table").unwrap().interactive);
+        let n=NativeLease{geometry_epoch:l.geometry_epoch+1,..l};let (v,_)=book.native_scope("Table",n).unwrap();
+        book.presented_parts("Table",v.stamp,n,&[a(),b()],&[a()]).unwrap();let next=offer(&mut book,n,a(),Gesture::PressIcon);assert_ne!(next,id);
+        let (mut bad,l)=icon_fixture(true);let s=bad.view("Table").unwrap().stamp;
+        assert_eq!(bad.presented_parts("Table",s,l,&[a(),b()],&[b()]).err(),Some(INVALID_SCHEMA));
+        assert!(!bad.view("Table").unwrap().interactive);
+    }
+    #[test] fn old_icon_claim_never_retires_replaced_plain_source_page(){
+        let (mut book,l)=icon_fixture(true);let v=book.view("Table").unwrap();let id=offer(&mut book,l,a(),Gesture::PressIcon);let c=claim(&mut book,l,id);
+        book.reply("Table",c.claim_id,Reply::MarkCommitted,l.thread).unwrap();
+        let new=book.replace_data("Table",v.stamp.version(),v.stamp.source_epoch+1,page(),None).unwrap();assert!(!new.presented);
+        assert!(!book.claim_targets_live_page("Table",c.claim_id));
+        let (out,_)=book.reply("Table",c.claim_id,Reply::Abandon,l.thread).unwrap();assert_eq!((out.source_status,out.view_status),(1,2));
+        draw(&mut book,l);let current=book.view("Table").unwrap();assert!(current.interactive);
+        assert_eq!(book.offer("Table",current.stamp,l,a(),Gesture::PressIcon).err(),Some(STALE));
+        assert_ne!(offer(&mut book,l,a(),Gesture::Press{arm:false}),id);
+    }
+
 }

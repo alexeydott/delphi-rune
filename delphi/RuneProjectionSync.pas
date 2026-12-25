@@ -8,7 +8,7 @@ unit RuneProjectionSync;
 interface
 {$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 
-uses RuneProjection, RuneProjectionFamilies, RuneHostController;
+uses RuneProjection, RuneProjectionFamilies, RuneHostController, RuneButtonFaces;
 
 type
   /// <summary>Witness of an already committed native input value delivered through the live generation's accepted route.</summary>
@@ -30,6 +30,10 @@ type
 /// reconciles originating change events and source deltas since the last successful write. An unrelated raw
 /// Rune-side override remains until the corresponding source changes or an explicit refresh is requested.
 /// Checkbox and other scalar setters are idempotent at the native boundary.
+/// Authored button face/caption deltas are one atomic bounded batch (2 MiB and 4096 assignments maximum).
+/// The batch uses the exact current owner generation. A failed batch leaves the face/caption cache unchanged.
+/// Family and scalar preflight precedes the first write. A later independent transport failure does not roll back
+/// already committed face/scalar writes or replay source behavior; only their actual successful cache entries advance.
 /// Visibility assignments are submitted together, atomically, after successful scalar writes; an unsuccessful
 /// batch does not advance their cache. Other sequential scalar patches are not a transactional rollback.
 /// Caller must own the source projection, verify its generation and original live objects, and serialize calls.</remarks>
@@ -44,7 +48,7 @@ procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TR
 /// Caller verifies the original source lifetime, layout and live owning generation; no user callback is invoked here.</remarks>
 procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues;
   var Dirty: TRuneProjectionDirty; var LastFamilies: TRuneProjectionFamilyValues; const DesiredFamilies: TRuneProjectionFamilyValues;
-  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean); overload;
+  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean; ExpectedGeneration: UInt64 = 0); overload;
 
 /// <summary>Restore the last synchronized native value after a claimed family input was rejected before source application.</summary>
 /// <remarks>Automatic mode only; use for pre-application rejection or best-effort recovery of a true veto whose live reconciliation failed. This does not read
@@ -164,7 +168,7 @@ end;
 
 procedure SyncRuneProjectionValues(Controller: TRuneHostController; var Last: TRuneProjectionValues; const Desired: TRuneProjectionValues;
   var Dirty: TRuneProjectionDirty; var LastFamilies: TRuneProjectionFamilyValues; const DesiredFamilies: TRuneProjectionFamilyValues;
-  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean);
+  var Witnesses: TRuneProjectionFamilyWitnesses; ExplicitRefresh: Boolean; ExpectedGeneration: UInt64);
 type
   TFamilyPlan = record
     Change: TRuneProjectionFamilyChange;
@@ -173,11 +177,76 @@ type
     ImageDelta: Int64;
   end;
 var
-  I, N: Integer;
+  I, N, FaceCount: Integer;
   Plan: array of TFamilyPlan;
-  NeedEdit: array of Boolean;
+  NeedEdit, FaceOwned, NeedFace: array of Boolean;
+  FacePatches: TRuneButtonFacePatches;
+  FaceIndices: array of Integer;
   Generation: UInt64;
   Visibility: TRuneNodeVisibilities;
+  procedure PreflightScalar(Index: Integer);
+  var F: TRuneButtonFace;
+  begin
+    if (Length(Desired[Index].Id) > RuneProjectionMaxId) or
+      (Length(WireEncode(Desired[Index].Id)) > RuneProjectionMaxId) then
+      raise ERuneSerializationError.Create('Projected scalar identity exceeds its wire limit');
+    if (Desired[Index].Kind in [rpkLabel, rpkButton, rpkCheckBox, rpkEdit]) and
+      (ExplicitRefresh or Dirty[Index] or (Last[Index].Text <> Desired[Index].Text)) and
+      ((Length(Desired[Index].Text) > RuneProjectionMaxBytes) or
+       (Length(WireEncode(Desired[Index].Text)) > RuneProjectionMaxBytes)) then
+      raise ERuneSerializationError.Create('Projected scalar text exceeds its wire limit');
+    if Desired[Index].Kind <> rpkButton then
+    begin
+      if Last[Index].ButtonFace.Present or Desired[Index].ButtonFace.Present then
+        raise ERuneSerializationError.Create('Artwork belongs only to a projected ordinary button');
+      Exit
+    end;
+    FaceOwned[Index] := Last[Index].ButtonFace.Present or Desired[Index].ButtonFace.Present;
+    if not FaceOwned[Index] then Exit;
+    F := Desired[Index].ButtonFace.Face;
+    F.ValidateCaption(Desired[Index].Text);
+    NeedFace[Index] := ExplicitRefresh or (Last[Index].Text <> Desired[Index].Text) or
+      not Last[Index].ButtonFace.SameAs(Desired[Index].ButtonFace);
+    if NeedFace[Index] then
+    begin
+      Inc(FaceCount);
+      if FaceCount > 4096 then
+        raise ERuneSerializationError.Create('Projected button face cohort exceeds one atomic batch')
+    end
+  end;
+  procedure PrepareFaces;
+  var J, K: Integer;
+  begin
+    SetLength(FacePatches, FaceCount);
+    SetLength(FaceIndices, FaceCount);
+    K := 0;
+    for J := 0 to High(Desired) do
+      if NeedFace[J] then
+      begin
+        FaceIndices[K] := J;
+        FacePatches[K] := TRuneButtonFacePatch.SetFaceAndText(Desired[J].Id,
+          Desired[J].ButtonFace.Face, Desired[J].Text);
+        Inc(K)
+      end;
+    // Build and bound the entire typed cohort before any native mutation.
+    // The controller also validates its exact owner generation and wire.
+    if FaceCount <> 0 then RuneButtonFacesPatchJson(FacePatches)
+  end;
+  procedure ApplyFaces;
+  var K, J: Integer;
+  begin
+    if FaceCount = 0 then Exit;
+    Controller.PatchButtonFacesAt(Generation, FacePatches);
+    // No fallible allocation or source read after success; update only the
+    // committed face/caption cohort, leaving enabled/visibility/family cache
+    // to their own successful writes below.
+    for K := 0 to High(FaceIndices) do
+    begin
+      J := FaceIndices[K];
+      Last[J].ButtonFace := Desired[J].ButtonFace;
+      Last[J].Text := Desired[J].Text
+    end
+  end;
   procedure PreflightFamilies;
   var J, K: Integer;
     Area: UInt64;
@@ -253,14 +322,21 @@ var
 begin
   if (Controller = nil) or not Controller.HasTree or ((Length(Last) <> Length(Desired)) or (Length(Dirty) <> Length(Desired))) then
     raise ERuneSerializationError.Create('No matching projection value snapshot');
-  Generation := Controller.Generation;
+  Generation := ExpectedGeneration;
+  if Generation = 0 then Generation := Controller.Generation;
+  if Generation <> Controller.Generation then
+    raise ERuneSerializationError.Create('Projection generation retired before refresh');
   SetLength(NeedEdit, Length(Desired));
+  SetLength(FaceOwned, Length(Desired));
+  SetLength(NeedFace, Length(Desired));
+  FaceCount := 0;
   N := 0;
   SetLength(Visibility, Length(Desired));
   for I := 0 to High(Desired) do
   begin
     if (Last[I].Id <> Desired[I].Id) or (Last[I].Kind <> Desired[I].Kind) then
       raise ERuneSerializationError.Create('Projected value snapshot identity changed');
+    PreflightScalar(I);
     if (Desired[I].Kind = rpkEdit) and (ExplicitRefresh or Dirty[I] or (Last[I].Text <> Desired[I].Text)) then
       NeedEdit[I] := EditText(Controller, Desired[I].Id) <> Desired[I].Text;
     if (I <> 0) and (ExplicitRefresh or (Last[I].Visible <> Desired[I].Visible)) then
@@ -272,8 +348,14 @@ begin
   end;
   SetLength(Visibility, N);
   PreflightFamilies;
+  PrepareFaces;
   if Generation <> Controller.Generation then
     raise ERuneSerializationError.Create('Projection generation changed during refresh');
+  // Face validation/retained quota is native and transactional. Run it before
+  // independent family/scalar writes. If a later transport operation fails,
+  // the successful cohort cache stays accurate and the calling projection
+  // marks its view invalid; do not pretend rollback or repeat source action.
+  ApplyFaces;
   // Family images can exchange bounded raster space in one valid desired snapshot. Decrease first.
   for I := 0 to High(Plan) do
     if (Plan[I].Change = pfcSetImage) and (Plan[I].ImageDelta <= 0) then
@@ -297,9 +379,14 @@ begin
     end
     else if Desired[I].Kind in [rpkLabel, rpkButton, rpkCheckBox] then
     begin
-      if ExplicitRefresh or (Last[I].Text <> Desired[I].Text) then
-        Controller.SetText(Desired[I].Id, Desired[I].Text);
-      Last[I].Text := Desired[I].Text
+      // Authored face transitions/updates own caption atomically in ApplyFaces.
+      // Plain legacy nodes retain their original scalar SetText path.
+      if not FaceOwned[I] then
+      begin
+        if ExplicitRefresh or (Last[I].Text <> Desired[I].Text) then
+          Controller.SetText(Desired[I].Id, Desired[I].Text);
+        Last[I].Text := Desired[I].Text
+      end
     end;
     if Desired[I].Kind = rpkCheckBox then
     begin
