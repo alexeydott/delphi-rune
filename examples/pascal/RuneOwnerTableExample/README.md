@@ -32,3 +32,25 @@ RUNE_BRIDGE_LIB_PATH=/absolute/path/librune_bridge.so \
 Remove `--selftest` for the interactive window. The executable and compiler
 output are local build artifacts, not SDK sources. For the transaction and
 event semantics see [Source-owned table](../../../docs/OWNER-TABLE.md).
+
+## Separate draft-and-save workflow
+
+Run with `--workflow` to use the same three in-memory catalog records through
+a typed MVC/MVVM flow: enter a search, reverse visible order, select a stable
+record key, edit its title as a local draft, then explicitly Save or Cancel.
+The two Notebook rows deliberately have different keys. The veto buttons
+exercise original application permission checks rather than view-side effects.
+A draft, a selection, filtering and reordering are not repository commits.
+Only the validated Save writes the exact selected source occurrence, once.
+
+The view model's query and command bindings use `TRuneBindings`; the typed
+`TRuneTableController` owns the table and detached readback. The application
+business method contains the only in-memory source write. Adapt that method
+to the application's transaction; do not replay it after an uncertain result.
+
+`--business-selftest` is a separate deterministic regression using the real
+native button event route and the same existing decoded table-proposal test
+seam as `--selftest`. It asserts exact stable row identity across search and
+reorder, no source commits for veto/cancel/draft, and one explicit fresh Save.
+It does not exercise physical GUI input, source-owned cell claims, a database,
+or a native modal dialog. Run the original `--selftest` unchanged as a control.
