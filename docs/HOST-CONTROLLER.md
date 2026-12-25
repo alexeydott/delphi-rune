@@ -78,6 +78,53 @@ Prefer a packaged toolkit binding where available. Authors of new native shell a
 3. With `SetDeferredErrorSignal`, install a **post-only** transport tagged to the live binding. It must not invoke application logic or destroy objects inside C. A queued owner-thread delivery calls `CheckCallbackError`; if `CallbackActive` is true inside a nested native/UI loop, call `DeferErrorSignal` and return. The signal will be rearmed after the outer callback unwinds. A raw, incorrectly off-thread event is retained without calling any UI transport on the wrong thread. `CallbackActive` tracks controller-managed callbacks. Foreign raw ABI callbacks must not pump nested toolkit messages or dispatch queued work; checked destruction refuses such a callback independently. A custom post transport must not synchronously drain the queue; after violating that contract, use `CheckCallbackError` on a normal owner-thread turn.
 4. Optionally register `SetDetachHandler` so ordinary destruction of sibling components works in either creation order. Remove or invalidate queued deliveries as the binding shuts down. Close the real native session, **then** call `EndAttach`. A failed native detach retains the host/lease; report and retry before freeing either side. Explicit `Close` refuses an outstanding lease. Embedded forms run with their normal toolkit `Application.Run`, never a second standalone loop.
 
+### Closing an enclosing application owner
+
+`CheckCanClose` is a check for an **unborrowed controller**, not an attached
+surface preflight. It rejects an outstanding toolkit lease even if the child
+is hidden. A caller-owned controller and its slot-owned binding have different
+lifetimes. Calling `Doc.CheckCanClose` before releasing the binding can reject
+an otherwise safe shutdown.
+
+If an application component owns a controller, a binding and its own queued
+source work, arrange explicit shutdown on the creator thread **before the
+component begins its destructor**:
+
+1. Finish the normal application close decision outside native and owner
+   callbacks. Veto or defer while a source operation or a pending draft must
+   still settle. Reject nested teardown first; a refused attempt does not
+   disable the active view or discard its valid pending work.
+2. Once the owner accepts teardown, disarm its own producers and cancel its
+   queued deliveries. Keep a distinct cleanup-only lifecycle flag. No new
+   application callbacks, source readback or reopening of the view belong
+   to this state.
+3. Call `Binding.Close` to detach that exact toolkit presentation and return
+   its controller attachment lease. Only then use `Doc.CheckCanClose` if a
+   local check is useful, and call `Doc.Close` for the actual native host
+   shutdown. `CheckCanClose` is optional here; `Close` performs it internally.
+4. Only after both closes succeed, allow normal component destruction.
+   The slot still owns the binding; do not separately free the same binding
+   twice. The application retains its ordinary controller and slot ownership.
+
+For example, in the application's accepted, guarded pre-destruction method:
+
+```pascal
+// The application has already checked its owner-thread and callback/pending
+// work guards, accepted teardown, disarmed producers and cancelled its posts.
+Binding.Close; // exact native session and attachment lease first
+Doc.Close;     // actual host release, now without the toolkit borrow
+// Return successfully, then allow the enclosing owner to be destroyed.
+```
+
+A close can fail, including during an actual native release. Keep the enclosing
+owner alive and disarmed with its exact remaining binding/controller cleanup;
+retry only that cleanup when safe. Do not assume a partially failed close
+left every resource unchanged. Never repeat an already admitted source action,
+validation/save/close vote, or synthesize a callback to "repair" a failed
+release. The normal pre-teardown close veto remains a separate application
+operation. Neither `CheckCanClose` nor component destruction replaces this
+application-specific lifecycle gate.
+
 ## Minimal native application examples
 
 - [VCL source](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dpr), [Delphi project](../examples/pascal/RuneControllerVclExample/RuneControllerVclExample.dproj): `BindRuneVcl` attaches an ordinary controller to a `TRuneVclHost` owned by the real form.

@@ -50,6 +50,9 @@ type
     /// <summary>Close the attachment first. Neither the native slot nor the portable controller is owned here.</summary>
     destructor Destroy; override;
     /// <summary>Idempotently detach only this exact native attachment, then return its controller lease.</summary>
+    /// <remarks>For an enclosing application owner, guard and disarm its own queued/source work first. Close this binding before
+    /// the controller's CheckCanClose or Close, even if the toolkit slot is hidden. Allow enclosing destruction only after both
+    /// closes succeed; on failure keep the remaining owned cleanup and retry cleanup alone, not an admitted business action.</remarks>
     procedure Close;
     /// <summary>Register a weak component-owned error method; nil/nil restores the application's existing policy.</summary>
     procedure WatchErrors(Recipient: TComponent; Handler: TRuneBindingError);

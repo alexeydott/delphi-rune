@@ -52,7 +52,7 @@ RibbonHost.Height := 240;
 Binding := BindRuneVcl(Doc, RibbonHost);
 ```
 
-Use `BindRuneFmx` or `BindRuneLcl` for the other toolkits. Keep the ordinary toolkit `Application.Run`. The slot owns its binding and the controller owns the native host. Explicit close and normal component destruction respect the native attachment lease. Defer destructive work until outside callbacks.
+Use `BindRuneFmx` or `BindRuneLcl` for the other toolkits. Keep the ordinary toolkit `Application.Run`. The slot owns its binding and the controller owns the native host. Explicit close and normal component destruction respect the native attachment lease. Defer destructive work until outside callbacks. When an enclosing application owner also holds queued source work, use the [explicit owner shutdown sequence](HOST-CONTROLLER.md#closing-an-enclosing-application-owner): return the attachment with `Binding.Close` before `Doc.Close` and before dismantling the enclosing owner.
 
 ### When is the replacement view ready?
 

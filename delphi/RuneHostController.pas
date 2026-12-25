@@ -203,7 +203,9 @@ type
       /// <summary>Release the native host for reuse. Idempotent before creation; refuses active binding, callback or window.</summary>
       procedure Close;
       /// <summary>Check the controller's local owner-thread, lease and callback/transition/standalone/Ribbon-operation guards without creating or changing the native host.</summary>
-      /// <remarks>A third-party raw callback may still make the final native Close return BUSY. Only a successful Close consumes the host.</remarks>
+      /// <remarks>An outstanding toolkit attachment lease is rejected, even for a hidden slot. This is not an attached-surface preflight:
+      /// after the application accepts and disarms teardown, close its toolkit binding first to return the lease, then close this controller.
+      /// A third-party raw callback may still make the final native Close return BUSY. Only a successful Close consumes the host.</remarks>
       procedure CheckCanClose;
       /// <summary>Atomically replace the tree. The previous tree, generation and Ribbon references survive any rejected native load.</summary>
       /// <remarks>At most 16 MiB strictly encoded UTF-8. Exact handler subscriptions persist by node ID/kind after reload.</remarks>
