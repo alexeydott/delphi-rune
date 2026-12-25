@@ -36,6 +36,19 @@ The provider's `Accept` is a pure eligibility/authorization predicate: check the
 
 Use the provider's own source state for business actions and copy; copying is explicit capability and application decision. A copy handler may write the clipboard itself only after validating the exact current legal source cell. The renderer never writes it by default.
 
+## Typography
+
+The existing table node fields `font_size` (logical DIP) and `font_family`
+also apply to plain cells, decorated captions and sticky column headers in
+the finite and uniform/measured pixel owner-cell renderer. For example, use
+`"font_size":11,"font_family":"Arial"` on the table node. Omit them to keep
+the 13-DIP default and normal font fallback. Body captions stay weight 400
+and headers weight 600; the renderer applies the monitor scale once.
+These fields change text styling, not row/column geometry, source data,
+selection, or action authority. The intrinsic ordinal owner-window profile
+continues to use its separately authored per-column font/wrap policy and
+unchanged header; these node fields do not override that profile.
+
 ## Optional cell presentation
 
 Use the separate `RuneTableCellPresentation` unit when the source page needs an icon

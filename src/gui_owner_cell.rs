@@ -18,6 +18,16 @@ mod sparse_window;
 #[path="gui_owner_cell_intrinsic.rs"]
 mod intrinsic;
 
+// The authored node already carries validated logical font size/family.
+// Preserve the original default and weights, and let Rune's renderer apply
+// the current DPI exactly once. Intern the family once per rendered table,
+// never inside the virtual row/cell factory.
+fn owner_cell_text_style(n:&UiNode)->TextStyle{
+    let style=TextStyle::new(n.font_size.unwrap_or(13.),400.);
+    n.font_family.as_deref().and_then(rune::Family::try_intern)
+        .map_or(style,|family|style.family(family))
+}
+
 
 #[derive(Clone,Debug,PartialEq)]
 struct IconMarker {key:String,local:[f32;4],cell_size:[f32;2]}
@@ -169,7 +179,7 @@ fn cell_colors(d:Option<&Decoration>,active_cell:bool,active_row:bool,normal_bg:
     let (bg,ink)=if selected{(selected_bg,selected_ink)}else{(normal_bg,normal_ink)};
     role.map_or((bg,ink),|style|style.resolved(selected,bg,ink))
 }
-fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color)->El{
+fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color,style:TextStyle)->El{
     // Decoration is passive in the semantic tree. Explicit pointer icon
     // actions remain one deferred owner-cell receipt, never a nested button.
     parent=parent.label(d.accessible_name.as_deref().unwrap_or(caption).to_owned());
@@ -201,7 +211,7 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
     }
     if let Some([x,y,w,h])=layout.caption.filter(|r|r[2]>=1.&&r[3]>=1.){
         let caption=text(caption.to_owned()).absolute(x,y).size(w,h).clip_rounded(0.)
-            .font(TextStyle::new(13.,400.)).color(ink).inert().a11y_hidden();
+            .font(style).color(ink).inert().a11y_hidden();
         parent=parent.child(if d.wrap{caption.wrap()}else{caption.truncate()});
     }
     parent
@@ -221,6 +231,8 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     let absolute_start=window.as_ref().map_or(0,|p|p.range.start as usize);
     let real_count=window.as_ref().map_or(spec.rows.len(),|p|p.order.total as usize);
     let total=window.as_ref().map_or_else(||spec.columns.iter().map(|c|c.width).sum::<f32>(),|p|p.order.width() as f32).max(w.max(0.));
+    let body_style=owner_cell_text_style(n);
+    let header_style=TextStyle{weight:600.,..body_style};
     let mut root=aria_table(col().key(key.clone()).size(w.max(0.),h.max(0.)).clip_rounded(0.).fill(Color::srgb(t.field)),
         TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(true);
     if let Some(active)=view.active.as_ref(){
@@ -235,7 +247,7 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     for (i,c) in spec.columns.iter().enumerate(){
         let sort=(spec.sort==c.key).then_some(if spec.descending{SortDir::Descending}else{SortDir::Ascending});
         let e=el().size(c.width,ROW_H).padding(5.).clip_rounded(0.)
-            .child(text(c.label.as_str()).font(TextStyle::new(13.,600.)).color(Color::srgb(t.muted)).truncate());
+            .child(text(c.label.as_str()).font(header_style).color(Color::srgb(t.muted)).truncate());
         header=header.child(aria_column_header(e,c.label.clone(),sort,Some(i+1)));
     }
     header=aria_row(header,None,Some(1),None);
@@ -275,8 +287,8 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                         // is intercepted before the normal press dispatcher.
                         .on_press(|_:&mut WindowState|{}).focusable(false);
                     let value=row_data.cells.get(i).map_or("",String::as_str);
-                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink)}
-                        else{e.padding(5.).child(text(value).font(TextStyle::new(13.,400.)).color(ink).truncate())};
+                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink,body_style)}
+                        else{e.padding(5.).child(text(value).font(body_style).color(ink).truncate())};
                     body=body.child(aria_cell_selected(e,true,Some(i+1),None,Some(selected)));
                 }
                 aria_row(body,None,Some(absolute+2),None)
@@ -968,7 +980,7 @@ fn actual_owner_cell_caption_wrap_pixels_stay_inside_authored_row() {
             assert_eq!(height,RH);
             let parent=el().key(format!("actual-wrap-cell-{i}")).absolute(8.,top).size(CW,height)
                 .fill(Color::srgb(t.field)).clip_rounded(0.).focusable(false);
-            let cell=decorated_cell(parent,&s.presentation,d,CAPTION,cell_layout(d,CW,height),"no-art","no-band",height,Color::srgb(t.ink));
+            let cell=decorated_cell(parent,&s.presentation,d,CAPTION,cell_layout(d,CW,height),"no-art","no-band",height,Color::srgb(t.ink),TextStyle::new(13.,400.));
             root=root.child(aria_cell_selected(cell,true,Some(1),None,Some(false)));
         }
         root
@@ -1060,7 +1072,7 @@ fn actual_owner_cell_band_blank_style_and_independent_hint_render() {
             let parent=el().key(format!("band-parent-{i}")).absolute(8.,top).size(CW,RH)
                 .fill(Color::srgb(bg)).clip_rounded(0.).on_press(|_:&mut Source|{}).focusable(false);
             let art=format!("art-{i}");let band=format!("band-{i}");
-            let cell=decorated_cell(parent,&s.presentation,d,SOURCE,cell_layout(d,CW,RH),&art,&band,RH,Color::srgb(fg));
+            let cell=decorated_cell(parent,&s.presentation,d,SOURCE,cell_layout(d,CW,RH),&art,&band,RH,Color::srgb(fg),TextStyle::new(13.,400.));
             root=root.child(aria_cell_selected(cell,true,Some(1),None,Some(selected)));
         }
         root
@@ -1120,7 +1132,7 @@ fn actual_owner_cell_explicit_row_color_scope_does_not_change_active_cell(){
             let d=s.presentation.cell(r,c).unwrap();let active_row=d.row==s.active.row;let active_cell=active_row&&d.column==s.active.column;
             let (bg,fg)=cell_colors(Some(d),active_cell,active_row,palette.row,palette.ink,palette.selected,palette.selected_ink);
             let name=format!("row-color-{r}-{c}");let parent=el().key(name.clone()).absolute(8.+c as f32*52.,8.+r as f32*38.).size(CW,RH).fill(Color::srgb(bg)).clip_rounded(0.);
-            let cell=decorated_cell(parent,&s.presentation,d,"Retained source",cell_layout(d,CW,RH),"unused-art","unused-band",RH,Color::srgb(fg));
+            let cell=decorated_cell(parent,&s.presentation,d,"Retained source",cell_layout(d,CW,RH),"unused-art","unused-band",RH,Color::srgb(fg),TextStyle::new(13.,400.));
             root=root.child(aria_cell_selected(cell,true,Some(c+1),None,Some(active_cell)));
         }}
         root
@@ -1199,3 +1211,69 @@ fn actual_leading_band_visual_ancestry_and_foreign_inert_cover_fail_closed(){
 #[cfg(all(test,windows))]
 #[path="gui_owner_cell_window_host_tests.rs"]
 mod window_host_tests;
+
+// Actual owner-cell control, including virtual rows, authored sparse
+// decoration and sticky headers. This renderer-only test does not fabricate
+// native/owner input authority. The DIP style is invariant at both scales.
+#[cfg(test)]
+#[test]
+fn actual_owner_cell_node_typography_reaches_plain_decorated_and_header(){
+    use crate::{host::{GuiClient,ViewSnapshot,WINDOW_TEST_LOCK},
+        data_nav::{Row,Column},owner_cell::{Capabilities,View},owner_cell_presentation::Input,
+        owner_cell_wire::Object};
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let configured=rune::Family::try_intern("Arial").expect("known valid bounded family");
+    for scale in [1.,1.5] {
+        let mut tree:UiNode=serde_json::from_value(serde_json::json!({
+            "name":"Root","kind":"form","w":440,"h":180,
+            "children":[
+                {"name":"Default","kind":"table","x":4,"y":4,"w":210,"h":152,"data_nav":{"empty_view":true}},
+                {"name":"Configured","kind":"table","x":224,"y":4,"w":210,"h":152,
+                    "font_size":11,"font_family":"Arial","data_nav":{"empty_view":true}}
+            ]
+        })).unwrap();
+        tree.prepare(&mut Default::default()).unwrap();
+        for n in &mut tree.children{
+            let prefix=if n.name=="Default"{"Default"}else{"Configured"};
+            let spec=Arc::make_mut(&mut n.data_nav.as_mut().unwrap().0);
+            spec.empty_view=false;
+            spec.columns=vec![Column{key:"c".into(),label:format!("{prefix} Header"),width:196.,editable:false}];
+            spec.rows=vec![
+                Row{key:"plain".into(),cells:vec![format!("{prefix} Plain")]},
+                Row{key:"decorated".into(),cells:vec![format!("{prefix} Decorated")]}
+            ];
+            let Object(input):Object<Input>=serde_json::from_value(serde_json::json!({
+                "assets":[],"row_heights":[],"cells":[{"row":"decorated","column":"c","mode":"text"}]
+            })).unwrap();
+            spec.owner_cell_presentation=Some(Arc::new(Presentation::prepare(input,&spec.rows,&spec.columns,false,None).unwrap()));
+            spec.owner_cell=Some(Arc::new(View{
+                stamp:Stamp{generation:1,revision:1,data_epoch:1,scope_epoch:1,geometry_epoch:1,attachment:1,focus_epoch:1,source_epoch:1},
+                active:None,capabilities:Capabilities::default(),interactive:false,presented:false,
+                accepted_first:None,pending:None,busy:false,
+            }));
+        }
+        let state=WindowState::from_snapshot(GuiClient::render_only(),
+            ViewSnapshot{stamp:ViewStamp::default(),tree,owner_menu:None,ribbon_source_pending:false,
+                ribbon_source_terminal:None,overlays:Default::default()},None);
+        let mut rt=rune::Runtime::new(state,super::super::view::view,(440.,180.),rune::Env::new(false,scale));
+        for _ in 0..12{rt.frame(1./60.);}
+        assert_eq!(rt.core().env.scale,scale);
+        let elements=rt.elements();
+        for (prefix,size,family) in [("Default",13.,rune::Family::Sans),("Configured",11.,configured)]{
+            for (suffix,weight) in [("Header",600.),("Plain",400.),("Decorated",400.)]{
+                let label=format!("{prefix} {suffix}");
+                let mut candidates=elements.iter().filter(|e|!e.exiting&&e.text.as_deref()==Some(label.as_str()));
+                let e=candidates.next().expect("actual retained owner-cell label");
+                assert!(candidates.next().is_none(),"unique actual retained owner-cell label");
+                assert!(e.visible[2]>0.&&e.visible[3]>0.);
+                let slot=rt.core().node_index(&e.path).unwrap();
+                let spec=rt.core().tree.nodes[slot].text_spec().unwrap();
+                assert_eq!((spec.style.size,spec.style.weight,spec.style.family),(size,weight,family),
+                    "logical authored style of actual {label} at scale {scale}");
+            }
+        }
+        // Font changes do not alter the existing header/row policy.
+        let header_count=elements.iter().filter(|e|e.role=="columnheader"&&e.rect[3]==ROW_H).count();
+        assert_eq!(header_count,2);
+    }
+}
