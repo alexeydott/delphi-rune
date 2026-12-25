@@ -265,6 +265,8 @@ foreach ($unit in $required.Keys) {
             ($unit -eq 'RuneHostController' -and $symbol -in @('TRuneRouteKeys','TRuneNodeVisibilities')) -or
             ($unit -eq 'RuneProjection' -and $symbol -in @('TRuneProjectionGeometry','TRuneProjectionFamilyValues')) -or
             ($unit -eq 'RuneProjectionSync' -and $symbol -eq 'TRuneProjectionFamilyWitnesses') -or
+            ($unit -eq 'RuneButtonFaces' -and $symbol -eq 'TRuneButtonFacePatches') -or
+            ($unit -eq 'RuneTableCellPresentation' -and $symbol -in @('TRuneTableCellAssets','TRuneTableCellRowHeights','TRuneTableCellDecorations')) -or
             ($unit -eq 'RuneViewModel' -and $symbol -eq 'TRuneChoiceItems') -or
             ($unit -eq 'RuneControls' -and $symbol -in @('TRuneControlChoices','TRuneControlSections')) -or
             ($unit -eq 'RuneRichControls' -and $symbol -in @('TRuneRichStrings','TRuneChartValues','TRuneChartCategories','TRuneChartSeriesList','TRuneGraphPorts','TRuneGraphNodes','TRuneGraphEdges','TRuneGraphMoves')) -or
