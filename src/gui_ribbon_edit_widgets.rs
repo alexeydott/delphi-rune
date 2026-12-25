@@ -390,7 +390,7 @@ pub(super) fn has_composition(s: &WindowState) -> bool {
 }
 pub(super) fn is_editor_focus(s: &WindowState, tx: &Tx) -> bool {
     tx.focused().is_some_and(|k| {
-        s.ribbon_ui.editors.slots.values().any(|d| {
+        super::dates::owns_focus(s,k)||s.ribbon_ui.editors.slots.values().any(|d| {
             d.a.model(s).is_some()
                 && (d.a.owns_focus(k) || d.combo.is_open() && k.split('/').any(|p| p == "search"))
         })
@@ -415,6 +415,7 @@ fn options_available(c: &Control, m: &Model) -> bool {
     }
 }
 pub(super) fn focusable(c: &Control) -> bool {
+    if c.kind==Kind::DateField{return true;}
     c.editable != Some(false)
         || c.items
             .iter()

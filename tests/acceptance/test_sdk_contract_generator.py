@@ -91,7 +91,16 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(59, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(60, sum(r["group"] == "app" for r in rows))
+        source = next(r for r in rows if r["name"] == "rune_bridge_ribbon_claim_event_v1")
+        self.assertEqual(["host", "ribbon_source_claim"], [t for _, t in source["args"]])
+        source_layout = self.current["structs"]["RuneRibbonSourceClaimV1"]
+        self.assertEqual((96, 8), (source_layout["size"], source_layout["alignment"]))
+        self.assertEqual([0,4,8,12,16,24,32,40,48,56,64,72,80,84,88,92], [off for _,_,off in source_layout["fields"]])
+        self.assertEqual({"reserve":1,"posted":2,"consume":3,"cancel":4,"finish":5,"applied_mask":6,"revoke_applied_mask":7}, self.current["wire"]["ribbon"]["source_claim"]["operations"])
+        self.assertIn("dateField", self.current["wire"]["ribbon"]["controls"])
+        self.assertIn("root_switch_source", self.current["wire"]["ribbon"]["managed_menu"])
+        self.assertEqual(7, self.current["wire"]["data_navigation"]["owner_cell"]["claim_action"]["press_region"])
         observed = next(r for r in rows if r["name"] == "rune_bridge_embed_popup_dismiss_v2")
         self.assertEqual(["u64","u32","u64","u64","u64","u32","u32_out"],[t for _,t in observed["args"]])
         menu=self.current["wire"]["ribbon"]["managed_menu"]

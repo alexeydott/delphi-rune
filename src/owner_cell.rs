@@ -31,18 +31,24 @@ impl Capabilities { fn validate(self)->Result<Self,Code>{if self.double&&!self.p
 /// Page identity is bounded and independent of source display strings. The
 /// worker resolves indices only inside the current, exact data incarnation.
 #[derive(Clone,Debug)]
-pub(crate) struct Page { rows:HashMap<String,u32>,columns:HashMap<String,u32>,icon_actions:HashSet<(u32,u32)> }
+pub(crate) struct Page { rows:HashMap<String,u32>,columns:HashMap<String,u32>,icon_actions:HashSet<(u32,u32)>,region_actions:HashSet<(u32,u32)> }
 impl Page {
     pub(crate) fn new<'a>(rows:impl ExactSizeIterator<Item=&'a str>,columns:impl ExactSizeIterator<Item=&'a str>)->Result<Self,Code>{
         fn keys<'a>(iter:impl ExactSizeIterator<Item=&'a str>,max:usize)->Result<HashMap<String,u32>,Code>{
             if iter.len()>max{return Err(OUT_OF_RANGE)}let mut map=HashMap::with_capacity(iter.len());
             for (i,key) in iter.enumerate(){if !valid_key(key)||map.insert(key.to_owned(),i as u32).is_some(){return Err(INVALID_SCHEMA)}}Ok(map)
         }
-        Ok(Self{rows:keys(rows,MAX_ROWS)?,columns:keys(columns,MAX_COLUMNS)?,icon_actions:HashSet::new()})
+        Ok(Self{rows:keys(rows,MAX_ROWS)?,columns:keys(columns,MAX_COLUMNS)?,icon_actions:HashSet::new(),region_actions:HashSet::new()})
     }
     /// Complete stable icon-action membership is prevalidated with the immutable page.
     pub(crate) fn with_icon_actions(mut self,icons:impl Iterator<Item=Cell>)->Result<Self,Code>{
-        for cell in icons{let index=self.index(&cell).ok_or(INVALID_SCHEMA)?;if !self.icon_actions.insert(index){return Err(INVALID_SCHEMA)}}
+        for cell in icons{let index=self.index(&cell).ok_or(INVALID_SCHEMA)?;if self.region_actions.contains(&index)||!self.icon_actions.insert(index){return Err(INVALID_SCHEMA)}}
+        Ok(self)
+    }
+    /// Distinct, complete source-authored leading-band membership. A cell
+    /// cannot use both the existing icon action and a separate band.
+    pub(crate) fn with_region_actions(mut self,regions:impl Iterator<Item=Cell>)->Result<Self,Code>{
+        for cell in regions{let index=self.index(&cell).ok_or(INVALID_SCHEMA)?;if self.icon_actions.contains(&index)||!self.region_actions.insert(index){return Err(INVALID_SCHEMA)}}
         Ok(self)
     }
     fn index(&self,cell:&Cell)->Option<(u32,u32)>{Some((*self.rows.get(&cell.row)?,*self.columns.get(&cell.column)?))}
@@ -71,13 +77,13 @@ pub(crate) struct View {
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum Action { SelectCell,Press,ActivateDouble,ActivateEnter,Copy,PressIcon }
-impl Action { fn code(self)->u32{match self{Self::SelectCell=>1,Self::Press=>2,Self::ActivateDouble=>3,Self::ActivateEnter=>4,Self::Copy=>5,Self::PressIcon=>6}} }
+pub(crate) enum Action { SelectCell,Press,ActivateDouble,ActivateEnter,Copy,PressIcon,PressRegion }
+impl Action { fn code(self)->u32{match self{Self::SelectCell=>1,Self::Press=>2,Self::ActivateDouble=>3,Self::ActivateEnter=>4,Self::Copy=>5,Self::PressIcon=>6,Self::PressRegion=>7}} }
 /// The GUI classifier identifies only actual native physical gesture classes.
 /// The actor independently checks the accepted first pair before a double.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum Gesture { Select,Press{arm:bool},Double{first:u64},Enter,Copy,PressIcon }
-impl Gesture {fn action(self)->Action{match self{Self::Select=>Action::SelectCell,Self::Press{..}=>Action::Press,Self::Double{..}=>Action::ActivateDouble,Self::Enter=>Action::ActivateEnter,Self::Copy=>Action::Copy,Self::PressIcon=>Action::PressIcon}}}
+pub(crate) enum Gesture { Select,Press{arm:bool},Double{first:u64},Enter,Copy,PressIcon,PressRegion }
+impl Gesture {fn action(self)->Action{match self{Self::Select=>Action::SelectCell,Self::Press{..}=>Action::Press,Self::Double{..}=>Action::ActivateDouble,Self::Enter=>Action::ActivateEnter,Self::Copy=>Action::Copy,Self::PressIcon=>Action::PressIcon,Self::PressRegion=>Action::PressRegion}}}
 #[derive(Clone,Debug)]
 struct Receipt { serial:u64,stamp:Stamp,lease:NativeLease,cell:Cell,action:Action,arm:bool,offered_at:Instant }
 #[derive(Serialize)]
@@ -97,7 +103,7 @@ struct First { serial:u64,stamp:Stamp,lease:NativeLease,cell:Cell }
 /// a fresh actual Drawn witnesses that same cell at the accepted revision.
 struct Continuation { first:u64,stamp:Stamp,lease:NativeLease,cell:Cell,arrived:Instant }
 #[derive(Default)]
-struct Presented { stamp:Option<Stamp>,visible:HashSet<(u32,u32)>,icons:HashSet<(u32,u32)> }
+struct Presented { stamp:Option<Stamp>,visible:HashSet<(u32,u32)>,icons:HashSet<(u32,u32)>,regions:HashSet<(u32,u32)> }
 struct State {
     stamp:Stamp,page:Page,caps:Capabilities,active:Option<Cell>,lease:Option<NativeLease>,
     lease_floor:Option<NativeLease>,blocked_geometry:bool,source_uncertain:bool,presented:Presented,pending:Option<Receipt>,busy:Option<u64>,first:Option<First>,continuation:Option<Continuation>,
@@ -107,7 +113,7 @@ impl State {
         interactive:!self.blocked_geometry&&!self.source_uncertain&&self.lease.is_some_and(|l|l.interactive),presented:self.presented.stamp==Some(self.stamp),accepted_first:self.first.as_ref().map(|f|f.serial),pending:self.pending.as_ref().map(|r|r.serial),busy:self.busy.is_some()}}
     fn check_version(&self,expected:Version)->Result<(),Code>{if expected==self.stamp.version(){Ok(())}else{Err(STALE)}}
     fn retire(&mut self){self.presented=Presented::default();self.first=None;self.pending=None;self.continuation=None;}
-    fn current(&self,r:&Receipt)->bool{!self.blocked_geometry&&!self.source_uncertain&&self.stamp==r.stamp&&self.lease==Some(r.lease)&&r.lease.interactive&&self.presented.stamp==Some(r.stamp)&&self.page.index(&r.cell).is_some_and(|i|self.presented.visible.contains(&i)&&(r.action!=Action::PressIcon||(self.page.icon_actions.contains(&i)&&self.presented.icons.contains(&i))))}
+    fn current(&self,r:&Receipt)->bool{!self.blocked_geometry&&!self.source_uncertain&&self.stamp==r.stamp&&self.lease==Some(r.lease)&&r.lease.interactive&&self.presented.stamp==Some(r.stamp)&&self.page.index(&r.cell).is_some_and(|i|self.presented.visible.contains(&i)&&match r.action{Action::PressIcon=>self.page.icon_actions.contains(&i)&&self.presented.icons.contains(&i),Action::PressRegion=>self.page.region_actions.contains(&i)&&self.presented.regions.contains(&i),_=>true})}
     fn render_stamp(&mut self,lease:NativeLease){self.stamp.scope_epoch=lease.scope_epoch;self.stamp.geometry_epoch=lease.geometry_epoch;self.stamp.attachment=lease.attachment;self.stamp.focus_epoch=lease.focus_epoch;}
     fn bump_revision(&mut self)->Result<(),Code>{self.stamp.revision=self.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;Ok(())}
 }
@@ -162,14 +168,14 @@ impl Book {
         if name.is_empty()||version.generation==0||version.revision==0||source_epoch==0||lease.is_some_and(|l|!l.valid()){return Err(INVALID_SCHEMA)}
         if self.live.contains_key(name){return Err(BUSY)}
         if self.live.len()>=MAX_TABLES{return Err(OUT_OF_RANGE)}
-        page.selection(&active)?;let caps=caps.validate()?;if !caps.press&&!page.icon_actions.is_empty(){return Err(INVALID_SCHEMA)}
+        page.selection(&active)?;let caps=caps.validate()?;if !caps.press&&(!page.icon_actions.is_empty()||!page.region_actions.is_empty()){return Err(INVALID_SCHEMA)}
         let mut state=State{stamp:Stamp{generation:version.generation,revision:version.revision,data_epoch:1,source_epoch,scope_epoch:0,geometry_epoch:0,attachment:0,focus_epoch:0},page,caps,active,lease,lease_floor:lease,blocked_geometry:false,source_uncertain:false,presented:Presented::default(),pending:None,busy:None,first:None,continuation:None};
         if let Some(l)=lease{state.render_stamp(l)}
         let view=state.view();self.live.insert(name.to_owned(),state);Ok(view)
     }
     pub(crate) fn replace_data(&mut self,name:&str,expected:Version,source_epoch:u64,page:Page,active:Option<Cell>)->Result<View,Code>{
         let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;state.check_version(expected)?;
-        if source_epoch<state.stamp.source_epoch||(state.source_uncertain&&source_epoch==state.stamp.source_epoch){return Err(STALE)}page.selection(&active)?;if !state.caps.press&&!page.icon_actions.is_empty(){return Err(INVALID_SCHEMA)}
+        if source_epoch<state.stamp.source_epoch||(state.source_uncertain&&source_epoch==state.stamp.source_epoch){return Err(STALE)}page.selection(&active)?;if !state.caps.press&&(!page.icon_actions.is_empty()||!page.region_actions.is_empty()){return Err(INVALID_SCHEMA)}
         let data=state.stamp.data_epoch.checked_add(1).ok_or(OUT_OF_RANGE)?;let revision=state.stamp.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
         state.stamp.data_epoch=data;state.stamp.revision=revision;state.stamp.source_epoch=source_epoch;state.page=page;state.active=active;state.retire();state.blocked_geometry=false;state.source_uncertain=false;Ok(state.view())
     }
@@ -220,27 +226,35 @@ impl Book {
     }
     #[cfg(test)]
     fn presented_at(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],now:Instant)->Result<Option<(u64,String)>,Code>{
-        self.presented_parts_at(name,stamp,lease,visible,&[],now)
+        self.presented_regions_at(name,stamp,lease,visible,&[],&[],now)
     }
+    #[cfg(test)]
     pub(crate) fn presented_parts(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell])->Result<Option<(u64,String)>,Code>{
-        self.presented_parts_at(name,stamp,lease,visible,icons,Instant::now())
+        self.presented_regions(name,stamp,lease,visible,icons,&[])
     }
-    fn presented_parts_at(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell],now:Instant)->Result<Option<(u64,String)>,Code>{
+    pub(crate) fn presented_regions(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell],regions:&[Cell])->Result<Option<(u64,String)>,Code>{
+        self.presented_regions_at(name,stamp,lease,visible,icons,regions,Instant::now())
+    }
+    fn presented_regions_at(&mut self,name:&str,stamp:Stamp,lease:NativeLease,visible:&[Cell],icons:&[Cell],regions:&[Cell],now:Instant)->Result<Option<(u64,String)>,Code>{
         let state=self.live.get_mut(name).ok_or(UNKNOWN_CONTROL)?;
         if !lease.interactive||state.lease!=Some(lease)||state.stamp!=stamp||state.blocked_geometry||state.source_uncertain{return Err(STALE)}
-        if visible.len()>MAX_ROWS*MAX_COLUMNS||icons.len()>visible.len(){state.retire();state.blocked_geometry=true;return Err(OUT_OF_RANGE)}
+        if visible.len()>MAX_ROWS*MAX_COLUMNS||icons.len().saturating_add(regions.len())>visible.len(){state.retire();state.blocked_geometry=true;return Err(OUT_OF_RANGE)}
         let mut indices=HashSet::with_capacity(visible.len());
         for cell in visible {if !state.page.index(cell).is_some_and(|index|indices.insert(index)){state.retire();state.blocked_geometry=true;return Err(INVALID_SCHEMA)}}
         // Only exact, fully drawn opted-in icon regions are authorized. A
         // decorative, unknown, duplicate or clipped icon is not an input target.
         let mut visible_icons=HashSet::with_capacity(icons.len());
         for cell in icons{if !state.page.index(cell).is_some_and(|i|indices.contains(&i)&&state.page.icon_actions.contains(&i)&&visible_icons.insert(i)){state.retire();state.blocked_geometry=true;return Err(INVALID_SCHEMA)}}
+        // Full, actually drawn leading bands are independently authorized;
+        // neither existing icon membership nor an ordinary body is a substitute.
+        let mut visible_regions=HashSet::with_capacity(regions.len());
+        for cell in regions{if !state.page.index(cell).is_some_and(|i|indices.contains(&i)&&state.page.region_actions.contains(&i)&&!visible_icons.contains(&i)&&visible_regions.insert(i)){state.retire();state.blocked_geometry=true;return Err(INVALID_SCHEMA)}}
         // A changed visible set with the same geometry incarnation is an
         // internal contract violation, not permission to preserve a pair.
-        if state.presented.stamp.is_some_and(|p|p.same_incarnation(stamp))&&(state.presented.visible!=indices||state.presented.icons!=visible_icons){
+        if state.presented.stamp.is_some_and(|p|p.same_incarnation(stamp))&&(state.presented.visible!=indices||state.presented.icons!=visible_icons||state.presented.regions!=visible_regions){
             state.retire();state.blocked_geometry=true;return Err(STALE)
         }
-        state.presented=Presented{stamp:Some(stamp),visible:indices,icons:visible_icons};
+        state.presented=Presented{stamp:Some(stamp),visible:indices,icons:visible_icons,regions:visible_regions};
         let Some(c)=state.continuation.as_ref() else{return Ok(None)};
         if now.checked_duration_since(c.arrived).is_none_or(|age|age>=OFFER_LIFETIME){
             state.continuation=None;state.first=None;return Ok(None)
@@ -313,7 +327,7 @@ impl Book {
             return Err(BUSY)
         }
         match gesture {
-            Gesture::Press{..}|Gesture::PressIcon if !state.caps.press=>{state.first=None;return Err(STALE)},
+            Gesture::Press{..}|Gesture::PressIcon|Gesture::PressRegion if !state.caps.press=>{state.first=None;return Err(STALE)},
             Gesture::Double{first}=>{
                 let prior=state.first.take().ok_or(STALE)?;
                 if !state.caps.double||first!=prior.serial||prior.cell!=r.cell||prior.lease!=lease||!prior.stamp.same_incarnation(stamp)||state.active.as_ref()!=Some(&r.cell){return Err(STALE)}
@@ -378,7 +392,7 @@ impl Book {
         if !state.current(&r){state.first=None;state.continuation=None;outcome.view_status=2;return Ok((outcome,Some(state.view())))}
         let mut accepted=false;
         match reply {
-            Reply::Selection{expected,active} if matches!(r.action,Action::SelectCell|Action::Press|Action::PressIcon)&&expected==r.stamp.version()&&active==r.cell=>{
+            Reply::Selection{expected,active} if matches!(r.action,Action::SelectCell|Action::Press|Action::PressIcon|Action::PressRegion)&&expected==r.stamp.version()&&active==r.cell=>{
                 if state.active.as_ref()!=Some(&active){if state.bump_revision().is_err(){state.first=None;state.continuation=None;outcome.view_status=2;return Ok((outcome,Some(state.view())))}state.active=Some(active);state.presented=Presented::default();}
                 accepted=true;outcome.view_status=1;outcome.generation=state.stamp.generation;outcome.revision=state.stamp.revision;
             }
@@ -683,4 +697,58 @@ mod tests {
         assert_ne!(offer(&mut book,l,a(),Gesture::Press{arm:false}),id);
     }
 
+    fn region_fixture(drawn:bool)->(Book,NativeLease){
+        let mut book=Book::default();let l=lease();
+        let p=page().with_icon_actions([b()].into_iter()).unwrap().with_region_actions([a()].into_iter()).unwrap();
+        book.install("Table",ver(101,1),1,p,caps(),None).unwrap();
+        let (v,_)=book.native_scope("Table",l).unwrap();let regions=if drawn{vec![a()]}else{vec![]};
+        book.presented_regions("Table",v.stamp,l,&[a(),b()],&[b()],&regions).unwrap();(book,l)
+    }
+    #[test] fn region_is_distinct_exact_one_use_command_and_never_arms_double(){
+        let (mut book,l)=region_fixture(true);let v=book.view("Table").unwrap();
+        assert_eq!(book.offer("Table",v.stamp,l,b(),Gesture::PressRegion).err(),Some(STALE));
+        assert_eq!(book.offer("Table",v.stamp,l,a(),Gesture::PressIcon).err(),Some(STALE));
+        let (serial,json)=book.offer("Table",v.stamp,l,a(),Gesture::PressRegion).unwrap();
+        assert!(json.unwrap().contains(r#""op":"press_region""#));
+        let raw=claim(&mut book,l,serial);assert_eq!(raw.action,7);
+        assert_eq!(book.claim("Table",serial,v.stamp.version(),v.stamp.source_epoch,l.thread).err(),Some(STALE));
+        assert_eq!(book.offer("Table",v.stamp,l,a(),Gesture::Double{first:serial}).err(),Some(BUSY));
+        book.reply("Table",raw.claim_id,Reply::MarkCommitted,l.thread).unwrap();
+        let (o,state)=book.reply("Table",raw.claim_id,Reply::Selection{expected:v.stamp.version(),active:a()},l.thread).unwrap();
+        let state=state.unwrap();assert_eq!((o.source_status,o.view_status),(1,1));assert_eq!(state.active,Some(a()));assert!(state.accepted_first.is_none());
+        book.presented_regions("Table",state.stamp,l,&[a(),b()],&[b()],&[a()]).unwrap();
+        assert_eq!(book.offer("Table",state.stamp,l,a(),Gesture::Double{first:serial}).err(),Some(STALE));
+        let body=offer(&mut book,l,a(),Gesture::Press{arm:false});let c=claim(&mut book,l,body);assert_eq!(c.action,2);
+        book.reply("Table",c.claim_id,Reply::Reject,l.thread).unwrap();
+        let icon=offer(&mut book,l,b(),Gesture::PressIcon);assert_eq!(claim(&mut book,l,icon).action,6);
+    }
+    #[test] fn region_visibility_membership_and_capabilities_are_independent(){
+        assert!(page().with_region_actions([a(),a()].into_iter()).is_err());
+        assert!(page().with_icon_actions([a()].into_iter()).unwrap().with_region_actions([a()].into_iter()).is_err());
+        assert!(page().with_region_actions([a()].into_iter()).unwrap().with_icon_actions([a()].into_iter()).is_err());
+        let mut blank=Book::default();let no_press=Capabilities{press:false,double:false,..caps()};
+        assert_eq!(blank.install("Table",ver(101,1),1,page().with_region_actions([a()].into_iter()).unwrap(),no_press,None).err(),Some(INVALID_SCHEMA));
+        let (mut book,l)=region_fixture(false);let v=book.view("Table").unwrap();
+        assert_eq!(book.offer("Table",v.stamp,l,a(),Gesture::PressRegion).err(),Some(STALE));
+        // A deliberately independent body press is allowed, never a region fallback.
+        let body=offer(&mut book,l,a(),Gesture::Press{arm:false});let c=claim(&mut book,l,body);assert_eq!(c.action,2);
+        book.reply("Table",c.claim_id,Reply::Reject,l.thread).unwrap();
+        let (mut bad,l)=region_fixture(true);let v=bad.view("Table").unwrap();
+        assert_eq!(bad.presented_regions("Table",v.stamp,l,&[a(),b()],&[b()],&[b()]).err(),Some(INVALID_SCHEMA));
+        assert!(!bad.view("Table").unwrap().interactive);
+    }
+    #[test] fn region_clip_geometry_change_retires_unclaimed_and_old_claim_not_new_page(){
+        let (mut book,l)=region_fixture(true);let v=book.view("Table").unwrap();let id=offer(&mut book,l,a(),Gesture::PressRegion);
+        assert_eq!(book.presented_regions("Table",v.stamp,l,&[a(),b()],&[b()],&[]).err(),Some(STALE));
+        assert_eq!(book.claim("Table",id,v.stamp.version(),v.stamp.source_epoch,l.thread).err(),Some(STALE));
+        let n=NativeLease{geometry_epoch:l.geometry_epoch+1,..l};let (v,_)=book.native_scope("Table",n).unwrap();
+        book.presented_regions("Table",v.stamp,n,&[a(),b()],&[b()],&[a()]).unwrap();
+        let next=offer(&mut book,n,a(),Gesture::PressRegion);assert_ne!(next,id);let c=claim(&mut book,n,next);
+        book.reply("Table",c.claim_id,Reply::MarkCommitted,n.thread).unwrap();
+        let newer=book.replace_data("Table",v.stamp.version(),v.stamp.source_epoch+1,page(),None).unwrap();assert!(!newer.presented);
+        assert!(!book.claim_targets_live_page("Table",c.claim_id));
+        let (out,_)=book.reply("Table",c.claim_id,Reply::Abandon,n.thread).unwrap();assert_eq!((out.source_status,out.view_status),(1,2));
+        draw(&mut book,n);let current=book.view("Table").unwrap();assert!(current.interactive);
+        assert_eq!(book.offer("Table",current.stamp,n,a(),Gesture::PressRegion).err(),Some(STALE));
+    }
 }

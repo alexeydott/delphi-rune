@@ -32,12 +32,18 @@ type
     FModeSession: UInt64;
     FModeGeneration: Cardinal;
     FWitness, FObservedOutsideFence: TRuneEmbedPopupSnapshotV1;
+    FAppliedSourceMask: TRuneAppliedRibbonMask;
+    FMaskIncarnation, FSourceAuthorityEpoch: UInt64;
     FBusy, FClosing, FFailed, FInputAllowed, FDisarmPending: Boolean;
     FFailure: string;
     FBindingRequired, FResourcesRetired: Boolean;
     FOnFallback: TNotifyEvent;
     FOnFrameSettled: TNotifyEvent;
+    FOnSourceWorkSettled:TNotifyEvent;
     procedure ClearWitness;
+    procedure RetireAppliedSourceMask;
+    procedure AdvanceSourceAuthority;
+    procedure RecordAppliedSourceMask(const Snapshot: TRuneEmbedPopupSnapshotV1; const Strip: TRect; Window: HWND);
     function TryGetNativeAppliedWitness(out Witness:TRuneEmbedPopupSnapshotV1):Boolean;
     procedure SetInputAllowed(Value: Boolean);
     function GetCallbackActive: Boolean;
@@ -100,6 +106,19 @@ type
     /// the event loop, or treats a pending/hidden popup as presented. A False result must not authorize
     /// a managed menu's Opened acknowledgement.</remarks>
     function TryGetAppliedPopupWitness(out Witness: TRuneEmbedPopupSnapshotV1): Boolean;
+    /// <summary>Return the actual acknowledged native strip and any applied popup rectangles.</summary>
+    /// <remarks>Outside the native callback on the owning GUI thread only. Popup zero is a genuinely applied contracted strip,
+    /// not a pending or merely logical close. Does not move focus, replay input, or grant a source command.</remarks>
+    function TryGetAppliedMaskWitness(out Witness: TRuneAppliedRibbonMask): Boolean;
+    /// <summary>Recheck a captured applied mask using only local owner/native facts while a known native input step is on stack.</summary>
+    /// <remarks>Does not read Rust, run callbacks, or pump. The caller must also retain and recheck its own exact input and target identity.</remarks>
+    function MatchesCachedAppliedMask(const Witness: TRuneAppliedRibbonMask): Boolean;
+    /// <summary>Capture ordinary source-input permission while the actual native mask is still current.</summary>
+    /// <remarks>Internal source-owned adapters only. The later worker claim and exact native input epoch are still required.</remarks>
+    function CaptureSourceInputAuthority(out Token: UInt64; out Witness: TRuneAppliedRibbonMask): Boolean;
+    /// <summary>Check ordinary source permission after an expected logical portal close, without re-authorizing a different binding.</summary>
+    /// <remarks>Does not grant owed close authority after deactivation. A true result is only a local permission preflight.</remarks>
+    function SourceInputAuthorityCurrent(Token: UInt64; const Witness: TRuneAppliedRibbonMask): Boolean;
     /// <summary>Borrowed native Rune surface; nil if its native parent has destroyed it.</summary>
     /// <remarks>Do not reparent, free or attach another host. Observe Failure if an endpoint retires.</remarks>
     property Surface: TRuneVclHost read FSurface;
@@ -118,6 +137,11 @@ type
     /// <remarks>Use to retry deferred managed-menu presentation checks. Do not claim an offer,
     /// enter Rune, destroy controls, or pump messages from this notification.</remarks>
     property OnFrameSettled: TNotifyEvent read FOnFrameSettled write FOnFrameSettled;
+    /// <summary>Internal post-only source receipt cleanup notification, independent of managed menus.</summary>
+    /// <remarks>Either an actual frame or actual native stack unwind may post this; never a presentation or action witness.</remarks>
+    property OnSourceWorkSettled:TNotifyEvent read FOnSourceWorkSettled write FOnSourceWorkSettled;
+    /// <summary>Request exact native stack unwind cleanup even without a subsequent Drawn frame.</summary>
+    procedure RequestSourceNativeSettled;
   end;
 
 /// <summary>Create a client-sized Rune root with a top-aligned Ribbon of a fixed logical DIP height.</summary>
@@ -126,7 +150,7 @@ function RuneRibbonOverlayTree(const ANodeName: string; AStripHeightDips: Cardin
 
 implementation
 
-uses System.Math, RuneErrors, RuneBindingJson;
+uses System.Math, RuneErrors, RuneBindingJson, RuneEmbeddedWin;
 
 const
   WM_RUNE_OVERLAY_RETIRE = WM_APP + $35E;
@@ -139,14 +163,60 @@ type
 
   TMaskedRuneVclHost = class(TRuneVclHost)
   protected
+    function LocalizesPlainTextKeys:Boolean; override;
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
     procedure WndProc(var Message: TMessage); override;
+    function ReadNativeModalMask(const Expected:TRuneAppliedRibbonMask;Full:Boolean;
+      out Actual:TRuneAppliedRibbonMask):Boolean;override;
   public
     procedure RetireInput;
+    function AckSourceMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+    procedure RevokeSourceMask(const Mask: TRuneAppliedRibbonMask);
+    function SourceNativeInputEpoch:UInt64;
+    function CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;override;
+    procedure RequestSourceSettled;
+    procedure PostSourceSettled;
     destructor Destroy; override;
   end;
+
+  TMaskedRuneEmbeddedWin=class(TRuneEmbeddedWin)
+  private
+    FPresenter:TMaskedRuneVclHost; // exact borrowing owner; destroys adapter first
+  protected
+    procedure DoSourceNativeSettled;override;
+  public
+    constructor Create(AHost:PRuneHost;Presenter:TMaskedRuneVclHost);
+  end;
+
+constructor TMaskedRuneEmbeddedWin.Create(AHost:PRuneHost;Presenter:TMaskedRuneVclHost);
+begin inherited Create(AHost);FPresenter:=Presenter end;
+
+procedure TMaskedRuneEmbeddedWin.DoSourceNativeSettled;
+begin if FPresenter<>nil then FPresenter.PostSourceSettled end;
+
+function TMaskedRuneVclHost.CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;
+begin Result:=TMaskedRuneEmbeddedWin.Create(AHost,Self) end;
+
+procedure TMaskedRuneVclHost.RequestSourceSettled;
+begin RequestNativeSourceSettled end;
+
+procedure TMaskedRuneVclHost.PostSourceSettled;
+var Presenter:TRuneVclRibbonOverlay;
+begin
+  if not (Owner is TRuneVclRibbonOverlay) then Exit;
+  Presenter:=TRuneVclRibbonOverlay(Owner);
+  if (Presenter.FSurface=Self) and not Presenter.FClosing and Assigned(Presenter.FOnSourceWorkSettled) then
+    Presenter.FOnSourceWorkSettled(Presenter)
+  // post-only; no native geometry or claim. Even hidden/disarmed/faulted
+  // same presenter may settle one exact pending/Finish receipt.
+end;
+
+procedure TRuneVclRibbonOverlay.RequestSourceNativeSettled;
+begin
+  if (FSurface<>nil) and not FClosing then TMaskedRuneVclHost(FSurface).RequestSourceSettled
+end;
 
 procedure TBindingRetirementObserver.Notification(AComponent: TComponent; Operation: TOperation);
 begin
@@ -154,6 +224,9 @@ begin
     TRuneVclRibbonOverlay(Owner).RetireResource(AComponent);
   inherited;
 end;
+
+function TMaskedRuneVclHost.LocalizesPlainTextKeys:Boolean;
+begin Result:=True end;
 
 procedure TMaskedRuneVclHost.CreateParams(var Params: TCreateParams);
 begin
@@ -180,6 +253,33 @@ end;
 procedure TMaskedRuneVclHost.RetireInput;
 begin
   RetireNativeInput;
+end;
+
+function TMaskedRuneVclHost.ReadNativeModalMask(const Expected:TRuneAppliedRibbonMask;Full:Boolean;
+  out Actual:TRuneAppliedRibbonMask):Boolean;
+var Presenter:TRuneVclRibbonOverlay;
+begin
+  Actual:=Default(TRuneAppliedRibbonMask);Result:=False;
+  if not (Owner is TRuneVclRibbonOverlay) then Exit;
+  Presenter:=TRuneVclRibbonOverlay(Owner);
+  if Presenter.FSurface<>Self then Exit;
+  if Full then Result:=Presenter.TryGetAppliedMaskWitness(Actual)
+  else if Presenter.MatchesCachedAppliedMask(Expected) then begin Actual:=Expected;Result:=True end
+end;
+
+function TMaskedRuneVclHost.AckSourceMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+begin
+  Result:=AcknowledgeNativeRibbonMask(Mask)
+end;
+
+procedure TMaskedRuneVclHost.RevokeSourceMask(const Mask: TRuneAppliedRibbonMask);
+begin
+  QueueNativeRibbonMaskRevoke(Mask)
+end;
+
+function TMaskedRuneVclHost.SourceNativeInputEpoch:UInt64;
+begin
+  Result:=NativeRibbonInputEpoch
 end;
 
 destructor TMaskedRuneVclHost.Destroy;
@@ -246,6 +346,7 @@ constructor TRuneVclRibbonOverlay.Create(AOwner: TComponent; ASlot: TWinControl;
 begin
   inherited Create(AOwner);
   FOwnerThread := GetCurrentThreadId;
+  FSourceAuthorityEpoch:=1;
   FInputAllowed := AInputAllowed;
   FDisarmPending := not AInputAllowed;
   if (ASlot = nil) or (ASlot.Parent = nil) or (AController = nil) or
@@ -299,6 +400,7 @@ end;
 
 destructor TRuneVclRibbonOverlay.Destroy;
 begin
+  RetireAppliedSourceMask;
   FClosing := True;
   if FSurface <> nil then
   begin
@@ -346,6 +448,7 @@ begin
   else Removed := False;
   if not Removed or FClosing then Exit;
   FResourcesRetired := True;
+  RetireAppliedSourceMask;
   FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
   // Native Win32 subclass input is intercepted BEFORE the VCL WndProc.
   // Suppress that current adapter synchronously through local fields only.
@@ -423,13 +526,208 @@ end;
 
 procedure TRuneVclRibbonOverlay.ClearWitness;
 begin
+  // A renderer-owned terminal close may still owe a source receipt. Local
+  // mask no longer authorizes new physical input, but do not revoke that
+  // worker continuation just because its own portal was retracted.
   FWitness := Default(TRuneEmbedPopupSnapshotV1);
+  FAppliedSourceMask:=Default(TRuneAppliedRibbonMask);
+end;
+
+procedure TRuneVclRibbonOverlay.RetireAppliedSourceMask;
+var Old:TRuneAppliedRibbonMask;
+begin
+  // External invalidation revokes local authority first, even during native
+  // reentry or a component destructor. No synchronous Rune call.
+  Old:=FAppliedSourceMask;
+  FAppliedSourceMask:=Default(TRuneAppliedRibbonMask);
+  AdvanceSourceAuthority;
+  if (Old.Incarnation<>0) and (FSurface<>nil) and not (csDestroying in FSurface.ComponentState) then
+    TMaskedRuneVclHost(FSurface).RevokeSourceMask(Old)
+end;
+
+procedure TRuneVclRibbonOverlay.AdvanceSourceAuthority;
+begin
+  if FSourceAuthorityEpoch<>0 then
+  begin
+    if FSourceAuthorityEpoch=High(UInt64) then FSourceAuthorityEpoch:=0
+    else Inc(FSourceAuthorityEpoch)
+  end
+end;
+
+function SameAppliedPopupGeometry(const A,B:TRuneEmbedPopupSnapshotV1):Boolean;
+var I:Integer;
+begin
+  Result:=False;
+  if (A.Size<>SizeOf(A)) or (B.Size<>SizeOf(B)) or (A.Status<>B.Status) or
+    (A.Session<>B.Session) or (A.Generation<>B.Generation) or (A.Viewport<>B.Viewport) or
+    (A.Popup<>B.Popup) or (A.WidthPx<>B.WidthPx) or (A.HeightPx<>B.HeightPx) or (A.Scale<>B.Scale) or
+    (A.RectCount<>B.RectCount) or (A.RectCount>33) then Exit;
+  if not (((A.Status=RUNE_EMBED_POPUP_CLOSED) and (A.Popup=0) and (A.RectCount=0)) or
+    ((A.Status=RUNE_EMBED_POPUP_PRESENTED) and (A.Popup<>0) and (A.RectCount>0))) then Exit;
+  for I:=0 to Integer(A.RectCount)-1 do
+    if not CompareMem(@A.Rects[I],@B.Rects[I],SizeOf(A.Rects[I])) then Exit;
+  Result:=True
+end;
+
+procedure TRuneVclRibbonOverlay.RecordAppliedSourceMask(const Snapshot:TRuneEmbedPopupSnapshotV1;
+  const Strip:TRect;Window:HWND);
+var Mask,Old:TRuneAppliedRibbonMask; AuthorityEpoch:UInt64;Accepted:Boolean;
+  CurrentBounds,CurrentStrip:TRect;CurrentExtent:TRuneVclPopupExtent;S:TRuneEmbeddedSession;
+begin
+  AuthorityEpoch:=FSourceAuthorityEpoch;Accepted:=False;
+  Old:=FAppliedSourceMask;FAppliedSourceMask:=Default(TRuneAppliedRibbonMask);
+  try
+  if (FSourceAuthorityEpoch=0) or not ResourcesCurrent or (FSurface.Host=nil) or not FSurface.HandleAllocated or
+    (Window=0) or (Window<>FSurface.Handle) or (Snapshot.Frame=0) or
+    (Strip.Left<0) or (Strip.Top<0) or (Strip.Right<=Strip.Left) or (Strip.Bottom<=Strip.Top) or
+    not SameAppliedPopupGeometry(Snapshot,Snapshot) then Exit;
+  Mask:=Default(TRuneAppliedRibbonMask);Mask.Snapshot:=Snapshot;
+  Mask.Strip.Left:=Cardinal(Strip.Left);Mask.Strip.Top:=Cardinal(Strip.Top);
+  Mask.Strip.Right:=Cardinal(Strip.Right);Mask.Strip.Bottom:=Cardinal(Strip.Bottom);
+  Mask.Window:=NativeUInt(Window);Mask.Attachment:=FSurface.AttachmentSerial;
+  Mask.InputEpoch:=TMaskedRuneVclHost(FSurface).SourceNativeInputEpoch;
+  if Mask.InputEpoch=0 then Exit;
+  // Native focus-away/back may preserve all physical coordinates. Do not
+  // reauthorize the same prior frame after the changed native input epoch.
+  if (Old.Incarnation<>0) and (Old.InputEpoch<>Mask.InputEpoch) and
+    (Old.Snapshot.Frame>=Snapshot.Frame) then Exit;
+  if (Old.Incarnation<>0) and (Old.Window=Mask.Window) and (Old.Attachment=Mask.Attachment) and
+    (Old.InputEpoch=Mask.InputEpoch) and (Old.Snapshot.Frame=Snapshot.Frame) and SameAppliedPopupGeometry(Old.Snapshot,Snapshot) and
+    CompareMem(@Old.Strip,@Mask.Strip,SizeOf(Mask.Strip)) then Mask.Incarnation:=Old.Incarnation
+  else
+  begin
+    if FMaskIncarnation=High(UInt64) then Exit;
+    Inc(FMaskIncarnation);Mask.Incarnation:=FMaskIncarnation
+  end;
+  // Only the successful actual HRGN Apply/current Drawn caller gets here.
+  // The raw ACK is inert: it never invokes a source owner or pumps messages.
+  if not TMaskedRuneVclHost(FSurface).AckSourceMask(Mask) then Exit;
+  // ACK is inert, but independently reattest the exact owner and native
+  // physical facts after the call. An away/back, disable/enable or native
+  // reentrant lifetime transition must not republish its old permission.
+  S:=nil;
+  if (FSurface<>nil) and not (csDestroying in FSurface.ComponentState) then S:=FSurface.Session;
+  if (AuthorityEpoch<>FSourceAuthorityEpoch) or not ResourcesCurrent or not FInputAllowed or FDisarmPending or
+    not FSurface.HandleAllocated or (NativeUInt(FSurface.Handle)<>Mask.Window) or
+    (FSurface.AttachmentSerial<>Mask.Attachment) or (S=nil) or
+    (S.SessionId<>Mask.Snapshot.Session) or (S.Generation<>Mask.Snapshot.Generation) or
+    (TMaskedRuneVclHost(FSurface).SourceNativeInputEpoch<>Mask.InputEpoch) or
+    not FSurface.HasDrawnCurrentSurface or not LayoutValid(CurrentBounds,CurrentStrip) or
+    not FRegion.IsCurrent or not FRegion.ReadExtent(CurrentExtent) or (CurrentExtent.Window<>Window) or
+    (CurrentExtent.Width<>CurrentBounds.Width) or (CurrentExtent.Height<>CurrentBounds.Height) or
+    (CurrentExtent.Width<>Integer(Mask.Snapshot.WidthPx)) or (CurrentExtent.Height<>Integer(Mask.Snapshot.HeightPx)) or
+    (Abs(Mask.Snapshot.Scale-CurrentExtent.Dpi/96.0)>0.0001) or
+    (FRegion.PopupOpen<>(Mask.Snapshot.Popup<>0)) or
+    (CurrentStrip.Left<>Integer(Mask.Strip.Left)) or (CurrentStrip.Top<>Integer(Mask.Strip.Top)) or
+    (CurrentStrip.Right<>Integer(Mask.Strip.Right)) or (CurrentStrip.Bottom<>Integer(Mask.Strip.Bottom)) then
+  begin
+    if (FSurface<>nil) and not (csDestroying in FSurface.ComponentState) then
+      TMaskedRuneVclHost(FSurface).RevokeSourceMask(Mask);
+    Exit
+  end;
+  FAppliedSourceMask:=Mask;
+  Accepted:=True;
+  finally
+    // A genuinely attempted actual physical publication that could not be
+    // acknowledged/reverified must not leave an ordinary source permission
+    // usable with a stale worker view. The separate owed-close protocol
+    // retains only its own exact terminal authority (not this permission).
+    if not Accepted then AdvanceSourceAuthority
+  end
+end;
+
+function TRuneVclRibbonOverlay.MatchesCachedAppliedMask(const Witness:TRuneAppliedRibbonMask):Boolean;
+var E:TRuneVclPopupExtent;Bounds,Strip:TRect;S:TRuneEmbeddedSession;
+begin
+  Result:=False;
+  if GetCurrentThreadId<>FOwnerThread then
+    raise ERunePopupRegionError.Create('Applied Ribbon mask is owned by its native GUI thread');
+  if FClosing or FFailed or FBusy or FDisarmPending or not FInputAllowed or not ResourcesCurrent or
+    (FSourceAuthorityEpoch=0) or (Witness.Incarnation=0) or (Witness.Incarnation<>FAppliedSourceMask.Incarnation) or
+    (Witness.Window<>FAppliedSourceMask.Window) or (Witness.Attachment<>FAppliedSourceMask.Attachment) or
+    (Witness.InputEpoch=0) or (Witness.InputEpoch<>FAppliedSourceMask.InputEpoch) or
+    (Witness.InputEpoch<>TMaskedRuneVclHost(FSurface).SourceNativeInputEpoch) or
+    (Witness.Snapshot.Frame<>FAppliedSourceMask.Snapshot.Frame) or
+    not SameAppliedPopupGeometry(Witness.Snapshot,FAppliedSourceMask.Snapshot) or
+    not CompareMem(@Witness.Strip,@FAppliedSourceMask.Strip,SizeOf(Witness.Strip)) then Exit;
+  if not FSurface.HandleAllocated or not FSurface.Enabled or not FSurface.Showing or
+    not IsWindowVisible(FSurface.Handle) or not IsWindowEnabled(FSurface.Handle) or
+    IsIconic(GetAncestor(FSurface.Handle,GA_ROOT)) or (NativeUInt(FSurface.Handle)<>Witness.Window) or
+    (FSurface.AttachmentSerial<>Witness.Attachment) then Exit;
+  S:=FSurface.Session;
+  if (S=nil) or (S.SessionId<>Witness.Snapshot.Session) or (S.Generation<>Witness.Snapshot.Generation) then Exit;
+  if not LayoutValid(Bounds,Strip) or not FRegion.IsCurrent or not FRegion.ReadExtent(E) or
+    (E.Window<>FSurface.Handle) or (E.Width<>Bounds.Width) or (E.Height<>Bounds.Height) or
+    (Witness.Snapshot.WidthPx<>Cardinal(E.Width)) or (Witness.Snapshot.HeightPx<>Cardinal(E.Height)) or
+    (Abs(Witness.Snapshot.Scale-E.Dpi/96.0)>0.0001) or
+    (FRegion.PopupOpen<>(Witness.Snapshot.Popup<>0)) or
+    (Strip.Left<>Integer(Witness.Strip.Left)) or (Strip.Top<>Integer(Witness.Strip.Top)) or
+    (Strip.Right<>Integer(Witness.Strip.Right)) or (Strip.Bottom<>Integer(Witness.Strip.Bottom)) then Exit;
+  Result:=True
+end;
+
+function TRuneVclRibbonOverlay.TryGetAppliedMaskWitness(out Witness:TRuneAppliedRibbonMask):Boolean;
+var Captured:TRuneAppliedRibbonMask;Live:TRuneEmbedPopupSnapshotV1;S:TRuneEmbeddedSession;
+begin
+  Witness:=Default(TRuneAppliedRibbonMask);Result:=False;
+  Captured:=FAppliedSourceMask;
+  if RuneHostCallbackActive or not MatchesCachedAppliedMask(Captured) or
+    FSurface.CallbackActive or not FSurface.HasDrawnCurrentSurface then Exit;
+  S:=FSurface.Session;
+  try Live:=S.ReadPopupGeometry
+  except on X:ERuneBridgeError do
+    if (X.Status=RUNE_STALE) or (X.Status=RUNE_BUSY) then Exit else raise
+  end;
+  if (Live.Frame<Captured.Snapshot.Frame) or not SameAppliedPopupGeometry(Live,Captured.Snapshot) or
+    not MatchesCachedAppliedMask(Captured) then Exit;
+  // Never promote a newer logical/unapplied frame number to a native witness.
+  Witness:=Captured;Result:=True
+end;
+
+function TRuneVclRibbonOverlay.CaptureSourceInputAuthority(out Token:UInt64;out Witness:TRuneAppliedRibbonMask):Boolean;
+var Actual:TRuneAppliedRibbonMask;
+begin
+  Token:=0;Witness:=Default(TRuneAppliedRibbonMask);Result:=False;
+  Actual:=FAppliedSourceMask;
+  // Actual source callback may be on the native stack. This is native-only,
+  // not a reentrant call to ReadPopupGeometry or HasDrawnCurrentSurface.
+  if not MatchesCachedAppliedMask(Actual) or (GetFocus<>FSurface.Handle) then Exit;
+  Token:=FSourceAuthorityEpoch;Witness:=Actual;Result:=True
+end;
+
+function TRuneVclRibbonOverlay.SourceInputAuthorityCurrent(Token:UInt64;
+  const Witness:TRuneAppliedRibbonMask):Boolean;
+var S:TRuneEmbeddedSession;E:TRuneVclPopupExtent;Bounds,Strip:TRect;
+begin
+  Result:=False;
+  if GetCurrentThreadId<>FOwnerThread then
+    raise ERunePopupRegionError.Create('Source input permission is owned by its native GUI thread');
+  if (Token=0) or (Token<>FSourceAuthorityEpoch) or (Witness.Incarnation=0) or FClosing or FFailed or
+    FBusy or FDisarmPending or not FInputAllowed or not ResourcesCurrent or RuneHostCallbackActive or FSurface.CallbackActive or
+    FController.RibbonSourceNewBusinessBlocked or
+    not FSurface.HandleAllocated or not FSurface.Enabled or not FSurface.Showing or
+    not IsWindowVisible(FSurface.Handle) or not IsWindowEnabled(FSurface.Handle) or
+    (GetFocus<>FSurface.Handle) or (NativeUInt(FSurface.Handle)<>Witness.Window) or
+    (FSurface.AttachmentSerial<>Witness.Attachment) or (Witness.InputEpoch=0) or
+    (Witness.InputEpoch<>TMaskedRuneVclHost(FSurface).SourceNativeInputEpoch) or
+    IsIconic(GetAncestor(FSurface.Handle,GA_ROOT)) then Exit;
+  if not LayoutValid(Bounds,Strip) or not FRegion.IsCurrent or not FRegion.ReadExtent(E) or
+    (E.Window<>FSurface.Handle) or (E.Width<>Bounds.Width) or (E.Height<>Bounds.Height) or
+    (E.Width<>Integer(Witness.Snapshot.WidthPx)) or (E.Height<>Integer(Witness.Snapshot.HeightPx)) or
+    (Abs(Witness.Snapshot.Scale-E.Dpi/96.0)>0.0001) or
+    not ((Strip.Left=Integer(Witness.Strip.Left)) and (Strip.Top=Integer(Witness.Strip.Top)) and
+      (Strip.Right=Integer(Witness.Strip.Right)) and (Strip.Bottom=Integer(Witness.Strip.Bottom))) then Exit;
+  S:=FSurface.Session;
+  Result:=(S<>nil) and (S.SessionId=Witness.Snapshot.Session) and (S.Generation=Witness.Snapshot.Generation)
+  // The worker separately validates exact source/mount/input lineage. A
+  // permitted expected portal close may have changed the physical mask.
 end;
 
 procedure TRuneVclRibbonOverlay.SetInputAllowed(Value: Boolean);
 begin
   if FClosing or FFailed or (Value = FInputAllowed) then Exit;
   FInputAllowed := Value;
+  if not Value then RetireAppliedSourceMask;
   if FSurface = nil then Exit;
   // Permission is never an alternate route through the current-surface gate.
   // Disabling must be synchronous, even if a region callback is in progress.
@@ -484,6 +782,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.BeginLayoutChange;
 begin
+  RetireAppliedSourceMask;
   FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
   if FClosing or FFailed or FBusy then Exit;
   FBusy := True;
@@ -532,6 +831,7 @@ begin
   FBusy := True;
   try
     try
+      RetireAppliedSourceMask;
       ClearWitness;
       FSurface.Enabled := False;
       FRegion.Conceal;
@@ -563,6 +863,7 @@ begin
   if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
   FBusy := True;
   try
+    RetireAppliedSourceMask;
     ClearWitness;
     FSurface.Enabled := False;
     try
@@ -585,6 +886,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.HandleDestroying;
 begin
+  RetireAppliedSourceMask;
   if not FClosing and (FSurface <> nil) and
     not (csDestroying in FSurface.ComponentState) then FSurface.Enabled := False;
   ClearWitness;
@@ -610,6 +912,7 @@ begin
       if S = nil then Exit;
       if not FSurface.HasDrawnCurrentSurface then
       begin
+        RetireAppliedSourceMask;
         FSurface.Enabled := False;
         ClearWitness;
         if not ApplyStrip(False) then FRegion.Conceal;
@@ -630,6 +933,7 @@ begin
       if not LayoutValid(Bounds, Strip) or not FRegion.ReadExtent(E) or
         (E.Width <> Bounds.Width) or (E.Height <> Bounds.Height) then
       begin
+        RetireAppliedSourceMask;
         ClearWitness;
         FSurface.Enabled := False;
         FRegion.Conceal;
@@ -643,6 +947,7 @@ begin
         (Snapshot.HeightPx <> Cardinal(E.Height)) or
         (Abs(Snapshot.Scale - E.Dpi / 96.0) > 0.0001) then
       begin
+        RetireAppliedSourceMask;
         ClearWitness;
         FSurface.Enabled := False;
         if not FRegion.Apply(E, Strip, [], False) then
@@ -677,6 +982,10 @@ begin
       for I := 0 to High(Rects) do
         Rects[I] := Rect(Snapshot.Rects[I].Left, Snapshot.Rects[I].Top,
           Snapshot.Rects[I].Right, Snapshot.Rects[I].Bottom);
+      // Detect an externally replaced/invalid HRGN before repairing it.
+      // An old already-exposed frame must never be re-ACKed after concealment.
+      if (FAppliedSourceMask.Incarnation<>0) and not FRegion.IsCurrent then
+        RetireAppliedSourceMask;
       if not FRegion.Apply(E, Strip, Rects, Snapshot.Popup <> 0) then
       begin
         Fail('The Ribbon region changed while applying a presented snapshot');
@@ -685,6 +994,7 @@ begin
       if FFailed or not ResourcesCurrent then Exit;
       if not FRegion.IsCurrent or not FSurface.HasDrawnCurrentSurface then
       begin
+        RetireAppliedSourceMask;
         FSurface.Enabled := False;
         ClearWitness;
         if not ApplyStrip(False) then FRegion.Conceal;
@@ -701,6 +1011,7 @@ begin
       end;
       if (FObservedOutsideFence.Popup<>0) and (FObservedOutsideFence.Popup<>Snapshot.Popup) then
         FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
+      RecordAppliedSourceMask(Snapshot,Strip,E.Window);
       FWitness := Snapshot;
       FSurface.Enabled := True;
     except
@@ -710,6 +1021,8 @@ begin
     FBusy := False;
     if Assigned(FOnFrameSettled) and not FClosing and not FFailed and ResourcesCurrent then
       FOnFrameSettled(Self); // transport only; still inside native frame notification
+    if Assigned(FOnSourceWorkSettled) and not FClosing and not FFailed and ResourcesCurrent then
+      FOnSourceWorkSettled(Self); // independently post source receipt; no owner business
   end;
 end;
 
@@ -787,10 +1100,18 @@ begin
     Observed:=False;
     if S <> nil then
       try
-        if Cause=rpcInvalidated then S.DismissPopup(FWitness)
+        if Cause=rpcInvalidated then
+        begin
+          RetireAppliedSourceMask;
+          S.DismissPopup(FWitness)
+        end
         else begin
           Observed:=S.DismissPopupObserved(FWitness,Cause);
-          if not Observed then S.DismissPopup(FWitness);
+          if not Observed then
+          begin
+            RetireAppliedSourceMask;
+            S.DismissPopup(FWitness)
+          end;
         end;
       except
         on E: ERuneBridgeError do
@@ -863,6 +1184,7 @@ begin
   try
     FFailed := True;
     FFailure := Text;
+    RetireAppliedSourceMask;
     ClearWitness;
     if FRegion <> nil then FRegion.Conceal;
     if FSurface <> nil then

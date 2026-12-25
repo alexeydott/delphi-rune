@@ -51,6 +51,8 @@ mod ribbon_ffi;
 pub use ribbon_ffi::{rune_bridge_ribbon_get_v1, rune_bridge_ribbon_load_v1, rune_bridge_ribbon_patch_v1};
 mod ribbon_menu_ffi;
 pub use ribbon_menu_ffi::{rune_bridge_ribbon_menu_register_v1,rune_bridge_ribbon_menu_next_v1,rune_bridge_ribbon_menu_claim_v1,rune_bridge_ribbon_menu_reply_v1,rune_bridge_ribbon_menu_finish_v1};
+mod ribbon_source_wire;
+pub use ribbon_source_wire::{RuneRibbonSourceClaimV1,rune_bridge_ribbon_claim_event_v1};
 mod rune_renderer;
 #[cfg(feature = "render-stress")]
 mod stress_fixture;

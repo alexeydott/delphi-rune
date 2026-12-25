@@ -178,7 +178,7 @@ function Invoke-RuneDateSourceTransition(
     try {
         if($Before.state -eq 'old'){
             & $Apply $OldPatch $true
-            if((& $Proof).state -ne 'pre'){throw 'DateField v1 did not reverse to exact preimage.'}
+            if((& $Proof).state -ne 'pre'){throw 'Previous DateField cumulative patch did not reverse to exact preimage.'}
         }
         & $Apply $NewPatch $false
         if((& $Proof).state -ne 'new'){throw 'DateField cumulative patch postimage differs.'}
@@ -246,11 +246,11 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='',[object]
     if((Get-FileHash -LiteralPath $inputTagPatch).Hash -ne '15A4268A408868F2DC2A45B0696A5E1B9C34F3A1A746D46A6B9C6B3E9FF20622'){throw 'Rune native input owner tag patch hash mismatch.'}
     $datePickerPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datepicker.patch'
     if((Get-FileHash -LiteralPath $datePickerPatch).Hash -ne '3CDEBEDCF6F0A89F65EE3FC72045B9B8F4F933797004840246D2FD5FFA899C7C'){throw 'Rune calendar optional lens forwarding patch hash mismatch.'}
-    # V1 remains a migration-only input, never applied to a fresh checkout.
-    $oldDateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-optional-lens.patch'
-    if((Get-FileHash -LiteralPath $oldDateFieldPatch).Hash -ne '8E95C9A4C13839B4C8C9C37FBAEA065EA8C1050DBD9364C21897D8B1494E3881'){throw 'Rune date field migration patch hash mismatch.'}
-    $dateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-intent-cumulative.patch'
-    if((Get-FileHash -LiteralPath $dateFieldPatch).Hash -ne '713385E2921257454F22C93786DEC0CF34512274FFF5B6EF49F2B9DBBDED10F7'){throw 'Rune cumulative date field patch hash mismatch.'}
+    # The previous DateField intent cumulative patch is migration-only.
+    $oldDateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-intent-cumulative.patch'
+    if((Get-FileHash -LiteralPath $oldDateFieldPatch).Hash -ne '713385E2921257454F22C93786DEC0CF34512274FFF5B6EF49F2B9DBBDED10F7'){throw 'Rune date field migration patch hash mismatch.'}
+    $dateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-stable-cumulative.patch'
+    if((Get-FileHash -LiteralPath $dateFieldPatch).Hash -ne 'CB020CF0F74FABFDBACC29ED4347DA75B282BBC1C82C57A20FEC54B3CF05E63F'){throw 'Rune cumulative date field patch hash mismatch.'}
     $source=Join-Path $targetDir 'rune-patched-d2cf2fd'
     $marker=Join-Path $targetDir 'rune-patched-d2cf2fd.diff.sha256'
     function Get-RuneDiffHash {
@@ -335,6 +335,7 @@ function New-RuneWin64BuildStage([string]$Root,[string]$RuneSource) {
     $text=@('[patch."https://github.com/anomalyco/rune"]',
         ('rune = {{ path = "{0}/crates/rune" }}' -f $safe),
         ('rune-host = {{ path = "{0}/crates/rune-host" }}' -f $safe),
+        ('rune-i18n = {{ path = "{0}/crates/rune-i18n" }}' -f $safe),
         ('rune-kit-core = {{ path = "{0}/crates/rune-kit-core" }}' -f $safe),
         ('rune-svg = {{ path = "{0}/crates/rune-svg" }}' -f $safe))
     [IO.File]::WriteAllLines($cfg,$text,[Text.UTF8Encoding]::new($false))

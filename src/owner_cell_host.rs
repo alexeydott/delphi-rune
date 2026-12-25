@@ -70,7 +70,7 @@ impl State {
                 let presentation=presentation.map(|p|Presentation::prepare(p,&prior.rows,&prior.columns,caps.press,None)).transpose()?.map(Arc::new);
                 crate::owner_cell_wire::check_readback_capacity_with(&prior,presentation.as_deref())?;
                 let mut page=Page::new(prior.rows.iter().map(|r|r.key.as_str()),prior.columns.iter().map(|c|c.key.as_str()))?;
-                if let Some(p)=&presentation{page=page.with_icon_actions(p.icon_actions())?;}
+                if let Some(p)=&presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?;}
                 let next=Version{generation:expected.generation,revision:expected.revision.checked_add(1).ok_or(OUT_OF_RANGE)?};
                 let lease=self.desired_cell_lease(name)?;
                 let view=self.owner_cells.install_with_lease(name,next,source_epoch,page,caps,active,lease)?;
@@ -95,7 +95,7 @@ impl State {
                 candidate_spec.owner_cell_presentation=presentation.map(|p|Presentation::prepare(p,&candidate_spec.rows,&candidate_spec.columns,press,prior.owner_cell_presentation.as_deref())).transpose()?.map(Arc::new);
                 crate::owner_cell_wire::check_readback_capacity(candidate_spec)?;
                 let mut page=Page::new(candidate_spec.rows.iter().map(|r|r.key.as_str()),candidate_spec.columns.iter().map(|c|c.key.as_str()))?;
-                if let Some(p)=&candidate_spec.owner_cell_presentation{page=page.with_icon_actions(p.icon_actions())?;}
+                if let Some(p)=&candidate_spec.owner_cell_presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?;}
                 let view=self.owner_cells.replace_data(name,expected,source_epoch,page,active)?;
                 debug_assert_eq!(next,view.stamp.version());
                 self.node(name,false)?.data_nav=candidate.data_nav;
@@ -187,9 +187,9 @@ impl State {
         Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
-    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
+    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
         self.check_origin(origin,name)?;let mut changed=self.reconcile_cell_scope(name)?;
-        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_parts(name,stamp,lease,&visible,&icons);
+        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_regions(name,stamp,lease,&visible,&icons,&regions);
         let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
     }
     #[cfg(any(windows,target_os="linux"))]
@@ -230,9 +230,9 @@ impl super::GuiClient {
         e.queue.run(move |s|s.mutate_if(false,|s|s.cell_native_boundary(session,attachment,thread,keep).map(|changed|((),changed))))
     }
     pub(crate) fn owner_cell_native_detach(&self,session:u64,attachment:u64)->Result<(),Code>{let e=self.0.upgrade().ok_or(HOST_ERROR)?;e.queue.run(move |s|s.mutate_if(false,|s|s.cell_scope_detach(session,attachment).map(|changed|((),changed))))}
-    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>)->Result<(),Code>{
+    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>)->Result<(),Code>{
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=name.clone();
-        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible,icons)))??;
+        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible,icons,regions)))??;
         if let Some((serial,json))=promoted{Self::emit_cell_offer(&e,name,serial,json)?;}
         Ok(())
     }

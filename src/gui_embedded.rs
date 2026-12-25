@@ -79,20 +79,107 @@ struct Session {
     gate:Arc<WakeGate>, ui: LayerHost<WindowState>, _scope:WindowScope,
     generation:u32, bound:bool, requested_visible:bool, nonzero:bool,
     native_input: input::NativeInputState,
+    source_v2:bool,source_activation:u64,source_last_tag:u64,source_arrival:u64,
     cell_strict:bool,cell_sent:bool,cell_geometry:u64,cell_focus:u64,cell_focused:bool,cell_pixels:Option<(u32,u32,f32)>,
     menu_viewport:u64,menu_geometry:Option<(u32,u32,f32)>,menu_focused:bool,
     popup_overlay: popup::PopupOverlay,
 }
-impl Drop for Session { fn drop(&mut self){let _=self.cell_detach();self.gate.clear();} }
+impl Drop for Session { fn drop(&mut self){let _=self.source_retire();let _=self.cell_detach();self.gate.clear();} }
 impl Session{
     fn live(&self)->bool{self.bound&&self.nonzero&&self.requested_visible}
+    fn source_retire(&mut self)->Result<(),Code>{
+        self.source_arrival=0;
+        self.source_last_tag=self.source_last_tag.max(input::native_tag_floor());
+        let floor=self.source_last_tag;let client=self.ui.runtime().state.client.clone();
+        // Revoke local input authority before any worker call, including
+        // worker errors. Retrying uses only known exact attempted identities.
+        self.ui.runtime_mut().state.ribbon_source_input.revoke_native(|old|
+            client.ribbon_source_retire_native_exact(old,floor))
+    }
+    /// True only on creation of a fresh physical V2 source scope.
+    fn source_sync(&mut self,reauth:bool)->Result<bool,Code>{
+        let want=self.source_v2&&self.live()&&self.menu_focused&&(self.popup_overlay.is_enabled()||self.ui.runtime().state.ribbon_source_input.has_mounts());
+        let old=self.ui.runtime().state.ribbon_source_input.current();
+        if !want{if old.is_some(){self.source_retire()?;}return Ok(false);}
+        // No repeated failed retirement on paint; retry only on a later actual
+        // meaningful/lifecycle event or explicit structural retirement.
+        if !self.ui.runtime().state.ribbon_source_input.may_sync(reauth){return Ok(false);}
+        if self.source_activation==u64::MAX{
+            self.ui.runtime_mut().state.ribbon_source_input.quarantine_local();
+            return Ok(false); // checked exhaustion is terminal for this Session
+        }
+        let client=self.ui.runtime().state.client.clone();
+        let receiver=client.owner_menu_gui_id().ok_or(STALE)?;
+        let viewport=self.popup_overlay.source_viewport().ok_or(OUT_OF_RANGE)?;
+        if old.is_some_and(|n|n.receiver==receiver&&n.session==self.gate.id&&n.binding==u64::from(self.generation)&&n.viewport==viewport){return Ok(false);}
+        if old.is_some(){self.source_retire()?;}
+        self.source_activation=self.source_activation.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        self.source_last_tag=self.source_last_tag.max(input::native_tag_floor());self.source_arrival=0;
+        let next=crate::host::RibbonSourceNative{receiver,session:self.gate.id,binding:u64::from(self.generation),
+            viewport,activation:self.source_activation,arrival:0};
+        if let Err(code)=client.ribbon_source_native(Some(next),self.source_last_tag,None){
+            self.ui.runtime_mut().state.ribbon_source_input.note_attempt(next);
+            let _=self.source_retire();return Err(code);
+        }
+        self.ui.runtime_mut().state.ribbon_source_input.native(Some(next));
+        self.ui.runtime_mut().invalidate();self.gate.notify();Ok(true)
+    }
+    fn record_source_input(&mut self,tag:u64,e:&RuneEmbedInputV2,text:&str)->Result<(),Code>{
+        self.source_v2=true;self.source_last_tag=self.source_last_tag.max(tag);
+        // Source-only lane never suppresses generic native dispatch. See
+        // dispatch_v2's deliberate local error handling below.
+        if (e.input.kind==12||e.input.kind==13)&&e.input.code==0{return self.source_retire();}
+        let meaningful=super::source_input::meaningful(e.input.kind,text);
+        if meaningful{
+            self.ui.runtime_mut().update(|s,tx|{
+                super::ribbon::dates::remember_native_focus(s,tx);
+                tx.live_only();
+            });
+        }
+        if self.ui.runtime().state.ribbon_source_input.retirement_pending()&&(meaningful||matches!(e.input.kind,12|13)){
+            self.source_retire()?;
+        }
+        if self.source_sync(meaningful||matches!(e.input.kind,12|13))?{return Ok(());}
+        let Some(old)=self.ui.runtime().state.ribbon_source_input.current()else{return Ok(());};
+        if meaningful{self.source_arrival=tag;}
+        let next=crate::host::RibbonSourceNative{arrival:self.source_arrival,..old};
+        if let Err(code)=self.ui.runtime().state.client.ribbon_source_native(Some(next),self.source_last_tag,Some(old)){
+            // Either the old identity or the exact attempted update may have
+            // reached the FIFO. No unrelated actor scope is ever adopted.
+            self.ui.runtime_mut().state.ribbon_source_input.note_attempt(next);
+            let _=self.source_retire();return Err(code);
+        }
+        let rt=self.ui.runtime_mut();rt.state.ribbon_source_input.native(Some(next));
+        super::source_input::input(rt,tag,e.input.kind,[e.input.x,e.input.y],e.origin,e.button,e.flags&1!=0,e.input.modifiers,text);
+        Ok(())
+    }
     fn draw_frame(&mut self)->rune::embed::EmbedFrame{
+        if self.source_sync(false).is_err(){
+            if self.ui.runtime().state.ribbon_source_input.current().is_some(){let _=self.source_retire();}
+            self.ui.runtime_mut().state.ribbon_source_input.quarantine_local();
+        }
         let f=self.ui.frame();
         self.popup_overlay.after_frame(self.ui.runtime(),f.drew);
         if f.drew{
             let snap=self.popup_overlay.snapshot(self.ui.runtime(),self.live());
             let native=(snap.status==popup::Status::Presented).then(||crate::host::NativeMenuFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
             super::ribbon::owner_menu::after_drawn(self.ui.runtime_mut(),native);
+            if let Some(source)=self.ui.runtime().state.ribbon_source_input.current(){
+                let geometry=self.popup_overlay.source_geometry(self.ui.runtime(),self.live());
+                let mask_required=self.popup_overlay.is_enabled();
+                super::source_input::after_drawn(self.ui.runtime_mut(),source,geometry,mask_required);
+            }else if self.source_v2&&self.live()&&self.menu_focused&&(self.popup_overlay.is_enabled()||self.ui.runtime().state.ribbon_source_input.has_mounts()){
+                // Source declarations appeared during this actual frame;
+                // admit new scope and request a fresh actual frame.
+                if self.source_sync(false).is_err(){
+            if self.ui.runtime().state.ribbon_source_input.current().is_some(){let _=self.source_retire();}
+            self.ui.runtime_mut().state.ribbon_source_input.quarantine_local();
+        }
+            }
+
+            let switch_frame=(self.popup_overlay.is_enabled()&&self.live()&&self.ui.runtime().state.ribbon_source_input.current().is_some()&&!self.ui.runtime().state.ribbon_source_input.faulted()&&matches!(snap.status,popup::Status::Closed|popup::Status::Presented)).then_some(
+                crate::ribbon::owner_menu::actor::SwitchFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
+            super::ribbon::owner_menu::switches::native_drawn(self.ui.runtime_mut(),switch_frame);
             if self.cell_sent&&!super::data_nav::owner_cell::has_mode(&self.ui.runtime().state){let _=self.cell_detach();}
             if self.cell_enabled(){
                 if self.cell_sync().is_ok()&&super::data_nav::owner_cell::after_drawn(self.ui.runtime_mut()){
@@ -101,6 +188,32 @@ impl Session{
             }
         }
         f
+    }
+    // Prepare current actual native common ACK and exact root switch proposal,
+    // then publish both in one owner FIFO (no raw callback/domain/pump).
+    fn source_applied(&mut self,h:&RuneHost,ack:crate::host::RibbonSourceApplied,revoke:bool)->Result<(),Code>{
+        use super::ribbon::owner_menu::switches::AppliedSwitchMask;
+        use crate::ribbon::owner_menu::actor::SwitchFence;
+        let fence=ack.fence;
+        if !self._scope.matches_host(h)||self.gate.id!=fence.session||self.generation!=fence.binding{return Err(STALE)}
+        let (mask,plan)=if revoke{(None,None)}else{
+            if !self.popup_overlay.is_enabled()||!self.live(){return Err(STALE)}
+            let ui=&self.ui.runtime().state.ribbon_source_input;
+            if ui.faulted()||ui.retirement_pending()||ui.current().is_none(){return Err(STALE)}
+            let snap=self.popup_overlay.snapshot(self.ui.runtime(),true);
+            if !matches!(snap.status,popup::Status::Closed|popup::Status::Presented)||
+                snap.fence.session!=fence.session||snap.fence.binding!=fence.binding||snap.fence.viewport!=fence.viewport||
+                snap.fence.frame!=fence.frame||snap.fence.popup!=fence.popup{return Err(STALE)}
+            let mask=AppliedSwitchMask{fence:SwitchFence{session:fence.session,binding:fence.binding,viewport:fence.viewport,frame:fence.frame,popup:fence.popup},
+                base:ack.strip,portals:snap.rects.iter().map(|r|[r.left,r.top,r.right,r.bottom]).collect()};
+            let plan=super::ribbon::owner_menu::switches::prepare_applied(self.ui.runtime_mut(),&mask);
+            (Some(mask),plan)
+        };
+        let outcome=h.ribbon_source_applied_ack(ack,revoke,plan)?;
+        let accepted=outcome.result.is_ok();
+        super::ribbon::owner_menu::switches::accept_applied(self.ui.runtime_mut(),if accepted{mask}else{None},
+            outcome.current,outcome.root_changed);
+        outcome.result
     }
     fn cell_enabled(&self)->bool{self.cell_strict&&(self.cell_sent||super::data_nav::owner_cell::has_mode(&self.ui.runtime().state))}
     fn cell_sync(&mut self)->Result<(),Code>{
@@ -138,6 +251,7 @@ impl Session{
         Ok(())
     }
     fn owner_menu_focus(&mut self,focused:bool,observed_at:Option<std::time::Instant>)->Result<(),Code>{
+        if !focused{self.native_input.clear_keys();}
         if !focused && self.menu_focused && self.live(){
             self.ui.runtime_mut().update(|s,_|{s.refresh();});
             if let Some(at)=observed_at{self.popup_overlay.capture_focus_retirement(self.ui.runtime(),true,at);}
@@ -152,6 +266,7 @@ impl Session{
     }
     fn owner_menu_resize(&mut self,geometry:(u32,u32,f32),rebind:bool)->Result<(),Code>{
         if rebind||self.menu_geometry!=Some(geometry){
+            let _=self.source_retire();if rebind{self.source_v2=false;}
             self.menu_viewport=self.menu_viewport.checked_add(1).ok_or(OUT_OF_RANGE)?;
             self.menu_geometry=Some(geometry);
             self.owner_menu_scope(None,Some(self.menu_viewport))?;
@@ -164,9 +279,11 @@ impl Session{
     fn transition(&mut self, before:bool){
         let now=self.live();if before==now{return}
         self.gate.enable(now);
+        let _=self.source_retire();
         self.popup_overlay.visibility_changed();
         if !now{let _=self.cell_focus_changed(false);}else{let _=self.cell_sync();}
         if !now{
+            self.native_input.clear_keys();
             self.menu_focused=false;
             if self.ui.runtime().state.snapshot.owner_menu.is_some(){
                 let _=self.ui.runtime().state.client.owner_menu_revoke_retired_business();
@@ -200,6 +317,9 @@ impl InUse{
 impl Drop for InUse{fn drop(&mut self){if let Some(v)=self.value.take(){*self.slot.value.borrow_mut()=Some(v);}}}
 fn with_session<T>(id:u64,f:impl FnOnce(&mut Session)->Result<T,Code>)->Result<T,Code>{
     let mut v=InUse::acquire(id)?;f(v.value.as_mut().expect("live session guard"))
+}
+pub(crate) fn ribbon_source_applied(h:&RuneHost,ack:crate::host::RibbonSourceApplied,revoke:bool)->Result<(),Code>{
+    may_enter()?;with_session(ack.fence.session,|v|v.source_applied(h,ack,revoke))
 }
 
 unsafe fn size_checked<T:Copy>(p:*const T)->Result<T,Code>{
@@ -311,6 +431,7 @@ pub unsafe extern "C" fn rune_bridge_embed_open_v1(host:*mut RuneHost,s:*const R
         ui.runtime_mut().core_mut().set_preserve_host_focus(true);
         let v=Session{gate:gate.clone(),ui,_scope:scope,generation:1,bound:true,requested_visible:true,nonzero:true,
             native_input:input::NativeInputState::default(),
+            source_v2:false,source_activation:1,source_last_tag:input::native_tag_floor(),source_arrival:0,
             cell_strict:s.strict_owner_cell,cell_sent:false,cell_geometry:1,cell_focus:1,cell_focused:false,cell_pixels:Some((s.pixels.0,s.pixels.1,s.scale)),menu_viewport:1,menu_geometry:None,menu_focused:false,
             popup_overlay:popup::PopupOverlay::new(id,1,s.pixels,s.scale)};
         SESSIONS.with(|m|{m.borrow_mut().insert(id,Rc::new(Slot{id,value:RefCell::new(Some(v))}));});
@@ -331,6 +452,7 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
             if s.strict_owner_cell!=v.cell_strict||(v.ui.runtime().state.client.owner_cell_mode()?&&!s.strict_owner_cell){return Err(UNSUPPORTED)}
             let gen=v.generation.checked_add(1).ok_or(OUT_OF_RANGE)?;
             unsafe{v.ui.attach_window_handle(s.display,s.window,s.viewport,s.scale)}.map_err(|e|{eprintln!("Rune embedded bind: {e}");UNSUPPORTED})?;
+            v.native_input.clear_keys();
             v.bound=true;v.nonzero=true;v.generation=gen;v.popup_overlay.rebind(gen,s.pixels,s.scale);v.gate.install(cb,ctx,gen);
             v.cell_geometry=1;v.cell_focus=1;v.cell_focused=false;v.cell_pixels=Some((s.pixels.0,s.pixels.1,s.scale));
             v.owner_menu_resize((s.pixels.0,s.pixels.1,s.scale),true)?;
@@ -344,12 +466,12 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
 pub extern "C" fn rune_bridge_embed_unbind_v1(id:u64)->Code{
     crate::call(||with_session(id,|v|{
         if !v.bound{return Err(STALE)}
-        v.cell_detach()?;let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
+        v.native_input.clear_keys();let _=v.source_retire();v.cell_detach()?;let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
     }))
 }
 #[no_mangle]
 pub extern "C" fn rune_bridge_embed_close_v1(id:u64)->Code{
-    crate::call(||{let mut lease=InUse::acquire(id)?;lease.value.as_mut().expect("live session").cell_detach()?;let v=lease.value.take().expect("live session");v.gate.clear();
+    crate::call(||{let mut lease=InUse::acquire(id)?;let _=lease.value.as_mut().expect("live session").source_retire();lease.value.as_mut().expect("live session").cell_detach()?;let v=lease.value.take().expect("live session");v.gate.clear();
         SESSIONS.with(|m|{m.borrow_mut().remove(&id);});lock(&OWNERS).remove(&id);
         drop(v);Ok(())})
 }
@@ -406,6 +528,7 @@ pub extern "C" fn rune_bridge_embed_popup_mode_v1(id:u64,generation:u32,enabled:
             if !v.bound||v.generation!=generation{return Err(STALE)}
             if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
             if v.popup_overlay.is_enabled()!=(enabled!=0){
+                let _=v.source_retire();
                 v.popup_overlay.set_enabled(v.ui.runtime_mut(),enabled!=0);
                 if v.live(){v.gate.notify()}
             }

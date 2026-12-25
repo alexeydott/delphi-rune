@@ -81,7 +81,7 @@ separate checksum lists. It does not increment the version.
 
 The Win64 distribution has just one bridge DLL: `build/win64/rune_bridge.dll`.
 GUI, headless, RuSignsFont, Delphi stress and the comparison bridge use this
-same ABI and binary. The standard build uses the pinned upstream Rune revision and the verified renderer-switch, Win32 visibility, Linux media, native owner-tag, DatePicker and cumulative DateField patches. It enables the stress export and
+same ABI and binary. The standard build uses the pinned upstream Rune revision and the verified renderer-switch, Win32 visibility, Linux media, native owner-tag, DatePicker and stable-segment cumulative DateField patches. It enables the stress export and
 opt-in benchmark observer in that one DLL. The generic bridge remains CPU-only by
 default. Field Atlas requests Auto to support video, while stress and comparison
 demos keep their own renderer policies. The

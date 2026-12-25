@@ -19,6 +19,7 @@ NATIVE = {
     "embed_input_v2": "pruneembedinputv2", "embed_input_v1_value": "truneembedinputv1",
     "embed_popup_snapshot": "pruneembedpopupsnapshotv1", "popup_rects33": "array[0..32] of truneembedpopuprectv1",
     "table_cell_claim": "prunetablecellclaimv1", "table_cell_reply": "prunetablecellreplyv1",
+    "ribbon_source_claim": "pruneribbonsourceclaimv1",
     "bytes256": "array[0..255] of byte",
 }
 STATUS = {"OK":"OK", "NO_CALLBACK":"NO_CALLBACK", "STALE":"STALE", "BAD_ARGUMENT":"BAD_ARGUMENT",
@@ -122,7 +123,8 @@ def check(src, manifest):
                            ("RuneEmbedPopupRectV1", "TRuneEmbedPopupRectV1"),
                            ("RuneEmbedPopupSnapshotV1", "TRuneEmbedPopupSnapshotV1"),
                            ("RuneTableCellClaimV1", "TRuneTableCellClaimV1"),
-                           ("RuneTableCellReplyV1", "TRuneTableCellReplyV1")):
+                           ("RuneTableCellReplyV1", "TRuneTableCellReplyV1"),
+                           ("RuneRibbonSourceClaimV1", "TRuneRibbonSourceClaimV1")):
         info = re.search(pascal+r"\s*=\s*record\b(.*?)\bend\s*;", unit, FLAGS)
         if not info:
             raise ValueError("missing Pascal native layout: "+pascal)

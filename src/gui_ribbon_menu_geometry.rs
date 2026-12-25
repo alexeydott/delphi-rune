@@ -16,6 +16,19 @@ pub(in crate::gui) fn next_overlay_mark() -> u64 {
         .unwrap_or(0)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gui) enum SurfaceRole { Menu, Dialog }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::gui) struct SurfaceKey {
+    pub key:String,
+    pub role:SurfaceRole,
+    // Child dialog lifecycle must not rotate surviving parent menu markers.
+    child_mark:Option<u64>,
+}
+impl SurfaceKey {
+    fn menu(key:String)->Self{Self{key,role:SurfaceRole::Menu,child_mark:None}}
+    fn dialog(key:String,mark:u64)->Self{Self{key,role:SurfaceRole::Dialog,child_mark:Some(mark)}}
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::gui) enum MenuPlan {
     Closed,
@@ -24,7 +37,7 @@ pub(in crate::gui) enum MenuPlan {
         token: u64,
         mark: u64,
         revision: u64,
-        keys: Vec<String>,
+        keys: Vec<SurfaceKey>,
     },
 }
 impl MenuPlan {
@@ -40,11 +53,13 @@ impl MenuPlan {
             token,
             mark,
             revision,
-            ..
+            keys,
         } = self
         else {
             return None;
         };
+        let surface=keys.iter().find(|k|k.key==key)?;
+        let mark=surface.child_mark.unwrap_or(*mark);
         // Not an authored semantic ID or a pointer. This witness is attached
         // to an existing surface only while the opt-in presenter is enabled.
         Some(format!("rune-overlay-{token}-{mark}-{revision}-{key}"))
@@ -68,7 +83,7 @@ fn supported(m: &Model, c: &Control, depth: usize) -> bool {
         | Kind::Hyperlink
         | Kind::Label
         | Kind::Separator
-        | Kind::MenuSeparator => true,
+        | Kind::MenuSeparator | Kind::DateField => true,
         _ => false,
     }
 }
@@ -90,8 +105,11 @@ pub(in crate::gui) fn inspect_plan(s: &WindowState) -> MenuPlan {
     {
         return MenuPlan::Unsupported;
     }
+    let date=super::dates::geometry(s);
     let Some(p) = &s.ribbon_ui.popup else {
-        return MenuPlan::Closed;
+        return date.map_or(MenuPlan::Closed,|(token,mark,revision,key)|MenuPlan::Open{
+            token,mark,revision,keys:vec![SurfaceKey::dialog(key,mark)],
+        });
     };
     let Some(m) = p.owner.doc(s) else {
         return MenuPlan::Unsupported;
@@ -109,7 +127,7 @@ pub(in crate::gui) fn inspect_plan(s: &WindowState) -> MenuPlan {
     }
     // The pinned Kit uses <root key>-menu and <explicit row key>-sub-menu.
     // Validate the real parent path, not merely a depth or an arbitrary key.
-    let mut keys = vec![format!("{}-menu", p.owner.key("popup", &p.id))];
+    let mut keys = vec![SurfaceKey::menu(format!("{}-menu", p.owner.key("popup", &p.id)))];
     let mut parent = &p.id;
     for id in &p.path {
         let Some(c) = m.controls.get(id) else {
@@ -122,8 +140,12 @@ pub(in crate::gui) fn inspect_plan(s: &WindowState) -> MenuPlan {
         {
             return MenuPlan::Unsupported;
         }
-        keys.push(format!("{}-sub-menu", p.owner.key("entry", id)));
+        keys.push(SurfaceKey::menu(format!("{}-sub-menu", p.owner.key("entry", id))));
         parent = id;
+    }
+    if let Some((_,child_mark,revision,key))=date{
+        if revision!=m.revision||child_mark==0||keys.len()>=33{return MenuPlan::Unsupported;}
+        keys.push(SurfaceKey::dialog(key,child_mark));
     }
     MenuPlan::Open {
         token: p.overlay_token,
@@ -139,7 +161,7 @@ pub(super) fn mark_surfaces(s: &WindowState, layers: &mut [El]) {
         return;
     };
     for layer in layers {
-        let Some(key) = layer.key_ref().filter(|key| keys.iter().any(|k| k == key)) else {
+        let Some(key) = layer.key_ref().filter(|key| keys.iter().any(|k|k.key.as_str()==*key)) else {
             continue;
         };
         let marker = plan.marker(key).expect("open menu");
@@ -166,8 +188,9 @@ pub(in crate::gui) fn dismiss_geometry(s: &mut WindowState, expected_token: u64)
     if expected_token == 0 || inspect_plan(s).token() != expected_token {
         return false;
     }
+    let date_closed=super::dates::dismiss_geometry(s,super::dates::CloseDisposition::Structural);
     let Some(p) = &s.ribbon_ui.popup else {
-        return false;
+        return date_closed;
     };
     if let Some(b)=p.managed.clone(){super::super::owner_menu::retire(s,&b);true}else{Gate::new(p).dismiss(&mut s.ribbon_ui)}
 }
@@ -178,7 +201,8 @@ pub(in crate::gui) fn dismiss_geometry_observed(
     s:&mut WindowState,fence:crate::host::NativeMenuFence,reason:crate::ribbon::owner_menu::actor::CloseReason
 )->bool{
     if fence.popup==0||inspect_plan(s).token()!=fence.popup{return false;}
-    let Some(p)=&s.ribbon_ui.popup else{return false};
+    let date_closed=super::dates::dismiss_geometry(s,super::dates::CloseDisposition::Away);
+    let Some(p)=&s.ribbon_ui.popup else{return date_closed};
     if let Some(b)=p.managed.clone(){super::super::owner_menu::dismiss_observed(s,&b,fence,reason)}
     else{Gate::new(p).dismiss(&mut s.ribbon_ui)}
 }

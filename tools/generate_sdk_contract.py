@@ -25,6 +25,7 @@ C_TYPES = {
     "embed_popup_snapshot": "RuneEmbedPopupSnapshotV1 *",
     "table_cell_claim": "RuneTableCellClaimV1 *",
     "table_cell_reply": "RuneTableCellReplyV1 *",
+    "ribbon_source_claim": "const RuneRibbonSourceClaimV1 *",
 }
 RUST_TYPES = {
     "code": "i32", "void": "()", "host": "*mut crate::RuneHost",
@@ -42,6 +43,7 @@ RUST_TYPES = {
     "popup_rects33": "[crate::RuneEmbedPopupRectV1; 33]",
     "table_cell_claim": "*mut crate::RuneTableCellClaimV1",
     "table_cell_reply": "*mut crate::RuneTableCellReplyV1",
+    "ribbon_source_claim": "*const crate::RuneRibbonSourceClaimV1",
     "bytes256": "[u8; 256]",
 }
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -280,6 +282,11 @@ def source_wire_check(obj, root):
         ("owner_cell_presentation.rs", "CellInput", presentation["cell"]["required"] + presentation["cell"]["optional"]),
         ("owner_cell_presentation.rs", "Decoration", presentation["cell"]["required"] + presentation["cell"]["optional"]),
         ("owner_cell_presentation.rs", "Hint", presentation["cell"]["hint"]["fields"]),
+        ("owner_cell_presentation.rs", "ActionRegion", presentation["cell"]["action_region"]["fields"]),
+        ("owner_cell_presentation.rs", "CellColors", presentation["cell"]["colors"]["fields"]),
+        ("owner_cell_presentation.rs", "ColorRole", presentation["cell"]["colors"]["role_fields"]),
+        ("ribbon_date.rs", "RibbonDate", w["ribbon"]["date_field"]["state_fields"]),
+        ("ribbon_date.rs", "DatePatch", w["ribbon"]["date_field"]["patch_fields"]),
     ]:
         compare(file+"::"+name, _rust_fields(body(file,"struct",name)), wanted)
     # Readback and event receipt flatten exactly one named inner record.
@@ -303,8 +310,13 @@ def source_wire_check(obj, root):
     for file, tag, wanted in [
         ("owner_cell_presentation.rs","Mode",presentation["cell"]["mode"]),
         ("owner_cell_presentation.rs","HintRegion",presentation["cell"]["hint"]["region"]),
+        ("owner_cell_presentation.rs","RegionKind",presentation["cell"]["action_region"]["kind"]),
+        ("ribbon_date.rs","DateCommitIntent",w["ribbon"]["date_field"]["intents"]),
     ]:
         compare(file+"::"+tag, [snake(item) for item in split_commas(body(file,"enum",tag))], wanted)
+
+    scopes = re.sub(r"#\[[^\]]+\]", "", body("owner_cell_presentation.rs", "enum", "ColorScope"))
+    compare("owner cell color scopes", [snake(item) for item in split_commas(scopes)], presentation["cell"]["colors"]["selected_scope"])
 
     rich = {"Chart": ("rich_controls.rs","ChartSpec"), "CodeEditor": ("rich_controls.rs","EditorSpec"),
             "Markdown": ("rich_controls.rs","MarkdownSpec"), "Media": ("rich_media.rs","MediaSpec"),

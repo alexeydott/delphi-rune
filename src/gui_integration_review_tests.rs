@@ -82,6 +82,7 @@ fn collapsed_modal_and_shortcuts_and_pointer_tooltip_compose() {
         ribbon_ui: Default::default(),
         owner_menu_ui: Default::default(),
         owner_cell_ui: Default::default(),
+        ribbon_source_input: Default::default(),
     };
     state.update_fields(true);
     let mut spec = rune::AppSpec::without_init("review", (360., 240.), view::view);
@@ -414,7 +415,7 @@ fn projected_scroll_chrome_tracks_overflow_and_drag_without_moving_viewport() {
         tree.prepare(&mut Default::default()).unwrap();
         let stamp = ViewStamp::default();
         let state = WindowState::from_snapshot(GuiClient::render_only(),
-            ViewSnapshot { stamp, tree, owner_menu:None, overlays: Default::default() }, None);
+            ViewSnapshot { stamp, tree, owner_menu:None, ribbon_source_pending:false,ribbon_source_terminal:None, overlays: Default::default() }, None);
         let mut rt = rune::Runtime::new(state, view::view, (320.,200.), rune::Env::new(true,1.));
         rt.set_system_scroll_bars(rune::ScrollBars::WhenScrolling);
         frames(&mut rt);
@@ -540,7 +541,7 @@ fn disabled_composite_is_dimmed_once_like_its_siblings_and_remains_drawn() {
         tree.prepare(&mut Default::default()).unwrap();
         let stamp=ViewStamp::default();
         let state=WindowState::from_snapshot(GuiClient::render_only(),
-            ViewSnapshot {stamp,tree,owner_menu:None, overlays:Default::default()},None);
+            ViewSnapshot {stamp,tree,owner_menu:None, ribbon_source_pending:false,ribbon_source_terminal:None, overlays:Default::default()},None);
         let mut rt=rune::Runtime::new(state,view::view,(320.,200.),rune::Env::new(true,1.));
         for _ in 0..4 {rt.frame(1./60.);}
         let nodes=rt.elements();

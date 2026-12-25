@@ -12,6 +12,10 @@ pub(crate) use owner_cell_host::NativeCellScope;
 #[path="ribbon_menu_host.rs"]
 mod ribbon_menu_host;
 pub(crate) use ribbon_menu_host::{OwnerMenuView,MenuGuiScope,NativeMenuFence};
+#[path="ribbon_source_host.rs"]
+mod ribbon_source_host;
+pub(crate) use ribbon_source_host::{RibbonSourceReceipt,RibbonSourceKind,RibbonSourceOp,RibbonSourceNative,
+    RibbonSourceExposure,RibbonSourceInputProof,RibbonSourceTerminal,RibbonSourceAnchor,RibbonSourceContinuation,SourceContinuationMode,RibbonSourceGeometry,RibbonSourcePanel,RibbonSourcePanelRole,RibbonSourceApplied,MAX_SOURCE_EXPOSURE_BYTES};
 #[cfg(test)]
 #[path = "receipt_generation_tests.rs"]
 mod receipt_generation_tests;
@@ -53,6 +57,7 @@ pub(crate) struct State {
     cell_native_floor:Option<NativeCellScope>,
     owner_menu:Option<ribbon_menu_host::OwnerMenuHost>,
     menu_gui_scope:Option<MenuGuiScope>,
+    ribbon_source:ribbon_source_host::RibbonSourceBook,
 }
 
 // These IDs are opaque for the lifetime of the loaded library, including across
@@ -249,6 +254,7 @@ impl State {
             }
             if self.widget_scopes.dirty { self.reconcile_control_scopes(); }
             self.owner_menu_sync();
+            self.ribbon_source_reconcile();
             self.stamp.generation = self.stamp.generation.wrapping_add(1);
         }
         Ok(value)
@@ -341,23 +347,27 @@ impl Queue {
 
 thread_local! {
     static CALLBACK_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static CALLBACK_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 pub(crate) fn in_callback() -> bool {
     CALLBACK_ACTIVE.with(Cell::get)
 }
 
-struct CallbackGuard(bool);
+pub(crate) fn callback_depth()->u32{CALLBACK_DEPTH.with(Cell::get)}
+
+struct CallbackGuard(bool,u32);
 
 impl CallbackGuard {
     fn enter() -> Self {
-        Self(CALLBACK_ACTIVE.with(|flag| flag.replace(true)))
+        Self(CALLBACK_ACTIVE.with(|flag| flag.replace(true)),CALLBACK_DEPTH.with(|d|{let n=d.get();d.set(n.saturating_add(1));n}))
     }
 }
 
 impl Drop for CallbackGuard {
     fn drop(&mut self) {
         CALLBACK_ACTIVE.with(|flag| flag.set(self.0));
+        CALLBACK_DEPTH.with(|d|d.set(self.1));
     }
 }
 
@@ -554,7 +564,12 @@ impl RuneHost {
         }
         let scope=reserve_generation(&MENU_GUI_SCOPES).and_then(|id|{
             let scope=MenuGuiScope{id,thread:std::thread::current().id(),embedded:!standalone,native_eligible:false,viewport:1};
-            self.run(move|s|{if standalone&&s.owner_cells.has_mode(){return Err(crate::UNSUPPORTED)}s.owner_menu_gui_attach(scope)})?;Ok(id)
+            self.run(move|s|{
+                if standalone&&s.owner_cells.has_mode(){return Err(crate::UNSUPPORTED)}
+                s.owner_menu_gui_attach(scope)?;
+                if let Err(e)=s.ribbon_source.attach(id){s.owner_menu_gui_detach(id);return Err(e)}
+                Ok(())
+            })?;Ok(id)
         });
         let menu_gui_scope=match scope{Ok(id)=>id,Err(e)=>{self.queue.window_active.store(false,Ordering::Release);if standalone{WINDOW_ACTIVE.store(false,Ordering::Release);}return Err(e)}};
         Ok(WindowScope(Rc::new(GuiEndpoint { queue: self.queue.clone(), events: self.events,menu_gui_scope }), standalone))
@@ -566,12 +581,15 @@ impl WindowScope {
     pub(crate) fn client(&self) -> GuiClient {
         GuiClient(Rc::downgrade(&self.0))
     }
+    /// Internal same host/embedded GUI identity; no foreign pointer used as
+    /// proof and no callback while checking the owner-thread Session.
+    pub(crate) fn matches_host(&self,h:&RuneHost)->bool{Arc::ptr_eq(&self.0.queue,&h.queue)}
 }
 
 #[cfg(any(windows, target_os = "linux"))]
 impl Drop for WindowScope {
     fn drop(&mut self) {
-        let id=self.0.menu_gui_scope;let _=self.0.queue.run(move|s|{s.owner_menu_gui_detach(id);Ok(())});
+        let id=self.0.menu_gui_scope;let _=self.0.queue.run(move|s|{s.ribbon_source.detach(id);s.owner_menu_gui_detach(id);Ok(())});
         let _ = self.0.queue.swap_waker(None);
         self.0.queue.window_active.store(false, Ordering::Release);
         if self.1 { WINDOW_ACTIVE.store(false, Ordering::Release); }
@@ -584,6 +602,8 @@ pub(crate) struct ViewSnapshot {
     pub(crate) tree: UiNode,
     pub(crate) overlays: crate::overlay_model::Sessions,
     pub(crate) owner_menu:Option<OwnerMenuView>,
+    pub(crate) ribbon_source_pending:bool,
+    pub(crate) ribbon_source_terminal:Option<RibbonSourceTerminal>,
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -723,6 +743,18 @@ impl GuiClient {
         let id = id.to_owned();
         self.ribbon_gesture(stamp, target, generation, revision, Some(id.clone()), move |old| {
             Ok(old.editor_commit(&id, edit)?.map(|(new, event)| (Some(new), "ribbon_change", event)))
+        })
+    }
+
+    // A genuine date gesture can be an explicit source commit without changing its
+    // displayed civil value. Legacy text/spin editor duplicate behavior is untouched.
+    pub(crate) fn ribbon_date(
+        &self, stamp: ViewStamp, target: &str, generation: u64, revision: u64,
+        id: &str, date: Option<String>, intent: crate::ribbon::DateCommitIntent,
+    ) -> Result<u64, Code> {
+        let id = id.to_owned();
+        self.ribbon_gesture(stamp, target, generation, revision, Some(id.clone()), move |old| {
+            Ok(old.date_commit(&id, date, intent)?.map(|(new, event)| (new, "ribbon_change", event)))
         })
     }
 
@@ -945,6 +977,8 @@ impl GuiClient {
                 stamp: s.stamp,
                 overlays: s.overlays.clone(),
                 owner_menu:s.owner_menu_view(),
+                ribbon_source_pending:s.ribbon_source.pending(),
+                ribbon_source_terminal:s.ribbon_source.terminal(),
                 tree: s.tree.as_ref().ok_or(UNKNOWN_CONTROL)?.clone(),
             }))
         })

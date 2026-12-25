@@ -35,6 +35,8 @@ mod overlays;
 
 #[path = "gui_ribbon.rs"]
 mod ribbon;
+#[path = "gui_source_input.rs"]
+mod source_input;
 #[path = "gui_pointer.rs"]
 mod pointer;
 #[path = "gui_view.rs"]
@@ -182,6 +184,7 @@ struct WindowState {
     ribbon_ui: ribbon::Local,
     owner_menu_ui:ribbon::owner_menu::Ui,
     owner_cell_ui:data_nav::owner_cell::Local,
+    ribbon_source_input:source_input::Ui,
     #[cfg(feature = "render-stress")]
     stress: Option<Rc<stress::Stress>>,
     #[cfg(feature = "render-stress")]
@@ -213,6 +216,7 @@ impl WindowState {
         self.fields.retain(|name, _| seen.contains(name.as_str()));
         documents::sync(self, reset);
         studio::sync(self, reset);
+        ribbon::dates::sync(self);
     }
 
     fn refresh(&mut self) -> bool {
@@ -375,6 +379,10 @@ fn setup(state: &mut WindowState, waker: Waker) {
 
 fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
     let theme_changed = state.theme.poll(tx);
+    if state.snapshot.ribbon_source_pending{
+        let _=state.client.ribbon_source_poll();
+        tx.wake_after(std::time::Duration::from_secs(5));
+    }
     if state.snapshot.owner_menu.as_ref().is_some_and(|v|v.pending_effects){let _=state.client.owner_menu_poll();tx.wake_after(std::time::Duration::from_secs(5));}
     let changed = state.flush_edits() || theme_changed;
     #[cfg(feature = "render-stress")]
@@ -390,6 +398,7 @@ fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
         }
     }) || changed;
     state.animations.tick(std::time::Instant::now(), tx);
+    ribbon::dates::sync(state);
     let changed = advanced::tick(state, tx) || changed;
     let changed = state.documents.visibility(tx.window_visible()) || changed;
     let changed = studio::tick(state, tx) || changed;
@@ -451,6 +460,7 @@ impl WindowState {
             ribbon_ui: Default::default(),
             owner_menu_ui:Default::default(),
             owner_cell_ui:Default::default(),
+            ribbon_source_input:Default::default(),
             #[cfg(feature = "render-stress")]
             stress: None,
             #[cfg(feature = "render-stress")]
@@ -476,7 +486,7 @@ pub(crate) fn preview_widgets_themed(tree: &UiNode, w: u32, h: u32,dark:bool) ->
     let snap = ViewSnapshot {
         stamp: Default::default(),
         tree: tree.clone(),
-        owner_menu:None, overlays: Default::default(),
+        owner_menu:None, ribbon_source_pending:false,ribbon_source_terminal:None, overlays: Default::default(),
     };
     // A snapshot already has its effective palette. Do not query the desktop or
     // construct two extra widget kits just to throw them away before this frame.

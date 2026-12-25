@@ -77,6 +77,23 @@ typedef struct RuneEmbedInputV1 {
  * primary down/up, otherwise zero. flags bit 0 is verified native capture;
  * other bits are reserved and zero. */
 /* flags: 1 verified capture; 2 actual native WM_LBUTTONDBLCLK Down, strict kind 4 only. */
+/* Optional V2 native printable key pair: input.code marker bit31, physical
+ * VK bits0..7 (nonzero), actual scan bits8..16 (nonzero low byte, bit8 extended),
+ * original family bits17..18 (1 Text, 2 Command, 3 NoLogical), bits19..30 zero.
+ * Only native key origin3 and key Down/Up kinds7/8 on ordinary live focused
+ * surface. Text/Command use one non-control non-space scalar; NoLogical is
+ * empty. Current modifiers remain actual; exact Up carries original family.
+ * Known blocked physical repeat may use NoLogical, retaining original Up.
+ * V1/code0-only behavior unchanged; printable code0 and paired edges must
+ * not mix in the same native focus/cancel scope. Named keys and literal ASCII
+ * space retain their ordinary code-zero route (paired space invalid).
+ * Lost physical continuity or mixed printable lanes retires the key ledger:
+ * perform actual native cancellation/focus loss before any later key, never
+ * replay or synthesize Up. Toolkit provenance is not OS caller authentication. */
+#define RUNE_EMBED_KEY_PAIR_MARKER UINT32_C(0x80000000)
+#define RUNE_EMBED_KEY_PAIR_TEXT 1u
+#define RUNE_EMBED_KEY_PAIR_COMMAND 2u
+#define RUNE_EMBED_KEY_PAIR_NO_LOGICAL 3u
 typedef struct RuneEmbedInputV2 {
     RuneEmbedInputV1 input;
     uint32_t attachment_generation, origin;
@@ -97,6 +114,26 @@ typedef struct RuneEmbedPopupSnapshotV1 {
     uint32_t reserved;
     RuneEmbedPopupRectV1 rects[33];
 } RuneEmbedPopupSnapshotV1;
+
+/* Exact 96-byte source receipt claim or actual applied native mask attestation; see SDK wire contract. */
+typedef struct RuneRibbonSourceClaimV1 {
+    uint32_t struct_size;
+    uint32_t operation;
+    uint32_t kind;
+    uint32_t permission;
+    uint64_t receiver;
+    uint64_t serial;
+    uint64_t reserved;
+    uint64_t native_session;
+    uint64_t native_binding;
+    uint64_t native_viewport;
+    uint64_t native_frame;
+    uint64_t native_popup;
+    uint32_t strip_left;
+    uint32_t strip_top;
+    uint32_t strip_right;
+    uint32_t strip_bottom;
+} RuneRibbonSourceClaimV1;
 
 typedef struct RuneTableCellClaimV1 {
     uint32_t size;
@@ -177,6 +214,23 @@ RUNE_BRIDGE_ASSERT(sizeof(RuneEmbedPopupRectV1) == 16 &&
     offsetof(RuneEmbedPopupRectV1, left) == 0 && offsetof(RuneEmbedPopupRectV1, top) == 4 &&
     offsetof(RuneEmbedPopupRectV1, right) == 8 && offsetof(RuneEmbedPopupRectV1, bottom) == 12,
     "Invalid RuneEmbedPopupRectV1 ABI");
+RUNE_BRIDGE_ASSERT(sizeof(RuneRibbonSourceClaimV1) == 96 &&
+    offsetof(RuneRibbonSourceClaimV1, struct_size) == 0 &&
+    offsetof(RuneRibbonSourceClaimV1, operation) == 4 &&
+    offsetof(RuneRibbonSourceClaimV1, kind) == 8 &&
+    offsetof(RuneRibbonSourceClaimV1, permission) == 12 &&
+    offsetof(RuneRibbonSourceClaimV1, receiver) == 16 &&
+    offsetof(RuneRibbonSourceClaimV1, serial) == 24 &&
+    offsetof(RuneRibbonSourceClaimV1, reserved) == 32 &&
+    offsetof(RuneRibbonSourceClaimV1, native_session) == 40 &&
+    offsetof(RuneRibbonSourceClaimV1, native_binding) == 48 &&
+    offsetof(RuneRibbonSourceClaimV1, native_viewport) == 56 &&
+    offsetof(RuneRibbonSourceClaimV1, native_frame) == 64 &&
+    offsetof(RuneRibbonSourceClaimV1, native_popup) == 72 &&
+    offsetof(RuneRibbonSourceClaimV1, strip_left) == 80 &&
+    offsetof(RuneRibbonSourceClaimV1, strip_top) == 84 &&
+    offsetof(RuneRibbonSourceClaimV1, strip_right) == 88 &&
+    offsetof(RuneRibbonSourceClaimV1, strip_bottom) == 92, "Invalid RuneRibbonSourceClaimV1 ABI");
 RUNE_BRIDGE_ASSERT(sizeof(RuneTableCellClaimV1) == 608 &&
     offsetof(RuneTableCellClaimV1, size) == 0 &&
     offsetof(RuneTableCellClaimV1, action) == 4 &&

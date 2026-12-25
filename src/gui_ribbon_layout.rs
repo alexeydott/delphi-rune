@@ -149,6 +149,13 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face, metrics: &wrap::Me
     if collections::is_kind(c.kind) {
         return if matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v|v.inline) && face == Face::Large { 168. } else { (text_width(title(c)) + if c.kind == Kind::ColorPalette {46.} else {30.}).clamp(54., pick(166., 130., 88.)) };
     }
+    if c.kind==Kind::DateField {
+        let field=f32::from(c.width.unwrap_or(188)).max(160.);
+        let label=if c.label.is_empty(){0.}else{(text_width(&c.label)+7.).min(102.)};
+        // Unlike text editors, do not shrink the actual segmented field below
+        // its input minimum. Existing group planner collapses before clipping.
+        return pick(field+label,field.min(188.).max(160.)+label.min(76.),160.+label.min(50.));
+    }
     if c.kind.is_editor() {
         let field = f32::from(c.width.unwrap_or(120));
         let label = if c.label.is_empty() { 0. } else { (text_width(&c.label) + 7.).min(102.) };

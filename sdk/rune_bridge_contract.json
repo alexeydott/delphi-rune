@@ -490,6 +490,92 @@
           32
         ]
       ]
+    },
+    "RuneRibbonSourceClaimV1": {
+      "size": 96,
+      "alignment": 8,
+      "fields": [
+        [
+          "struct_size",
+          "u32",
+          0
+        ],
+        [
+          "operation",
+          "u32",
+          4
+        ],
+        [
+          "kind",
+          "u32",
+          8
+        ],
+        [
+          "permission",
+          "u32",
+          12
+        ],
+        [
+          "receiver",
+          "u64",
+          16
+        ],
+        [
+          "serial",
+          "u64",
+          24
+        ],
+        [
+          "reserved",
+          "u64",
+          32
+        ],
+        [
+          "native_session",
+          "u64",
+          40
+        ],
+        [
+          "native_binding",
+          "u64",
+          48
+        ],
+        [
+          "native_viewport",
+          "u64",
+          56
+        ],
+        [
+          "native_frame",
+          "u64",
+          64
+        ],
+        [
+          "native_popup",
+          "u64",
+          72
+        ],
+        [
+          "strip_left",
+          "u32",
+          80
+        ],
+        [
+          "strip_top",
+          "u32",
+          84
+        ],
+        [
+          "strip_right",
+          "u32",
+          88
+        ],
+        [
+          "strip_bottom",
+          "u32",
+          92
+        ]
+      ]
     }
   },
   "status": {
@@ -1880,6 +1966,21 @@
           "size"
         ]
       ]
+    },
+    {
+      "name": "rune_bridge_ribbon_claim_event_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "request",
+          "ribbon_source_claim"
+        ]
+      ]
     }
   ],
   "wire": {
@@ -2076,6 +2177,7 @@
         "comboBox",
         "spinBox",
         "fontComboBox",
+        "dateField",
         "colorPalette",
         "gallery",
         "undoList",
@@ -2228,7 +2330,75 @@
             "owner_deactivated": 2
           },
           "fence": "Same owner-thread Win64 embedded session/binding/viewport/frame/popup with current actually installed compatible native mask. Cause 0 exactly v1 generic invalidation. Causes1/2 only genuinely observed owner-native outside press/owner deactivation, never hide/disable/layout/fault/synthetic events. Older frame admitted only contiguous identical actual plan and physical rectangles; cross-revision prepaint close-only exception restricted to exact source-accepted selection-only lineage, never row/nav/focus. Every checked provider on path independently proves lineage; no ancestor proof substitution. True owner deactivation after earlier child focus loss may attest same exact native/branch/source scope within nonrenewed 250ms original edge and before unclaimed Closed; generic deactivation stays no-commit otherwise. No expiry for durable Closed. VCL owner must record actual native observation before generic disarm clears applied witness. Late business attestation arises only from validated actual V2 ingress; ordinary V1 focus loss never mints it."
+        },
+        "root_switch_source": {
+          "begin": "Exact claimed Closed Replaced source execution marker <rootSwitchSourceBegin/>; not a general source action permission. Only after genuine old applied mask and exact current source owner preflight. Old owed source cleanup stands independently of destination retirement.",
+          "patch": "Optional exact <rootSwitchSourcePatch> escaped JSON source delta </rootSwitchSourcePatch>; strict same ticket, generation/revision compare-and-set, no unclaimed/duplicate/alien patch, no rollback or replay of already committed source. Fresh actual contracted mask/Drawn and one exact original target continuation only."
         }
+      },
+      "date_field": {
+        "xml_attributes": [
+          "dateValue",
+          "dateMin",
+          "dateMax",
+          "dateToday",
+          "dateLocale",
+          "getDateValue",
+          "allowEmpty",
+          "readOnly",
+          "showToday",
+          "sourceOwned"
+        ],
+        "state_fields": [
+          "value",
+          "min",
+          "max",
+          "today",
+          "locale",
+          "get_value",
+          "allow_empty",
+          "read_only",
+          "show_today",
+          "source_owned"
+        ],
+        "patch_fields": [
+          "value",
+          "min",
+          "max",
+          "today",
+          "locale",
+          "allow_empty",
+          "read_only",
+          "show_today"
+        ],
+        "intents": [
+          "typed",
+          "calendar",
+          "today",
+          "clear"
+        ],
+        "civil": "Canonical Gregorian YYYY-MM-DD or explicit null; locale bounded BCP47-like ASCII tag; limits and empty policy enforced. Native local draft is occurrence-specific; typed dirty same-day commit is a genuine intent, initial Enter/blur and unchanged Clear are inert. Source-owned proposals do not change committed data; exact owner readback via versioned model publication is required."
+      },
+      "source_claim": {
+        "request": "RuneRibbonSourceClaimV1, fixed 96 bytes, alignment 8, owner thread, exact native host and receipt. Readable complete record; reserved zero. Not an action injection API.",
+        "operations": {
+          "reserve": 1,
+          "posted": 2,
+          "consume": 3,
+          "cancel": 4,
+          "finish": 5,
+          "applied_mask": 6,
+          "revoke_applied_mask": 7
+        },
+        "kinds": {
+          "date": 1,
+          "search_submit": 2,
+          "multi_select_close": 3,
+          "multi_select_toggle": 4
+        },
+        "claim_fields": "Ops 1..5: receipt receiver/serial nonzero; all native/strip fields zero; permission 1 only for authorized Consume, 0 declines; Reserve/Posted only exact synchronous native source callback; Consume/Finish outside callback. Stale exact work retires; alien receipt cannot spend another. Executing owes exact Finish, no source replay. Other kinds define protocol slots, not proof of support by every wrapper.",
+        "mask_fields": "Ops 6/7: kind, permission, receiver, serial, reserved zero. Native session/binding/viewport/frame nonzero; binding u32-representable. Popup zero valid for genuine contracted strip. Strip half-open physical nonnegative rectangle, right/bottom <= signed i32 max. Only actual applied native region and exact old revoke; no presentation or business authority from asserted foreign values.",
+        "event": "ribbon_source_offer is reserved transport, never ordinary action or user fallback. Date proposal phase request includes date_value,date_intent,candidate_differs,previous_date_value and exact source_receipt {receiver,serial,kind}; native-local ribbon_change commit is separate. Owner transport reserves synchronously, posts then acknowledges, revalidates actual native/source state, consumes once, executes at most once and finishes exact receipt."
       }
     },
     "control": {
@@ -2629,7 +2799,8 @@
             "activate_double",
             "activate_enter",
             "copy",
-            "press_icon"
+            "press_icon",
+            "press_region"
           ]
         },
         "reply": [
@@ -2670,7 +2841,8 @@
           "activate_double": 3,
           "activate_enter": 4,
           "copy": 5,
-          "press_icon": 6
+          "press_icon": 6,
+          "press_region": 7
         },
         "presentation": {
           "scope": "Optional strict named object at enable and in the complete replace_data snapshot. Omission clears or omits all presentation; explicit null and positional records are invalid. Readback omits when absent; canonical stable source keys, no native raster handles.",
@@ -2704,6 +2876,7 @@
             ],
             "mode": [
               "text",
+              "blank",
               "icon_only",
               "icon_text"
             ],
@@ -2714,19 +2887,57 @@
               "wrap",
               "accessible_name",
               "hint",
-              "icon_action"
+              "icon_action",
+              "action_region",
+              "colors"
             ],
             "hint": {
               "fields": [
                 "region",
-                "text"
+                "text",
+                "width_dip",
+                "height_dip"
               ],
               "region": [
                 "cell",
-                "icon"
-              ]
+                "icon",
+                "leading_center"
+              ],
+              "sizing": "leading_center requires named finite width_dip and height_dip; existing cell and icon hints omit dimensions."
             },
-            "semantics": "All stable row/column/asset references must exist uniquely. Icon-only requires meaningful accessible name; icon-text with blank/whitespace source text also needs a name. Text-only cannot carry icon fields or an icon hint/action. Icon-only cannot wrap or specify gap. Canonical icon size/gap defaults16/4; wrap and icon_action default false. Passive hints use LF only and no source callback. Explicit row height bounds wrapped text; no automatic native row measurement."
+            "semantics": "All stable row/column/asset references must exist uniquely. Icon-only requires meaningful accessible name; icon-text with blank/whitespace source text also needs a name. Text-only cannot carry icon fields or an icon hint/action. Icon-only cannot wrap or specify gap. Canonical icon size/gap defaults16/4; wrap and icon_action default false. Passive hints use LF only and no source callback. Explicit row height bounds wrapped text; no automatic native row measurement. Explicit blank requires meaningful accessible_name and has no visible source text; raw cell source value unchanged. New named leading_center, action_region and colors are optional and omission preserves old shape; full replacement retires old geometry.",
+            "action_region": {
+              "fields": [
+                "kind",
+                "width_dip",
+                "requires_art"
+              ],
+              "kind": [
+                "leading_band"
+              ],
+              "width_dip": [
+                4,
+                128
+              ],
+              "requires_art": true,
+              "semantics": "Only validated nontransparent PNG/SVG on exact fully visible Drawn band and artwork descendant, exact visual top and interactive cell on both edges. No dual icon_action, no artless or keyboard/double action, no body fallback on denied band; action7 is distinct from body2 and icon6. Exact claimed selection acknowledgement permitted."
+            },
+            "colors": {
+              "fields": [
+                "selected_scope",
+                "base",
+                "selected"
+              ],
+              "role_fields": [
+                "background",
+                "foreground"
+              ],
+              "selected_scope": [
+                "active_cell",
+                "active_row"
+              ],
+              "semantics": "Named nonempty opaque #RRGGBB roles; canonical lowercase. Default active_cell may be omitted, active_row visual only; semantic active cell unchanged. No implicit alpha blending."
+            }
           },
           "bounds": {
             "assets": 128,
@@ -2955,7 +3166,7 @@
         "meta": 8,
         "repeat": 16
       },
-      "input_payload": "x/y and wheel dx/dy are logical DIPs. code is 0/1 for focus/visible/system_dark; key_down/up use portable Rune key name in text; text/IME use a borrowed exact UTF-8 byte span with no implicit NUL, copy before return. Physical key and committed text are distinct. Handled=0 gives framework a chance to continue Tab or other native routing. Reserved fields are zero.",
+      "input_payload": "x/y and wheel dx/dy are logical DIPs. code is 0/1 for focus/visible/system_dark; key_down/up use portable Rune key name in text; text/IME use a borrowed exact UTF-8 byte span with no implicit NUL, copy before return. Physical key and committed text are distinct. Handled=0 gives framework a chance to continue Tab or other native routing. Reserved fields are zero. V1 and ordinary V2 key code remains zero; explicit V2 paired_printable is separate.",
       "renderer": "Embedded LayerHost uses a GPU-capable surface and does not provide the standalone CpuPainter fallback. OS System/Light/Dark mode remains per host; native toolkit styling is the application owner's job.",
       "callbacks": "Wake context valid through successful unbind/close, generation guards stale posts; normal bridge reads and patches remain permitted from input callback, nested embedded input/frame/lifecycle operations reject busy or defer to owner loop.",
       "popup_overlay": {
@@ -2971,7 +3182,7 @@
       },
       "input_v2": {
         "purpose": "Trusted toolkit-origin observation with explicit current attachment, not synthetic or retried V1 input; V1 retains its ordinary untrusted path.",
-        "prefix": "Input.size is sizeof(RuneEmbedInputV2), 88 bytes on x64. Other input prefix fields retain V1 semantics and canonical zero unused fields.",
+        "prefix": "Input.size is sizeof(RuneEmbedInputV2), 88 bytes on x64. V1 semantics and canonical zero unused fields remain, except explicit V2 printable key pairing below.",
         "origins": {
           "pointer": 1,
           "capture_cancel": 2,
@@ -2988,7 +3199,24 @@
         },
         "sequence": "Nonzero strictly increasing sequence for current attachment; native_time_ms is nondecreasing observed monotone time. Duplicate/old/wrong attachment returns STALE and never falls through to V1.",
         "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Reserved flags and inapplicable metadata rejected.",
-        "native_double_down": "Only actual OS-classified WM_LBUTTONDBLCLK primary Down on strict kind 4; flag on any other input kind or ordinary surface is rejected before sequence consumption. No synthetic double or inferred second single. Drag threshold is separate, native DPI-scaled system drag metric."
+        "native_double_down": "Only actual OS-classified WM_LBUTTONDBLCLK primary Down on strict kind 4; flag on any other input kind or ordinary surface is rejected before sequence consumption. No synthetic double or inferred second single. Drag threshold is separate, native DPI-scaled system drag metric.",
+        "paired_printable": {
+          "purpose": "Opt-in native Win64 Ribbon printable physical pairing; same record size/export, actual toolkit provenance only and not OS authentication of arbitrary callers. V1 and code0-only V2 ordinary input unchanged. First printable lane selects the native focus/cancel scope: code0 printable and paired input never coexist even after release until actual cancellation/focus loss. Named/manual navigation, modifiers and literal ASCII space retain their ordinary code-zero route (paired space is invalid).",
+          "code_bits": {
+            "marker": 2147483648,
+            "vk_0_to_7": "1..255",
+            "scan_8_to_16": "1..511 with nonzero low byte and bit8 actual extended scan",
+            "logical_family_17_to_18": {
+              "text": 1,
+              "command": 2,
+              "no_logical": 3
+            },
+            "reserved_19_to_30": 0
+          },
+          "admission": "Only V2 native key origin3 kinds7/8, exact current live native focus/attachment and ordinary (not strict owner-cell) surface. Text/Command carry one valid non-control non-space Unicode scalar, NoLogical empty. Fresh/repeating Down Text/Command must agree with current Ctrl&&!Alt family. Repeat flag only Down. Current actual modifier flags are truthful; Up carries original family independently.",
+          "pairing": "Per-session bounded 256 held physical VK/scan identities, at most one held scan per VK. A fresh duplicate VK Down, unknown or mismatched repeat/Up, alien family/text or mixed printable lanes retire the key ledger and exact source authority, reject stale, and reject further keys until actual native cancellation/focus loss; no old Up/rearm is accepted. Exact other VK alias of held logical key is suppressed, never overwrites origin. NoLogical real Down is only arrival boundary; known blocked physical repeat may use NoLogical to permanently retire repeat eligibility while retaining original Up debt. Only actually queued Down can yield matching original logical Up, even if current editor focus/modifiers changed; editor/IME-bypassed and other suppressed Down never produce stock Up. No automatic replay or synthetic text. Actual focus loss/hide/unbind/generation and native cancellation retire outstanding pairing and reset the printable lane; repeated/stale scope never revives.",
+          "windows_policy": "Only SDK native Ribbon presenter opts in. Actual plain Win32 text uses ToUnicodeEx no-state-change on supported Windows 10 build14393+ with current HKL, native scan, Shift/Caps. Ctrl/Alt/Meta/AltGr physical shortcuts, named/manual navigation, WM_CHAR and IME remain distinct; unsupported scalar/space/control/dead/IME produces no fabricated mnemonic. Native scan or held-edge continuity loss synchronously retires local source/native input authority and schedules existing exact deferred cancellation before any later key, without claiming a new or old Up."
+        }
       },
       "owner_cell_surface": "Kind 4 declares an explicit strict Win64 HWND adapter implementing actual V2 capture/focus/sequence provenance; legacy kind 1 stays ordinary. Owner-cell configuration must precede the native window. Ordinary kind 1/Xlib, standalone and headless rendering reject configured owner-cell mode. Strict kind remains immutable through rebind but may host an ordinary tree after retirement; no owner-cell authority without exact live mode and V2 witness. Win64 strict HWND class must have CS_DBLCLKS."
     }

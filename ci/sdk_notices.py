@@ -71,6 +71,7 @@ SOURCE_WITNESSES = {
     "rune-svg": ("crates/rune-svg/LICENSE-BSD-3-CLAUSE", NOTICE_DIGESTS["Rune-SVG-BSD-3-Clause.txt"]),
     "rune-a11y": ("crates/rune-a11y/THIRD_PARTY_NOTICES.md", "9d913071222ef70d1c88f162256ff5b0e487eca5cfa70672f06ade2931828966"),
     "rune-win32": ("crates/rune-win32/LICENSE-MIT", "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"),
+    "rune-i18n": ("CLDR-generated-table-notices", "64b5b9a45c28c71c34d53b3f1bcc5e3996e5b085f3f9dd0a723a059da17e9638"),
     "rune-unicode": ("UCD-17.0.0-generated-table-notice", "b3a203fc8ee5ce4c21d85ec86bec06383ce212d5db2c152cc40e2920790c6295"),
 }
 SOURCE_WITNESSES["rune-font"] = SOURCE_WITNESSES["rune-unicode"]
@@ -103,6 +104,7 @@ NAMED_BY_COMPONENT = {
     "rune-svg": ("Rune-SVG-BSD-3-Clause.txt",),
     "rune-highlights": ("RuneHighlights-Apache-2.0.txt", "RuneHighlights-Attribution.txt", "RuneHighlights-NOTICE.txt"),
     "rune-text-fonts": ("Inter-OFL.txt",),
+    "rune-i18n": ("Unicode-17.txt",),
     "rune-unicode": ("Unicode-17.txt",),
     "rune-font": ("Unicode-17.txt",),
     "rune-a11y": ("AccessKit-MIT.txt", "AccessKit-Chromium-BSD-3-Clause.txt", "kurbo-MIT.txt"),
@@ -200,10 +202,66 @@ def pascal_special_casing_notices(project_licenses):
     })}
 
 
+CLDR_HEADERS = {
+    "crates/rune-i18n/src/cldr/lang_subtags.rs": "b625b1b6bf9dc9d5cd9fe3d3234b0f70bd3a73c469318b14f1a2db8f35ba6619",
+    "crates/rune-i18n/src/cldr/likely.rs": "1e0aa4873d4e8ae1ffb14ddaeff9f1ebcb9e9a1628afd0b3b1c31a11511c93a3",
+    "crates/rune-i18n/src/cldr/lists.rs": "82a5e889679428b179684b912653f1a4d5b764d46f577b287814b906afd1bddf",
+    "crates/rune-i18n/src/cldr/numbers.rs": "18a03bc92dbadbaddd1719151889bf29af0f33e44c7ad79aa7165ffa3bde782e",
+    "crates/rune-i18n/src/cldr/plurals.rs": "cbe0a3436fc002b47262894f6507cd21733c9a5432dcb5eb98575c591ecaf3f0",
+}
+
+CLDR_DATA_SOURCES = {
+    "crates/rune-i18n/src/cldr.rs": "f1d809db4249a56d5220017a33d9353ca91ab76dfc0c38d4c9bb4454c0986bbd",
+    "crates/rune-i18n/src/format/names_data.rs": "df7fd149b41ea503b785954943cf35e608176809ef095fb4c193f47216b86fbd",
+    "crates/rune-i18n/src/format/relative_data.rs": "ac7bcde5f6d2f85350dcf669e3fe3ec42844180e645f85758eaa7c6d125bd1a0",
+}
+CLDR_DATA_WITNESS = ("CLDR-date-and-locale-source-witness", "2426c1020d5463fb0675e27dd6bf141a1a8e00a6b494c6fa0e0905426f6f96b9")
+
+
+def cldr_data_source_witness(rev, read_blob):
+    # These source files explicitly describe CLDR-derived data, but unlike the
+    # generated CLDR tables they have no separate source copyright header.
+    # Do not invent one. Retain exact source provenance AND the actual Unicode
+    # v3 permission text and five original generated table notices.
+    if rev != "d2cf2fd99fc7b7307d5809ee8af0edaabce84461":
+        raise ValueError("unreviewed CLDR date data revision")
+    for path, expected in CLDR_DATA_SOURCES.items():
+        if digest(read_blob(path)) != expected:
+            raise ValueError("CLDR date data source differs: " + path)
+    text = ("Pinned Rune CLDR-derived locale data source witness (not an additional copyright notice).\n"
+            + "Rune revision: " + rev + "\n"
+            + "".join(f"{sha}  {path}\n" for path, sha in sorted(CLDR_DATA_SOURCES.items()))).encode("ascii")
+    if digest(text) != CLDR_DATA_WITNESS[1]:
+        raise ValueError("aggregate CLDR date data source witness differs")
+    return text
+
+
+def cldr_source_notice(read_blob):
+    """Exact separately attributed CLDR source notices, not a UCD version claim."""
+    result = []
+    for path, expected in sorted(CLDR_HEADERS.items()):
+        lines = read_blob(path).split(b"\n")
+        if lines[0] != b"// @generated -- DO NOT EDIT BY HAND.":
+            raise ValueError("unexpected CLDR table notice header: " + path)
+        end = next((i for i, line in enumerate(lines[1:], 1)
+                    if not (line.startswith(b"//") and not line.startswith(b"//!"))), None)
+        if end is None or end != 26:
+            raise ValueError("unexpected CLDR table notice layout: " + path)
+        header = b"\n".join(lines[1:end]) + b"\n"
+        if digest(header) != expected:
+            raise ValueError("CLDR source attribution differs: " + path)
+        text = b"\n".join(line[2:].removeprefix(b" ") for line in lines[1:end]) + b"\n"
+        result.append(path.encode("ascii") + b"\n" + text)
+    data = b"\n".join(result)
+    if digest(data) != SOURCE_WITNESSES["rune-i18n"][1]:
+        raise ValueError("aggregate CLDR source attribution differs")
+    return data
+
+
 def required_crates(subject, platform):
     expected = {"rune", "rune-text-fonts", "rune-unicode", "rune-font"}
     if subject == "rune_bridge":
-        expected |= {"rune-svg", "rune-highlights", "roxmltree"}
+        expected |= {"rune-svg", "rune-highlights", "roxmltree", "rune-i18n"}
     if platform == "win64":
         expected |= {"rune-a11y", "rune-win32"}
     return expected
@@ -395,6 +453,20 @@ def collect_notices(inventories, upstream, project_licenses, *, subject="rune_br
                 dest="notices/text/"+digest(text)+".txt"
                 leaves[dest]=text
                 notices["UCD-17.0.0-generated-table-notice"]=dest
+            if engine and name == "rune-i18n":
+                def cldr_blob(rel):
+                    canonical = subprocess.check_output(["git", "-C", str(upstream), "show", rev + ":" + rel])
+                    if (upstream / rel).read_bytes().replace(b"\r\n", b"\n") != canonical:
+                        raise ValueError("checked-out CLDR source differs from pinned Rune source")
+                    return canonical
+                text = cldr_source_notice(cldr_blob)
+                dest = "notices/text/" + digest(text) + ".txt"
+                leaves[dest] = text
+                notices[SOURCE_WITNESSES[name][0]] = dest
+                data_source = cldr_data_source_witness(rev, cldr_blob)
+                dest = "notices/text/" + digest(data_source) + ".txt"
+                leaves[dest] = data_source
+                notices[CLDR_DATA_WITNESS[0]] = dest
             if engine and name=="rune-a11y":
                 if not any(n.endswith("/THIRD_PARTY_NOTICES.md") and all(t in leaves[d] for t in
                            (b"AccessKit",b"Chromium",b"kurbo")) for n,d in notices.items()):
@@ -531,6 +603,10 @@ def validate_notice_bundle(payload, *, subject=None, require_project=True, requi
             label, checksum = SOURCE_WITNESSES[name]
             need(row["notices"].get(label) == "notices/text/" + checksum + ".txt",
                  "missing pinned project-specific attribution: " + name)
+        if name == "rune-i18n":
+            label, checksum = CLDR_DATA_WITNESS
+            need(row["notices"].get(label) == "notices/text/" + checksum + ".txt",
+                 "missing pinned CLDR date and locale source provenance")
         expected = set()
         for filename in NAMED_BY_COMPONENT.get(name, ()):
             path = supplemental_path(filename)

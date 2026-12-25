@@ -355,6 +355,31 @@ fn scoped_keytips_drive_real_keyboard_and_do_not_handle_unrelated_editor_input()
     });
 }
 #[test]
+fn actual_retained_ribbon_cyrillic_keytips_use_logical_text() {
+    // Win32 host supplies the actual localized plain scalar. This retained
+    // GUI test covers the genuine existing logical route, not OS input.
+    let xml = r#"<customUI><ribbon><tabs>
+      <tab id="home" label="Home" keytip="А"><group id="first" label="Home"><button id="homeAction" label="Other" onAction="HomeAction"/></group></tab>
+      <tab id="view" label="View" keytip="К"><group id="tools" label="Tools">
+        <menu id="root" label="Actions" keytip="О"><button id="leaf" label="Open" keytip="Р" onAction="Open"/></menu>
+        <button id="latin" label="Other" keytip="R" onAction="Other"/>
+      </group></tab></tabs></ribbon></customUI>"#;
+    test_app_xml(675., 132., xml, |rt, _, o, events| {
+        key(rt, Key::Function(10));
+        key(rt, Key::Text("к".into()));
+        rt.update(|s, _| assert_eq!(o.doc(s).unwrap().active_tab.as_deref(), Some("view")));
+        key(rt, Key::Text("о".into()));
+        assert!(rt.state.ribbon_ui.popup.is_some());
+        key(rt, Key::Text("р".into()));
+        assert!(rt.state.ribbon_ui.popup.is_none());
+        let actual = events.borrow();
+        let actions: Vec<_> = actual.iter().filter(|e| e.0 == "ribbon_action").collect();
+        assert_eq!(actions.len(), 1, "{actual:?}");
+        assert_eq!(actions[0].1["id"], "leaf");
+    });
+}
+
+#[test]
 fn exact_keytip_conflicts_and_multi_key_prefixes_never_select_first_duplicate() {
     let mut hints = vec!["X", "X", "X1", "Z", "ZA"]
         .into_iter()

@@ -8,6 +8,8 @@ use crate::{
     ribbon::owner_menu::actor::{Branch, CloseReason, Owner as ActorOwner, Proof, Trigger},
 };
 use std::collections::{BTreeMap, VecDeque};
+#[path="gui_ribbon_owner_switch.rs"]
+pub(in crate::gui) mod switches;
 
 #[derive(Clone)]
 struct Hit {
@@ -50,6 +52,7 @@ pub(in crate::gui) struct Ui {
     held: Option<Captured>,
     hover: Option<Captured>,
     keytips: Option<(ActorOwner, u64)>,
+    switches:switches::Local,
 }
 impl Ui {
     pub(in crate::gui) fn retire(&mut self) {
@@ -57,6 +60,7 @@ impl Ui {
         self.inputs.clear();
         self.held = None;
         self.hover = None;
+        self.switches.retire();
     }
     fn push(&mut self, c: Captured) {
         if self.inputs.len() == 64 {
@@ -127,13 +131,13 @@ pub(super) fn has_entries(s: &WindowState, m: &Model, c: &Control) -> bool {
     }) || menu::has_entries(m, c)
 }
 pub(super) fn mark_root(p: &Paint<'_>, c: &Control, button: El) -> El {
-    if let Some(v) = managed(p.s, &p.o).filter(|v| v.managed_root(&c.id)) {
+    let button=if let Some(v) = managed(p.s, &p.o).filter(|v| v.managed_root(&c.id)) {
         button.test_id(token(v, &c.id))
-    } else {
-        button
-    }
+    } else {button};
+    switches::mark_root(p,c,button)
 }
 pub(super) fn mark_portals(s: &WindowState, layers: &mut [El]) {
+    switches::mark_scrim(s,layers);
     if s.ribbon_ui.popup_geometry {
         return;
     } // existing physical overlay marker wins
@@ -540,6 +544,9 @@ fn intent(c: &Captured) -> Trigger {
         frame: c.drawn.frame,
         serial: c.tag,
     }
+}
+pub(super) fn popup_open_blocked(s:&WindowState)->bool {
+    s.snapshot.owner_menu.as_ref().is_some_and(|v|v.switch_settling||v.root_switch.is_some())
 }
 pub(super) fn toggle(s: &mut WindowState, o: &Owner, id: &str) -> bool {
     let Some(v) = managed(s, o).filter(|v| v.managed_root(id)) else {

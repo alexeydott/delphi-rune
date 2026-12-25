@@ -9,7 +9,7 @@ use rune_kit_core::{Menu, MenuEntry, MenuItem};
 use std::rc::Rc;
 #[path = "gui_ribbon_menu_geometry.rs"]
 mod geometry;
-pub(in crate::gui) use geometry::{MenuPlan, configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan};
+pub(in crate::gui) use geometry::{MenuPlan, SurfaceRole, configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan};
 pub(super) use geometry::next_overlay_mark;
 
 #[cfg(test)]
@@ -48,7 +48,11 @@ pub(super) struct Gate {
 }
 impl Gate {
     pub(super) fn root_id(&self) -> &str { &self.root }
-    fn new(pop: &Popup) -> Self {
+    pub(super) fn level_panel_key(&self,o:&Owner)->String{
+        self.parents.last().map_or_else(||format!("{}-menu",o.key("popup",&self.root)),
+            |id|format!("{}-sub-menu",o.key("entry",id)))
+    }
+    pub(super) fn new(pop: &Popup) -> Self {
         Self {
             session: pop.session.clone(),
             root: pop.id.as_str().into(),
@@ -66,7 +70,7 @@ impl Gate {
             && self.root == other.root
             && self.parents == other.parents && self.managed==other.managed
     }
-    fn child(&self, id: &str) -> Self {
+    pub(super) fn child(&self, id: &str) -> Self {
         let mut path = self.parents.to_vec();
         path.push(id.to_owned());
         Self {
@@ -256,6 +260,14 @@ fn item(
             }
             MenuEntry::Custom(row)
         }
+        Kind::DateField => {
+            let w=f32::from(c.width.unwrap_or(188)).max(160.).min((p.window_width-20.).max(1.));
+            let mut field=super::dates::element(p,c,w,26.,Some(gate.clone()),input_layers);
+            if !code.is_empty()&&p.s.ribbon_ui.popup.as_ref().is_some_and(|v|gate.at(v)&&v.keytips){
+                field=field.child(tip_badge(code,w,p.palette).inert().a11y_hidden());
+            }
+            MenuEntry::Custom(field)
+        }
         Kind::EditBox | Kind::ComboBox | Kind::SpinBox | Kind::FontComboBox => {
             // The body is a real Rune field, not a clickable title. Its own
             // listbox (if opened) is painted *above* the enclosing menu.
@@ -439,6 +451,7 @@ pub(super) fn trigger(
                 collections::cancel_level(s,g);
                 if let Some(b)=&g.managed {super::owner_menu::dismiss(s,b);}
                 else{g.dismiss(&mut s.ribbon_ui);}
+                super::dates::sync(s);
             }
         });
     let mut input_layers = Vec::new();
@@ -620,8 +633,11 @@ fn mixed_tab(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mu
         } else {
             continue;
         };
-        let key = o.key(part, &c.id);
-        if key == focused {
+        let key = if c.kind==Kind::DateField {
+            let Some(key)=super::dates::focus_key(s,o,&c.id,Some(gate))else{continue};
+            key
+        }else{o.key(part,&c.id)};
+        if key==focused||(c.kind==Kind::DateField&&super::dates::owns_field_focus(s,o,&c.id,Some(gate),focused)) {
             at = Some(keys.len())
         }
         keys.push((c.id.clone(), key));
@@ -733,7 +749,9 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 if gate.disarm_keytips(&mut s.ribbon_ui) {
                     tx.set_keyboard_cues(false);
                 }
-                let key = o.key("command", &id);
+                let key = if o.doc(s).and_then(|m|m.controls.get(&id)).is_some_and(|c|c.kind==Kind::DateField){
+                    let Some(key)=super::dates::focus_key(s,o,&id,Some(gate))else{return true};key
+                }else{o.key("command",&id)};
                 tx.focus(key.clone(), true);
                 tx.scroll_into_view(key);
             } else if chosen.route == Route::Menu {

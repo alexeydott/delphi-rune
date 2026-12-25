@@ -7,12 +7,13 @@ use crate::ribbon::{
     owner_menu::{
         actor::{
             Actor, Branch, CloseReason, Delivery, Lease, Lifecycle, Owner, Proof, Request, Trigger,
+            SwitchFence,SwitchTarget,SwitchPoint,RootSwitchView,SwitchAppliedPlan,
         },
         Declaration, ManagedDoc, Profile,
     },
     RibbonControl, RibbonKind, RibbonModel,
 };
-use crate::{OUT_OF_RANGE, STALE};
+use crate::{INVALID_SCHEMA, OUT_OF_RANGE, STALE};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -64,9 +65,12 @@ pub(crate) struct OwnerMenuView {
     pub(crate) proof: Option<Proof>,
     pub(crate) pending_effects: bool,
     pub(crate) checked_pending: bool,
+    pub(crate) switch_settling:bool,
+    pub(crate) root_switch:Option<RootSwitchView>,
 }
 impl OwnerMenuView {
     pub(crate) fn managed_root(&self, id: &str) -> bool {
+        if self.branch.as_ref().and_then(|b|b.path.first()).is_some_and(|root|root==id){return true}
         if self.providers.contains_key(id) {
             return true;
         }
@@ -107,6 +111,9 @@ struct ProviderReceipt {
     dirty: bool,
     source_uncertain: bool,
     attested_close: Option<CloseReason>,
+    // Actual installed original applied frame, distinct from a newer Rust
+    // Drawn frame in the same compatible geometry run.
+    attested_switch: Option<NativeMenuFence>,
 }
 #[derive(Clone)]
 struct ActionReceipt {
@@ -134,10 +141,10 @@ struct Offered {
 impl ProviderReceipt {
     fn checked(&self)->bool{self.profile==Profile::PersistentChecked}
     fn commit(&self,reason:CloseReason)->bool{
-        self.checked() && self.presented && self.dirty &&
-            !self.source_uncertain &&
-            matches!(reason,CloseReason::Dismissed|CloseReason::OutsideObserved|
-                CloseReason::OwnerDeactivated|CloseReason::Replaced|CloseReason::BranchChanged)
+        self.checked() && self.presented && self.dirty && !self.source_uncertain &&
+            (matches!(reason,CloseReason::Dismissed|CloseReason::OutsideObserved|
+                CloseReason::OwnerDeactivated|CloseReason::BranchChanged)||
+                (reason==CloseReason::Replaced&&self.attested_close==Some(CloseReason::Replaced)&&self.attested_switch.is_some()))
     }
 }
 impl Offered {
@@ -194,13 +201,15 @@ impl Offered {
                 false,
             ),
         };
+        let native=if reason==Some("replaced"){provider.attested_switch.or_else(||provider.drawn.and_then(|d|d.native))}
+            else{provider.drawn.and_then(|d|d.native)};
         json!({"ticket":self.ticket,"kind":kind,"mount":branch.owner.mount,
             "generation":branch.owner.generation,"revision":revision,"gui_scope":branch.owner.gui_scope,
             "gesture":branch.gesture,"branch":branch.serial,"request":provider.request.id,"provider":provider.provider,
             "path":branch.path,"presented":presented,"reason":reason,"leaf":leaf,"pressed":pressed,"epoch":branch.owner.epoch,
-            "drawn_frame":provider.drawn.map(|d|d.frame),"native_session":provider.drawn.and_then(|d|d.native).map(|n|n.session),
-            "native_binding":provider.drawn.and_then(|d|d.native).map(|n|n.binding),"native_viewport":provider.drawn.and_then(|d|d.native).map(|n|n.viewport),
-            "native_frame":provider.drawn.and_then(|d|d.native).map(|n|n.frame),"native_popup":provider.drawn.and_then(|d|d.native).map(|n|n.popup),
+            "drawn_frame":provider.drawn.map(|d|d.frame),"native_session":native.map(|n|n.session),
+            "native_binding":native.map(|n|n.binding),"native_viewport":native.map(|n|n.viewport),
+            "native_frame":native.map(|n|n.frame),"native_popup":native.map(|n|n.popup),
             "profile":if provider.checked(){"persistent_checked"}else{"regular"},
             "source_revision":(provider.checked()&&provider.source_revision!=0).then_some(provider.source_revision),
             "checked_state":(provider.checked()&&provider.source_revision!=0).then(||provider.rows.iter().map(|(id,pressed)|json!({"id":id,"pressed":pressed})).collect::<Vec<_>>()),
@@ -309,8 +318,10 @@ impl OwnerMenuHost {
             pending_effects: self.actor.has_pending_effects()
                 || self.action.is_some()
                 || self.offer.is_some()
-                || pending.is_some(),
+                || pending.is_some() || self.actor.root_switch_view().is_some()||self.actor.root_switch_settlement_pending(),
             checked_pending:self.checked_pending(),
+            switch_settling:self.actor.root_switch_settlement_pending(),
+            root_switch:self.actor.root_switch_view(),
         })
     }
     fn checked_pending(&self)->bool{
@@ -450,8 +461,17 @@ impl OwnerMenuHost {
     ) -> Result<(Result<(), Code>, bool), Code> {
         // Even if no owner has fetched a wake and the idle callback has not
         // executed, a genuine new gesture may retire expired pending work.
+        let before_switch=self.actor.root_switch_state();
         let expired = self.expire(now)?;
         self.retired_focus=None;
+        // An ordinary begin cannot bypass exact native replacement proof for
+        // a currently shown persistent source. The V2 root switch is separate.
+        if previous.is_some_and(|b|b.path.first().is_some_and(|r|r!=id)&&self.providers.values().any(|p|
+            p.checked()&&p.presented&&p.request.branch.owner==b.owner&&p.request.branch.gesture==b.gesture&&
+            b.path.starts_with(&p.request.branch.path)&&self.actor.active_request(&p.request))){
+            self.actor.reject_root_switch_input(owner,input);
+            return Ok((Err(STALE),expired||before_switch!=self.actor.root_switch_state()))
+        }
         if self.action.is_some()
             || self
                 .offer
@@ -471,8 +491,42 @@ impl OwnerMenuHost {
         if result.is_ok() {
             self.track_pending(now);
         }
-        let changed = expired || result.is_ok();
+        let changed = expired || result.is_ok()||before_switch!=self.actor.root_switch_state();
         Ok((result, changed))
+    }
+    // Exact actual physical root switch. Prior displayed provider obligations
+    // are independently attested here before the actor spends the Up receipt.
+    fn reserve_root_switch(&mut self,proof:&Proof,input:Trigger,native:SwitchFence,row:Arc<RibbonControl>,rect:[u32;4],base:[u32;4],point:SwitchPoint,
+        arrived:Instant,now:Instant)->Result<(),Code>{
+        if self.checked_pending()||self.action.is_some()||self.turn.is_some()||self.offer.is_some()||
+            !self.acknowledged(&proof.branch){self.actor.reject_root_switch_input(&proof.branch.owner,input);return Err(STALE)}
+        let target=match SwitchTarget::capture(&self.actor.doc,row,rect,base,point){Ok(t)=>t,Err(e)=>{
+            self.actor.reject_root_switch_input(&proof.branch.owner,input);return Err(e)
+        }};
+        let branch=&proof.branch;
+        let mut providers:Vec<_>=self.providers.values().filter(|p|
+            p.request.branch.owner==branch.owner&&p.request.branch.gesture==branch.gesture&&
+            branch.path.starts_with(&p.request.branch.path)&&self.actor.active_request(&p.request)).collect();
+        providers.sort_by_key(|p|std::cmp::Reverse(p.request.branch.path.len()));
+        let exact=|p:&&ProviderReceipt|p.presented&&!p.source_uncertain&&p.drawn.and_then(|d|d.native).is_some_and(|n|
+            n.session==native.session&&n.binding==native.binding&&n.viewport==native.viewport&&native.frame<=n.frame&&n.popup==native.popup)&&
+            (!p.checked()||p.close_revision==branch.model_revision);
+        if !providers.iter().all(exact){self.actor.reject_root_switch_input(&proof.branch.owner,input);return Err(STALE)}
+        let requests:Vec<Request>=providers.iter().map(|p|p.request.clone()).collect();
+        self.actor.reserve_root_switch(proof,input,native,target,&requests,arrived,now)?;
+        // Exact prior native close proof is durable and checked-specific; an
+        // ordinary unproven Replaced lifecycle is only cleanup, not business.
+        let applied=NativeMenuFence{session:native.session,binding:native.binding,viewport:native.viewport,frame:native.frame,popup:native.popup};
+        for r in &requests{if let Some(p)=self.providers.get_mut(&r.id){
+            p.attested_switch=Some(applied);
+            if p.checked(){p.attested_close=Some(CloseReason::Replaced);}
+        }}
+        self.track_pending(now);Ok(())
+    }
+    fn resume_root_switch(&mut self,serial:u64,row:Arc<RibbonControl>,rect:[u32;4],base:[u32;4],point:SwitchPoint,frame:u64,native:SwitchFence,now:Instant)->Result<(),Code>{
+        let actual=match SwitchTarget::capture(&self.actor.doc,row,rect,base,point){Ok(t)=>t,Err(e)=>{self.actor.cancel_root_switch_serial(serial);return Err(e)}};
+        self.actor.resume_root_switch(serial,&actual,frame,native,now)?;
+        self.track_pending(now);Ok(())
     }
     fn action_current(&self, a: &ActionReceipt) -> bool {
         self.registered
@@ -531,7 +585,7 @@ impl OwnerMenuHost {
                 drawn: None,
                 shown_since: None,
                 profile:self.actor.doc.profile(r.branch.path.last().ok_or(STALE)?),
-                source_revision:0,selection_revision:0,close_revision:0,rows:vec![],dirty:false,source_uncertain:false,attested_close:None,
+                source_revision:0,selection_revision:0,close_revision:0,rows:vec![],dirty:false,source_uncertain:false,attested_close:None,attested_switch:None,
             }),
             Lifecycle::Opened { request, .. } | Lifecycle::Closed { request, .. } => {
                 self.providers.get(&request.id).cloned().ok_or(STALE)
@@ -603,7 +657,7 @@ impl OwnerMenuHost {
             return Ok(None);
         };
         if let OfferedKind::Life(d, p) = &mut o.kind {
-            if p.checked() && matches!(&d.effect,Lifecycle::Closed{..}) {
+            if (p.checked()||p.attested_switch.is_some()) && matches!(&d.effect,Lifecycle::Closed{..}) {
                 // Never renew ticket or source snapshot. Retirement may only
                 // revoke its commit authorization, requiring a fresh offer.
                 let live=self.providers.get(&p.request.id);
@@ -611,8 +665,10 @@ impl OwnerMenuHost {
                     live.source_uncertain || live.source_revision!=p.source_revision ||
                     live.provider!=p.provider);
                 let attested=live.and_then(|live|live.attested_close);
+                let switch_fence=live.and_then(|live|live.attested_switch);
+                let revoke=revoke||switch_fence!=p.attested_switch;
                 if (revoke&&!p.source_uncertain)||(!revoke&&attested!=p.attested_close){
-                    if revoke{p.source_uncertain=true;}else{p.attested_close=attested;}
+                    if revoke{self.actor.revoke_root_switch_request(&p.request);p.source_uncertain=true;}else{p.attested_close=attested;}
                     self.next_ticket=self.next_ticket.checked_add(1).ok_or(OUT_OF_RANGE)?;
                     o.ticket=self.next_ticket;
                 }
@@ -708,11 +764,11 @@ impl OwnerMenuHost {
         }
         if accept {
             if let Some(Offered{kind:OfferedKind::Life(d,p),..})=&self.offer {
-                if p.checked() && matches!(&d.effect,Lifecycle::Closed{..}) &&
+                if (p.checked()||p.attested_switch.is_some()) && matches!(&d.effect,Lifecycle::Closed{..}) &&
                     !p.source_uncertain && (!self.registered ||
                         self.providers.get(&p.request.id).is_none_or(|live|
                             live.source_uncertain||live.source_revision!=p.source_revision||
-                            live.provider!=p.provider||live.attested_close!=p.attested_close)){
+                            live.provider!=p.provider||live.attested_close!=p.attested_close||live.attested_switch!=p.attested_switch)){
                     return Ok(false);
                 }
             }
@@ -737,6 +793,10 @@ impl OwnerMenuHost {
                 let accept = accept
                     && (!matches!(&d.effect, Lifecycle::Opened { .. }) || p.drawn.is_some())
                     && (!matches!(&d.effect, Lifecycle::Requested(_)) || self.providers.len() < 32);
+                if self.actor.root_switch_debt_matches(&d.effect)&&
+                    (p.source_uncertain||p.attested_switch.is_none()||p.checked()&&p.dirty&&!p.commit(CloseReason::Replaced)){
+                    self.actor.revoke_root_switch_request(&p.request);
+                }
                 let claimed = self.actor.claim_effect(d, accept)?;
                 match &d.effect {
                     Lifecycle::Requested(r) if claimed => {
@@ -772,10 +832,11 @@ impl OwnerMenuHost {
 
     fn expire(&mut self, now: Instant) -> Result<bool, Code> {
         self.track_pending(now);
+        let switch_expired=self.actor.root_switch_expire(now);
         if self.turn.is_some() {
-            return Ok(false);
+            return Ok(switch_expired);
         }
-        let mut changed = false;
+        let mut changed = switch_expired;
         // A spent but never-fetched action must not hold the owner input
         // gate forever. Reservation never renews its consumption deadline.
         if self
@@ -843,6 +904,25 @@ impl OwnerMenuHost {
             .filter(|o| o.ticket == ticket)
             .ok_or(STALE)?;
         if let OfferedKind::Life(d, _) = &o.kind {
+            if matches!(&d.effect,Lifecycle::Closed{reason:CloseReason::Replaced,..}) {
+                if xml=="<rootSwitchSourceBegin/>"{
+                    if !self.actor.root_switch_debt_matches(&d.effect){
+                        return if nested.is_empty(){Err(crate::NO_CALLBACK)}else{Err(INVALID_SCHEMA)}
+                    }
+                    if !nested.is_empty(){return self.actor.root_switch_bad_source_patch(d)}
+                    return self.actor.begin_root_switch_source_execution(d)
+                }
+                if !nested.is_empty()||!xml.starts_with("<rootSwitchSourcePatch>")||!xml.ends_with("</rootSwitchSourcePatch>"){
+                    return self.actor.root_switch_bad_source_patch(d)
+                }
+                let doc=match roxmltree::Document::parse(xml){Ok(doc)=>doc,Err(_)=>return self.actor.root_switch_bad_source_patch(d)};
+                let root=doc.root_element();
+                if root.tag_name().name()!="rootSwitchSourcePatch"||root.tag_name().namespace().is_some()||
+                    root.attributes().len()!=0||root.children().count()!=1||root.children().any(|n|!n.is_text())||
+                    doc.root().children().any(|n|n!=root&&!n.is_text()) {return self.actor.root_switch_bad_source_patch(d)}
+                let Some(body)=root.text()else{return self.actor.root_switch_bad_source_patch(d)};
+                return self.actor.root_switch_source_patch(d,body)
+            }
             self.actor.reply(d, xml, nested)
         } else if let OfferedKind::Action(a)=&o.kind {
             if !a.provider.checked() || self.selection_attempted || !nested.is_empty(){return Err(STALE)}
@@ -1199,11 +1279,59 @@ impl State {
     pub(super) fn owner_menu_view(&self) -> Option<OwnerMenuView> {
         self.owner_menu.as_ref()?.view()
     }
+    /// One common successfully applied ACK transaction may consume a fresh
+    /// contracted root proposal. Never infer source authority from a UI-only
+    /// snapshot, and never cancel an alien/older serial.
+    pub(super) fn owner_menu_switch_apply(&mut self,plan:SwitchAppliedPlan,ack:super::RibbonSourceApplied,source_idle:bool)->bool{
+        let Some(m)=self.owner_menu.as_mut().filter(|m|m.registered)else{return false};
+        let (owner,serial,frame,native)=match &plan{
+            SwitchAppliedPlan::Resume{owner,serial,frame,native,..}|SwitchAppliedPlan::Cancel{owner,serial,frame,native}
+                =>(owner,*serial,*frame,*native)};
+        let Some(sw)=m.actor.root_switch_view().filter(|sw|sw.serial==serial)else{return false};
+        if m.actor.owner().ok()!=Some(owner)||sw.ready_after_frame.is_none_or(|f|frame<=f)||
+            native.session!=ack.fence.session||native.binding!=ack.fence.binding||native.viewport!=ack.fence.viewport||
+            native.frame!=ack.fence.frame||native.popup!=0||ack.fence.popup!=0||
+            native.session!=sw.native.session||native.binding!=sw.native.binding||native.viewport!=sw.native.viewport||
+            native.frame<=sw.native.frame{return false}
+        let before=(m.actor.current().cloned(),m.actor.root_switch_state());
+        match plan{
+            SwitchAppliedPlan::Resume{row,rect,base,point,..} if source_idle&&base==ack.strip=>{
+                let _=m.resume_root_switch(serial,row,rect,base,point,frame,native,Instant::now());
+            }
+            _=>{m.actor.cancel_root_switch_serial(serial);}
+        }
+        before!=(m.actor.current().cloned(),m.actor.root_switch_state())
+    }
+    /// Actual shared source native observation independently cancels a stale
+    /// pending destination on a newer meaningful arrival or structural loss;
+    /// no reliance on an asynchronously retained GUI view. Passive pose/Up
+    /// leaves arrival unchanged. The old durable source cleanup is separate.
+    pub(super) fn owner_menu_switch_native_arrival(&mut self,prior:Option<super::RibbonSourceNative>,next:Option<super::RibbonSourceNative>)->bool{
+        let Some(m)=self.owner_menu.as_mut()else{return false};
+        let Some(sw)=m.actor.root_switch_view()else{return false};
+        let exact=|n:super::RibbonSourceNative| n.session==sw.native.session&&n.binding==u64::from(sw.native.binding)&&n.viewport==sw.native.viewport;
+        if prior.is_some_and(exact){
+            let newer=next.is_some_and(|n|exact(n)&&n.arrival>sw.serial);
+            let structural=next.is_none_or(|n|!exact(n)||prior.is_some_and(|p|p.receiver!=n.receiver||p.activation!=n.activation));
+            if newer||structural{return m.actor.cancel_root_switch_serial(sw.serial)}
+        }
+        false
+    }
+    /// Authoritative common revoke, or exact old installed ACK on a pending
+    /// switch after its own logical close. Never changes old source/cleanup.
+    pub(super) fn owner_menu_switch_revoke_ack(&mut self,ack:super::RibbonSourceApplied,common_revoked:bool)->bool{
+        let Some(m)=self.owner_menu.as_mut()else{return false};
+        let Some(sw)=m.actor.root_switch_view()else{return false};
+        let f=ack.fence;let old=sw.native;
+        let same_scope=f.session==old.session&&f.binding==old.binding&&f.viewport==old.viewport;
+        let exact_old=same_scope&&f.frame==old.frame&&f.popup==old.popup&&ack.strip==sw.base;
+        if (common_revoked&&same_scope)||exact_old{m.actor.cancel_root_switch_serial(sw.serial)}else{false}
+    }
     pub(super) fn owner_menu_legacy_allowed(&self, target: &str, id: &str) -> Result<(), Code> {
         if self.owner_menu.as_ref().is_some_and(|m| {
             m.registered
                 && m.target == target
-                && (m.actor.doc.is_transient(id) || m.actor.doc.provider(id).is_some())
+                && (m.actor.doc.is_transient(id) || m.actor.doc.provider(id).is_some() ||m.actor.root_switch_legacy_blocked(id))
         }) {
             Err(STALE)
         } else {
@@ -1280,10 +1408,15 @@ impl State {
         nested: Vec<Declaration>,
     ) -> Result<(), Code> {
         self.owner_menu_thread(thread)?;
-        self.owner_menu
-            .as_mut()
-            .ok_or(UNKNOWN_CONTROL)?
-            .reply(ticket, xml, nested)
+        let m=self.owner_menu.as_mut().ok_or(UNKNOWN_CONTROL)?;
+        let old=m.actor.doc.model.clone();
+        let result=m.reply(ticket,xml,nested);
+        let current=m.actor.doc.model.clone();
+        if result.is_ok()&&m.registered&&!Arc::ptr_eq(&old,&current){
+            let target=m.target.clone();
+            self.node(&target,false)?.ribbon=Some(current);
+        }
+        result
     }
     pub(super) fn owner_menu_finish(
         &mut self,
@@ -1393,6 +1526,25 @@ impl GuiClient {
             let _ = e.events.emit(&target, "ribbon_menu_wake", "{}");
         }
         Ok(())
+    }
+    pub(crate) fn owner_menu_reserve_root_switch(&self,proof:Proof,input:Trigger,native:SwitchFence,row:Arc<RibbonControl>,rect:[u32;4],base:[u32;4],point:SwitchPoint,
+        source:super::RibbonSourceNative,portals:Vec<[u32;4]>,arrived:Instant)->Result<(),Code>{
+        let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=proof.branch.owner.mount.clone();
+        let (result,changed)=e.queue.run(move|s|s.mutate_if(false,|s|{
+            let ack=super::RibbonSourceApplied{fence:NativeMenuFence{session:native.session,binding:native.binding,viewport:native.viewport,frame:native.frame,popup:native.popup},strip:base};
+            let exact=s.ribbon_source.menu_switch_mask(source,ack,&portals);
+            let idle=!s.ribbon_source.pending();
+            let spent=s.ribbon_source.menu_switch_input(source,input.serial);
+            let m=s.owner_menu.as_mut().filter(|m|m.registered).ok_or(STALE)?;
+            let before=(m.actor.current().cloned(),m.actor.root_switch_state());
+            let result=if exact&&idle&&spent{
+                m.reserve_root_switch(&proof,input,native,row,rect,base,point,arrived,Instant::now())
+            }else{m.actor.reject_root_switch_input(&proof.branch.owner,input);Err(STALE)};
+            let changed=before!=(m.actor.current().cloned(),m.actor.root_switch_state());
+            Ok(((result,changed),changed))
+        }))?;
+        if changed{let _=e.events.emit(&target,"ribbon_menu_wake","{}");}
+        result
     }
     pub(crate) fn owner_menu_begin(
         &self,
@@ -1626,9 +1778,9 @@ impl RuneHost {
         let thread = std::thread::current().id();
         self.queue.run(move |s| {
             s.mutate_if(false, |s| {
-                let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+                let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
                 let value=s.owner_menu_next(thread,now);
-                let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+                let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
                 Ok((value,before!=after))
             })
         })?
@@ -1639,9 +1791,9 @@ impl RuneHost {
     pub(crate) fn menu_claim_at(&self,ticket:u64,accept:bool,now:Instant)->Result<bool,Code>{
         let thread=std::thread::current().id();
         self.queue.run(move |s|s.mutate_if(false,|s|{
-            let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+            let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
             let value=s.owner_menu_claim(thread,ticket,accept,now);
-            let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+            let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
             Ok((value,before!=after))
         }))?
     }
@@ -1652,14 +1804,19 @@ impl RuneHost {
         nested: Vec<Declaration>,
     ) -> Result<(), Code> {
         let thread = std::thread::current().id();
-        self.run(move |s| s.owner_menu_reply(thread, ticket, &xml, nested))
+        self.queue.run(move|s|s.mutate_if(false,|s|{
+            let before=s.owner_menu.as_ref().map(|m|(m.actor.doc.model.revision,m.actor.root_switch_state()));
+            let result=s.owner_menu_reply(thread,ticket,&xml,nested);
+            let after=s.owner_menu.as_ref().map(|m|(m.actor.doc.model.revision,m.actor.root_switch_state()));
+            Ok((result,before!=after))
+        }))?
     }
     pub(crate) fn menu_finish(&self, ticket: u64, success: bool) -> Result<(), Code> {
         let thread = std::thread::current().id();
         self.queue.run(move |s|s.mutate_if(false,|s|{
-            let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+            let before=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
             let value=s.owner_menu_finish(thread,ticket,success);
-            let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending()));
+            let after=s.owner_menu.as_ref().map(|m|(m.actor.current().cloned(),m.checked_pending(),m.actor.root_switch_state()));
             let changed=value.as_ref().is_ok_and(|x|*x)||before!=after;
             Ok((value.map(|_|()),changed))
         }))?

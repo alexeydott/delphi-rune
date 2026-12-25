@@ -1,0 +1,29 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{DD93AD31-E198-4ADC-8479-A13709BA108E}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion>
+    <FrameworkType>VCL</FrameworkType>
+    <MainSource>RuneLocalizedPlainKeysTests.dpr</MainSource>
+    <ProjectName>RuneLocalizedPlainKeysTests</ProjectName>
+    <AppType>Console</AppType>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <TargetedPlatforms>2</TargetedPlatforms>
+    <DCC_UnitSearchPath>$(MSBuildProjectDirectory)\..\delphi;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_IncludePath>$(MSBuildProjectDirectory)\..\delphi;$(DCC_IncludePath)</DCC_IncludePath>
+    <DCC_Namespace>System;Winapi;System.Win;Vcl;Vcl.Imaging;Data;Xml;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_ExeOutput>$(MSBuildProjectDirectory)\..\target\demo-mcp\RuneLocalizedPlainKeysTests\$(Platform)\$(Config)</DCC_ExeOutput>
+    <DCC_DcuOutput>$(DCC_ExeOutput)\dcu</DCC_DcuOutput>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+    <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
+    <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+    <DCC_Define>RUNE_LOCALIZED_KEY_TEST;$(DCC_Define)</DCC_Define>
+  </PropertyGroup>
+  <Target Name="RequireLocalizedKeyWin64" BeforeTargets="Build">
+    <Error Condition="'$(Platform)'!='Win64'" Text="RuneLocalizedPlainKeysTests requires Delphi Win64." />
+  </Target>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

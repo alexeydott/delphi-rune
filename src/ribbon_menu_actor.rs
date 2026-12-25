@@ -7,6 +7,9 @@ use super::*;
 mod ledger;
 pub(crate) use ledger::{Branch, CloseReason, Lifecycle, Owner, Placement, Request};
 use ledger::{EffectFifo, Ledger, Reject};
+#[path = "ribbon_menu_root_switch.rs"]
+mod root_switch;
+pub(crate) use root_switch::{SwitchFence,SwitchTarget,SwitchPoint,RootSwitchView,SwitchAppliedPlan};
 fn code(e: Reject) -> Code {
     match e {
         Reject::Stale => STALE,
@@ -73,6 +76,10 @@ pub(crate) struct Actor {
     anchor_frame: Option<(u64, u64)>,
     last_frame: u64,
     last_trigger: u64,
+    root_switch: Option<root_switch::RootSwitch>,
+    root_switch_debt: std::collections::VecDeque<Lifecycle>,
+    root_switch_execution: Option<root_switch::SwitchExecution>,
+    switched_gesture: Option<u64>,
 }
 impl Actor {
     pub(crate) fn new(doc: ManagedDoc) -> Self {
@@ -91,6 +98,10 @@ impl Actor {
             anchor_frame: None,
             last_frame: 0,
             last_trigger: 0,
+            root_switch: None,
+            root_switch_debt: Default::default(),
+            root_switch_execution: None,
+            switched_gesture: None,
         }
     }
     pub(crate) fn attach(&mut self, l: Lease) -> Result<(), Code> {
@@ -116,6 +127,10 @@ impl Actor {
         Ok(())
     }
     pub(crate) fn detach(&mut self) {
+        self.root_switch = None;
+        self.root_switch_debt.clear();
+        self.root_switch_execution=None;
+        self.switched_gesture = None;
         self.lease = None;
         self.eligible = false;
         self.active = None;
@@ -148,6 +163,7 @@ impl Actor {
         f.enqueue(&l, &e).map_err(code)?;
         self.ledger = l;
         self.fx = f;
+        if self.switched_gesture.is_some_and(|g| !a.as_ref().is_some_and(|a|a.branch.gesture==g)){self.switched_gesture=None;}
         self.active = a;
         self.proof = None;
         Ok(())
@@ -176,6 +192,7 @@ impl Actor {
             STALE,
         )?;
         // Spend the trusted same-owner native input serial even on a stale hit.
+        self.root_switch_boundary(owner,i.activation,i.viewport,i.serial);
         self.last_trigger = i.serial;
         checked(
             self.anchor_frame == Some((i.frame, self.doc.model.revision)),
@@ -214,7 +231,8 @@ impl Actor {
     ) -> Result<Branch, Code> {
         self.input(owner, trigger)?;
         checked(
-            self.doc.model.revision == revision && self.current() == previous,
+            self.doc.model.revision == revision && self.current() == previous
+                && !self.root_switch_settlement_pending(),
             STALE,
         )?;
         let identity = self.doc.path_identity(&[id.to_owned()])?;
@@ -302,6 +320,7 @@ impl Actor {
     }
     pub(crate) fn eligibility(&mut self, on: bool) -> Result<(), Code> {
         if !on {
+            self.root_switch = None;
             self.eligible = false;
             self.proof = None;
             self.anchor_frame = None;
@@ -321,6 +340,7 @@ impl Actor {
     }
     pub(crate) fn viewport(&mut self, v: u64) -> Result<(), Code> {
         checked(v > self.lease.as_ref().ok_or(STALE)?.viewport, STALE)?;
+        self.root_switch = None;
         if let Some(b) = self.current().cloned() {
             self.dismiss_owner(&b, CloseReason::Invalidated)?;
         }
@@ -334,6 +354,7 @@ impl Actor {
     // A not-yet-accepted provider request is retired on size change.
     pub(crate) fn relayout(&mut self, v: u64) -> Result<(), Code> {
         checked(v > self.lease.as_ref().ok_or(STALE)?.viewport, STALE)?;
+        self.root_switch = None;
         if self.active.as_ref().is_some_and(|a| !a.accepted) {
             if let Some(b) = self.current().cloned() {
                 self.dismiss_owner(&b, CloseReason::Invalidated)?;
@@ -351,6 +372,9 @@ impl Actor {
     // Only the exact owner-acknowledged candidate may bypass ordinary
     // transient checked-row immutability. Caller stages and verifies scope.
     pub(crate) fn publish_checked_source(&mut self, next: ManagedDoc) -> Result<(), Code> {
+        self.publish_checked_source_inner(next,false)
+    }
+    fn publish_checked_source_inner(&mut self,next:ManagedDoc,switch_source_lineage:bool)->Result<(),Code>{
         checked(
             next.model.generation == self.doc.model.generation
                 && next.model.revision >= self.doc.model.revision,
@@ -372,6 +396,7 @@ impl Actor {
             );
             self.install(l, e, b.map(|branch| Active { branch, ..a }))?;
         }
+        self.root_switch_publication(&next,switch_source_lineage);
         self.doc = next;
         Ok(())
     }
@@ -464,6 +489,7 @@ impl Actor {
             }
             Lifecycle::Closed { .. } => self.fx.claim_closed(effect) && has_sink,
         };
+        self.root_switch_claim(effect,accepted);
         if accepted {
             self.turn = Some(Turn {
                 delivery: d.clone(),
@@ -519,6 +545,7 @@ impl Actor {
     pub(crate) fn finish(&mut self, d: &Delivery, success: bool) -> Result<(), Code> {
         checked(self.turn.as_ref().is_some_and(|t| t.delivery == *d), STALE)?;
         let t = self.turn.take().unwrap();
+        self.root_switch_finish_closed(d,success);
         if let Lifecycle::Requested(r) = &d.effect {
             if !self.requested(r) {
                 return Ok(());
@@ -634,7 +661,7 @@ impl Actor {
     }
     pub(crate) fn legacy_activate(&mut self, id: &str, item: Option<usize>) -> Result<Value, Code> {
         checked(
-            self.eligible && !self.doc.is_transient(id) && self.doc.provider(id).is_none(),
+            self.eligible && !self.doc.is_transient(id) && self.doc.provider(id).is_none()&&!self.root_switch_legacy_blocked(id),
             STALE,
         )?;
         let (model, event) = self.doc.model.activate(id, item)?;
@@ -642,6 +669,7 @@ impl Actor {
         n.model = Arc::new(model);
         n.validate()?;
         self.publish(n)?;
+        self.root_switch = None; // only a successful separate command is a meaningful boundary
         Ok(event)
     }
     /// A one-use inert command authorization, before any owner business action.

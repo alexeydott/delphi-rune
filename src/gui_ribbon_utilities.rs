@@ -190,6 +190,7 @@ fn toggle(s: &mut WindowState, a: &Occur, cycle: &Rc<()>, return_to: Option<Stri
         s.ribbon_ui.utilities.close();
         return;
     }
+    if owner_menu::popup_open_blocked(s){return}
     // A cold editor's owner may reimport while the popover is opening.
     let Some(id) = a
         .owner
@@ -202,7 +203,7 @@ fn toggle(s: &mut WindowState, a: &Occur, cycle: &Rc<()>, return_to: Option<Stri
         return;
     };
     collections::cancel_current(s);
-    if !eligible(a, s) || !a.owner.doc(s).is_some_and(|m| m.revision == rev) {
+    if owner_menu::popup_open_blocked(s)||!eligible(a, s) || !a.owner.doc(s).is_some_and(|m| m.revision == rev) {
         return;
     }
     s.ribbon_ui.tips = None;

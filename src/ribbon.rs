@@ -18,6 +18,9 @@ pub(crate) use icon::{RibbonIcon, IconAssets, IconInput};
 #[path = "ribbon_toggle.rs"]
 mod toggle;
 pub(crate) use toggle::TogglePresentation;
+#[path = "ribbon_date.rs"]
+mod date;
+pub(crate) use date::{DateCommitIntent, RibbonDate};
 #[path = "ribbon_values.rs"]
 mod values;
 pub(crate) use values::Values;
@@ -69,6 +72,7 @@ pub(crate) enum RibbonKind {
     ComboBox,
     SpinBox,
     FontComboBox,
+    DateField,
     ColorPalette, Gallery, UndoList, Backstage, Page, ContextGroup,
 }
 
@@ -93,6 +97,7 @@ impl RibbonKind {
             "comboBox" => ComboBox,
             "spinBox" => SpinBox,
             "fontComboBox" => FontComboBox,
+            "dateField" => DateField,
             "colorPalette" => ColorPalette, "gallery" => Gallery, "undoList" => UndoList,
             "backstage" => Backstage, "page" => Page, "contextGroup" => ContextGroup,
             _ => return None,
@@ -109,7 +114,7 @@ impl RibbonKind {
             Gallery => matches!(other, Button | ToggleButton | Menu | Separator | MenuSeparator | Hyperlink),
             Group => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox | ColorPalette | Gallery | UndoList
+                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox | DateField | ColorPalette | Gallery | UndoList
             ),
             Menu => matches!(
                 other,
@@ -356,6 +361,8 @@ fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
         "width" | "onChange" => kind.is_editor(),
         "maxLength" | "text" | "getText" => kind.is_text_editor(),
         "editable" | "selectedId" => kind == ComboBox,
+        "dateValue" | "dateMin" | "dateMax" | "dateToday" | "dateLocale"
+        | "getDateValue" | "allowEmpty" | "readOnly" | "showToday" | "sourceOwned" => kind == DateField,
         "indeterminate" | "getIndeterminate" => kind == Progress,
         "href" => kind == Hyperlink,
         "imageFont" | "imageGlyph" | "imageSvg" | "imagePng" => {
@@ -573,6 +580,8 @@ struct ControlPatch {
     collection: Option<compound::CollectionPatch>,
     #[serde(default, deserialize_with = "present")]
     accent: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    date: Option<date::DatePatch>,
     id: String,
     #[serde(default, deserialize_with = "present")]
     text: Option<String>,

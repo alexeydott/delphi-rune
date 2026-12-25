@@ -310,7 +310,8 @@ end;
 
 function TRuneTableCellController.DispatchPending(out Outcome:TRuneTableCellOutcome):TRuneTableCellDrainResult;
 var P:TRuneTableCellProposal;Raw:TRuneTableCellClaimV1;Current:TRuneTableCellState;Command:TRuneTableCellCommand;
-  Provider:TRuneTableCellProvider;Allowed,ClaimActive,EffectMarked,Delivered,CleanupAttempted:Boolean;Detail,CleanupJson:string;
+  Provider:TRuneTableCellProvider;Allowed,ClaimActive,EffectMarked,Delivered,CleanupAttempted,SourceTurn:Boolean;Detail,CleanupJson:string;
+  TurnDoc:TRuneHostController;TurnClaim:UInt64;
 begin
   OwnerOnly;Outcome:=Default(TRuneTableCellOutcome);Result:=rtcdIdle;
   if not FHasPending then Exit;
@@ -319,6 +320,7 @@ begin
   Result:=rtcdRejected;
   if not Attached then Exit;
   FBusy:=True;FActiveInvalidated:=False;ClaimActive:=False;Command:=nil;EffectMarked:=False;Delivered:=False;CleanupAttempted:=False;
+  SourceTurn:=False;TurnDoc:=nil;TurnClaim:=0;
   try
     if not FDoc.ClaimTableCellRaw(FId,P.Serial,P.Stamp.Version.Generation,P.Stamp.Version.Revision,P.Stamp.SourceEpoch,Raw) then Exit;
     ClaimActive:=True;
@@ -331,6 +333,10 @@ begin
         Current:=ReadState;
         if Current.Interactive and Current.Presented and Current.Busy and Current.Stamp.Matches(P.Stamp) then
         begin
+          TurnDoc:=FDoc;TurnClaim:=Raw.ClaimId;
+          SourceTurn:=(TurnDoc<>nil) and TurnDoc.BeginOwnerCellSourceTurn(FId,TurnClaim);
+          if SourceTurn then
+          begin
           Provider.FActive:=True;
           try
             if Provider.Accept(P,Current) and FInputAllowed and not FActiveInvalidated and (FProvider=Provider) and Attached then
@@ -346,6 +352,7 @@ begin
               begin Delivered:=True;Provider.Deliver(Command,Current) end
             end
           finally Provider.FActive:=False end
+          end
         end
       end;
       EffectMarked:=Command.FCommitted;
@@ -386,7 +393,12 @@ begin
     // unresolved claim if communication itself has failed.
     if ClaimActive and not CleanupAttempted and (Raw.ClaimId<>0) and (FDoc<>nil) then
       try SendReply(Raw.ClaimId,'{"op":"abandon"}') except end;
-    Command.Free;FBusy:=False
+    try Command.Free
+    finally
+      FBusy:=False;
+      if SourceTurn and(FDoc=TurnDoc) and(TurnDoc<>nil) then
+        TurnDoc.EndOwnerCellSourceTurn(FId,TurnClaim)
+    end
   end
 end;
 end.

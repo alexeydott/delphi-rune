@@ -23,8 +23,12 @@ validated, rather than silently pretending to implement every Office control.
 - The Rune view consumes the model, with ephemeral menu/focus/keytip state
   local to the live window; the rendered state is not a second application
   model. Headless rendering goes through the same widget path.
-- A user gesture commits the validated state first, then emits a message via
-  the host's normal synchronous caller-thread event dispatcher. The Delphi
+- A native-local user gesture commits the validated state first, then emits
+  a message via the host's normal synchronous caller-thread event
+  dispatcher. Explicit source-owned proposals instead retain authoritative
+  prior state until their exact deferred owner receipt and checked readback
+  settle; see [source-owned dates](RIBBON-SOURCE-DATES-PASCAL.md) for the
+  opt-in profile and its acceptance scope. The Delphi
   handler can read the committed snapshot or apply another owner patch. XML
   callback names are metadata, not executable Rust code. Getters refresh
   explicitly on the Delphi/application side and publish resolved values.
@@ -107,6 +111,7 @@ These controls extend the supported subset; they do not depend on Office, FMX pr
 | `slider` | Signed `Min/Max/Step/Value`, `ZoomButtons`; use `SetSliderRange`, `SetValue` and `SetZoomButtons` | `OnPreview` is transient when XML declares `onPreview`; `OnChange` receives one changed committed value |
 | `progress` | `Min/Max/Value` and `Indeterminate`; use `SetProgressRange`, `SetValue`, `SetIndeterminate` | Passive, including indeterminate mode |
 | `hyperlink` | Nonempty `Href` (`SetHref`) and optional tooltip | Delivers `OnAction` with the inert target string; never opens files or URLs |
+| `dateField` | Optional Gregorian civil day, inclusive bounds, locale, explicit empty policy; typed `ReadDate`, `SetDateValue` and checked date delta | Native-local editing and calendar commit intents; [civil-date contract and acceptance scope](RIBBON-DATE.md). The separate [source-owned profile and acceptance scope](RIBBON-SOURCE-DATES-PASCAL.md) has paired ordinary keyboard evidence; native calendar acceptance is separate |
 
 ```xml
 <group id="levels" label="Levels">
@@ -222,6 +227,10 @@ requests are limited to 1 MiB, 4096 controls and 4096 total item IDs, with a
 maximum authoring depth of 32. Unknown attributes, DTDs and invalid hierarchy
 fail without replacing the active document.
 
+For Windows embedded-Ribbon keyboard regressions, see the
+[localized key console test](../tests/RuneLocalizedPlainKeysTests.md).
+It validates translation and key-edge bookkeeping, not OS-level GUI parity.
+
 Owner values can include label, tag, imageMso symbol, KeyTip, visible, enabled,
 pressed, item list/selection and active tab. `selected_id:null` or
 `selected_index:null` clears selection; only one may be supplied. Reordering
@@ -321,10 +330,11 @@ be found in `examples/pascal/RuneRibbonGallery/samples/ribbon-sample-sources.md`
 
 ## Command icons and sizes (Rune extension)
 
-A command may use one visual source: an existing `imageMso` symbolic name, a
-registered private or explicitly available installed font with `imageFont` and `imageGlyph`, or inline SVG XML
-in `imageSvg` (escape XML quotes and angle brackets in the Ribbon document).
-For example:
+A command or ordinary menu leaf may use one visual source: an `imageMso`
+symbolic name, a registered private or explicitly available installed font
+with `imageFont` and `imageGlyph`, inline SVG XML in `imageSvg` (escape XML
+quotes and angle brackets), or complete local PNG bytes encoded as hexadecimal
+in `imagePng`. PNG data is not a filename, URI or Base64 string. For example:
 
 ```xml
 <button id="save" label="Save" imageMso="FileSave" size="large"/>
@@ -341,11 +351,29 @@ or [Segoe MDL2 Assets](https://learn.microsoft.com/en-us/windows/uwp/style/segoe
 when present, without bundling or installing Microsoft fonts. Linux does not
 provide a universal equivalent; desktop icon themes (e.g. Adwaita/Breeze)
 can supply local SVG assets explicitly read by the host or a portable private
-icon font. The renderer uses Rune text shaping for the validated glyph; SVG
-icons use a safe self-contained geometry/gradient/clip subset, validated and decoded once before publishing a model, with finite
-source/pixel limits and no filesystem or network resource resolution. Size is
-an authored preference: large commands use an icon above a caption, normal
-commands use a small icon plus label, and small commands can be compact icon-only
+icon font. `imageMso` uses a finite built-in symbol table; an unrecognized
+name produces a generic command symbol, not the original application's
+artwork. The SDK does not resolve external image-list indices or fetch Office
+glyphs, so the owner must supply the actual artwork when needed.
+
+The renderer uses Rune text shaping for the validated font glyph. SVG icons
+use a safe self-contained geometry/gradient/clip subset. PNG and SVG sources
+are validated and prepared before publishing a model; rendering does not read
+files or fetch external resources. PNG images must be complete, at most
+64 KiB, with both dimensions between 1 and 256 pixels. SVG source text is
+also limited to 64 KiB. Raster artwork (including managed menu and gallery
+entries) shares document-wide limits of 128 unique sources, 512 KiB of
+unique source bytes and 1,179,648 total decoded pixels (128 x 96 x 96);
+each SVG counts as a 96 x 96 raster. Repeated references reuse identical prepared artwork
+within the document transaction, but every reference still counts towards
+the separate 1 MiB expanded raster source limit (including PNG hex).
+An individual XML import or JSON patch is also limited to 1 MiB of UTF-8.
+Preflight the complete model when migrating a large image list rather than
+silently omitting artwork. Invalid or over-budget updates are rejected
+atomically.
+
+Size is an authored preference: large commands use an icon above a caption,
+normal commands use a small icon plus label, and small commands can be compact icon-only
 when their icon is identifiable. Narrow windows may adapt further. A label and
 accessible command identity remain available independently of visual size.
 
@@ -403,10 +431,21 @@ The owner can patch the same command without rebuilding the surrounding tree:
 ```
 
 or use `{"id":"pin","icon":{"kind":"svg","svg":"<svg ...>...</svg>"}}`.
+A PNG patch uses `icon.kind = "png"` and the `icon.png` hexadecimal string.
 `icon:null` removes an icon, and `image_mso` remains the backward-compatible
-symbolic icon property. The two sources are mutually exclusive. Invalid icons or
-sizes leave the batch unchanged. In a real application use the typed Delphi
-controller; the `Icon Studio` sample includes an owner-driven visual change.
+symbolic icon property. The two sources are mutually exclusive. Invalid icons
+or sizes leave the batch unchanged.
+
+In Delphi or Free Pascal, `Ribbon.SetPngIcon(Id, Bytes)` (or the stream
+overload) and `Ribbon.ClearIcon(Id)` update the current control. For a
+version-checked owner update, initialize a `TRuneRibbonDelta` named `Delta`,
+set `Delta.Fields := [rrIcon]` and `Delta.Icon := TRuneRibbonIcon.Png(Bytes)`, then call
+`Ribbon.UpdateAt(Id, Delta, Snapshot.Version)`. Use
+`TRuneRibbonModelDelta` with `rmfControls` and `ApplyModelAt` to publish
+multiple icon and appearance changes together. The ordinary command binding
+refresh covers caption, enabled, visible and checked state, not icon bytes;
+the owner supplies changed artwork explicitly instead of reimporting the
+Ribbon. The `Icon Studio` sample includes an owner-driven visual change.
 
 An optional system-font-only example (not auto-imported and not required for Linux/CI) is in the complete Windows demo package as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx` (not the SDK archive). On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.
 
@@ -428,6 +467,9 @@ menu path and current source permission without doing business work.
 
 - `rmmRequested`: return a complete `<menuContents>...</menuContents>` fragment
   with stable explicit child IDs and nested declarations, or return False.
+  The supported dynamic content is ordinary menus, buttons, toggle buttons
+  (including `checkBox`) and separators; the provider supplies current state
+  and artwork, not `get*` callbacks in the transient fragment.
 - `rmmOpened`: the toolkit has acknowledged the actual visible presentation.
 - `rmmClosed`: inspect `Presented` and `Reason`; a cancelled unpresented
   request must not be treated as a shown native menu.
@@ -472,7 +514,11 @@ An unmanaged or standalone transport must not claim a visible native popup
 from a logical open alone. Compound editor palettes, arbitrary native
 floating windows and application-specific source focus or commit rules need
 their own explicitly supported integration; do not substitute ordinary menu
-buttons for them.
+buttons for them. The current source-owned Ribbon editor profile is
+`dateField` only. Ordinary edit, single-selection combo, spin and font
+combo editors use the native-local commit contract. A searchable
+multi-selection combo or a dedicated source-owned search/submit editor is
+not an ordinary managed menu.
 
 ### Persistent owner-checked menus
 

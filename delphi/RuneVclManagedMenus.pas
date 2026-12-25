@@ -194,7 +194,11 @@ begin
     FRearm:=True;
   finally
     FDraining:=False;
-    if FRearm and not FAwaiting then Post;
+    try
+      if FRearm and not FAwaiting then Post
+    finally
+      if FController<>nil then FController.ManagedDeliverySettled // post-only, independent source cleanup
+    end;
   end;
 end;
 

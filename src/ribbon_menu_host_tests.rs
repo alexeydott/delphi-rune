@@ -609,3 +609,211 @@ fn exact_owner_finish_wrong_ticket_and_alien_thread_are_nonconsuming(){
     assert_eq!(state.owner_menu_finish(thread,ticket,false),Ok(true));
     let done=state.owner_menu.as_ref().unwrap();assert_eq!(done.turn_thread,None);assert!(done.turn.is_none());
 }
+// Exact production OwnerMenuHost tests, to append to ribbon_menu_host_tests.rs
+// after frozen source review. NativeMenuFence inputs here are test observations,
+// not actual Win32 applied mask evidence; physical paired GUI remains required.
+const SWITCH_RECT:[u32;4]=[119,25,205,77];
+const SWITCH_BASE:[u32;4]=[0,0,300,100];
+const SWITCH_POINT:SwitchPoint=SwitchPoint{logical:[140.,40.],pixel:[140,40]};
+fn switch_fence(frame:u64,popup:u64)->SwitchFence{
+    SwitchFence{session:1,binding:1,viewport:1,frame,popup}
+}
+fn switch_ready_checked(now:Instant)->OwnerMenuHost{
+    let mut h=checked_fixture(now);
+    checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    draw(&mut h,3,fence(1,3,10));
+    assert!(!h.checked_pending());
+    assert!(h.actor.doc.model.controls["b"].pressed);
+    h
+}
+fn reserve_actual_switch(h:&mut OwnerMenuHost,now:Instant,f:SwitchFence,serial:u64)->Result<(),Code>{
+    let proof=h.actor.proof().unwrap();let row=h.actor.doc.model.controls["other"].clone();
+    h.reserve_root_switch(&proof,Trigger{activation:proof.activation,viewport:proof.viewport,
+        frame:proof.frame,serial},f,row,SWITCH_RECT,SWITCH_BASE,SWITCH_POINT,now,now)
+}
+fn switch_terminal(h:&mut OwnerMenuHost,now:Instant)->u64{
+    let c=h.next(1,now).unwrap().unwrap();
+    assert_eq!((c["kind"].as_str(),c["reason"].as_str()),(Some("closed"),Some("replaced")));
+    assert_eq!(c["presented"],true);assert_eq!(c["dirty"],true);assert_eq!(c["commit"],true);
+    assert_eq!(c["native_popup"],10);assert_eq!(c["source_revision"],2);
+    assert_eq!(c["checked_state"][1]["pressed"],true);
+    assert!(h.claim(t(&c),true,now).unwrap());t(&c)
+}
+fn switch_resume(h:&mut OwnerMenuHost,now:Instant,serial:u64,frame:u64,fence:SwitchFence)->Result<(),Code>{
+    let (l,a,_)=h.actor.scope().unwrap();let rev=h.actor.doc.model.revision;
+    h.actor.root_presented(&l.owner,l.viewport,a,rev,frame).unwrap();
+    let row=h.actor.doc.model.controls["other"].clone();
+    h.resume_root_switch(serial,row,SWITCH_RECT,SWITCH_BASE,SWITCH_POINT,frame,fence,now)
+}
+#[test]
+fn root_switch_actual_host_dirty_attested_terminal_before_requested_and_explicit_xml_source_patch(){
+    let now=Instant::now();let mut h=switch_ready_checked(now);
+    let pinned=h.actor.doc.model.controls["other"].clone();
+    reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    assert!(h.actor.current().is_none());assert!(h.actor.root_switch_settlement_pending());
+    assert!(h.actor.root_switch_view().unwrap().ready_after_frame.is_none());
+    let old=switch_terminal(&mut h,now);
+    assert_eq!(h.reply(old+1,"<rootSwitchSourceBegin/>",vec![]),Err(STALE));
+    h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();
+    let xml=format!(r#"<rootSwitchSourcePatch>{{"generation":{},"revision":{},"controls":[{{"id":"root","label":"Owner &amp; &lt;done&gt; \"quoted\""}}]}}</rootSwitchSourcePatch>"#,h.actor.doc.model.generation,h.actor.doc.model.revision);
+    h.reply(old,&xml,vec![]).unwrap();
+    assert_eq!(h.actor.doc.model.controls["root"].label,"Owner & <done> \"quoted\"");
+    assert!(Arc::ptr_eq(&pinned,&h.actor.doc.model.controls["other"]));
+    assert!(h.actor.root_switch_settlement_pending());
+    h.finish(old,true).unwrap();
+    assert!(!h.actor.root_switch_settlement_pending());
+    assert!(h.next(1,now).unwrap().is_none());
+    switch_resume(&mut h,now,3,4,switch_fence(4,0)).unwrap();
+    let next=h.next(1,now).unwrap().unwrap();assert_eq!(next["kind"],"requested");assert_eq!(next["provider"],2);
+    assert_ne!(t(&next),old);
+}
+#[test]
+fn root_switch_host_wrong_native_fence_and_old_model_lineage_do_not_create_business_close(){
+    let now=Instant::now();
+    for mode in 0..3{
+        let mut h=switch_ready_checked(now);let mut native=switch_fence(3,10);
+        if mode==0{native.binding=2}else if mode==1{native.popup=20}else{
+            let candidate=h.actor.doc.patch(r#"{"controls":[{"id":"root","label":"external"}]}"#).unwrap();
+            h.publish_external(candidate).unwrap();
+            // Actual old drawn proof may now be absent; inspect worker current
+            // branch and do not fabricate a new presentation.
+            assert!(h.actor.proof().is_none());continue
+        }
+        assert_eq!(reserve_actual_switch(&mut h,now,native,3),Err(STALE));
+        assert!(h.actor.current().is_some()&&!h.actor.root_switch_settlement_pending());
+        assert!(h.next(1,now).unwrap().is_none());
+        assert_eq!(reserve_actual_switch(&mut h,now,switch_fence(3,10),3),Err(STALE)); // consumed native tag
+    }
+}
+#[test]
+fn root_switch_host_missing_marker_bad_xml_and_external_mutation_only_settle_old_debt(){
+    let now=Instant::now();
+    for mode in 0..7 {
+        let mut h=switch_ready_checked(now);
+        reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+        let old=switch_terminal(&mut h,now);
+        if matches!(mode,1|2|3|6){h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();}
+        if mode==1{
+            assert_eq!(h.reply(old,"<rootSwitchSourcePatch><child/></rootSwitchSourcePatch>",vec![]),Err(INVALID_SCHEMA));
+            assert_eq!(h.reply(old,r#"<rootSwitchSourcePatch>{"controls":[]}</rootSwitchSourcePatch>"#,vec![]),Err(STALE));
+        }
+        if mode==2{
+            let candidate=h.actor.doc.patch(r#"{"controls":[{"id":"root","label":"unrelated external"}]}"#).unwrap();h.publish_external(candidate).unwrap();
+        }
+        if mode==3{assert_eq!(h.reply(old,"<rootSwitchSourceBegin/>",vec![]),Err(STALE));}
+        if mode==4{
+            assert_eq!(h.reply(old,"<rootSwitchSourceBegin/>",vec![Declaration{id:"other".into(),provider:2,profile:Profile::Regular}]),Err(INVALID_SCHEMA));
+            assert_eq!(h.reply(old,"<rootSwitchSourceBegin/>",vec![]),Err(STALE));
+        }
+        if mode==5{
+            assert_eq!(h.reply(old,r#"<rootSwitchSourcePatch>{"controls":[{"id":"root","label":"before begin"}]}</rootSwitchSourcePatch>"#,vec![]),Err(STALE));
+            assert_eq!(h.reply(old,"<rootSwitchSourceBegin/>",vec![]),Err(STALE));
+        }
+        if mode==6{
+            assert_eq!(h.reply(old,r#"<!--outside--><rootSwitchSourcePatch>{"controls":[]}</rootSwitchSourcePatch>"#,vec![]),Err(INVALID_SCHEMA));
+            assert_eq!(h.reply(old,"<rootSwitchSourceBegin/>",vec![]),Err(STALE));
+        }
+        h.finish(old,true).unwrap();assert!(h.next(1,now).unwrap().is_none());
+        assert!(!h.actor.root_switch_settlement_pending());assert!(h.actor.root_switch_view().is_none());
+        assert_eq!(switch_resume(&mut h,now,3,4,switch_fence(4,0)),Err(STALE));assert!(h.actor.current().is_none());
+    }
+}
+#[test]
+fn root_switch_host_new_input_and_expiry_do_not_bypass_durable_old_settlement(){
+    let now=Instant::now();
+    for later in [false,true]{
+        let mut h=switch_ready_checked(now);reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+        let (l,a,_)=h.actor.scope().unwrap();let rev=h.actor.doc.model.revision;let when=if later{now+OFFER_TIMEOUT}else{now};
+        h.actor.root_presented(&l.owner,l.viewport,a,rev,4).unwrap();
+        let (attempt,_)=h.begin(&l.owner,Trigger{activation:a,viewport:l.viewport,frame:4,serial:4},rev,None,"other",when).unwrap();
+        assert!(attempt.is_err()&&h.actor.current().is_none()&&h.actor.root_switch_settlement_pending());
+        let old=switch_terminal(&mut h,when);h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();h.finish(old,true).unwrap();
+        assert!(h.next(1,when).unwrap().is_none());assert!(!h.actor.root_switch_settlement_pending());
+        h.actor.root_presented(&l.owner,l.viewport,a,rev,5).unwrap();
+        let (fresh,_)=h.begin(&l.owner,Trigger{activation:a,viewport:l.viewport,frame:5,serial:5},rev,None,"other",when).unwrap();
+        fresh.unwrap();assert_eq!(h.next(1,when).unwrap().unwrap()["provider"],2);
+    }
+}
+
+
+#[test]
+fn root_switch_closed_wire_uses_applied_old_native_frame_not_latest_rust_draw(){
+    let now=Instant::now();let mut h=switch_ready_checked(now);
+    draw(&mut h,4,fence(1,4,10));
+    reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    let close=h.next(1,now).unwrap().unwrap();
+    assert_eq!(close["reason"],"replaced");assert_eq!(close["commit"],true);
+    assert_eq!(close["drawn_frame"],4);assert_eq!(close["native_frame"],3);
+    assert_eq!(close["native_session"],1);assert_eq!(close["native_binding"],1);
+    assert_eq!(close["native_viewport"],1);assert_eq!(close["native_popup"],10);
+    assert!(h.claim(t(&close),true,now).unwrap());h.reply(t(&close),"<rootSwitchSourceBegin/>",vec![]).unwrap();
+    h.finish(t(&close),true).unwrap();assert!(h.next(1,now).unwrap().is_none());
+    switch_resume(&mut h,now,3,5,switch_fence(5,0)).unwrap();
+}
+
+
+#[test]
+fn root_switch_exact_reserved_native_attestation_change_retires_commit_not_debt(){
+    let now=Instant::now();let mut h=switch_ready_checked(now);
+    reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    let old=h.next(1,now).unwrap().unwrap();assert_eq!(old["commit"],true);
+    let p=h.providers.values_mut().next().unwrap();p.attested_switch=None;
+    assert_eq!(h.claim(t(&old),true,now),Ok(false));
+    let clean=h.next(1,now).unwrap().unwrap();
+    assert_ne!(t(&clean),t(&old));assert_eq!(clean["commit"],false);
+    assert!(h.actor.root_switch_view().is_none()&&h.actor.root_switch_settlement_pending());
+    assert!(h.claim(t(&clean),true,now).unwrap());h.reply(t(&clean),"<rootSwitchSourceBegin/>",vec![]).unwrap();
+    h.finish(t(&clean),true).unwrap();assert!(h.next(1,now).unwrap().is_none());
+    assert!(!h.actor.root_switch_settlement_pending());assert!(h.actor.current().is_none());
+}
+
+#[test]
+fn common_native_arrival_retires_pending_root_without_gui_snapshot_or_old_debt(){
+    let now=Instant::now();let mut h=switch_ready_checked(now);
+    reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    let mut s=State::default();s.owner_menu=Some(h);
+    let n=super::super::RibbonSourceNative{receiver:1,session:1,binding:1,viewport:1,activation:7,arrival:2};
+    assert!(!s.owner_menu_switch_native_arrival(Some(n),Some(n)));
+    let mut alien=n;alien.session=2;
+    assert!(!s.owner_menu_switch_native_arrival(Some(alien),None));
+    let mut newer=n;newer.arrival=4;
+    assert!(s.owner_menu_switch_native_arrival(Some(n),Some(newer)));
+    let h=s.owner_menu.as_mut().unwrap();assert!(h.actor.root_switch_view().is_none()&&h.actor.root_switch_settlement_pending());
+    let old=switch_terminal(h,now);h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();
+    h.finish(old,true).unwrap();assert!(!h.actor.root_switch_settlement_pending()&&h.actor.current().is_none());
+}
+
+#[test]
+fn common_ack_root_proposal_ready_exact_and_source_idle_only(){
+    let now=Instant::now();
+    for idle in [false,true]{
+        let mut h=switch_ready_checked(now);
+        reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+        let old=switch_terminal(&mut h,now);h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();
+        h.finish(old,true).unwrap();assert!(h.next(1,now).unwrap().is_none());
+        let (l,a,_)=h.actor.scope().unwrap();let rev=h.actor.doc.model.revision;
+        h.actor.root_presented(&l.owner,l.viewport,a,rev,4).unwrap();
+        let row=h.actor.doc.model.controls["other"].clone();
+        let native=switch_fence(4,0);let ack=super::super::RibbonSourceApplied{
+            fence:NativeMenuFence{session:1,binding:1,viewport:1,frame:4,popup:0},strip:SWITCH_BASE};
+        let plan=SwitchAppliedPlan::Resume{owner:l.owner,serial:3,row,rect:SWITCH_RECT,base:SWITCH_BASE,point:SWITCH_POINT,frame:4,native};
+        let mut state=State::default();state.owner_menu=Some(h);
+        assert!(state.owner_menu_switch_apply(plan,ack,idle));
+        let h=state.owner_menu.as_mut().unwrap();
+        if idle{assert_eq!(h.next(1,now).unwrap().unwrap()["provider"],2);}
+        else{assert!(h.next(1,now).unwrap().is_none()&&h.actor.current().is_none());}
+    }
+}
+#[test]
+fn common_revoke_exact_old_installed_after_own_logical_close_never_loses_debt(){
+    let now=Instant::now();let mut h=switch_ready_checked(now);
+    reserve_actual_switch(&mut h,now,switch_fence(3,10),3).unwrap();
+    let mut state=State::default();state.owner_menu=Some(h);
+    let ack=super::super::RibbonSourceApplied{fence:NativeMenuFence{session:1,binding:1,viewport:1,frame:3,popup:10},strip:SWITCH_BASE};
+    let alien=super::super::RibbonSourceApplied{fence:NativeMenuFence{frame:2,..ack.fence},..ack};
+    assert!(!state.owner_menu_switch_revoke_ack(alien,false));
+    assert!(state.owner_menu_switch_revoke_ack(ack,false));assert!(!state.owner_menu_switch_revoke_ack(ack,false));
+    let h=state.owner_menu.as_mut().unwrap();assert!(h.actor.root_switch_settlement_pending());
+    let old=switch_terminal(h,now);h.reply(old,"<rootSwitchSourceBegin/>",vec![]).unwrap();h.finish(old,true).unwrap();
+    assert!(!h.actor.root_switch_settlement_pending()&&h.actor.current().is_none());
+}

@@ -71,7 +71,8 @@ type
     Kind: Cardinal;
     /// <summary>Bitmask: Shift=1, Control=2, Alt=4, Meta=8, repeated physical key=16.</summary>
     Modifiers: Cardinal;
-    /// <summary>Boolean for focus/visibility/theme; preedit uses 1 + UTF-8 byte caret (zero = unknown). Otherwise zero.</summary>
+    /// <summary>Boolean for focus/visibility/theme; preedit uses 1 + UTF-8 byte caret (zero = unknown). V1 and ordinary V2 keys use zero; explicit paired V2 printable keys have a separate packed code.</summary>
+    /// <remarks>For V2 native key origin 3, kinds 7/8: bit 31 marks pairing, bits 0..7 hold the nonzero actual virtual key, bits 8..16 the actual scan (nonzero low byte; bit 8 is extended), bits 17..18 the original logical family (1 Text, 2 Command, 3 NoLogical), and bits 19..30 must be zero. Text/Command carry one non-control non-space Unicode scalar; NoLogical has empty text. Keep actual current modifiers and original family on the exact Up; do not synthesize or replay an edge. All other unspecified codes are zero.</remarks>
     Code: Cardinal;
     /// <summary>Local pointer x in DIPs, measured from the child viewport's left edge.</summary>
     X: Single;
@@ -94,7 +95,7 @@ type
 
   /// <summary>Native toolkit observation tied to one live attachment; never use for a synthetic or repeated V1 event.</summary>
   TRuneEmbedInputV2 = record
-    /// <summary>V1 prefix. Input.Size must be SizeOf(TRuneEmbedInputV2).</summary>
+    /// <summary>V1 prefix. Input.Size must be SizeOf(TRuneEmbedInputV2). Only explicit paired printable native V2 keys have the packed Input.Code exception described on TRuneEmbedInputV1.Code.</summary>
     Input: TRuneEmbedInputV1;
     /// <summary>Nonzero current embedded surface attachment generation.</summary>
     AttachmentGeneration: Cardinal;
@@ -159,11 +160,48 @@ type
   end;
   /// <summary>Writable atomic snapshot buffer dedicated to this call.</summary>
   PRuneEmbedPopupSnapshotV1 = ^TRuneEmbedPopupSnapshotV1;
+  /// <summary>Fixed 96-byte owner source receipt or actual applied native mask attestation.</summary>
+  TRuneRibbonSourceClaimV1 = record
+    /// <summary>Exactly 96; reserved fields must be zero.</summary>
+    StructSize: Cardinal;
+    /// <summary>1 reserve, 2 posted, 3 consume, 4 cancel, 5 finish, 6 applied mask, 7 revoke mask.</summary>
+    Operation: Cardinal;
+    /// <summary>1 date, 2 search submit, 3 multi-select close, 4 multi-select toggle; zero for mask operations.</summary>
+    Kind: Cardinal;
+    /// <summary>One only for authorized consume; otherwise zero.</summary>
+    Permission: Cardinal;
+    /// <summary>Exact native source receiver; zero for mask operations.</summary>
+    Receiver: UInt64;
+    /// <summary>Exact source receipt serial; zero for mask operations.</summary>
+    Serial: UInt64;
+    /// <summary>Reserved; zero.</summary>
+    Reserved: UInt64;
+    /// <summary>Actual embedded session; zero for receipt operations.</summary>
+    NativeSession: UInt64;
+    /// <summary>Actual binding, fitting UInt32; zero for receipt operations.</summary>
+    NativeBinding: UInt64;
+    /// <summary>Actual viewport epoch; zero for receipt operations.</summary>
+    NativeViewport: UInt64;
+    /// <summary>Actual applied frame; zero for receipt operations.</summary>
+    NativeFrame: UInt64;
+    /// <summary>Actual popup sequence; zero for genuine contracted strip or receipt operations.</summary>
+    NativePopup: UInt64;
+    /// <summary>Physical left, inclusive; zero for receipt operations.</summary>
+    StripLeft: Cardinal;
+    /// <summary>Physical top, inclusive; zero for receipt operations.</summary>
+    StripTop: Cardinal;
+    /// <summary>Physical right, exclusive; zero for receipt operations.</summary>
+    StripRight: Cardinal;
+    /// <summary>Physical bottom, exclusive; zero for receipt operations.</summary>
+    StripBottom: Cardinal;
+  end;
+  /// <summary>Borrowed input record, readable only during the native call.</summary>
+  PRuneRibbonSourceClaimV1 = ^TRuneRibbonSourceClaimV1;
   /// <summary>Exact 608-byte one-use native owner-cell claim. UTF-8 keys are length counted.</summary>
   TRuneTableCellClaimV1 = record
     /// <summary>Exactly 608 on a successful claim, zeroed on a failed valid-size call.</summary>
     Size: Cardinal;
-    /// <summary>1 select, 2 press, 3 double activation, 4 Enter activation, 5 owner copy.</summary>
+    /// <summary>1 select, 2 press, 3 double activation, 4 Enter activation, 5 owner copy, 6 icon press, 7 leading-band press.</summary>
     Action: Cardinal;
     /// <summary>Actual stable row identity length in UTF-8 bytes.</summary>
     RowLen: Cardinal;
@@ -359,6 +397,7 @@ function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal
 /// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
 function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Dispatch one trusted native observation. Stale sequence or attachment is rejected without replay through V1.</summary>
+/// <remarks>Opt-in paired printable keys require an ordinary current focused live native surface, not strict owner-cell mode. Original logical family and physical identity pair the exact Down/Up independently of truthful current modifiers. Do not mix code-zero printable and paired lanes within one focus/cancel scope; named keys, modifiers and ordinary Space retain their original route. Lost continuity requires actual native cancellation or focus loss before later key delivery. This metadata is toolkit provenance, not authentication of an arbitrary caller as operating-system input.</remarks>
 function rune_bridge_embed_input_v2(ASession: UInt64; AInput: PRuneEmbedInputV2; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Explicitly opt in or out of bounded Win64 popup geometry on the owner thread.</summary>
 function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
@@ -376,6 +415,8 @@ function rune_bridge_table_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; 
 function rune_bridge_table_cell_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Enable mode, replace the finite page or change active cell at an exact version.</summary>
 function rune_bridge_table_cell_patch_v1(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Reserve, acknowledge, consume, cancel or finish an exact native source receipt, or attest the applied native mask.</summary>
+function rune_bridge_ribbon_claim_event_v1(AHost: PRuneHost; ARequest: PRuneRibbonSourceClaimV1): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Claim one exact native receipt outside callbacks; wrong/short output consumes nothing.</summary>
 function rune_bridge_table_cell_claim_v1(AHost: PRuneHost; AName: PAnsiChar; ASerial, AExpectedGeneration, AExpectedRevision, AExpectedSource: UInt64; AOut: PRuneTableCellClaimV1; AOutSize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Mark source committed or finish one exact claimed command; never retry irreversible source effects.</summary>

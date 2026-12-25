@@ -32,7 +32,7 @@ begin
 end;
 ```
 
-The provider's `Accept` is a pure eligibility/authorization predicate: check the current source incarnation and exact stable row and column against source state, not visual ordinals. The framework reattests actual authority after the predicate. `Deliver` receives an exact scoped command outside the native callback. After an irreversible source effect, immediately call `MarkSourceCommitted`, before any further processing or legitimate modal loop. Call `AcceptSelection` only for the exact proposed select/press/icon-press cell; `AcknowledgeCommand` for command-only behavior. If verified no source effect occurred, call `Reject` or simply return without an explicit acknowledgement. If a source operation was attempted and its outcome is not known (including a native focus callback that could have moved away and back), call `ReportIndeterminate` instead of inventing success, rejection or an exception. Its terminal intent is sticky: later acknowledgement/rejection and local input retirement cannot erase uncertainty, and a known irreversible effect already marked remains committed. No new source command is authorized from an uncertain page: even new Drawn, visibility and focus cannot restore it. Re-read the actual source independently, publish a complete authoritative `ReplaceAt` (or `ReplacePresentedAt` to preserve/re-author artwork and row metadata) at the exact current version with a strictly newer source epoch, and wait for actual Drawn. An old claim cannot retire an independently replaced page or tree. Keep the returned outcome in the owner state: `ReadState.Interactive=False` alone does not distinguish uncertainty from ordinary native focus or visibility retirement. Distinguish the outcome's source status (no effect, committed, indeterminate) from its view status (unchanged, synchronized, retired). Never retry a committed or indeterminate source operation because publication or transport failed.
+The provider's `Accept` is a pure eligibility/authorization predicate: check the current source incarnation and exact stable row and column against source state, not visual ordinals. The framework reattests actual authority after the predicate. `Deliver` receives an exact scoped command outside the native callback. After an irreversible source effect, immediately call `MarkSourceCommitted`, before any further processing or legitimate modal loop. Call `AcceptSelection` only for the exact proposed select/press/icon-press/leading-band-press cell; `AcknowledgeCommand` for command-only behavior. If verified no source effect occurred, call `Reject` or simply return without an explicit acknowledgement. If a source operation was attempted and its outcome is not known (including a native focus callback that could have moved away and back), call `ReportIndeterminate` instead of inventing success, rejection or an exception. Its terminal intent is sticky: later acknowledgement/rejection and local input retirement cannot erase uncertainty, and a known irreversible effect already marked remains committed. No new source command is authorized from an uncertain page: even new Drawn, visibility and focus cannot restore it. Re-read the actual source independently, publish a complete authoritative `ReplaceAt` (or `ReplacePresentedAt` to preserve/re-author artwork and row metadata) at the exact current version with a strictly newer source epoch, and wait for actual Drawn. An old claim cannot retire an independently replaced page or tree. Keep the returned outcome in the owner state: `ReadState.Interactive=False` alone does not distinguish uncertainty from ordinary native focus or visibility retirement. Distinguish the outcome's source status (no effect, committed, indeterminate) from its view status (unchanged, synchronized, retired). Never retry a committed or indeterminate source operation because publication or transport failed.
 
 Use the provider's own source state for business actions and copy; copying is explicit capability and application decision. A copy handler may write the clipboard itself only after validating the exact current legal source cell. The renderer never writes it by default.
 
@@ -102,6 +102,62 @@ a body double-click. Entirely transparent decoded raster artwork cannot be an
 actionable icon. The hit test uses the measured holder geometry, not the alpha
 value of an individual pixel. This is not arbitrary native cell hit testing,
 and passive tooltip presentation is bounded by the current embedded surface.
+
+### Explicit blank, source colors and leading-band action
+
+A blank visual is not an empty source record. Use
+TRuneTableCellDecoration.Blank(Row, Column, AccessibleName) for an explicitly
+visually suppressed value. It requires a meaningful explicit name containing
+a Unicode letter or number, with the underlying source display string and
+business identity unchanged. Source-authorized copy remains the owner's action;
+the renderer does not infer copied text from blank pixels.
+
+WithColors(Base, Selected, Scope) supplies independent final opaque RGB color
+roles, via TRuneTableCellColorRole.Make. Each state may omit background or
+foreground; an omitted role uses the corresponding theme role, not the other
+source state and not a second blend. The default Scope is rtccsActiveCell
+(canonical omission). Explicit rtccsActiveRow selects the authored color state
+for every decorated cell in the exact stable active row; it does not select
+other semantic cells, change focus or source selection. Ordinary cells without
+this option retain their exact existing theme behavior.
+
+WithCenteredHint(Text, WidthDIP, HeightDIP) authors an independent leading-edge,
+vertically centered passive hotspot, including on a blank or artless cell.
+Geometry is finite 4..128 DIP and must fit the actual column and authored row
+height. The passive holder is not a command or semantic child, and cannot
+authorize a source action. Hints are captured metadata, not hover queries.
+
+WithLeadingBand(WidthDIP) authors a distinct full-height leading strip, not
+the icon rectangle. Width is 4..128 DIP and within the column. In this initial
+profile the band requires a validated nontransparent PNG or SVG raster; font
+artwork remains supported by existing icon-action and passive paths, but is
+not a proof of nonempty band artwork. The unshrunk declared art must fit the
+actual authored layout inside the leading strip (centered icon-only art must
+also be fully contained). Existing icon layout/position is unchanged. An
+art-independent action region is unsupported, not a fake active region.
+
+A region requires press capability and is mutually exclusive with
+WithIconAction on that cell. The actual full drawn band and required artwork
+holder must have exact current identity, geometry and full ancestor clipping;
+a missing, partially clipped or retired region consumes a hit in its
+reserved strip without falling through to a body action. Both holders must be actual descendants of the exact current semantic cell.
+Actual foreign painted overlap across the band is conservatively denied, and
+the actual unskipped visual top at the artwork and genuine unmodified left
+Down/Up must belong to the same parent as the exact interactive pick. The
+same region and retained scope are required; inert/transparent foreign layers
+cannot be skipped to authorize an otherwise interactive parent. The strip uses half-open geometric bounds; this is
+not a pixel-alpha hit mask or an assertion of vendor inclusive device-pixel
+threshold parity. The measured native point determines the actual hit.
+
+The provider sees rtcPressRegion (action code 7, press_region) separately from
+rtcPressIcon (6) and ordinary rtcPress (2). It may accept exact source selection
+or a command-only result using the same one-use receipt and verified source
+effect/indeterminate/retirement rules. The region never arms or becomes a
+double click; modifiers, art-independent source bands and any distinct secondary
+keyboard/accessibility action remain unsupported. The remaining valid body
+region retains ordinary press behavior. The single cell remains the semantic
+identity; passive hint/image/band elements have no source command of their own.
+Do not place essential keyboard-only behavior behind a pointer-only region.
 
 Unspecified heights use 28 DIP. Explicit heights must be finite, 12..512 DIP,
 with the complete page extent at most 1,048,576 DIP. Text wrapping stays within

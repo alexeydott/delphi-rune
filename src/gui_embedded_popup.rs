@@ -7,7 +7,7 @@
 use std::time::{Duration,Instant};
 const RETIRED_FOCUS_TIMEOUT:Duration=Duration::from_millis(250);
 use super::super::{
-    ribbon::menu::{configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan, MenuPlan},
+    ribbon::menu::{configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan, MenuPlan, SurfaceRole},
     WindowState,
 };
 
@@ -98,11 +98,14 @@ fn collect(
     }
     let elements = rt.elements();
     let mut rects = Vec::with_capacity(keys.len());
-    for key in keys {
+    for surface in keys {
+        let key=&surface.key;
+        let role=match surface.role{SurfaceRole::Menu=>"menu",SurfaceRole::Dialog=>"dialog"};
         let marker = plan.marker(key)?;
+        if surface.role==SurfaceRole::Dialog&&elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key)).count()!=1{return None;}
         let mut matches = elements.iter().filter(|e| {
             !e.exiting
-                && e.role == "menu"
+                && e.role == role
                 && e.key.as_deref() == Some(key)
                 && e.test_id.as_deref() == Some(&marker)
         });
@@ -114,11 +117,11 @@ fn collect(
         // geometry marker above excludes old/reused keys and exit remnants.
         // Reject non-presented slots as well, instead of relying on target.
         let (rect, opacity) = rt.presented(key)?;
-        if e.rect != rect {
+        if e.rect != rect||(surface.role==SurfaceRole::Dialog&&!super::super::source_input::exact_full_dialog(rt,e)) {
             return None;
         }
         rects.push(physical_rect(
-            e.visible,
+            if surface.role==SurfaceRole::Dialog{e.rect}else{e.visible},
             opacity * e.layer_opacity,
             pixels,
             scale,
@@ -176,6 +179,46 @@ impl PopupOverlay {
     pub fn geometry(&self) -> ((u32, u32), f32) {
         (self.pixels, self.scale)
     }
+    pub fn source_viewport(&self)->Option<u64>{self.valid.then_some(self.viewport)}
+    pub fn source_geometry(&self,rt:&rune::Runtime<WindowState>,live:bool)->Option<crate::host::RibbonSourceGeometry>{
+        use crate::host::{NativeMenuFence,RibbonSourceGeometry,RibbonSourcePanel,RibbonSourcePanelRole};
+        if !self.enabled||!self.valid||!live||!compatible_viewport(rt,self.pixels,self.scale){return None;}
+        let snap=self.snapshot(rt,live);
+        if snap.fence.frame==0{return None;}
+        let parts=match snap.status{
+            Status::Closed if snap.fence.popup==0&&snap.rects.is_empty()=>Vec::new(),
+            Status::Presented=>{
+                let plan=inspect_plan(&rt.state);
+                let MenuPlan::Open{keys,..}=&plan else{return None;};
+                if keys.len()!=snap.rects.len()||plan.token()!=snap.fence.popup{return None;}
+                let elements=rt.elements();let mut parts=Vec::with_capacity(keys.len());
+                for (surface,rect) in keys.iter().zip(&snap.rects){
+                    let key=&surface.key;
+                    let (role,typed_role)=match surface.role{
+                        SurfaceRole::Menu=>("menu",RibbonSourcePanelRole::Menu),
+                        SurfaceRole::Dialog=>("dialog",RibbonSourcePanelRole::Dialog)};
+                    let marker=plan.marker(key)?;
+                    if surface.role==SurfaceRole::Dialog&&elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str())).count()!=1{return None;}
+                    let mut found=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str())&&
+                        e.test_id.as_deref()==Some(marker.as_str())&&e.role==role&&
+                        if surface.role==SurfaceRole::Dialog{super::super::source_input::exact_full_dialog(rt,e)}else{e.visible==e.rect});
+                    let e=found.next()?;if found.next().is_some(){return None;}
+                    let (actual,opacity)=rt.presented(key)?;
+                    if actual!=e.rect||physical_rect(actual,opacity,self.pixels,self.scale)!=Some(*rect){return None;}
+                    // Exact cached actual plan/rect list, independent of
+                    // actionable rows. Date/Multi later extend typed roles.
+                    parts.push(RibbonSourcePanel{key:key.clone(),marker,role:typed_role,
+                        rect:[rect.left,rect.top,rect.right,rect.bottom]});
+                }
+                parts
+            }
+            _=>return None,
+        };
+        Some(RibbonSourceGeometry{fence:NativeMenuFence{session:snap.fence.session,binding:snap.fence.binding,
+            viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup},
+            pixels:[self.pixels.0,self.pixels.1],scale_bits:self.scale.to_bits(),parts})
+    }
+
 
     /// Called before losing native focus/visibility or unbinding. Only plain
     /// supported menu gestures are closed here; no owner callback or replay.

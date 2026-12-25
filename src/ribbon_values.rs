@@ -7,6 +7,8 @@ use super::*;
 pub(crate) struct Values {
     #[serde(flatten)]
     pub(crate) editor: super::editors::Editor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) date: Option<super::date::RibbonDate>,
     pub(crate) min: Option<i32>,
     pub(crate) max: Option<i32>,
     pub(crate) step: Option<i32>,
@@ -38,6 +40,7 @@ impl Values {
         };
         let mut v = Self {
             editor: super::editors::Editor::from_xml(kind, node)?,
+            date: (kind == RibbonKind::DateField).then(|| super::date::RibbonDate::from_xml(node)).transpose()?,
             href: node.attribute("href").map(str::to_owned),
             tooltip: node.attribute("tooltip").map(str::to_owned),
             on_preview: callback("onPreview")?,
@@ -62,6 +65,12 @@ impl Values {
     }
 
     fn validate(&self, kind: RibbonKind) -> Result<(), Code> {
+        if let Some(date) = &self.date {
+            checked(kind == RibbonKind::DateField, INVALID_SCHEMA)?;
+            date.validate()?;
+        } else {
+            checked(kind != RibbonKind::DateField, INVALID_SCHEMA)?;
+        }
         checked(
             self.tooltip
                 .as_deref()
@@ -94,6 +103,9 @@ impl Values {
 
     pub(super) fn apply(&mut self, kind: RibbonKind, p: &ControlPatch) -> Result<(), Code> {
         self.editor.apply(kind, p)?;
+        if let Some(delta) = &p.date {
+            self.date.as_mut().ok_or(INVALID_SCHEMA)?.apply(delta)?;
+        }
         let range = matches!(kind, RibbonKind::Slider | RibbonKind::Progress | RibbonKind::SpinBox);
         checked(
             range || (p.min.is_none() && p.max.is_none() && p.value.is_none()),

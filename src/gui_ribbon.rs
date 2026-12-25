@@ -48,6 +48,8 @@ mod widget_tests;
 mod widgets;
 #[path = "gui_ribbon_edit_widgets.rs"]
 mod edit_widgets;
+#[path="gui_ribbon_date.rs"]
+pub(super) mod dates;
 #[cfg(test)]
 #[path = "gui_ribbon_edit_widget_tests.rs"]
 mod edit_widget_tests;
@@ -153,6 +155,7 @@ pub(super) struct Local {
     chrome: chrome::ChromeLocal,
     utilities: utilities::Local,
     editors: edit_widgets::Editors,
+    dates: dates::Local,
     wrap_cache: std::cell::RefCell<wrap::Cache>,
     collections: collections::Local,
     draft: Option<widgets::Draft>,
@@ -165,6 +168,7 @@ impl Local {
     fn retire_surface(&mut self, owner: &Owner, keep_tabs: bool) {
         if !keep_tabs { self.chrome.retire(owner); }
         self.editors.retire(owner);
+        self.dates.retire(owner);
         self.collections.retire(owner);
         if self
             .tips
@@ -253,6 +257,10 @@ fn activate_at(s: &mut WindowState, o: &Owner, id: &str, item: Option<usize>, re
 }
 fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
     if s.ribbon_ui.utilities.modal(){return;}
+    // Global managed old-settlement barrier in this mount: competing ordinary
+    // menu, split dropdown, collection or collapsed group cannot open. A
+    // direct primary command goes through its separate action path.
+    if owner_menu::popup_open_blocked(s){return;}
     if owner_menu::toggle(s,o,id){return;}
     if !o.doc(s).is_some_and(|m| {
         o.revision == m.revision
@@ -283,6 +291,7 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
         managed:None,
     });
     s.ribbon_ui.tips = None;
+    dates::sync(s);
 }
 
 fn title(c: &Control) -> &str {
@@ -672,6 +681,7 @@ impl Paint<'_> {
         if collections::is_kind(c.kind) {
             return collections::trigger(self, c, w, h, face, en, layers);
         }
+        if c.kind==Kind::DateField { return dates::element(self,c,w,h,None,layers); }
         if c.kind.is_editor() {
             return edit_widgets::element(self, c, w, h, None, layers);
         }

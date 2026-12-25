@@ -31,7 +31,7 @@ impl RibbonKind {
     pub(crate) fn is_editor(self) -> bool {
         matches!(
             self,
-            Self::EditBox | Self::ComboBox | Self::SpinBox | Self::FontComboBox
+            Self::EditBox | Self::ComboBox | Self::SpinBox | Self::FontComboBox | Self::DateField
         )
     }
     pub(super) fn is_text_editor(self) -> bool {
@@ -50,6 +50,11 @@ fn one_line(s: &str, max: usize) -> Result<(), Code> {
 fn width(v: u16) -> Result<(), Code> {
     checked((24..=2048).contains(&v), OUT_OF_RANGE)
 }
+fn editor_width(kind: RibbonKind, v: u16) -> Result<(), Code> {
+    width(v)?;
+    if kind == RibbonKind::DateField { checked(v >= 160, OUT_OF_RANGE)?; }
+    Ok(())
+}
 fn max_len(v: usize) -> Result<(), Code> {
     checked((1..=MAX_EDIT_SCALARS).contains(&v), OUT_OF_RANGE)
 }
@@ -66,10 +71,10 @@ impl Editor {
         };
         let w: u16 = node
             .attribute("width")
-            .unwrap_or("120")
+            .unwrap_or(if kind == RibbonKind::DateField { "188" } else { "120" })
             .parse()
             .map_err(|_| OUT_OF_RANGE)?;
-        width(w)?;
+        editor_width(kind, w)?;
         let mut p = Self {
             width: Some(w),
             on_change: callback("onChange")?,
@@ -104,7 +109,7 @@ impl Editor {
     pub(super) fn apply(&mut self, kind: RibbonKind, update: &ControlPatch) -> Result<(), Code> {
         if let Some(w) = update.width {
             checked(kind.is_editor(), INVALID_SCHEMA)?;
-            width(w)?;
+            editor_width(kind, w)?;
             self.width = Some(w);
         }
         if let Some(max) = update.max_length {

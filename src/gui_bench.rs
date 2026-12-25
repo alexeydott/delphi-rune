@@ -462,7 +462,7 @@ mod tests {
             crate::host::ViewSnapshot {
                 tree: scene(),
                 stamp: Default::default(),
-                owner_menu:None, overlays: Default::default(),
+                owner_menu:None, ribbon_source_pending:false,ribbon_source_terminal:None, overlays: Default::default(),
             },
             None,
         )

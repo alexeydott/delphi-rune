@@ -88,7 +88,39 @@ class NoticeTests(unittest.TestCase):
         linux = n.required_crates("rune_bridge", "linux-x64")
         self.assertEqual(win-linux, {"rune-win32", "rune-a11y"})
         self.assertIn("rune-highlights", linux)
+        self.assertIn("rune-i18n", linux)
+        self.assertIn("rune-i18n", win)
+        self.assertNotIn("rune-i18n", n.required_crates("rune-animation-native", "win64"))
         self.assertNotIn("roxmltree", n.required_crates("rune-animation-native", "win64"))
+
+    def test_cldr_data_attribution_is_independent_and_exact(self):
+        name, checksum = n.SOURCE_WITNESSES["rune-i18n"]
+        self.assertEqual(name, "CLDR-generated-table-notices")
+        self.assertEqual(checksum, "64b5b9a45c28c71c34d53b3f1bcc5e3996e5b085f3f9dd0a723a059da17e9638")
+        self.assertNotEqual(n.SOURCE_WITNESSES["rune-unicode"][1], checksum)
+        self.assertIn("Unicode-17.txt", n.NAMED_BY_COMPONENT["rune-i18n"])
+        self.assertEqual(len(n.CLDR_HEADERS), 5)
+        # Syntactically valid-looking generated headers do not replace the
+        # reviewed exact source attribution, nor can a UCD notice substitute.
+        wrong = (b"// @generated -- DO NOT EDIT BY HAND.\n" +
+                 b"// SPDX-License-Identifier: Unicode-3.0\n" +
+                 b"// wrong attribution\n" * 24 + b"//! source\n")
+        with self.assertRaisesRegex(ValueError, "CLDR source attribution differs"):
+            n.cldr_source_notice(lambda path: wrong)
+        with self.assertRaisesRegex(ValueError, "unexpected CLDR table"):
+            n.cldr_source_notice(lambda path: b"not a generated header")
+        with self.assertRaisesRegex(ValueError, "unexpected CLDR table notice layout"):
+            n.cldr_source_notice(lambda path: b"// @generated -- DO NOT EDIT BY HAND.\n//! source")
+        # A bundle still needs the independent exact aggregate reference.
+        # The package's own code MIT remains independently attributed.
+        self.assertIn("rune-i18n", n.SOURCE_WITNESSES)
+        self.assertEqual(len(n.CLDR_DATA_SOURCES), 3)
+        self.assertEqual(n.CLDR_DATA_WITNESS[1], "2426c1020d5463fb0675e27dd6bf141a1a8e00a6b494c6fa0e0905426f6f96b9")
+        pin = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
+        with self.assertRaisesRegex(ValueError, "unreviewed CLDR date data revision"):
+            n.cldr_data_source_witness("0" * 40, lambda path: b"")
+        with self.assertRaisesRegex(ValueError, "CLDR date data source differs"):
+            n.cldr_data_source_witness(pin, lambda path: b"fake CLDR")
 
     def test_all_reviewed_alternatives_choose_proven_mit(self):
         m = registry_fixture()

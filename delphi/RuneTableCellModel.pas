@@ -53,8 +53,8 @@ type
     function NativeValid: Boolean;
   end;
 
-  /// <summary>Distinct owner actions. Icon release is pointer-only and never a body press/double.</summary>
-  TRuneTableCellAction = (rtcSelectCell, rtcPress, rtcActivateDouble, rtcActivateEnter, rtcCopy, rtcPressIcon);
+  /// <summary>Distinct owner actions. Icon and leading-band releases are pointer-only, never body press/double.</summary>
+  TRuneTableCellAction = (rtcSelectCell, rtcPress, rtcActivateDouble, rtcActivateEnter, rtcCopy, rtcPressIcon, rtcPressRegion);
 
   /// <summary>Immutable value copied from a bounded native proposal event.</summary>
   TRuneTableCellProposal = record
@@ -217,7 +217,7 @@ function RuneTableCellEnablePresentedJson(const Expected:TRuneTableVersion;Sourc
 var C:TRuneTableCellDecoration;
 begin
   if not Capabilities.Press then
-    for C in Presentation.Cells do if C.IconAction then Bad('icon action requires press capability');
+    for C in Presentation.Cells do if C.IconAction or C.BandAction then Bad('source action requires press capability');
   Result:=AddPresentation(RuneTableCellEnableJson(Expected,SourceEpoch,Capabilities,Active),Presentation,False)
 end;
 
@@ -272,6 +272,7 @@ begin
   if Value='activate_enter' then Exit(rtcActivateEnter);
   if Value='copy' then Exit(rtcCopy);
   if Value='press_icon' then Exit(rtcPressIcon);
+  if Value='press_region' then Exit(rtcPressRegion);
   Bad('unknown cell action');Result:=rtcSelectCell
 end;
 
@@ -353,7 +354,7 @@ end;
 
 function RuneTableCellAcceptJson(const Proposal: TRuneTableCellProposal): string;
 begin
-  if not (Proposal.Action in [rtcSelectCell,rtcPress,rtcPressIcon]) then Bad('selection acknowledgement requires select, press or icon press');
+  if not (Proposal.Action in [rtcSelectCell,rtcPress,rtcPressIcon,rtcPressRegion]) then Bad('selection acknowledgement requires select or an exact pointer press');
   Result:='{"op":"accept_selection","expected":'+VersionWire(Proposal.Stamp.Version)+',"active":'+CellWire(Proposal.Cell)+'}'
 end;
 end.

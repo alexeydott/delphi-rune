@@ -286,6 +286,17 @@ try {
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneManagedMenuWireTests.dproj') $testOut $waveUnits
         & (Join-Path $testOut 'RuneManagedMenuWireTests.exe')
         Assert-ExitCode 'Delphi managed-menu wire and exact owner identities' $LASTEXITCODE
+        $dateUnits=Join-Path $testOut 'ribbon-date-mask-dcu'
+        [void][IO.Directory]::CreateDirectory($dateUnits)
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneRibbonDateWireTests.dproj') $testOut $dateUnits
+        & (Join-Path $testOut 'RuneRibbonDateWireTests.exe')
+        Assert-ExitCode 'Delphi typed Ribbon civil date wire and routing' $LASTEXITCODE
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneAppliedMaskWireTests.dproj') $testOut $dateUnits
+        & (Join-Path $testOut 'RuneAppliedMaskWireTests.exe')
+        Assert-ExitCode 'Delphi applied Ribbon mask wire and local frame floor' $LASTEXITCODE
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneRibbonSourceApiProbe.dproj') $testOut $dateUnits
+        & (Join-Path $testOut 'RuneRibbonSourceApiProbe.exe')
+        Assert-ExitCode 'Delphi production Ribbon source API (no test override)' $LASTEXITCODE
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneTableCellModelTests.dproj') $testOut $waveUnits
         & (Join-Path $testOut 'RuneTableCellModelTests.exe')
         Assert-ExitCode 'Delphi owner-cell model and exact command receipts' $LASTEXITCODE

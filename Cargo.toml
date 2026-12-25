@@ -22,6 +22,7 @@ roxmltree = "=0.21.2"
 png = "0.17"
 tempfile = "3"
 rune-host = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["runtime"] }
 rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["extra-widgets", "table", "shell-layout", "menu", "chart", "code-editor", "markdown", "syntax", "media-viewer", "node-graph"] }
 rune-svg = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["svg"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461", default-features = false, features = ["app-drag", "cpu-boot", "embedded-sans", "text-edit", "media"] }

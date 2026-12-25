@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Verify and migrate one exact SDK-owned Rune DateField cache, never repin.
 
-The prior optional-lens patch is migration-only. Fresh/native builds apply the
-cumulative patch after DatePicker. Whole-tree proof uses a private Git index
+The prior DateField intent cumulative patch is migration-only. Fresh/native builds
+apply the stable-segment cumulative successor after DatePicker. Whole-tree proof uses a private Git index
 and object directory, including untracked-file rejection. No network access.
 """
 from __future__ import annotations
@@ -21,10 +21,10 @@ import stat
 import uuid
 
 DATE_PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
-OLD_NAME = "rune-ribbon-datefield-optional-lens.patch"
-OLD_SHA = "8e95c9a4c13839b4c8c9c37fbaea065ea8c1050dbd9364c21897d8b1494e3881"
-NEW_NAME = "rune-ribbon-datefield-intent-cumulative.patch"
-NEW_SHA = "713385e2921257454f22c93786dec0cf34512274fff5b6ef49f2b9dbbded10f7"
+OLD_NAME = "rune-ribbon-datefield-intent-cumulative.patch"
+OLD_SHA = "713385e2921257454f22c93786dec0cf34512274fff5b6ef49f2b9dbbded10f7"
+NEW_NAME = "rune-ribbon-datefield-stable-cumulative.patch"
+NEW_SHA = "cb020cf0f74fabfdbacc29ed4347da75b282bbc1c82c57a20fec54b3cf05e63f"
 DATE_PRE_PATCHES = {
     'rune-live-render.patch':'e81306b910c536dbe907529943b5fb802d7d15fd512960d801df7a7c46b62555',
     'rune-win32-explicit-hide.patch':'7719b94a2be52358e3a9122608b49d608afabaf3d7761615f8ba730acd3b13a8',
@@ -47,17 +47,17 @@ DATE_STATES = {
         "crates/rune-kit-core/src/lib.rs": "62b5d9103d62ca41fed70dc39cbdd4809b4c3bf8d7fb84e436926f86d984fd4f"
     },
     "old": {
-        "crates/rune-headless/src/date_time/date_field.rs": "e026673d7b8b5613cfa8284b6648a7c2d5441162147311ea9e3f31cb4191f34d",
-        "crates/rune-headless/src/date_time/date_state.rs": "1a27dbf3dd9ec582a3952d451f58e6505ce9ac03ec08c78c386960725d938267",
+        "crates/rune-headless/src/date_time/date_field.rs": "2adb53f6f8156c33ed7cd929cbc57a4081c70a20a320276895e7ca905e18d78e",
+        "crates/rune-headless/src/date_time/date_state.rs": "2237772d03c65a5bfe99077d132c7a130ec415096792ae3cfa7b3e2860517048",
         "crates/rune-headless/src/date_time/dt_field.rs": "e111c6ee45415192c870173dc3e88448d80212ccb0bb0826fb9a3234fd08f42e",
-        "crates/rune-headless/src/date_time/keys.rs": "77368f120864152c0e266f456daf89c6a891128e61e6601919cb171bec578307",
-        "crates/rune-headless/src/date_time/machine.rs": "db9c5ca35711fa2734b5bcb86fc0cb7e4f880fed90c99fda086ee792caebcf84",
-        "crates/rune-headless/src/date_time/mod.rs": "8589f79b418a04b4da44ea840d459ff974bbad7c17203fcef139e6c221d91999",
+        "crates/rune-headless/src/date_time/keys.rs": "50bffeba4bcf427591d8a49f8dcffbaea95158284a056c16e53299fee2a43573",
+        "crates/rune-headless/src/date_time/machine.rs": "849d29038a44a0afa48beae793580a7223ff4bc1114be5ef8d93b4c1f5ec368e",
+        "crates/rune-headless/src/date_time/mod.rs": "ecc97382de1ab684d8371630c40eaf64d3bfa18f9a5d5ba5e4fdc818954b09e6",
         "crates/rune-headless/src/date_time/picker.rs": "17e848be276c05c2c67a821a1c27a58bbc23a94fb09bdc4cf20405148efa5dff",
-        "crates/rune-headless/src/date_time/wiring.rs": "fc32e02436b9d777fffadafeac933be0b1679f144204eafb16778828ef31b151",
-        "crates/rune-kit-core/src/controls/date_picker/field.rs": "70ee5252cc30df38c2418786df44d17facf0906ea7080277dcfffd4f474574b9",
-        "crates/rune-kit-core/src/controls/date_picker/mod.rs": "add22de8900aa4fd69a4c134f4fb045c9dad6f14c53bedb615069515734c3276",
-        "crates/rune-kit-core/src/lib.rs": "62b5d9103d62ca41fed70dc39cbdd4809b4c3bf8d7fb84e436926f86d984fd4f"
+        "crates/rune-headless/src/date_time/wiring.rs": "8bf44d66999c1b53eb19435fdf8b347fa88f087af541f542da6df6df7c871436",
+        "crates/rune-kit-core/src/controls/date_picker/field.rs": "6fe9a3374ee5131e55d36d2ad5a719898475ae951d7872ace0ba4ab444ccadf8",
+        "crates/rune-kit-core/src/controls/date_picker/mod.rs": "b61168f8a0a7f50fb338153a42c397075909daf94f3785c5e0cc104dae39973d",
+        "crates/rune-kit-core/src/lib.rs": "1658c14673888fdf3987277614d13c0b577e6a5c0dd7c0779bf2bc8d6e609247"
     },
     "new": {
         "crates/rune-headless/src/date_time/date_field.rs": "2adb53f6f8156c33ed7cd929cbc57a4081c70a20a320276895e7ca905e18d78e",
@@ -68,7 +68,7 @@ DATE_STATES = {
         "crates/rune-headless/src/date_time/mod.rs": "ecc97382de1ab684d8371630c40eaf64d3bfa18f9a5d5ba5e4fdc818954b09e6",
         "crates/rune-headless/src/date_time/picker.rs": "17e848be276c05c2c67a821a1c27a58bbc23a94fb09bdc4cf20405148efa5dff",
         "crates/rune-headless/src/date_time/wiring.rs": "8bf44d66999c1b53eb19435fdf8b347fa88f087af541f542da6df6df7c871436",
-        "crates/rune-kit-core/src/controls/date_picker/field.rs": "6fe9a3374ee5131e55d36d2ad5a719898475ae951d7872ace0ba4ab444ccadf8",
+        "crates/rune-kit-core/src/controls/date_picker/field.rs": "77755da8520f4fac2eb2af575d45dacce012cac753441886f70bb4149ac60a24",
         "crates/rune-kit-core/src/controls/date_picker/mod.rs": "b61168f8a0a7f50fb338153a42c397075909daf94f3785c5e0cc104dae39973d",
         "crates/rune-kit-core/src/lib.rs": "1658c14673888fdf3987277614d13c0b577e6a5c0dd7c0779bf2bc8d6e609247"
     }

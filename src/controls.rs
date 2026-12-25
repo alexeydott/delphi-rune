@@ -301,7 +301,8 @@ fn digits(s: &[u8]) -> Option<u32> {
         }
     })
 }
-fn date(s: &str) -> bool {
+/// Exact Gregorian civil date wire validation, shared by ordinary controls and Ribbon.
+pub(crate) fn date(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;

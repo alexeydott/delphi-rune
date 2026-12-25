@@ -24,6 +24,17 @@ type
   TRuneEmbedPopupRectV1 = RuneBridge.TRuneEmbedPopupRectV1;
   /// <summary>Atomic bounded menu geometry and a logical whole-popup dismissal fence.</summary>
   TRuneEmbedPopupSnapshotV1 = RuneBridge.TRuneEmbedPopupSnapshotV1;
+  /// <summary>Owner-local receipt of one actual installed native Ribbon mask, including the contracted strip.</summary>
+  /// <remarks>Not a raw ABI record or a business receipt. Never synthesize one from a logical popup snapshot.
+  /// Incarnation is nonzero only while the presenter owns this exact physical mask; it is never recycled.</remarks>
+  TRuneAppliedRibbonMask = record
+    Snapshot: TRuneEmbedPopupSnapshotV1;
+    Strip: TRuneEmbedPopupRectV1;
+    Window: NativeUInt;
+    Attachment: UInt64;
+    Incarnation: UInt64;
+    InputEpoch: UInt64;
+  end;
   /// <summary>Exact native-owner close attestation; invalidation never commits owner checked state.</summary>
   TRunePopupDismissCause = (rpcInvalidated, rpcOutsideObserved, rpcOwnerDeactivated);
 
@@ -56,6 +67,9 @@ const
   RUNE_EMBED_REPEAT = 16;
 
 type
+  /// <summary>Original logical family of an actual paired native printable key edge.</summary>
+  TRuneNativeKeyFamily = (rnkText,rnkCommand,rnkNoLogical);
+
   /// <summary>One observed toolkit input event, tied to its exact session and attachment.</summary>
   /// <remarks>Obtain once at actual native input ingestion and pass the same value
   /// to any attempted delivery. Do not promote manual input or mint a new stamp
@@ -148,6 +162,10 @@ type
     /// <summary>Deliver one physical logical key edge. This does not commit text.</summary>
     function NativeKeyEvent(const AStamp: TRuneNativeInputStamp; ADown: Boolean;
       const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
+    /// <summary>Deliver one actual physical printable key edge with VK/scan and original logical family.</summary>
+    /// <remarks>Trusted toolkit ingress only. Current modifiers remain truthful; AVirtualKey 1..255, AScan 1..511 with nonzero low byte and bit 8 extended. Text/Command carry one non-control non-space scalar; NoLogical carries empty text for a real dead/ambiguous key or blocked exact repeat. Never mix code-zero printable input and paired input in one native focus/cancel scope (named keys and literal ASCII space remain ordinary). On lost physical continuity, cancel native input before any later key; never manufacture stale/retried or unmatched edges.</remarks>
+    function NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+      const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily):Boolean;
     /// <summary>Deliver one observed OS text or IME commit, distinct from physical key input.</summary>
     function NativeCommitText(const AStamp: TRuneNativeInputStamp; const AText: UnicodeString;
       AFromIme: Boolean = False): Boolean;
@@ -194,7 +212,13 @@ type
     property Generation: Cardinal read FGeneration;
   end;
 
-  /// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
+/// <summary>Encode the exact toolkit-applied or externally revoked native mask; ordinary source actions use distinct receipt operations.</summary>
+/// <remarks>Only the native presenter calls this after physical validation. No source mutation or popup opening is implied.</remarks>
+function RuneRibbonMaskRequest(const Mask: TRuneAppliedRibbonMask; Revoke: Boolean): TRuneRibbonSourceClaimV1;
+/// <summary>Local nonrenewing actual-frame floor: changed native input epoch needs a strictly newer actual frame.</summary>
+/// <remarks>The last successful native ACK is data-only and survives local active-mask clearing. Not a source authorization.</remarks>
+function RuneRibbonMaskFresh(const Last, Next: TRuneAppliedRibbonMask): Boolean;
+/// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
 function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 /// <summary>Describe a borrowed Xlib Display* and drawable Window. Use physical dimensions 1..32768 and finite scale of at least 1. A GTK widget pointer is not an XID.</summary>
 function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
@@ -231,6 +255,37 @@ begin
   Result.WidthPx := WidthPx;
   Result.HeightPx := HeightPx;
   Result.Scale := Scale;
+end;
+
+function RuneRibbonMaskFresh(const Last,Next:TRuneAppliedRibbonMask):Boolean;
+begin
+  if (Next.Incarnation=0) or (Next.InputEpoch=0) or (Next.Snapshot.Frame=0) then Exit(False);
+  if (Last.Incarnation=0) or (Last.Window<>Next.Window) or (Last.Attachment<>Next.Attachment) or
+    (Last.Snapshot.Session<>Next.Snapshot.Session) or (Last.Snapshot.Generation<>Next.Snapshot.Generation) or
+    (Last.Snapshot.Viewport<>Next.Snapshot.Viewport) then Exit(True);
+  if Next.InputEpoch<>Last.InputEpoch then
+    Result:=(Next.InputEpoch>Last.InputEpoch) and (Next.Snapshot.Frame>Last.Snapshot.Frame)
+  else Result:=Next.Snapshot.Frame>=Last.Snapshot.Frame
+end;
+
+function RuneRibbonMaskRequest(const Mask: TRuneAppliedRibbonMask; Revoke: Boolean): TRuneRibbonSourceClaimV1;
+var S: TRuneEmbedPopupSnapshotV1;
+begin
+  S:=Mask.Snapshot;
+  if (Mask.Incarnation=0) or (Mask.InputEpoch=0) or (Mask.Window=0) or (Mask.Attachment=0) or (S.Size<>SizeOf(S)) or
+    (S.Session=0) or (S.Generation=0) or (S.Viewport=0) or (S.Frame=0) or
+    (Mask.Strip.Left>=Mask.Strip.Right) or (Mask.Strip.Top>=Mask.Strip.Bottom) or
+    (Mask.Strip.Right>S.WidthPx) or (Mask.Strip.Bottom>S.HeightPx) or
+    (Mask.Strip.Right>Cardinal(High(Integer))) or (Mask.Strip.Bottom>Cardinal(High(Integer))) or
+    not (((S.Status=RUNE_EMBED_POPUP_CLOSED) and (S.Popup=0) and (S.RectCount=0)) or
+         ((S.Status=RUNE_EMBED_POPUP_PRESENTED) and (S.Popup<>0) and (S.RectCount>0) and (S.RectCount<=33))) then
+    raise ERuneProtocolError.Create('Invalid applied Ribbon mask identity or physical strip');
+  Result:=Default(TRuneRibbonSourceClaimV1);
+  Result.StructSize:=SizeOf(Result);if Revoke then Result.Operation:=7 else Result.Operation:=6;
+  Result.NativeSession:=S.Session;Result.NativeBinding:=S.Generation;
+  Result.NativeViewport:=S.Viewport;Result.NativeFrame:=S.Frame;Result.NativePopup:=S.Popup;
+  Result.StripLeft:=Mask.Strip.Left;Result.StripTop:=Mask.Strip.Top;
+  Result.StripRight:=Mask.Strip.Right;Result.StripBottom:=Mask.Strip.Bottom
 end;
 
 function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
@@ -585,6 +640,20 @@ function TRuneEmbeddedSession.NativeKeyEvent(const AStamp: TRuneNativeInputStamp
 begin
   CheckTextInput;
   Result := TextEventCore(8 - Ord(ADown), 0, AModifiers, WireEncode(AKey), AStamp, 3);
+end;
+
+function TRuneEmbeddedSession.NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+  const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily):Boolean;
+var Code,Family:Cardinal;
+begin
+  CheckTextInput;
+  if (AVirtualKey=0) or (AVirtualKey>255) or (AScan>511) or ((AScan and $FF)=0) then
+    raise ERuneError.Create('Invalid physical native key identity');
+  case AFamily of rnkText:Family:=1;rnkCommand:Family:=2;rnkNoLogical:Family:=3;
+  else raise ERuneError.Create('Invalid native logical key family') end;
+  if (AFamily=rnkNoLogical)<>(AKey='') then raise ERuneError.Create('Invalid native key text shape');
+  Code:=$80000000 or AVirtualKey or (AScan shl 8) or (Family shl 17);
+  Result:=TextEventCore(8-Ord(ADown),Code,AModifiers,WireEncode(AKey),AStamp,3);
 end;
 
 function TRuneEmbeddedSession.NativeCommitText(const AStamp: TRuneNativeInputStamp;

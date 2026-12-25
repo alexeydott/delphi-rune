@@ -8,7 +8,7 @@ program RuneManagedMenuWireTests;
 
 uses
 {$IFDEF FPC}Classes, SysUtils, {$ELSE}System.Classes, System.SysUtils, {$ENDIF}
-  RuneBridge, RuneManagedMenus, RuneErrors;
+  RuneBridge, RuneManagedMenus, RuneErrors, RuneRibbon;
 
 const
   Requested = '{"ticket":18446744073709551615,"kind":"requested","mount":"ribbon",' +
@@ -148,6 +148,8 @@ end;
 procedure CheckedAcknowledgementUnicode;
 var O:TRuneManagedMenuOffer; R:TRuneManagedMenuReply; U,Expected,RawId:UTF8String;
     Id,Special:UnicodeString; Raised:Boolean;
+    Delta:TRuneRibbonModelDelta;
+    Version:TRuneRibbonVersion;
 {$IFDEF FPC}
     PreviousCodePage:TSystemCodePage;
 {$ENDIF}
@@ -215,6 +217,21 @@ begin
     R.Selection[1].Id:='ordinary';
     O.CheckedState[0].Id:=UnicodeString(WideChar($D801)); R.Selection[0].Id:=O.CheckedState[0].Id; MustReject;
     O.CheckedState[0].Id:=UnicodeString(WideChar(0)); R.Selection[0].Id:=O.CheckedState[0].Id; MustReject;
+    // Exact typed versioned pure model delta; no ad-hoc JSON/ACP conversion.
+    Delta:=Default(TRuneRibbonModelDelta);Version:=Default(TRuneRibbonVersion);
+    Version.Generation:=9007199254740993;Version.Revision:=High(UInt64);
+    Delta.Fields:=[rmfControls];SetLength(Delta.Controls,1);
+    Delta.Controls[0].Id:='target';Delta.Controls[0].Delta.Fields:=[rrLabel];
+    Delta.Controls[0].Delta.LabelText:=Id+'&<">';
+    Expected:=JoinRaw([UTF8String('<rootSwitchSourcePatch>{"generation":9007199254740993,"revision":18446744073709551615,"controls":[{"id":"target","label":"'),
+      RawId,UTF8String('&amp;&lt;\"&gt;"}]}</rootSwitchSourcePatch>')]);
+    Check(SameRaw(EncodeRootSwitchSourcePatch(Delta,Version),Expected),'typed source patch exact versioned UTF8/XML bytes');
+    Version.Revision:=0;Raised:=False;
+    try U:=EncodeRootSwitchSourcePatch(Delta,Version) except on E:ERuneProtocolError do Raised:=True end;
+    Check(Raised,'typed source patch missing revision refused');
+    Version.Revision:=1;Delta.Fields:=[];Raised:=False;
+    try U:=EncodeRootSwitchSourcePatch(Delta,Version) except on E:ERuneProtocolError do Raised:=True end;
+    Check(Raised,'typed source patch empty delta refused');
 {$IFDEF FPC}
   finally
     SetMultiByteConversionCodePage(PreviousCodePage);
@@ -310,6 +327,7 @@ begin
   // applied native proof is malformed, even with Presented=true.
   Reject(J);
   Reject(Replace(J,'"reason":"outside_observed"','"reason":"owner_deactivated"'));
+  Reject(Replace(J,'"reason":"outside_observed"','"reason":"replaced"'));
   J:=Replace(J,'"native_session":null','"native_session":41');
   J:=Replace(J,'"native_binding":null','"native_binding":2');
   J:=Replace(J,'"native_viewport":null','"native_viewport":7');
@@ -320,6 +338,9 @@ begin
   Check((O.Kind=rmmClosed) and O.Commit and O.Dirty and (O.Reason=rmcOutsideObserved),'exact dirty checked outside source close');
   O:=DecodeRuneManagedMenuOffer(Replace(J,'"reason":"outside_observed"','"reason":"owner_deactivated"'));
   Check(O.Reason=rmcOwnerDeactivated,'exact native owner deactivation close');
+  O:=DecodeRuneManagedMenuOffer(Replace(J,'"reason":"outside_observed"','"reason":"replaced"'));
+  Check(O.Commit and (O.Reason=rmcReplaced) and O.HasNativeWitness and (O.NativeFrame=9),'exact applied root replacement close');
+  Reject(Replace(Replace(J,'"reason":"outside_observed"','"reason":"replaced"'),'"native_frame":9','"native_frame":null'));
   Reject(Replace(J,'"reason":"outside_observed"','"reason":"deactivated"'));
   Reject(Replace(J,'"reason":"outside_observed"','"reason":"invalidated"'));
   Reject(Replace(J,'"dirty":true','"dirty":false'));

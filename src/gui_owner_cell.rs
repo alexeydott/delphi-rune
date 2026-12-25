@@ -12,23 +12,28 @@ use std::{borrow::Cow,collections::{HashMap,HashSet},sync::Arc,time::{Duration,I
 const MARK:&str="rune-owner-cell/";
 const ROW_H:f32=crate::owner_cell_presentation::DEFAULT_ROW_HEIGHT;
 const ICON_MARK:&str="rune-owner-cell-icon/";
+const BAND_MARK:&str="rune-owner-cell-band/";
 
 
 #[derive(Clone,Debug,PartialEq)]
 struct IconMarker {key:String,local:[f32;4],cell_size:[f32;2]}
 #[derive(Clone,Debug,PartialEq)]
-struct Marker {table:String,root:String,stamp:Stamp,cell:Cell,icon:Option<IconMarker>}
+struct BandMarker {key:String,local:[f32;4],cell_size:[f32;2],requires_art:bool,art:Option<IconMarker>}
+#[derive(Clone,Debug,PartialEq)]
+struct Marker {table:String,root:String,stamp:Stamp,cell:Cell,icon:Option<IconMarker>,band:Option<BandMarker>}
 #[derive(Clone,Debug,PartialEq)]
 struct IconGeometry {reserved:[f32;4],visible:Option<[f32;4]>,authorized:bool,block_body:bool}
 #[derive(Clone,Debug,PartialEq)]
-struct Geometry {root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>}
+struct BandGeometry {area:IconGeometry,parent_key:String,parent_path:String,parent_rect:[f32;4]}
+#[derive(Clone,Debug,PartialEq)]
+struct Geometry {root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>}
 #[derive(Clone)]
-struct Frame {stamp:Stamp,lease:NativeLease,root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,accepted_first:Option<u64>,scroll:Option<ScrollProof>}
+struct Frame {stamp:Stamp,lease:NativeLease,root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>,accepted_first:Option<u64>,scroll:Option<ScrollProof>}
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct ScrollProof {offset:[f64;2],max:[f64;2],viewport:[f32;4]}
 fn near_offset(a:[f64;2],b:[f64;2])->bool{a.iter().chain(b.iter()).all(|v|v.is_finite())&&(a[0]-b[0]).abs()<=0.25&&(a[1]-b[1]).abs()<=0.25}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Region { Body, Icon }
+enum Region { Body, Icon, LeadingBand }
 #[derive(Clone)]
 struct Hit {marker:Marker,lease:NativeLease,region:Region}
 impl Hit {fn same_incarnation(&self,other:&Self)->bool{self.marker.table==other.marker.table&&self.marker.cell==other.marker.cell&&self.region==other.region&&self.lease==other.lease&&Stamp{revision:other.marker.stamp.revision,..self.marker.stamp}==other.marker.stamp}}
@@ -67,7 +72,17 @@ impl Local {
         Some(NativeLease{session:n.session,attachment:n.attachment,scope_epoch:stamp.scope_epoch,geometry_epoch:n.geometry_epoch,focus_epoch:n.focus_epoch,thread:n.thread,interactive:n.interactive&&allowed})}
     fn hit(&self,m:&Marker,point:[f32;2])->Option<Hit>{let f=self.frames.get(&m.table)?;
         if f.stamp!=m.stamp||f.root!=m.root||!f.lease.interactive||!f.cells.get(&m.cell).is_some_and(|r|inside(*r,point)){return None}
-        let region=if m.icon.is_some(){
+        if m.icon.is_some()&&m.band.is_some(){return None}
+        let region=if m.band.is_some(){
+            let band=&f.bands.get(&m.cell)?.area;
+            if band.block_body{return None}
+            if inside(band.reserved,point){
+                // The full source band, not the art rectangle, reserves this
+                // gesture. Missing/clipped/stale art or band never falls back.
+                if !band.authorized||!band.visible.is_some_and(|r|inside(r,point)){return None}
+                Region::LeadingBand
+            }else{Region::Body}
+        }else if m.icon.is_some(){
             let icon=f.icons.get(&m.cell)?;
             if icon.block_body{return None}
             if inside(icon.reserved,point){
@@ -107,6 +122,7 @@ struct CellLayout {icon:Option<[f32;4]>,caption:Option<[f32;4]>}
 fn cell_layout(d:&Decoration,w:f32,h:f32)->CellLayout{
     let px=5_f32.min(w*0.25);let py=5_f32.min(h*0.25);
     let aw=(w-2.*px).max(0.);let ah=(h-2.*py).max(0.);
+    if d.mode==Mode::Blank{return CellLayout{icon:None,caption:None}}
     if d.mode==Mode::Text{return CellLayout{icon:None,caption:Some([px,py,aw,ah])}}
     let art=f32::from(d.icon_size.unwrap_or(16)).min(aw).min(ah);
     if d.mode==Mode::IconOnly{return CellLayout{icon:(art>=1.).then_some([(w-art)*0.5,(h-art)*0.5,art,art]),caption:None}}
@@ -115,10 +131,23 @@ fn cell_layout(d:&Decoration,w:f32,h:f32)->CellLayout{
     if art<1.{return CellLayout{icon:None,caption:Some([px,py,aw,ah])}}
     CellLayout{icon:Some([px,py+(ah-art)*0.5,art,art]),caption:Some([px+art+gap,py,(aw-art-gap).max(0.),ah])}
 }
-fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,ink:Color)->El{
+fn cell_colors(d:Option<&Decoration>,active_cell:bool,active_row:bool,normal_bg:u32,normal_ink:u32,selected_bg:u32,selected_ink:u32)->(u32,u32){
+    let role=d.and_then(|d|d.colors.as_ref());
+    let selected=role.map_or(active_cell,|style|style.selected_scope.selected(active_cell,active_row));
+    let (bg,ink)=if selected{(selected_bg,selected_ink)}else{(normal_bg,normal_ink)};
+    role.map_or((bg,ink),|style|style.resolved(selected,bg,ink))
+}
+fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color)->El{
     // Decoration is passive in the semantic tree. Explicit pointer icon
     // actions remain one deferred owner-cell receipt, never a nested button.
     parent=parent.label(d.accessible_name.as_deref().unwrap_or(caption).to_owned());
+    // A source-authored leading band is geometry, never a second semantic
+    // element or painted button. Its actual Drawn rect is independently
+    // checked together with required artwork and the topmost parent pick.
+    if let Some(region)=d.action_region.as_ref(){
+        parent=parent.child(el().key(band_key.to_owned()).test_id(format!("{BAND_MARK}{band_key}"))
+            .absolute(0.,0.).size(region.width_dip,cell_height).a11y_hidden().focusable(false));
+    }
     if let Some(h)=d.hint.as_ref().filter(|h|h.region==HintRegion::Cell){parent=parent.help(h.text.clone());}
     if let Some([x,y,w,h])=layout.icon{
         if let Some(glyph)=d.icon.as_deref().and_then(|k|p.asset(k)).and_then(|art|crate::icon_paint::custom_symbol(art,w,ink)){
@@ -128,6 +157,14 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
             // callback, so interactive picking still resolves the parent cell.
             if let Some(hint)=d.hint.as_ref().filter(|h|h.region==HintRegion::Icon){holder=holder.help(hint.text.clone());}
             parent=parent.child(holder);
+        }
+    }
+    if let Some(h)=d.hint.as_ref().filter(|h|h.region==HintRegion::LeadingCenter){
+        if let Some((w,hgt))=h.width_dip.zip(h.height_dip){
+            // Independent passive hotspot. It does not acquire source action,
+            // move focus or need a displayed icon.
+            parent=parent.child(el().key(format!("{band_key}-passive-hint")).absolute(0.,(cell_height-hgt)*0.5).size(w,hgt)
+                .a11y_hidden().focusable(false).help(h.text.clone()));
         }
     }
     if let Some([x,y,w,h])=layout.caption.filter(|r|r[2]>=1.&&r[3]>=1.){
@@ -177,21 +214,30 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                 let mut body=row().key(table_row_key(&root_key,&row_data.key)).size(total,height);
                 for (i,c) in rows.columns.iter().enumerate(){
                     let cell=Cell{row:row_data.key.clone(),column:c.key.clone()};let selected=vm.active.as_ref()==Some(&cell);
-                    let color=if selected{colors.2}else if index%2==0{colors.0}else{colors.1};
-                    let ink=Color::srgb(if selected{colors.4}else{colors.3});
+                    let normal=if index%2==0{colors.0}else{colors.1};
                     let cell_key=table_cell_key(&root_key,CellCoord::new(index,i));
                     let decor=rows.owner_cell_presentation.as_deref().and_then(|p|Some((p,p.cell(index,i)?)));
+                    // Source color state can explicitly follow the stable
+                    // active row; semantic selected remains the exact cell.
+                    let active_row=vm.active.as_ref().is_some_and(|a|a.row==cell.row);
+                    let (color,ink)=cell_colors(decor.map(|(_,d)|d),selected,active_row,normal,colors.3,colors.2,colors.4);
+                    let ink=Color::srgb(ink);
                     let layout=decor.map(|(_,d)|cell_layout(d,c.width,height));
                     let icon_key=format!("{cell_key}-owner-icon");
-                    let icon=decor.and_then(|(_,d)|d.icon_action.then_some(())).and_then(|_|layout?.icon).map(|local|IconMarker{key:icon_key.clone(),local,cell_size:[c.width,height]});
-                    let mark=Marker{table:name.clone(),root:root_key.clone(),stamp:vm.stamp,cell,icon};
+                    let band_key=format!("{cell_key}-owner-band");
+                    let art=layout.and_then(|l|l.icon).map(|local|IconMarker{key:icon_key.clone(),local,cell_size:[c.width,height]});
+                    let icon=decor.and_then(|(_,d)|d.icon_action.then(||art.clone())).flatten();
+                    let band=decor.and_then(|(_,d)|d.action_region.as_ref()).map(|region|BandMarker{
+                        key:band_key.clone(),local:[0.,0.,region.width_dip,height],
+                        cell_size:[c.width,height],requires_art:region.requires_art,art:art.clone()});
+                    let mark=Marker{table:name.clone(),root:root_key.clone(),stamp:vm.stamp,cell,icon,band};
                     let e=el().key(cell_key).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.)
                         .test_id(marker_key(vm.stamp,index,i)).data(mark)
                         // No stock source action; actual V2 physical hit/release
                         // is intercepted before the normal press dispatcher.
                         .on_press(|_:&mut WindowState|{}).focusable(false);
                     let value=row_data.cells.get(i).map_or("",String::as_str);
-                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,ink)}
+                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink)}
                         else{e.padding(5.).child(text(value).font(TextStyle::new(13.,400.)).color(ink).truncate())};
                     body=body.child(aria_cell_selected(e,true,Some(i+1),None,Some(selected)));
                 }
@@ -221,14 +267,75 @@ fn scroll_proof(rt:&Runtime<WindowState>,root:&str)->Option<ScrollProof>{
     Some(ScrollProof{offset,max,viewport})
 }
 fn picked(rt:&Runtime<WindowState>,p:[f32;2])->Option<Marker>{rt.element_at_with(p[0],p[1],Pick::new().interactive(true))?.data::<Marker>().cloned()}
+/// Exact retained path ancestry, never key-prefix resemblance.
+fn in_subtree(parent:&str,path:&str)->bool{
+    path==parent||path.strip_prefix(parent).is_some_and(|rest|rest.starts_with('/'))
+}
+fn descendant(parent:&str,path:&str)->bool{path!=parent&&in_subtree(parent,path)}
+fn overlapping(a:[f32;4],b:[f32;4])->bool{
+    a.iter().chain(b.iter()).all(|v|v.is_finite())&&a[2]>0.&&a[3]>0.&&b[2]>0.&&b[3]>0.&&
+    a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3]
+}
+/// The interactive pick alone skips inert/transparent foreign visual layers.
+/// Require the actual unskipped visual top AND exact interactive parent.
+fn strict_band_visual_point<S:'static>(rt:&Runtime<S>,key:&str,path:&str,marker:&Marker,p:[f32;2])->bool{
+    let stack=rt.elements_at_with(p[0],p[1],Pick::new().transparent(true));
+    if !stack.first().is_some_and(|top|in_subtree(path,top.path())&&top.data::<Marker>()==Some(marker)){return false}
+    rt.element_at_with(p[0],p[1],Pick::new().interactive(true)).is_some_and(|hit|hit.path()==path&&hit.key()==Some(key)&&hit.data::<Marker>()==Some(marker))
+}
+/// A genuine complete band must not be obscured anywhere by a foreign
+/// painted surface, text, inert/transparent holder, sticky item or tooltip.
+/// The actual paint order is authoritative, not source declaration order.
+/// Match the pinned runtime's drawn_above_node ordering, including its
+/// normal no-overlay present-walk fallback (an empty layer tape is not
+/// evidence of occlusion). Foreign overlapping unknown nodes still fail closed.
+fn band_paint_positions<S:'static>(rt:&Runtime<S>)->HashMap<usize,usize>{
+    let order=rt.core().paint.layer_paint_order();
+    if order.is_empty(){
+        rt.core().tree.walk_present().chain(rt.core().tree.exiting_slots())
+            .enumerate().map(|(p,i)|(i,p)).collect()
+    }else{
+        order.iter().enumerate().map(|(p,i)|(*i as usize,p)).collect()
+    }
+}
+/// Unknown overlapping foreign visual paths conservatively fail closed.
+fn strict_band_uncovered<S:'static>(rt:&Runtime<S>,parent:&rune::ElementInfo,band:[f32;4],
+    elements:&[rune::ElementInfo],positions:&HashMap<usize,usize>)->bool{
+    let Some(index)=rt.core().node_index(&parent.path) else{return false};
+    let Some(&position)=positions.get(&index) else{return false};
+    let edges=[band[0],band[1],band[0]+band[2],band[1]+band[3]];
+    // Pinned runtime's actual occluder probe excludes the parent's own
+    // descendants; includes painted foreign surfaces, tooltip/drag overlays.
+    if !rt.core().drawn_above_node(index,edges).is_empty(){return false}
+    // That surface probe intentionally omits text and icons. Conservatively
+    // use the actual retained element/paint order for foreign geometry,
+    // including passive/inert layers; own ancestors/descendants are allowed.
+    !elements.iter().any(|other|{
+        if in_subtree(&parent.path,&other.path)||in_subtree(&other.path,&parent.path)||!overlapping(band,other.visible){return false}
+        rt.core().node_index(&other.path).and_then(|i|positions.get(&i)).is_none_or(|p|*p>position)
+    })
+}
+fn strict_band_point_current(rt:&Runtime<WindowState>,marker:&Marker,p:[f32;2])->bool{
+    let Some(b)=rt.state.owner_cell_ui.frames.get(&marker.table).and_then(|f|f.bands.get(&marker.cell)) else{return false};
+    b.area.authorized&&rt.presented(&b.parent_key).is_some_and(|(rect,o)|rect==b.parent_rect&&o>0.)&&
+        strict_band_visual_point(rt,&b.parent_key,&b.parent_path,marker,p)
+}
 fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
     let mut result=HashMap::<String,Geometry>::new();let mut duplicates=HashSet::new();
-    let elements=rt.elements();let mut icon_elements=HashMap::new();
+    let elements=rt.elements();let mut icon_elements=HashMap::new();let mut band_elements=HashMap::new();
+    // Build actual paint positions only if this frame has a new band marker.
+    // Legacy icon/body paths do not gain this extra work.
+    let positions:HashMap<usize,usize>=if elements.iter().any(|e|e.test_id.as_deref().is_some_and(|s|s.starts_with(BAND_MARK))){
+        band_paint_positions(rt)
+    }else{HashMap::new()};
     // A passive holder never becomes an interactive Pick target. Collect its
     // actual drawn rect by unique key/test marker, independently of the cell.
     for e in &elements{
         if !e.exiting&&e.test_id.as_deref().is_some_and(|s|s.starts_with(ICON_MARK)){
             if let Some(key)=e.key.as_deref(){icon_elements.entry(key).and_modify(|v|*v=None).or_insert(Some(e));}
+        }
+        if !e.exiting&&e.test_id.as_deref().is_some_and(|s|s.starts_with(BAND_MARK)){
+            if let Some(key)=e.key.as_deref(){band_elements.entry(key).and_modify(|v|*v=None).or_insert(Some(e));}
         }
     }
     for e in &elements{
@@ -240,9 +347,9 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
         let Some(v)=view(&rt.state,&m.table) else{continue};
         if m.stamp!=v.stamp||!rt.element_at_with(x+w*0.5,y+h*0.5,Pick::new().interactive(true)).is_some_and(|p|p.key()==Some(key)){continue}
         if duplicates.contains(&m.table){continue}
-        let g=result.entry(m.table.clone()).or_insert_with(||Geometry{root:m.root.clone(),cells:HashMap::new(),icons:HashMap::new()});
+        let g=result.entry(m.table.clone()).or_insert_with(||Geometry{root:m.root.clone(),cells:HashMap::new(),icons:HashMap::new(),bands:HashMap::new()});
         if g.root!=m.root||g.cells.insert(m.cell.clone(),e.visible).is_some(){result.remove(&m.table);duplicates.insert(m.table);continue}
-        if let Some(icon)=m.icon{
+        if let Some(icon)=m.icon.as_ref(){
             // The authored local box is solely a fail-closed reservation; the
             // actual Drawn holder and clipping are necessary to authorize it.
             let [ix,iy,iw,ih]=icon.local;let reserved=[e.rect[0]+ix,e.rect[1]+iy,iw,ih];
@@ -262,7 +369,46 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
                         picked(rt,[vx+vw*0.5,vy+vh*0.5]).is_some_and(|hit|hit.table==m.table&&hit.cell==m.cell&&hit.stamp==m.stamp);
                 }else if !identity_exact{proof.block_body=true;}
             }
-            g.icons.insert(m.cell,proof);
+            g.icons.insert(m.cell.clone(),proof);
+        }
+        if let Some(band)=m.band.as_ref(){
+            // Local authored width is only a reservation. Both the current
+            // real full parent and the actual unoccluded clicked part matter;
+            // clipped/absent/wrong holder cannot authorize a body fallback.
+            let [bx,by,bw,bh]=band.local;
+            let reserved=[e.rect[0]+bx,e.rect[1]+by,bw,bh];
+            let parent_exact=(e.rect[2]-band.cell_size[0]).abs()<=0.25&&(e.rect[3]-band.cell_size[1]).abs()<=0.25&&
+                rt.element_at_with(x+w*0.5,y+h*0.5,Pick::new().interactive(true)).is_some_and(|hit|hit.path()==e.path&&hit.key()==Some(key)&&hit.data::<Marker>()==Some(&m));
+            let mut proof=IconGeometry{reserved,visible:None,authorized:false,block_body:!parent_exact};
+            let contains=|outer:[f32;4],inner:[f32;4]|outer.iter().chain(inner.iter()).all(|v|v.is_finite())&&outer[2]>0.&&outer[3]>0.&&inner[2]>0.&&inner[3]>0.&&
+                inner[0]>=outer[0]&&inner[1]>=outer[1]&&inner[0]+inner[2]<=outer[0]+outer[2]&&inner[1]+inner[3]<=outer[1]+outer[3];
+            if let Some(Some(visual))=band_elements.get(band.key.as_str()){
+                let test_id=format!("{BAND_MARK}{}",band.key);
+                let identity_exact=visual.test_id.as_deref()==Some(test_id.as_str())&&descendant(&e.path,&visual.path)&&visual.rect.iter().zip(reserved).all(|(a,b)|(a-b).abs()<=0.25);
+                let drawn=identity_exact&&!visual.disabled&&visual.layer_opacity>0.&&rt.presented(&band.key).is_some_and(|(r,opacity)|r==visual.rect&&opacity>0.);
+                if drawn{
+                    proof.reserved=visual.rect;proof.visible=Some(visual.visible);
+                    // No artless action is accepted in this wave. Required
+                    // artwork must exist as an exact fully drawn passive
+                    // holder, fully contained in this leading band.
+                    let art_ok=band.requires_art&&band.art.as_ref().is_some_and(|art|{
+                        let Some(Some(holder))=icon_elements.get(art.key.as_str()) else{return false};
+                        let [ix,iy,iw,ih]=art.local;
+                        let expected=[e.rect[0]+ix,e.rect[1]+iy,iw,ih];
+                        let mark=format!("{ICON_MARK}{}",art.key);
+                        holder.test_id.as_deref()==Some(mark.as_str())&&descendant(&e.path,&holder.path)&&!holder.disabled&&holder.layer_opacity>0.&&
+                            holder.rect.iter().zip(expected).all(|(a,b)|(a-b).abs()<=0.25)&&holder.visible==holder.rect&&
+                            contains(visual.rect,holder.rect)&&contains(e.visible,holder.rect)&&
+                            rt.presented(&art.key).is_some_and(|(r,opacity)|r==holder.rect&&opacity>0.)&&
+                            strict_band_visual_point(rt,key,&e.path,&m,[holder.rect[0]+holder.rect[2]*0.5,holder.rect[1]+holder.rect[3]*0.5])
+                    });
+                    let [vx,vy,vw,vh]=visual.visible;
+                    proof.authorized=parent_exact&&art_ok&&visual.visible==visual.rect&&contains(e.visible,visual.rect)&&
+                        strict_band_uncovered(rt,e,visual.rect,&elements,&positions)&&
+                        strict_band_visual_point(rt,key,&e.path,&m,[vx+vw*0.5,vy+vh*0.5]);
+                }else if !identity_exact{proof.block_body=true;}
+            }
+            g.bands.insert(m.cell,BandGeometry{area:proof,parent_key:key.to_owned(),parent_path:e.path.clone(),parent_rect:e.rect});
         }
     }
     result
@@ -300,9 +446,9 @@ pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
         let Some(lease)=rt.state.owner_cell_ui.lease(v.stamp,v.interactive) else{continue};
         if !lease.interactive{continue}
         let scroll=scroll_proof(rt,&g.root);
-        let unchanged=rt.state.owner_cell_ui.frames.get(&name).is_some_and(|f|f.stamp==v.stamp&&f.lease==lease&&f.cells==g.cells&&f.icons==g.icons&&f.accepted_first==v.accepted_first&&f.scroll==scroll);
-        if unchanged||client.owner_cell_presented(name.clone(),origin,v.stamp,lease,g.cells.keys().cloned().collect(),g.icons.iter().filter(|(_,i)|i.authorized).map(|(c,_)|c.clone()).collect()).is_ok(){
-            frames.insert(name,Frame{stamp:v.stamp,lease,root:g.root,cells:g.cells,icons:g.icons,accepted_first:v.accepted_first,scroll});
+        let unchanged=rt.state.owner_cell_ui.frames.get(&name).is_some_and(|f|f.stamp==v.stamp&&f.lease==lease&&f.cells==g.cells&&f.icons==g.icons&&f.bands==g.bands&&f.accepted_first==v.accepted_first&&f.scroll==scroll);
+        if unchanged||client.owner_cell_presented(name.clone(),origin,v.stamp,lease,g.cells.keys().cloned().collect(),g.icons.iter().filter(|(_,i)|i.authorized).map(|(c,_)|c.clone()).collect(),g.bands.iter().filter(|(_,b)|b.area.authorized).map(|(c,_)|c.clone()).collect()).is_ok(){
+            frames.insert(name,Frame{stamp:v.stamp,lease,root:g.root,cells:g.cells,icons:g.icons,bands:g.bands,accepted_first:v.accepted_first,scroll});
         }
     }
     rt.state.owner_cell_ui.frames=frames;
@@ -316,7 +462,7 @@ pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
         if !nav.expired()&&(current||waiting_for_geometry)&&focused_table(rt).as_deref()==Some(nav.table.as_str()){
             if let Some(f)=frame.filter(|f|nav.matches_frame(f)&&current){
                 if f.cells.contains_key(&nav.cell){
-                    let h=Hit{marker:Marker{table:nav.table,root:f.root,stamp:f.stamp,cell:nav.cell,icon:None},lease:f.lease,region:Region::Body};
+                    let h=Hit{marker:Marker{table:nav.table,root:f.root,stamp:f.stamp,cell:nav.cell,icon:None,band:None},lease:f.lease,region:Region::Body};
                     let _=propose_at(rt,&h,Gesture::Select,Some(nav.arrived));
                 }else{rt.state.owner_cell_ui.navigation=Some(nav);}
             }else if waiting_for_geometry&&rt.state.owner_cell_ui.native.is_some_and(|n|nav.matches_native(n)){
@@ -365,7 +511,7 @@ fn keyboard(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str)->
     }else{v.active};
     if let Some(cell)=cell{
         if frame.cells.contains_key(&cell){
-            let h=Hit{marker:Marker{table:name,root:frame.root,stamp:frame.stamp,cell,icon:None},lease:frame.lease,region:Region::Body};let _=propose(rt,&h,gesture);
+            let h=Hit{marker:Marker{table:name,root:frame.root,stamp:frame.stamp,cell,icon:None,band:None},lease:frame.lease,region:Region::Body};let _=propose(rt,&h,gesture);
         }else if nav{
             let Some(r)=table.source.rows.iter().position(|r|r.key==cell.row) else{return Route::Handled};
             let Some(c)=table.source.columns.iter().position(|c|c.key==cell.column) else{return Route::Handled};
@@ -419,7 +565,8 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
         return Route::Legacy
     }
     let marker=picked(rt,p);
-    let hit=marker.as_ref().and_then(|m|rt.state.owner_cell_ui.hit(m,p));
+    let hit=marker.as_ref().and_then(|m|rt.state.owner_cell_ui.hit(m,p))
+        .filter(|h|h.region!=Region::LeadingBand||strict_band_point_current(rt,&h.marker,p));
     let stock=rt.pointer_captured();
     let inside_table=marker.is_some()||rt.state.owner_cell_ui.geometry.values().any(|g|rt.presented(&g.root).is_some_and(|(r,_)|inside(r,p)));
     if kind==6 {
@@ -472,6 +619,9 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
             // An explicitly actionable icon is a one-use pointer-only source
             // operation. It cannot become a body press or arm a double.
             if !v.capabilities.press{return Route::Handled}Gesture::PressIcon
+        }else if up.region==Region::LeadingBand{
+            // One exact pointer-only source-region release; never arm double.
+            if !v.capabilities.press{return Route::Handled}Gesture::PressRegion
         }else if !v.capabilities.press{Gesture::Select}else if short&&v.capabilities.double&&held.second.is_some(){Gesture::Double{first:held.second.unwrap()}}else{Gesture::Press{arm:short&&v.capabilities.double}};
         if let Ok(Some(serial))=propose(rt,&up,gesture){if matches!(gesture,Gesture::Press{arm:true}){rt.state.owner_cell_ui.first=Some(First{hit:up,time:held.time,up:e.native_time_ms,serial});}}
         return Route::Handled
@@ -519,7 +669,7 @@ fn actual_owner_cell_caption_wrap_pixels_stay_inside_authored_row() {
             assert_eq!(height,RH);
             let parent=el().key(format!("actual-wrap-cell-{i}")).absolute(8.,top).size(CW,height)
                 .fill(Color::srgb(t.field)).clip_rounded(0.).focusable(false);
-            let cell=decorated_cell(parent,&s.presentation,d,CAPTION,cell_layout(d,CW,height),"no-art",Color::srgb(t.ink));
+            let cell=decorated_cell(parent,&s.presentation,d,CAPTION,cell_layout(d,CW,height),"no-art","no-band",height,Color::srgb(t.ink));
             root=root.child(aria_cell_selected(cell,true,Some(1),None,Some(false)));
         }
         root
@@ -560,5 +710,189 @@ fn actual_owner_cell_caption_wrap_pixels_stay_inside_authored_row() {
         let background=((92*w+10)*4) as usize;
         for y in 88..100 {for x in 14..134 {let n=((y*w+x)*4) as usize;assert_eq!(&pixels[n..n+3],&pixels[background..background+3]);}}
         for i in 0..2 {let key=format!("actual-wrap-cell-{i}");assert_eq!(rt.elements().iter().filter(|e|e.key.as_deref()==Some(key.as_str())).count(),1);}
+    }
+}
+
+
+#[cfg(test)]
+#[test]
+fn leading_band_geometry_reserves_region_without_icon_body_fallback() {
+    let cell=Cell{row:"r".into(),column:"c".into()};
+    let stamp=Stamp{generation:1,revision:1,data_epoch:1,scope_epoch:1,geometry_epoch:1,attachment:1,focus_epoch:1,source_epoch:1};
+    let lease=NativeLease{session:1,attachment:1,scope_epoch:1,geometry_epoch:1,focus_epoch:1,thread:std::thread::current().id(),interactive:true};
+    let band=BandMarker{key:"band".into(),local:[0.,0.,24.,28.],cell_size:[80.,28.],requires_art:true,
+        art:Some(IconMarker{key:"art".into(),local:[5.,6.,16.,16.],cell_size:[80.,28.]})};
+    let marker=Marker{table:"T".into(),root:"R".into(),stamp,cell:cell.clone(),icon:None,band:Some(band)};
+    let rect=[10.,20.,24.,28.];let mut local=Local::default();
+    let mut bands=HashMap::new();bands.insert(cell.clone(),BandGeometry{area:IconGeometry{reserved:rect,visible:Some(rect),authorized:true,block_body:false},parent_key:"p".into(),parent_path:"p".into(),parent_rect:[10.,20.,80.,28.]});
+    let cells=[(cell.clone(),[10.,20.,80.,28.])].into_iter().collect();
+    local.frames.insert("T".into(),Frame{stamp,lease,root:"R".into(),cells,icons:HashMap::new(),bands,accepted_first:None,scroll:None});
+    // The leading strip includes top/bottom and non-art points, unlike the
+    // actual icon rectangle; ordinary body stays disjoint at its half-open edge.
+    assert_eq!(local.hit(&marker,[11.,20.5]).unwrap().region,Region::LeadingBand);
+    assert_eq!(local.hit(&marker,[33.99,47.5]).unwrap().region,Region::LeadingBand);
+    assert_eq!(local.hit(&marker,[34.,34.]).unwrap().region,Region::Body);
+    let p=&mut local.frames.get_mut("T").unwrap().bands.get_mut(&cell).unwrap().area;
+    p.authorized=false;p.visible=Some([10.,24.,24.,24.]);
+    assert!(local.hit(&marker,[16.,31.]).is_none());
+    assert_eq!(local.hit(&marker,[50.,31.]).unwrap().region,Region::Body);
+    local.frames.get_mut("T").unwrap().bands.get_mut(&cell).unwrap().area.block_body=true;
+    assert!(local.hit(&marker,[50.,31.]).is_none());
+    let stale=Marker{stamp:Stamp{geometry_epoch:2,..stamp},..marker.clone()};
+    assert!(local.hit(&stale,[16.,31.]).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn actual_owner_cell_band_blank_style_and_independent_hint_render() {
+    use rune::render::cpu_boot::{attach_text,CpuPainter,Scene,Target};
+    use crate::data_nav::{Column,Row};
+    use crate::owner_cell_wire::Object;
+    use crate::owner_cell_presentation::Input;
+    const W:f32=120.;const H:f32=120.;const CW:f32=90.;const RH:f32=32.;
+    const SOURCE:&str="Hidden but retained source value";
+    struct Source { presentation:Presentation,dark:bool }
+    fn scene(s:&Source,_:&mut rune::Cx<Source>)->El{
+        let palette=crate::theme::palette(s.dark);
+        let mut root=el().size(W,H).fill(Color::srgb(palette.window));
+        for (i,top) in [8_f32,48.,88.].into_iter().enumerate(){
+            let d=s.presentation.cell(i,0).unwrap();let selected=i==2;
+            let (bg,fg)=cell_colors(Some(d),selected,selected,palette.row,palette.ink,palette.selected,palette.selected_ink);
+            let parent=el().key(format!("band-parent-{i}")).absolute(8.,top).size(CW,RH)
+                .fill(Color::srgb(bg)).clip_rounded(0.).on_press(|_:&mut Source|{}).focusable(false);
+            let art=format!("art-{i}");let band=format!("band-{i}");
+            let cell=decorated_cell(parent,&s.presentation,d,SOURCE,cell_layout(d,CW,RH),&art,&band,RH,Color::srgb(fg));
+            root=root.child(aria_cell_selected(cell,true,Some(1),None,Some(selected)));
+        }
+        root
+    }
+    let _guard=crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    for dark in [false,true]{
+        let rows=["r0","r1","r2"].map(|key|Row{key:key.into(),cells:vec![SOURCE.into()]});
+        let cols=[Column{key:"c".into(),label:"Caption".into(),width:CW,editable:false}];
+        let Object(input):Object<Input>=serde_json::from_value(serde_json::json!({
+            "assets":[{"key":"art","icon":{"kind":"svg","svg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='14' height='14' fill='#11cc77'/></svg>"}}],
+            "row_heights":[{"row":"r0","height_dip":RH},{"row":"r1","height_dip":RH},{"row":"r2","height_dip":RH}],
+            "cells":[{"row":"r0","column":"c","mode":"icon_text","icon":"art","action_region":{"kind":"leading_band","width_dip":24,"requires_art":true}},
+                {"row":"r1","column":"c","mode":"blank","accessible_name":"Hidden source label","hint":{"region":"leading_center","text":"Passive source hint","width_dip":20,"height_dip":16},"colors":{"base":{"background":"#444444","foreground":"#ffffff"},"selected":{"background":"#bbbbbb"}}},
+                {"row":"r2","column":"c","mode":"blank","accessible_name":"Selected source label","colors":{"base":{"background":"#444444"},"selected":{"background":"#bbbbbb"}}}]
+        })).unwrap();
+        let presentation=Presentation::prepare(input,&rows,&cols,true,None).unwrap();
+        assert!(rows.iter().all(|r|r.cells[0]==SOURCE));
+        let mut rt=rune::AppSpec::without_init("actual source cell band and blank",(W,H),scene)
+            .with_state(Source{presentation,dark}).headless_runtime((W,H),rune::Env::new(dark,1.));
+        attach_text(&mut rt.text.atlas);
+        for _ in 0..8{rt.frame(1./60.);}
+        let elements=rt.elements();
+        let at=|key:&str|elements.iter().find(|e|e.key.as_deref()==Some(key)).expect("actual element");
+        let parent=at("band-parent-0");let band=at("band-0");let art=at("art-0");
+        assert_eq!(parent.rect,[8.,8.,CW,RH]);assert_eq!(band.rect,[8.,8.,24.,RH]);
+        assert_eq!(band.visible,band.rect);assert_eq!(art.rect,[13.,16.,16.,16.]);assert_eq!(art.visible,art.rect);
+        let hint=at("band-1-passive-hint");assert_eq!(hint.rect,[8.,56.,20.,16.]);
+        assert_eq!(hint.help.as_deref(),Some("Passive source hint"));
+        for (x,y,k) in [(9.,9.,"band-parent-0"),(20.,24.,"band-parent-0"),(40.,24.,"band-parent-0"),(12.,60.,"band-parent-1")]{
+            assert!(rt.element_at_with(x,y,Pick::new().interactive(true)).is_some_and(|p|p.key()==Some(k)));
+        }
+        let mut painter=CpuPainter::new(1);let (w,h)=(W as u32,H as u32);
+        let mut pixels=vec![0;w as usize*h as usize*4];painter.fill_masks(&mut rt.text.atlas);
+        let sc=Scene::new(&rt.instances,&rt.text.atlas,&rt.images,(w,h),rt.clear_color()).spatial_nodes(rt.spatial_nodes());
+        painter.paint(&sc,&mut Target::new(&mut pixels,w,h)).unwrap();
+        // Both visually blank rows keep one exact solid source-authored role;
+        // no hidden display text paint or theme selected blend may leak.
+        for (top,value) in [(48_u32,0x44_u8),(88,0xbb)]{
+            for y in top+2..top+30 {for x in 10..96 {
+                let n=((y*w+x)*4) as usize;assert!(pixels[n..n+3].iter().all(|c|c.abs_diff(value)<=1),"actual blank source color {:?} expected {value}",&pixels[n..n+3]);
+            }}
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn actual_owner_cell_explicit_row_color_scope_does_not_change_active_cell(){
+    use rune::render::cpu_boot::{CpuPainter,Scene,Target};
+    use crate::data_nav::{Column,Row};
+    use crate::owner_cell_wire::Object;
+    use crate::owner_cell_presentation::Input;
+    const W:f32=168.;const H:f32=88.;const CW:f32=48.;const RH:f32=32.;
+    struct Source{presentation:Presentation,dark:bool,active:Cell}
+    fn scene(s:&Source,_:&mut rune::Cx<Source>)->El{
+        let palette=crate::theme::palette(s.dark);let mut root=el().size(W,H).fill(Color::srgb(palette.window));
+        for r in 0..2{for c in 0..3{
+            let d=s.presentation.cell(r,c).unwrap();let active_row=d.row==s.active.row;let active_cell=active_row&&d.column==s.active.column;
+            let (bg,fg)=cell_colors(Some(d),active_cell,active_row,palette.row,palette.ink,palette.selected,palette.selected_ink);
+            let name=format!("row-color-{r}-{c}");let parent=el().key(name.clone()).absolute(8.+c as f32*52.,8.+r as f32*38.).size(CW,RH).fill(Color::srgb(bg)).clip_rounded(0.);
+            let cell=decorated_cell(parent,&s.presentation,d,"Retained source",cell_layout(d,CW,RH),"unused-art","unused-band",RH,Color::srgb(fg));
+            root=root.child(aria_cell_selected(cell,true,Some(c+1),None,Some(active_cell)));
+        }}
+        root
+    }
+    let _guard=crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    for dark in [false,true]{
+        let rows=["r0","r1"].map(|k|Row{key:k.into(),cells:vec!["x".into();3]});
+        let cols=["c0","c1","c2"].map(|k|Column{key:k.into(),label:k.into(),width:CW,editable:false});
+        let mut cells=Vec::new();
+        for r in 0..2{for c in 0..3{
+            let mut color=serde_json::json!({"base":{"background":"#444444"},"selected":{"background":"#bbbbbb"}});
+            if c==1{color["selected_scope"]=serde_json::json!("active_row")}
+            cells.push(serde_json::json!({"row":rows[r].key,"column":cols[c].key,"mode":"blank","accessible_name":"Source cell","colors":color}));
+        }}
+        let Object(input):Object<Input>=serde_json::from_value(serde_json::json!({"assets":[],"row_heights":[],"cells":cells})).unwrap();
+        let presentation=Presentation::prepare(input,&rows,&cols,false,None).unwrap();
+        let active=Cell{row:"r1".into(),column:"c0".into()};
+        let mut rt=rune::AppSpec::without_init("actual source row appearance",(W,H),scene)
+            .with_state(Source{presentation,dark,active:active.clone()}).headless_runtime((W,H),rune::Env::new(dark,1.));
+        for _ in 0..8{rt.frame(1./60.);}
+        let mut painter=CpuPainter::new(1);let (w,h)=(W as u32,H as u32);let mut pixels=vec![0;w as usize*h as usize*4];
+        let sc=Scene::new(&rt.instances,&rt.text.atlas,&rt.images,(w,h),rt.clear_color()).spatial_nodes(rt.spatial_nodes());
+        painter.paint(&sc,&mut Target::new(&mut pixels,w,h)).unwrap();
+        for r in 0..2{for c in 0..3{
+            let expected=if r==1&&(c==0||c==1){0xbb_u8}else{0x44_u8};
+            let x=24+c*52;let y=24+r*38;let n=((y*w as usize+x)*4) as usize;
+            // Same active row paints selected color only where explicit; a
+            // third ordinary semantic cell in that row keeps normal color.
+            assert!(pixels[n..n+3].iter().all(|p|p.abs_diff(expected)<=1));
+        }}
+        assert_eq!(rt.state.active,active);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn actual_leading_band_visual_ancestry_and_foreign_inert_cover_fail_closed(){
+    #[derive(Clone)]
+    struct S { marker:Marker,cover:u8 }
+    fn scene(s:&S,_:&mut rune::Cx<S>)->El{
+        let parent=el().key("strict-cell").absolute(8.,8.).size(80.,28.).fill(Color::srgb(0x444444))
+            .data(s.marker.clone()).on_press(|_:&mut S|{}).focusable(false)
+            .child(el().key("strict-band").absolute(0.,0.).size(24.,28.).a11y_hidden())
+            .child(el().key("strict-art").absolute(5.,6.).size(16.,16.).fill(Color::srgb(0x11cc77)).inert());
+        let root=el().size(120.,64.).child(parent);
+        match s.cover{
+            // Foreign painted/inert cover overlaps a corner away from the
+            // actual test point. Full-band conservative occlusion must reject.
+            1=>root.child(el().key("foreign-painted").absolute(8.,8.).size(3.,3.).fill(Color::srgb(0xffffff)).inert()),
+            // Foreign transparent/inert cover can be skipped by interactive
+            // pick at the actual point, but the visual stack must reject it.
+            2=>root.child(el().key("foreign-inert").absolute(14.,16.).size(6.,6.).opacity(0.).inert()),
+            _=>root
+        }
+    }
+    let stamp=Stamp{generation:1,revision:1,data_epoch:1,scope_epoch:1,geometry_epoch:1,attachment:1,focus_epoch:1,source_epoch:1};
+    let marker=Marker{table:"T".into(),root:"R".into(),stamp,cell:Cell{row:"r".into(),column:"c".into()},icon:None,band:None};
+    let _guard=crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    for cover in [0,1,2]{
+        let mut rt=rune::AppSpec::without_init("strict actual visual ancestry",(120.,64.),scene)
+            .with_state(S{marker:marker.clone(),cover}).headless_runtime((120.,64.),rune::Env::new(false,1.));
+        for _ in 0..8{rt.frame(1./60.);}
+        let elements=rt.elements();
+        let find=|key:&str|elements.iter().find(|e|e.key.as_deref()==Some(key)).expect("actual element");
+        let parent=find("strict-cell");let band=find("strict-band");let art=find("strict-art");
+        assert!(descendant(&parent.path,&band.path)&&descendant(&parent.path,&art.path));
+        assert!(!descendant(&parent.path,&format!("{}-alien/strict-art",parent.path)));
+        let point=[17.,19.];
+        assert!(rt.element_at_with(point[0],point[1],Pick::new().interactive(true)).is_some_and(|p|p.key()==Some("strict-cell")));
+        assert_eq!(strict_band_visual_point(&rt,"strict-cell",&parent.path,&marker,point),cover!=2);
+        let positions=band_paint_positions(&rt);
+        assert_eq!(strict_band_uncovered(&rt,parent,band.rect,&elements,&positions),cover==0);
     }
 }

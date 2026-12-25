@@ -722,6 +722,11 @@ begin
   end;
 end;
 
+function RuneRibbonVersionedModelPatch(const Delta:TRuneRibbonModelDelta;const Expected:TRuneRibbonVersion):string;
+begin
+  Result:=SurfaceModelJson(Delta,True,Expected)
+end;
+
 procedure TRuneRibbon.ApplyModel(const Delta: TRuneRibbonModelDelta);
 begin
   ApplyJson(SurfaceModelJson(Delta, False, Default (TRuneRibbonVersion)))

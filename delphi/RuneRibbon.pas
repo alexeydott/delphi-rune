@@ -14,7 +14,7 @@ uses
 {$ELSE}
   System.SysUtils, System.Classes,
 {$ENDIF}
-  RuneBridge, RuneErrors;
+  RuneBridge, RuneErrors, RuneControls, RuneRibbonDates;
 
 type
   /// <summary>A dropdown value with a stable item ID independent of its position or translated label.</summary>
@@ -38,7 +38,7 @@ type
   end;
 
   /// <summary>Editor specialization. Other Ribbon controls use rekNone.</summary>
-  TRuneRibbonEditorKind = (rekNone, rekEdit, rekCombo, rekSpin, rekFont);
+  TRuneRibbonEditorKind = (rekNone, rekEdit, rekCombo, rekSpin, rekFont, rekDate);
   /// <summary>Where Rune found a family, or rfsUnavailable for an absent selection.</summary>
   TRuneRibbonFontSource = (rfsUnavailable, rfsPrivate, rfsSystem);
 
@@ -58,6 +58,8 @@ type
     OnPreview, GetValue, GetIndeterminate: string;
     /// <summary>Editor commit route and committed text provider; neither is called for a draft or IME preedit.</summary>
     OnChange, GetText: string;
+    /// <summary>Optional authored civil-date state getter. Never invoked by the wire decoder.</summary>
+    GetDateValue: string;
   end;
 
   /// <summary>The source of a custom command icon. Built-in Office symbols remain available separately as ImageMso.</summary>
@@ -107,6 +109,9 @@ type
     /// <summary>Committed text only, not the current edit/IME draft. An empty string is valid when HasText is true.</summary>
     Text: string;
     HasText: Boolean;
+    /// <summary>Only a DateField has authoritative civil-date state. Empty is explicit null.</summary>
+    HasDate: Boolean;
+    DateState: TRuneRibbonDateState;
     /// <summary>Width in device-independent units and maximum permitted Unicode scalar count. Has flags distinguish absent properties.</summary>
     Width, MaxLength: Integer;
     HasWidth, HasMaxLength: Boolean;
@@ -210,6 +215,9 @@ type
     /// <summary>True even for a committed empty string. Spin events carry Value, not formatted text.</summary>
     HasText: Boolean;
     Text: string;
+    /// <summary>Only a genuine native-local DateField commit carries this typed civil value and explicit reason.</summary>
+    HasDate: Boolean;
+    DateChange: TRuneRibbonDateChange;
     /// <summary>Hyperlink target as inert application data; absent for other actions.</summary>
     Href: string;
     /// <summary>Reported phase: transient preview/cancel, committed change or routed command, explicit owner request, or no phase on legacy actions.</summary>
@@ -230,7 +238,7 @@ type
 
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible, rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue, rrIndeterminate, rrZoomButtons, rrHref,
-    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent, rrLargeLabelLayout, rrTogglePresentation);
+    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent, rrLargeLabelLayout, rrTogglePresentation, rrDate);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
 
@@ -254,6 +262,8 @@ type
     LargeLabelLayout: TRuneRibbonLargeLabelLayout;
     /// <summary>Set rrTogglePresentation to select a binary toggle button or the checkbox face.</summary>
     TogglePresentation: TRuneRibbonTogglePresentation;
+    /// <summary>Set rrDate to submit the selected date fields in the same checked Ribbon transaction.</summary>
+    DateDelta: TRuneRibbonDateDelta;
     Visible, Enabled, Pressed: Boolean;
     Items: TRuneRibbonItems;
     /// <summary>Control-local collection changes, submitted only when rrCollection is selected.</summary>
@@ -332,6 +342,8 @@ type
     function ReadState: TRuneRibbonSnapshot;
     /// <summary>Read the current state and metadata of one exact XML control ID.</summary>
     function ReadControl(const Id: string): TRuneRibbonControl;
+    /// <summary>Read the authoritative DateField state; other controls are rejected.</summary>
+    function ReadDate(const Id: string): TRuneRibbonDateState;
     /// <summary>Apply a schema-checked atomic JSON batch; top-level generation and revision optionally guard it.</summary>
     procedure ApplyJson(const Patch: string);
     /// <summary>Activate a visible tab without simulating a click or emitting a user event.</summary>
@@ -362,6 +374,8 @@ type
     procedure SetLargeLabelLayout(const Id: string; Value: TRuneRibbonLargeLabelLayout);
     /// <summary>Set a binary toggle's checkbox or original button presentation. Checkbox requires normal size, no icon and default large caption layout. Use Update to change incompatible fields together.</summary>
     procedure SetTogglePresentation(const Id: string; Value: TRuneRibbonTogglePresentation);
+    /// <summary>Quietly set one civil date or explicit null. Use UpdateAt/ApplyModelAt for checked or paired owner updates.</summary>
+    procedure SetDateValue(const Id:string;const Value:TRuneCivil);
     /// <summary>Set committed edit/combobox text, or the font picker's available family name; no user event. A free-text assignment clears the combo item identity, even when labels match.</summary>
     procedure SetEditorText(const Id, NewText: string);
     /// <summary>Set an editor's width (24..2048 DIP) without modifying its committed value.</summary>
@@ -446,6 +460,12 @@ type
 /// <summary>Encode one typed caller-owned icon source as a JSON object, or null for rikNone.
 /// The native worker validates the actual raster/vector/font before publishing it.</summary>
 function RuneRibbonIconJson(const Icon: TRuneRibbonIcon): string;
+
+/// <summary>Encode a typed Ribbon model delta with the exact expected generation and revision.</summary>
+/// <remarks>Pure serialization, no native call or model mutation. Use a version read
+/// from the same current source/model transaction. The native worker still validates
+/// the candidate and exact model CAS before any publication.</remarks>
+function RuneRibbonVersionedModelPatch(const Delta:TRuneRibbonModelDelta;const Expected:TRuneRibbonVersion):string;
 
 implementation
 
@@ -619,6 +639,8 @@ begin
     Exit(rekSpin);
   if Kind = 'fontComboBox' then
     Exit(rekFont);
+  if Kind = 'dateField' then
+    Exit(rekDate);
   Result := rekNone;
 end;
 
@@ -1102,6 +1124,31 @@ begin
   end;
 end;
 
+function DecodeRibbonDateState(N:TNode):TRuneRibbonDateState;
+  function Civil(const Key:string):TRuneCivil;
+  var V:TNode;
+  begin
+    V:=SnapshotField(N,Key);
+    if IsNull(V) then Result:=TRuneCivil.Empty
+    else Result:=RuneRibbonCivilDate(StrNode(V,Key,False))
+  end;
+  function OptionalNonempty(const Key:string):string;
+  var V:TNode;
+  begin
+    V:=SnapshotField(N,Key);
+    if IsNull(V) then Exit('');
+    Result:=StrNode(V,Key,False);if Result='' then InvalidJson(Key)
+  end;
+begin
+  Result:=Default(TRuneRibbonDateState);
+  if not(N is TJSONObject) or (TJSONObject(N).Count<>10) then InvalidJson('date state');
+  Result.Value:=Civil('value');Result.Minimum:=Civil('min');Result.Maximum:=Civil('max');Result.Today:=Civil('today');
+  Result.Locale:=OptionalNonempty('locale');Result.Getter:=OptionalNonempty('get_value');
+  Result.AllowEmpty:=Bool(N,'allow_empty');Result.ReadOnly:=Bool(N,'read_only');
+  Result.ShowToday:=Bool(N,'show_today');Result.SourceOwned:=Bool(N,'source_owned');
+  Result.Validate
+end;
+
 function DecodeControl(N: TNode): TRuneRibbonControl;
 var
   A, Item: TNode;
@@ -1115,6 +1162,14 @@ begin
   Result.Kind := SnapshotStr(N, 'kind');
   Result.LabelText := SnapshotStr(N, 'label');
   Editor := Result.EditorKind;
+  A:=Field(N,'date');
+  Result.HasDate:=Editor=rekDate;
+  if Result.HasDate then
+  begin
+    if IsNull(A) then InvalidJson('date state');
+    Result.DateState:=DecodeRibbonDateState(A)
+  end
+  else if A<>nil then InvalidJson('unexpected date state');
   Result.HasText := not IsNull(SnapshotField(N, 'text'));
   Result.Text := SnapshotStr(N, 'text', True);
   Result.HasWidth := SignedNumber(N, 'width', Result.Width, True);
@@ -1231,6 +1286,7 @@ begin
     InvalidJson('selected_index');
   Result.Callbacks.OnChange := SnapshotStr(N, 'on_change', True);
   Result.Callbacks.GetText := SnapshotStr(N, 'get_text', True);
+  if Result.HasDate then Result.Callbacks.GetDateValue:=Result.DateState.Getter;
   Result.Callbacks.OnAction := SnapshotStr(N, 'on_action', True);
   Result.Callbacks.OnPreview := SnapshotStr(N, 'on_preview', True);
   Result.Callbacks.GetValue := SnapshotStr(N, 'get_value', True);
@@ -1304,6 +1360,14 @@ begin
   Checked('patch ribbon', rune_bridge_ribbon_patch_v1(FHost, PAnsiChar(FNameUtf8), PAnsiChar(U)));
 end;
 
+function TRuneRibbon.ReadDate(const Id:string):TRuneRibbonDateState;
+var C:TRuneRibbonControl;
+begin
+  C:=ReadControl(Id);
+  if not C.HasDate then raise ERuneProtocolError.Create('The Ribbon control is not a DateField');
+  Result:=C.DateState
+end;
+
 function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string;
 var
   I: Integer;
@@ -1343,6 +1407,8 @@ begin
       Add('icon', SurfaceIconJson(D.Icon));
     if rrCollection in D.Fields then
       Add('collection', SurfaceCollectionJson(D.Collection));
+    if rrDate in D.Fields then
+      Add('date', RuneRibbonDateDeltaJson(D.DateDelta));
     if rrAccent in D.Fields then
       Add('accent', SurfaceColorJson(D.Accent));
     if rrSize in D.Fields then
@@ -1579,6 +1645,12 @@ begin
   ApplyOne(Id, D)
 end;
 
+procedure TRuneRibbon.SetDateValue(const Id:string;const Value:TRuneCivil);
+var D:TRuneRibbonDelta;
+begin
+  D:=Default(TRuneRibbonDelta);D.Fields:=[rrDate];D.DateDelta:=TRuneRibbonDateDelta.SetValue(Value);Update(Id,D)
+end;
+
 procedure TRuneRibbon.SetEditorText(const Id, NewText: string);
 var
   D: TRuneRibbonDelta;
@@ -1762,7 +1834,7 @@ begin
       begin
         C := S.Controls[I].Callbacks;
         if (C.GetLabel = '') and (C.GetVisible = '') and (C.GetEnabled = '') and (C.GetPressed = '') and (C.GetItemCount = '') and (C.GetItemLabel = '') and (C.GetSelectedItemIndex = '') and
-          (C.GetValue = '') and (C.GetIndeterminate = '') and (C.GetText = '') then
+          (C.GetValue = '') and (C.GetIndeterminate = '') and (C.GetText = '') and (C.GetDateValue='') then
           Continue;
         D := Default (TRuneRibbonDelta);
         Provider(S.Controls[I], D);
@@ -1794,6 +1866,9 @@ begin
   Result := False;
   if NodeName <> FName then
     Exit;
+  // Source-owned requests have their own exact common receipt scheduler.
+  // A bare legacy wrapper never dispatches them or lets them fall through.
+  if EventKind='ribbon_source_offer' then Exit(True);
   if (EventKind = 'ribbon_action') or (EventKind = 'ribbon_select_tab') then
     Route := FOnAction
   else if EventKind = 'ribbon_preview' then
@@ -1813,6 +1888,9 @@ begin
     E.EventKind := EventKind;
     E.Id := Str(N, 'id');
     E.Kind := Str(N, 'kind');
+    // DateField has only the explicit native-local commit event. In
+    // particular, the legacy phase-less generic action is not a Date action.
+    if (E.Kind='dateField') and (EventKind<>'ribbon_change') then InvalidJson('date event route');
     E.Callback := Str(N, 'callback', True);
     E.Tag := Str(N, 'tag', True);
     E.ItemId := Str(N, 'item_id', True);
@@ -1947,6 +2025,13 @@ begin
         end
         else if (E.ItemId <> '') or (E.SelectedIndex >= 0) then
           InvalidJson('unexpected editor selection');
+      end
+      else if E.Kind='dateField' then
+      begin
+        if E.HasText or E.HasValue or (E.ItemId<>'') or (E.SelectedIndex>=0) then
+          InvalidJson('date commit');
+        E.DateChange:=ReadRuneRibbonDateCommit(Payload);
+        E.HasDate:=True
       end
       else if E.Kind = 'gallery' then
       begin

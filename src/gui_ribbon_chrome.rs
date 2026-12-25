@@ -47,7 +47,8 @@ pub(super) const BAND_H: f32 = 17.;
 
 pub(super) fn chrome_action(s: &mut WindowState, o: &Owner, focus_id: &str, action: ChromeAction) -> bool {
     let available = |s: &WindowState| {
-        if s.shutdown.get().is_some() || blocked_by_app_overlay(&s.snapshot) || (s.ribbon_ui.utilities.modal() && !matches!(&action,ChromeAction::UtilityInvoke{..})) {
+        if (matches!(&action,ChromeAction::BackstageOpen(true))&&owner_menu::popup_open_blocked(s))||
+            s.shutdown.get().is_some() || blocked_by_app_overlay(&s.snapshot) || (s.ribbon_ui.utilities.modal() && !matches!(&action,ChromeAction::UtilityInvoke{..})) {
             return false;
         }
         if s.ribbon_ui.file_mount.as_deref().is_some_and(|name| name != o.mount.as_ref()) {
@@ -456,7 +457,7 @@ pub(super) fn qat(p: &Paint<'_>, w: f32, y: f32, h: f32) -> El {
         let o = p.o.clone();
         let id = q.id.clone();
         customize = customize.on_press(move |s: &mut WindowState, _: &mut Tx| {
-            if !o.doc(s).is_some_and(|m| {
+            if owner_menu::popup_open_blocked(s)||!o.doc(s).is_some_and(|m| {
                 m.qat.as_ref().is_some_and(|q| q.id == id && q.visible)
                     && !m.backstage.as_ref().is_some_and(|b| b.open)
             }) || blocked_by_app_overlay(&s.snapshot)
@@ -470,7 +471,7 @@ pub(super) fn qat(p: &Paint<'_>, w: f32, y: f32, h: f32) -> El {
                 return;
             }
             collections::cancel_current(s);
-            if s.shutdown.get().is_some()
+            if owner_menu::popup_open_blocked(s)||s.shutdown.get().is_some()
                 || blocked_by_app_overlay(&s.snapshot)
                 || !o.doc(s).is_some_and(|m| m.revision == rev)
             {

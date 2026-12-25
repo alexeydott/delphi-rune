@@ -208,6 +208,143 @@ fn native_v2_provenance_and_reserved_fields_are_strict() {
     e.pointer_id=0;e.native_sequence=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
     e.native_sequence=1;e.attachment_generation=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
 }
+fn packed_record(kind:u32,vk:u8,scan:u16,family:u32,text:&'static str,mods:u32)->RuneEmbedInputV2{
+    let mut e=native_record();e.input.kind=kind;e.origin=3;e.pointer_id=0;
+    e.input.code=0x8000_0000|u32::from(vk)|(u32::from(scan)<<8)|(family<<17);
+    e.input.text_len=text.len() as u32;e.input.text=if text.is_empty(){ptr::null()}else{text.as_ptr().cast()};e.input.modifiers=mods;e
+}
+#[test]
+fn native_v2_paired_printable_contract_is_strict_and_v1_unchanged(){
+    let e=packed_record(7,82,19,1,"к",0);
+    assert_eq!(unsafe{input::validate_v2(&e)},Ok("к"));
+    let p=input::packed_key(&e.input).unwrap().unwrap();assert_eq!((p.vk,p.scan,p.family),(82,19,input::KeyFamily::Text));
+    assert_eq!(unsafe{input::validate(&e.input)},Err(BAD_ARGUMENT));
+    assert_eq!(unsafe{input::validate_v2(&packed_record(8,82,19,1,"к",2))},Ok("к")); // truthful changed Ctrl
+    assert_eq!(unsafe{input::validate_v2(&packed_record(7,82,19,2,"r",2))},Ok("r"));
+    assert_eq!(unsafe{input::validate_v2(&packed_record(8,82,19,2,"r",0))},Ok("r")); // original Command release
+    assert_eq!(unsafe{input::validate_v2(&packed_record(7,186,39,3,"",0))},Ok(""));
+    assert!(super::super::source_input::meaningful(7,""),"NoLogical actual Down retires older source arrival");
+    assert!(!super::super::source_input::meaningful(8,""),"matching Up is not another source arrival");
+    assert_eq!(unsafe{input::validate_v2(&packed_record(7,82,19,3,"",16))},Ok(""));
+    for bad in [packed_record(7,0,19,1,"к",0),packed_record(7,82,256,1,"к",0),
+        packed_record(7,82,19,0,"к",0),packed_record(7,82,19,1,"ab",0),
+        packed_record(7,82,19,1,"",0),packed_record(7,82,19,3,"r",0),
+        packed_record(7,82,19,1,"к",2),packed_record(7,82,19,2,"r",0),
+        packed_record(8,82,19,1,"к",16),packed_record(7,82,19,1,"\n",0),
+        packed_record(7,82,19,1," ",0),packed_record(7,82,19,1,"\u{85}",0)]{
+        assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    }
+    let mut bad=e;bad.input.code|=1<<19;assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    bad=e;bad.origin=4;assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    bad=e;bad.input.kind=9;assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    bad=e;bad.input.code&=0x7fff_ffff;assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    let mut ordinary=native_record();ordinary.input.kind=7;ordinary.origin=3;ordinary.pointer_id=0;
+    ordinary.input.text="r".as_ptr().cast();ordinary.input.text_len=1;assert_eq!(unsafe{input::validate_v2(&ordinary)},Ok("r"));
+    ordinary.input.text=" ".as_ptr().cast();assert_eq!(unsafe{input::validate_v2(&ordinary)},Ok(" "));
+    ordinary.input.kind=8;ordinary.input.modifiers=2;assert_eq!(unsafe{input::validate_v2(&ordinary)},Ok(" "),"ordinary actual Space Up keeps current modifiers");
+}
+#[test]
+fn native_paired_keys_alias_repeat_editor_bypass_and_exact_terminal_release(){
+    use input::{KeyFamily::*,PackedKey as P,KeyPairRoute as R,NativeKeyLedger};use rune::Key;
+    let mut l=NativeKeyLedger::default();let a=P{vk:82,scan:19,family:Text};let alien=P{vk:83,scan:31,family:Text};
+    let no=P{family:NoLogical,..a};let command=P{family:Command,..a};
+    assert_eq!(l.offer(a,"к",true,false),Ok(R::Down(a,Key::Text("к".into()))));l.queued(a,"к").unwrap();
+    assert_eq!(l.offer(a,"к",true,true),Ok(R::Down(a,Key::Text("к".into()))));
+    assert_eq!(l.offer(alien,"к",true,false),Ok(R::Suppressed(true)),"alias physical key cannot overwrite prior logical press origin");
+    assert_eq!(l.offer(alien,"к",false,false),Ok(R::Suppressed(true)));
+    assert_eq!(l.offer(no,"",true,true),Ok(R::Suppressed(true)),"blocked physical repeat retires repeat, not original Up");
+    assert_eq!(l.offer(a,"к",true,true),Ok(R::Suppressed(true)));
+    assert_eq!(l.offer(a,"к",false,false),Ok(R::Up(Key::Text("к".into()))));
+    assert_eq!(l.offer(command,"r",true,false),Ok(R::Down(command,Key::Command('r'))));l.queued(command,"r").unwrap();
+    assert_eq!(l.offer(command,"r",false,false),Ok(R::Up(Key::Command('r'))));
+    // Real editor bypass: no key was queued; even after editor focus changes
+    // the matching physical release must not reach a fresh stock handler.
+    assert_eq!(l.offer(a,"к",true,false),Ok(R::Down(a,Key::Text("к".into()))));l.block(a,"к",true);
+    assert_eq!(l.offer(a,"к",true,true),Ok(R::Suppressed(false)));
+    assert_eq!(l.offer(a,"к",false,false),Ok(R::Suppressed(false)));
+    assert_eq!(l.offer(no,"",true,false),Ok(R::Suppressed(true)));assert_eq!(l.offer(no,"",false,false),Ok(R::Suppressed(true)));
+    // All possible nonzero VKs remain bounded; no same-VK scan alias may
+    // make a 256th physical press or preserve a stale prior release origin.
+    l.clear();
+    for vk in 1..=255{assert_eq!(l.offer(P{vk,scan:1,family:NoLogical},"",true,false),Ok(R::Suppressed(true)));}
+    assert_eq!(l.offer(P{vk:1,scan:2,family:NoLogical},"",true,false),Err(STALE));
+    assert_eq!(l.offer(P{vk:1,scan:1,family:NoLogical},"",false,false),Err(STALE));
+}
+#[test]
+fn native_paired_continuity_loss_never_releases_or_rearms_old_origin(){
+    use input::{KeyFamily::*,PackedKey as P,KeyPairRoute as R,NativeKeyLedger};use rune::Key;
+    let a=P{vk:82,scan:19,family:Text};let scan=P{scan:20,..a};let command=P{family:Command,..a};
+    for (p,text,down,repeat) in [(a,"к",true,false),(scan,"к",true,false),
+        (scan,"к",false,false),(scan,"к",true,true),(command,"r",false,false),(a,"x",false,false)]{
+        let mut l=NativeKeyLedger::default();
+        l.offer(a,"к",true,false).unwrap();l.queued(a,"к").unwrap();
+        assert_eq!(l.offer(p,text,down,repeat),Err(STALE));
+        assert_eq!(l.offer(a,"к",false,false),Err(STALE));
+        assert_eq!(l.offer(a,"к",true,false),Err(STALE),"no rearm until exact lifecycle cancel");
+        assert_eq!(l.legacy("Escape"),Err(STALE));
+        l.clear();assert_eq!(l.offer(a,"к",true,false),Ok(R::Down(a,Key::Text("к".into()))));
+    }
+    for (down,repeat) in [(true,true),(false,false)]{
+        let mut l=NativeKeyLedger::default();assert_eq!(l.offer(a,"к",down,repeat),Err(STALE));
+        assert_eq!(l.offer(a,"к",true,false),Err(STALE));
+    }
+}
+#[test]
+fn native_paired_and_code_zero_printable_lanes_never_mix_in_either_order(){
+    use input::{KeyFamily::Text,PackedKey as P,KeyPairRoute as R,NativeKeyLedger};use rune::Key;
+    let a=P{vk:82,scan:19,family:Text};let mut l=NativeKeyLedger::default();
+    // Pure legacy caller and ordinary named/manual navigation keep old behavior.
+    assert_eq!(l.legacy("r"),Ok(()));assert_eq!(l.legacy(" "),Ok(()));assert_eq!(l.legacy("r"),Ok(()));assert_eq!(l.legacy("Tab"),Ok(()));
+    assert_eq!(l.offer(a,"r",true,false),Err(STALE),"legacy first cannot overwrite its pinned origin");
+    assert_eq!(l.legacy("r"),Err(STALE));
+    l.clear();assert_eq!(l.legacy("Alt"),Ok(()));assert_eq!(l.legacy("Tab"),Ok(()));
+    assert_eq!(l.legacy(" "),Ok(()));assert_eq!(l.legacy(" "),Ok(())); // actual ordinary Space down/up before paired lane
+    assert_eq!(l.offer(a,"r",true,false),Ok(R::Down(a,Key::Text("r".into()))));l.queued(a,"r").unwrap();
+    assert_eq!(l.legacy(" "),Ok(()));assert_eq!(l.legacy(" "),Ok(())); // actual ordinary Space down/up while paired held
+    assert_eq!(l.offer(a,"r",false,false),Ok(R::Up(Key::Text("r".into()))));
+    assert_eq!(l.legacy(" "),Ok(()));assert_eq!(l.legacy(" "),Ok(())); // paired scope remains active after release
+    assert_eq!(l.offer(a,"r",true,false),Ok(R::Down(a,Key::Text("r".into()))));l.queued(a,"r").unwrap();
+    assert_eq!(l.legacy("Control"),Ok(()));assert_eq!(l.legacy("r"),Err(STALE),"paired first may not enter legacy");
+    assert_eq!(l.offer(a,"r",false,false),Err(STALE));
+    l.clear();assert_eq!(l.legacy("r"),Ok(()));
+}
+#[test]
+fn native_paired_logical_up_preserves_original_retained_focus_and_current_modifiers(){
+    use input::{KeyFamily,NativeKeyLedger,PackedKey,KeyPairRoute};use rune::{Key,KeyEvent,Mods};
+    #[derive(Default)]struct State{ups:Vec<(&'static str,Key,Mods)>,downs:usize}
+    fn view(_: &State,_:&mut rune::Cx<State>)->rune::El{rune::col().size(180.,100.)
+        .child(rune::el().key("first").size(100.,38.).focusable(true).on_key(|s:&mut State,_,_|{s.downs+=1;true})
+            .on_key_up(|s:&mut State,e,_|{s.ups.push(("first",e.key.clone(),e.mods));true}))
+        .child(rune::el().key("second").size(100.,38.).focusable(true)
+            .on_key_up(|s:&mut State,e,_|{s.ups.push(("second",e.key.clone(),e.mods));true}))}
+    let mut rt=rune::Runtime::new(State::default(),view,(180.,100.),rune::Env::new(false,1.));let mut ledger=NativeKeyLedger::default();rt.frame(0.);
+    let ctrl=Mods{ctrl:true,cmd:true,..Default::default()};let alt=Mods{alt:true,..Default::default()};
+    for (family,text,initial,release,want) in [
+        (KeyFamily::Text,"к",Mods::default(),ctrl,Key::Text("к".into())),
+        (KeyFamily::Command,"r",ctrl,Mods::default(),Key::Command('r')),
+        (KeyFamily::Text,"r",Mods::default(),alt,Key::Text("r".into()))]{
+        rt.update(|_,tx|tx.focus("first",false));rt.frame(0.);
+        let proof=PackedKey{vk:82,scan:19,family};let Ok(KeyPairRoute::Down(_,key))=ledger.offer(proof,text,true,false)else{panic!("valid down")};
+        ledger.queued(proof,text).unwrap();let _=input::queue_key(&mut rt,KeyEvent{key,mods:initial},true,false);rt.frame(0.);
+        rt.update(|_,tx|tx.focus("second",false));rt.frame(0.);
+        let Ok(KeyPairRoute::Up(key))=ledger.offer(proof,text,false,false)else{panic!("valid up")};
+        assert_eq!(key,want);let _=input::queue_key(&mut rt,KeyEvent{key,mods:release},false,false);rt.frame(0.);
+        assert_eq!(rt.state.ups.last(),Some(&("first",want,release)),"release keeps original logical press origin, truthful current modifiers");
+    }
+    assert_eq!(rt.state.downs,3);assert_eq!(rt.state.ups.len(),3);
+    // A real reported fresh nonrepeat while already held invalidates the
+    // original origin. Actual runtime focus cancellation is the existing
+    // native toolkit CancelInput path; no fabricated old Up.
+    let proof=PackedKey{vk:82,scan:19,family:KeyFamily::Text};
+    let Ok(KeyPairRoute::Down(_,key))=ledger.offer(proof,"к",true,false)else{panic!("fresh down")};
+    ledger.queued(proof,"к").unwrap();let _=input::queue_key(&mut rt,KeyEvent{key,mods:Mods::default()},true,false);rt.frame(0.);
+    assert_eq!(ledger.offer(proof,"к",true,false),Err(STALE));
+    assert_eq!(ledger.offer(proof,"к",false,false),Err(STALE));
+    rt.window_focus(false);ledger.clear();rt.frame(0.);rt.window_focus(true);rt.frame(0.);
+    assert_eq!(ledger.offer(proof,"к",false,false),Err(STALE));
+    assert_eq!(rt.state.ups.len(),3,"retired press cannot deliver a late Up to either focus");
+}
+
 #[test]
 fn native_v2_sequence_rejects_replay_out_of_order_and_attachment_aba() {
     let mut state=input::NativeInputState::default();let mut e=native_record();
@@ -222,4 +359,170 @@ fn native_v2_sequence_rejects_replay_out_of_order_and_attachment_aba() {
     e.attachment_generation=2;e.native_sequence=u64::MAX;assert_eq!(state.accept(3,&e),Err(STALE));
     e.attachment_generation=3;e.native_sequence=u64::MAX;assert_eq!(state.accept(3,&e),Ok(()));
     assert_eq!(state.accept(3,&e),Err(STALE));e.native_sequence=0;assert_eq!(state.accept(3,&e),Err(BAD_ARGUMENT));
+}
+
+
+/// Actual retained neutral Ribbon + exact common source worker. The internal
+/// controlled native scope and applied ACK are expressly test fixtures, never
+/// raw native input or an installed OS HRGN. Genuine local KeyTips, modifier
+/// lifecycle, marked dialog, day focus and source callback/terminal remain real.
+#[test]
+fn actual_date_calendar_collects_distinct_dialog_and_consumes_selected_once(){
+    use crate::host::{RibbonSourceNative,RibbonSourceApplied,RibbonSourceReceipt,RibbonSourceKind,RibbonSourceOp,WINDOW_TEST_LOCK};
+    use crate::gui::{source_input as source,ribbon::{dates,menu}};
+    use crate::{UiNode,ribbon::RibbonModel,OK};
+    use rune::Env;
+    use std::{cell::{Cell,RefCell},ffi::{CStr,CString}};
+    #[derive(Default)]
+    struct Sink{host:Cell<*const RuneHost>,receipt:Cell<Option<RibbonSourceReceipt>>,payload:RefCell<Option<serde_json::Value>>,
+        codes:RefCell<Vec<Result<(),Code>>>,calls:Cell<usize>}
+    extern "C" fn record(u:*mut c_void,_:*const c_char,kind:*const c_char,payload:*const c_char){
+        let sink=unsafe{&*u.cast::<Sink>()};
+        if unsafe{CStr::from_ptr(kind)}.to_bytes()!=b"ribbon_source_offer"{return;}
+        let Ok(v)=serde_json::from_slice::<serde_json::Value>(unsafe{CStr::from_ptr(payload)}.to_bytes())else{return};
+        let r=&v["source_receipt"];
+        let (Some(receiver),Some(serial))=(r["receiver"].as_u64(),r["serial"].as_u64())else{return;};
+        if r["kind"]!="date"{return;}
+        let receipt=RibbonSourceReceipt{receiver,serial,kind:RibbonSourceKind::Date};
+        sink.receipt.set(Some(receipt));sink.calls.set(sink.calls.get()+1);
+        *sink.payload.borrow_mut()=Some(v);
+        let h=unsafe{&*sink.host.get()};
+        sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Reserve,false));
+        sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Posted,false));
+    }
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let xml=r#"<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H">
+<group id="period" label="Period"><dateField id="first" label="From" width="188" keytip="D" dateLocale="en-GB" dateValue="2024-03-10" dateMin="2024-01-01" dateMax="2024-12-31" dateToday="2024-06-15" showToday="true" allowEmpty="true" sourceOwned="true" onChange="SetFirst"/>
+<dateField id="second" label="To" width="188" keytip="E" dateLocale="en-GB" dateValue="2024-03-12" allowEmpty="true" sourceOwned="true" onChange="SetSecond"/></group>
+<group id="other" label="Commands"><button id="ordinary" label="Ordinary" keytip="B" onAction="Ordinary"/></group>
+</tab></tabs></ribbon></customUI>"#;
+    for (locale,owned,glyph,scale,select) in [("en-GB",true,false,1.5,true),("en-GB",false,false,1.5,false),
+        ("en-GB",true,true,1.5,false),("ru-RU",true,false,1.,false),("ja-JP",true,false,1.5,false)]{
+        let sink=Sink::default();
+        let mut h=Box::new(RuneHost::start(Some(record),(&sink as *const Sink as *mut Sink).cast()).unwrap());
+        sink.host.set(&*h);
+        let mut tree:UiNode=serde_json::from_str(r#"{"kind":"form","name":"RuneRibbonOverlayRoot","w":900,"h":142,"fmx_layout":true,"children":[{"kind":"ribbon","name":"Ribbon","align":"top","x":0,"y":0,"w":900,"h":142}]}"#).unwrap();
+        tree.prepare(&mut Default::default()).unwrap();
+        let own_xml=if owned{xml.to_string()}else{xml.replace("sourceOwned=\"true\"","sourceOwned=\"false\"")};
+        let model=RibbonModel::parse(&own_xml.replace("en-GB",locale)).unwrap();
+        h.change(move|s|{s.replace_tree(tree);s.install_ribbon("Ribbon",model)}).unwrap();
+        let scope=h.open_embedded_gui().unwrap();let client=scope.client();let snap=client.snapshot(None).unwrap().unwrap();
+        let state=WindowState::from_snapshot(client.clone(),snap,None);
+        let viewport=(780./scale,600./scale);
+        let mut app=rune::AppSpec::without_init("Date calendar exact test",viewport,view::view);
+        app.poll=Some(poll);
+        let mut rt=app.with_state(state).headless_runtime(viewport,Env::new(true,scale));
+        rt.set_modifier_keys(true);rt.core_mut().set_tab_visits_controls(true);rt.core_mut().set_preserve_host_focus(true);
+        let mut overlay=popup::PopupOverlay::new(701,1,(780,600),scale);
+        overlay.set_enabled(&mut rt,true);
+        let mut tag=input::native_tag_floor();
+        let mut native=RibbonSourceNative{receiver:client.owner_menu_gui_id().unwrap(),session:701,binding:1,
+            viewport:overlay.source_viewport().unwrap(),activation:2,arrival:0};
+        client.ribbon_source_native(Some(native),tag,None).unwrap();
+        rt.state.ribbon_source_input.native(Some(native));
+        fn frame(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay){
+            let drew=rt.frame(0.016);overlay.after_frame(rt,drew);
+            if drew{
+                if let Some(native)=rt.state.ribbon_source_input.current(){
+                    let geometry=overlay.source_geometry(rt,true);
+                    source::after_drawn(rt,native,geometry,true);
+                }
+            }
+        }
+        for _ in 0..4{frame(&mut rt,&mut overlay);}
+        fn edge(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,native:&mut RibbonSourceNative,tag:&mut u64,text:&str,flags:u32,down:bool){
+            let kind=if down{7}else{8};let meaningful=source::meaningful(kind,text);
+            if meaningful{rt.update(|s,tx|{dates::remember_native_focus(s,tx);tx.live_only();});}
+            *tag=tag.checked_add(1).unwrap();
+            let next=RibbonSourceNative{arrival:if meaningful{*tag}else{native.arrival},..*native};
+            rt.state.client.ribbon_source_native(Some(next),*tag,Some(*native)).unwrap();
+            rt.state.ribbon_source_input.native(Some(next));*native=next;
+            let _input_scope=rune_host::input::time::owner_scope(Some(*tag));
+            source::input(rt,*tag,kind,[0.,0.],3,0,false,flags,text);
+            let queued=input::calendar_test_key(rt,text,flags,down);
+            frame(rt,overlay);
+            if queued.is_none(){let _=rt.core_mut().take_key_consumed();let _=rt.core_mut().take_tab_exit();}
+            for _ in 0..2{frame(rt,overlay);}
+        }
+        for (text,flags,down) in [("Alt",4,true),("Alt",0,false),("h",0,true),("h",0,false),("d",0,true),("d",0,false)]{
+            edge(&mut rt,&mut overlay,&mut native,&mut tag,text,flags,down);
+        }
+        fn click(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,key:&str){
+            let e=rt.elements().into_iter().find(|e|!e.exiting&&e.key.as_deref()==Some(key)).unwrap();
+            let (x,y)=(e.rect[0]+e.rect[2]/2.,e.rect[1]+e.rect[3]/2.);
+            rt.pointer_move(x,y);rt.pointer_down(x,y);rt.pointer_up(x,y);
+            for _ in 0..4{frame(rt,overlay);}
+        }
+        let day=dates::calendar_test_state(&rt.state,"first").0;
+        // Locale can legitimately put year/month first. Exercise the actual
+        // retained day hit (headless only) before changing that civil day.
+        if rt.presented_focus_key()!=Some(day.as_str()){click(&mut rt,&mut overlay,&day);}
+        assert_eq!(rt.presented_focus_key(),Some(day.as_str()));
+        edge(&mut rt,&mut overlay,&mut native,&mut tag,"ArrowUp",0,true);
+        edge(&mut rt,&mut overlay,&mut native,&mut tag,"ArrowUp",0,false);
+        let field=dates::calendar_test_state(&rt.state,"first");
+        assert_eq!(field.2.as_deref(),Some("2024-03-11"));assert!(field.3);
+        if glyph{click(&mut rt,&mut overlay,&field.1.unwrap());}
+        else {
+            for (text,flags,down) in [("Alt",4,true),("ArrowDown",4,true),("ArrowDown",4,false),("Alt",0,false)]{
+                edge(&mut rt,&mut overlay,&mut native,&mut tag,text,flags,down);
+            }
+        }
+        assert!(dates::calendar_test_state(&rt.state,"first").4.is_some());
+        let menu::MenuPlan::Open{keys,..}=menu::inspect_plan(&rt.state)else{panic!("actual open calendar")};
+        assert_eq!(keys.len(),1);let panel_key=keys[0].key.clone();
+        let mut previous=None;
+        for n in 0..8 {
+            frame(&mut rt,&mut overlay);
+            let snapshot=overlay.snapshot(&rt,true);
+            assert_eq!(snapshot.status,popup::Status::Presented,"actual strict popup collector locale={locale} frame={n}");
+            let geometry=overlay.source_geometry(&rt,true).expect("actual source geometry");
+            assert_eq!(geometry.parts.len(),1);
+            assert_eq!(geometry.parts[0].key,panel_key);
+            let elems=rt.elements();
+            assert_eq!(elems.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(panel_key.as_str())).count(),1);
+            let panel=elems.iter().find(|e|!e.exiting&&e.key.as_deref()==Some(panel_key.as_str())).unwrap();
+            assert!(source::exact_full_dialog(&rt,panel));
+            let picker=format!("{panel_key}-picker");let selected=format!("{picker}-day-2024-03-11");
+            assert_eq!(elems.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(picker.as_str())).count(),1);
+            assert_eq!(rt.presented_focus_key(),Some(selected.as_str()));
+            assert!(elems.iter().any(|e|!e.exiting&&e.key.as_deref()==Some(selected.as_str())&&e.role=="gridcell"&&e.path.starts_with(&format!("{}/",panel.path))));
+            if let Some(old)=previous{assert_eq!(snapshot.rects,old,"stable exact native mask during calendar display");}
+            previous=Some(snapshot.rects);
+        }
+        assert_eq!(sink.calls.get(),0,"opening dirty calendar never commits");
+        if select{
+            // Controlled internal ACK from this exact real retained collector,
+            // only in this neutral test. Raw API would reject fake OS sessions.
+            let geometry=overlay.source_geometry(&rt,true).unwrap();
+            h.ribbon_source_applied_ack(RibbonSourceApplied{fence:geometry.fence,strip:[0,0,780,213]},false,None).unwrap().result.unwrap();
+            assert!(client.ribbon_source_applied_for_input(native).unwrap().is_some());
+            edge(&mut rt,&mut overlay,&mut native,&mut tag,"Enter",0,true);
+            edge(&mut rt,&mut overlay,&mut native,&mut tag,"Enter",0,false);
+            assert!(dates::calendar_test_state(&rt.state,"first").4.is_none());
+            let r=sink.receipt.get().expect("one actual Date source offer");
+            assert_eq!(sink.calls.get(),1);assert_eq!(*sink.codes.borrow(),vec![Ok(()),Ok(())]);
+            let offer=sink.payload.borrow().clone().unwrap();
+            assert_eq!(offer["date_intent"],"calendar");assert_eq!(offer["date_value"],"2024-03-11");
+            assert_eq!(offer["previous_date_value"],"2024-03-10");
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.controls["first"].date.as_ref().unwrap().value.clone())).unwrap().as_deref(),Some("2024-03-10"));
+            assert_eq!(h.ribbon_source_claim_event(r,RibbonSourceOp::Consume,true),Ok(()));
+            // Synthetic neutral authoritative owner readback only after actual
+            // worker consumption. Exact original rendered model was unchanged.
+            let payload=CString::new(serde_json::json!({"generation":offer["generation"],"revision":offer["revision"],
+                "controls":[{"id":"first","date":{"value":"2024-03-11"}}]}).to_string()).unwrap();
+            assert_eq!(unsafe{crate::rune_bridge_ribbon_patch_v1(&mut*h,c"Ribbon".as_ptr(),payload.as_ptr())},OK);
+            assert_eq!(h.ribbon_source_claim_event(r,RibbonSourceOp::Finish,false),Ok(()));
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.controls["first"].date.as_ref().unwrap().value.clone())).unwrap().as_deref(),Some("2024-03-11"));
+            for _ in 0..4{frame(&mut rt,&mut overlay);}
+            assert_eq!(sink.calls.get(),1);
+        }else{
+            edge(&mut rt,&mut overlay,&mut native,&mut tag,"Escape",0,true);
+            edge(&mut rt,&mut overlay,&mut native,&mut tag,"Escape",0,false);
+            assert!(dates::calendar_test_state(&rt.state,"first").4.is_none());
+            assert_eq!(sink.calls.get(),0);
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.controls["first"].date.as_ref().unwrap().value.clone())).unwrap().as_deref(),Some("2024-03-10"));
+        }
+        let _=client.ribbon_source_retire_native_exact(native,tag);
+    }
 }

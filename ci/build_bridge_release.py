@@ -34,7 +34,7 @@ PATCHES = {
     "rune-gst-appsrc-pull.patch": "5c98c88d30d61374f56e6eceac0b69cf4345106764d13a86163a81b4e3e53c17",
     "rune-native-input-owner-tag.patch": "15a4268a408868f2dc2a45b0696a5e1b9c34f3a1a746d46a6b9c6b3e9ff20622",
     "rune-ribbon-datepicker.patch": "3cdebedcf6f0a89f65ee3fc72045b9b8f4f933797004840246d2fd5ffa899c7c",
-    "rune-ribbon-datefield-intent-cumulative.patch": "713385e2921257454f22c93786dec0cf34512274fff5b6ef49f2b9dbbded10f7",
+    "rune-ribbon-datefield-stable-cumulative.patch": "cb020cf0f74fabfdbacc29ed4347da75b282bbc1c82c57a20fec54b3cf05e63f",
 }
 MEDIA_SOURCE = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
 MEDIA_SOURCE_SHA256 = "83d01cd09e0182d3a3ffb3d38747fd8023076e5146b072b04db54440904fccaf"
@@ -135,7 +135,7 @@ def stage_bridge(work, upstream):
         shutil.copy2(ROOT / rel, dest)
     patch_cfg = stage / "rune-patch.toml"
     lines = ['[patch."https://github.com/anomalyco/rune"]']
-    for name in ("rune", "rune-host", "rune-kit-core", "rune-svg"):
+    for name in ("rune", "rune-host", "rune-i18n", "rune-kit-core", "rune-svg"):
         path = (upstream / "crates" / name).as_posix()
         lines.append(f'{name} = {{ path = {json.dumps(path)} }}')
     patch_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -321,6 +321,9 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-to-ribbonx", "examples/pascal/MfcRibbonToRibbonX/MfcRibbonToRibbonX.dpr"),
                          ("rune-ribbon-wave-tests", "tests/acceptance/RuneRibbonWaveTests.dpr"),
                          ("rune-managed-menu-wire-tests", "tests/acceptance/RuneManagedMenuWireTests.dpr"),
+                         ("rune-ribbon-date-wire-tests", "tests/acceptance/RuneRibbonDateWireTests.dpr"),
+                         ("rune-applied-mask-wire-tests", "tests/acceptance/RuneAppliedMaskWireTests.dpr"),
+                         ("rune-ribbon-source-api-probe", "tests/acceptance/RuneRibbonSourceApiProbe.dpr"),
                          ("rune-table-cell-model-tests", "tests/acceptance/RuneTableCellModelTests.dpr"),
                          ("rune-button-face-wire-tests", "tests/acceptance/RuneButtonFaceWireTests.dpr"),
                          ("rune-projection-button-face-tests", "tests/acceptance/mvvm/RuneProjectionButtonFaceTests.dpr"),
@@ -431,6 +434,10 @@ def check_fpc(lib, work):
     run(stage / "rune-ribbon-gallery", "--samples-dir", gallery_samples, "--font", gallery_font, "--selftest", cwd=stage, env=env)
     run(stage / "rune-ribbon-wave-tests", cwd=stage, env=env)
     run(stage / "rune-managed-menu-wire-tests", cwd=stage, env=env)
+    # Pure structural codecs: never exercise the native loader in this gate.
+    run(stage / "rune-ribbon-date-wire-tests", cwd=stage, env=bare_env)
+    run(stage / "rune-applied-mask-wire-tests", cwd=stage, env=bare_env)
+    run(stage / "rune-ribbon-source-api-probe", cwd=stage, env=bare_env)
     run(stage / "rune-table-cell-model-tests", cwd=stage, env=env)
     run(stage / "rune-button-face-wire-tests", cwd=stage, env=env)
     face_evidence = stage / "button-face-evidence"

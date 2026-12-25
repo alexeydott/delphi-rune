@@ -63,3 +63,4 @@ RUNE_SDK_APP(rune_bridge_table_cell_patch_v1, int32_t, (RuneHost *host, const ch
 RUNE_SDK_APP(rune_bridge_table_cell_claim_v1, int32_t, (RuneHost *host, const char *name, uint64_t serial, uint64_t expected_generation, uint64_t expected_revision, uint64_t expected_source, RuneTableCellClaimV1 *out, uint32_t out_size))
 RUNE_SDK_APP(rune_bridge_table_cell_reply_v1, int32_t, (RuneHost *host, const char *name, uint64_t claim_id, const char *reply, RuneTableCellReplyV1 *out, uint32_t out_size))
 RUNE_SDK_APP(rune_bridge_patch_button_faces_v1, int32_t, (RuneHost *host, const uint8_t *data, size_t length))
+RUNE_SDK_APP(rune_bridge_ribbon_claim_event_v1, int32_t, (RuneHost *host, const RuneRibbonSourceClaimV1 *request))

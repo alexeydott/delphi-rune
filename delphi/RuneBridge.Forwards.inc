@@ -92,6 +92,11 @@ begin
   Result := TTableCellReplyV1(RequireBridgeProc(rbTableCellReplyV1))(AHost, AName, AClaimId, AReply, AOut, AOutSize);
 end;
 
+function rune_bridge_ribbon_claim_event_v1(AHost: PRuneHost; ARequest: PRuneRibbonSourceClaimV1): Integer; cdecl;
+begin
+  Result := TRibbonClaimEventV1(RequireBridgeProc(rbRibbonClaimEventV1))(AHost, ARequest);
+end;
+
 function rune_bridge_patch_button_faces_v1(AHost: PRuneHost; AData: PByte; ALength: NativeUInt): Integer; cdecl;
 begin
   Result := TPatchButtonFacesV1(RequireBridgeProc(rbPatchButtonFacesV1))(AHost, AData, ALength);

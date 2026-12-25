@@ -373,5 +373,25 @@ class DatePatchMigration(unittest.TestCase):
         self.assertEqual(self.transition.migrate(self.previous, self.work, owned_cache=self.cache, allow_pre=True)["state"], "new")
 
 
+class CanonicalStableSuccessor(unittest.TestCase):
+    def test_exact_current_successor_registration_reuses_prior_and_historical_paths(self):
+        release=native.release
+        t=cache.configured_transition(release.ROOT,release.PIN,release.PATCHES)
+        self.assertIsNotNone(t)
+        self.assertEqual(t.old_name,"rune-ribbon-datefield-intent-cumulative.patch")
+        self.assertEqual(t.new_name,"rune-ribbon-datefield-stable-cumulative.patch")
+        self.assertEqual(t.previous_key(),"62913f6d5fae9215")
+        self.assertIn("0da0494babad025b",t.previous_keys())
+        self.assertEqual(len(t.new_patches),6)
+        self.assertEqual(cache.digest(t.patchfile(t.old_name,t.old_patches[t.old_name])),t.old_patches[t.old_name])
+        self.assertEqual(cache.digest(t.patchfile(t.new_name,t.new_patches[t.new_name])),t.new_patches[t.new_name])
+        self.assertEqual(len(t.states["pre"]),11)
+        changed={f for f in t.states["old"] if t.states["old"][f]!=t.states["new"][f]}
+        self.assertEqual(changed,{"crates/rune-kit-core/src/controls/date_picker/field.rs"})
+        self.assertIsNone(cache.configured_transition(release.ROOT,release.PIN,t.old_patches))
+        bad=dict(t.new_patches);bad[t.new_name]="0"*64
+        self.assertIsNone(cache.configured_transition(release.ROOT,release.PIN,bad))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,7 @@ uses
 {$ELSE}
   System.Classes, System.SysUtils, System.SyncObjs,
 {$ENDIF}
-  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus, RuneButtonFaces;
+  RuneBridge, RuneErrors, RuneRibbon, RuneControls, RuneRichControls, RuneTheme, RuneManagedMenus, RuneButtonFaces, RuneRibbonSources;
 
 type
   /// <summary>Copied event fields from one host callback; identifiers and kind are case-sensitive wire strings.</summary>
@@ -123,8 +123,11 @@ type
       FRibbons: array of TRibbonBinding;
       FManagedMenus: TRuneManagedMenus;
       FManagedWakeDeferred: Boolean;
+      FRibbonSources:TRuneRibbonSources;
+      FSourceWakeDeferred:Boolean;
       FHasOwnerCells,FCellClaimBlocked:Boolean;
-      FCellClaimId:UInt64;
+      FCellClaimId,FCellSourceTurnId:UInt64;
+      FCellSourceTurnNode:string;
       FCellClaimNode:string;
       FCellEventActive:Boolean;
       FCellEvent:TRuneHostEvent;
@@ -234,6 +237,22 @@ type
       function ManagedMenus(const NodeName: string; Provider: TRuneManagedMenuProvider): TRuneManagedMenus;
       /// <summary>Rearm the exact managed transport when a queued delivery finds a nested native callback.</summary>
       procedure DeferManagedMenuWake(Dispatcher: TRuneManagedMenus);
+      /// <summary>Bind one source-owned Ribbon mount and typed provider for this live controller.</summary>
+      function RibbonSources(const NodeName:string;Provider:TRuneRibbonSourceProvider):TRuneRibbonSources;
+      /// <summary>Post exact pending source delivery after native callback unwind, never source business.</summary>
+      procedure DeferRibbonSourceWake(Dispatcher:TRuneRibbonSources);
+      /// <summary>Internal preflight guard, excluding the currently executing source dispatcher itself.</summary>
+      function RibbonSourceClaimBlocked:Boolean;
+      /// <summary>New source business only: also reject unresolved owner-cell raw claim/fault, never terminal cleanup.</summary>
+      function RibbonSourceNewBusinessBlocked:Boolean;
+      /// <summary>Post exact owed source work after a managed owner turn settles.</summary>
+      procedure ManagedDeliverySettled;
+      /// <summary>Post existing managed work after a source owner turn settles.</summary>
+      procedure SourceDeliverySettled;
+      /// <summary>Internal exact owner-cell actual provider turn, distinct from unresolved raw claim debt.</summary>
+      function BeginOwnerCellSourceTurn(const Id:string;ClaimId:UInt64):Boolean;
+      /// <summary>End only the matching actual owner-cell turn and post existing deferred work, without business.</summary>
+      procedure EndOwnerCellSourceTurn(const Id:string;ClaimId:UInt64);
       /// <summary>Install a Ribbon handler whose component receiver is weakly observed. Nil clears the selected handler.</summary>
       /// <remarks>Prefer this over directly assigning a raw TRuneRibbon event. Raw method targets must otherwise outlive the wrapper or unregister in their own teardown.</remarks>
       procedure SetRibbonHandler(const NodeName: string; Kind: TRuneHostRibbonHandlerKind; Handler: TRuneRibbonAction);
@@ -476,7 +495,7 @@ var
 begin
   OwnerOnly(Op);
   if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FTransition or FRunning or
-    ((FManagedMenus <> nil) and FManagedMenus.Active) then
+    ((FManagedMenus <> nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) then
     Busy(Op, 'defer until the current callback, refresh, transition or window run has returned');
   for I := 0 to High(FRibbons) do
     if FRibbons[I].Instance.OperationActive then
@@ -491,7 +510,7 @@ end;
 function TRuneHostController.CallbackActive: Boolean;
 begin
   OwnerOnly('callback state');
-  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellClaimId<>0) or FCellClaimBlocked
+  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellClaimId<>0) or FCellClaimBlocked or (FCellSourceTurnId<>0)
 end;
 
 function TRuneHostController.ManagedMenuCallbackBlocked: Boolean;
@@ -499,13 +518,33 @@ begin
   OwnerOnly('managed menu callback state');
   // The dispatcher's own Active guard is separate; validation/claim may read
   // the applied toolkit witness, but native callback and transition reentry is forbidden.
-  Result := RuneHostCallbackActive or FTransition or FRunning
+  Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)
+end;
+
+function TRuneHostController.RibbonSourceClaimBlocked:Boolean;
+begin
+  OwnerOnly('Ribbon source claim state');
+  // Its own Active guard blocks lifecycle elsewhere, not exact source preflight.
+  Result:=RuneHostCallbackActive or FTransition or FRunning or
+    ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellSourceTurnId<>0)
+  // An unresolved old cell receipt is not a live application callback.
+  // Do not suppress another lane's exact terminal cleanup indefinitely.
+end;
+
+function TRuneHostController.RibbonSourceNewBusinessBlocked:Boolean;
+begin
+  Result:=RibbonSourceClaimBlocked or(FCellClaimId<>0) or FCellClaimBlocked
 end;
 
 procedure TRuneHostController.ClearRibbons;
 var
   I: Integer;
 begin
+  FSourceWakeDeferred:=False;
+  if FRibbonSources<>nil then begin
+    FRibbonSources.Retire(FHost=nil);
+    FreeAndNil(FRibbonSources)
+  end;
   for I := 0 to High(FRibbons) do
     FRibbons[I].Instance.Free;
   SetLength(FRibbons, 0);
@@ -753,7 +792,7 @@ begin
   if FOwnerThread <> 0 then
   begin
     Lifecycle('destroy controller');
-    if (FCellClaimId<>0) or FCellClaimBlocked then Busy('destroy controller','defer until claimed owner cell source returns');
+    if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('destroy controller','defer until claimed owner cell source returns');
     if FTicket <> 0 then
     begin
       D := FDetachHandler;
@@ -787,7 +826,7 @@ end;
 procedure TRuneHostController.CheckCanClose;
 begin
   Lifecycle('close controller');
-  if (FCellClaimId<>0) or FCellClaimBlocked then Busy('close controller','defer until claimed owner cell source returns');
+  if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('close controller','defer until claimed owner cell source returns');
   if FTicket <> 0 then
     Busy('close controller', 'a toolkit surface still borrows this host');
 end;
@@ -843,6 +882,8 @@ var
   Ancestor: TComponent;
 begin
   Lifecycle('load tree');
+  if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
+    Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
     Busy('load tree', 'detach before replacing the tree');
   if (Length(Bytes) = 0) or (Length(Bytes) > MaxBytes) then
@@ -924,6 +965,8 @@ var
   Bytes: UTF8String;
 begin
   Lifecycle('load tree');
+  if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
+    Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
     Busy('load tree', 'detach before replacing the tree');
   if Length(Json) > MaxBytes then
@@ -994,6 +1037,8 @@ var
   N, Used, Cap, NewCap: Integer;
 begin
   Lifecycle('load tree');
+  if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
+    Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
     Busy('load tree', 'detach before replacing the tree');
   if Stream = nil then
@@ -1086,6 +1131,7 @@ begin
   if Operation <> opRemove then
     Exit;
   if AComponent=FManagedMenus then FManagedMenus:=nil;
+  if AComponent=FRibbonSources then FRibbonSources:=nil;
   for I := High(FRoutes) downto 0 do
     if FRoutes[I].Target.Data = Pointer(AComponent) then
       RemoveAt(I);
@@ -1216,6 +1262,14 @@ var
   E: TRuneRichEvent;
 begin
   OwnerOnly('dispatch event');
+  // Reserved transport event, never a generic action, explicit ordinary
+  // route, projection event or application fallback.
+  if Event.Kind='ribbon_source_offer' then
+  begin
+    if (FRibbonSources<>nil) and (Event.ControlId=FRibbonSources.Mount) then
+      FRibbonSources.CaptureOffer(Event.Payload);
+    Exit
+  end;
   if (Event.Kind='ribbon_menu_wake') and (FManagedMenus<>nil) then
   begin
     if Event.ControlId<>FManagedMenus.Mount then
@@ -1366,6 +1420,15 @@ begin
           if C.FManagedMenus<>nil then C.FManagedMenus.Wake;
         except
           // Ordinary error delivery below remains independent of a failed post.
+        end
+      end;
+      if C.FSourceWakeDeferred then
+      begin
+        C.FSourceWakeDeferred:=False;
+        try
+          if C.FRibbonSources<>nil then C.FRibbonSources.Wake
+        except
+          // A failed post cannot invoke business here or mask the error signal.
         end
       end;
       try
@@ -1586,6 +1649,71 @@ begin
     DeferredHead:=Self;
     FQueuedDeferred:=True;
   end;
+end;
+
+function TRuneHostController.RibbonSources(const NodeName:string;Provider:TRuneRibbonSourceProvider):TRuneRibbonSources;
+begin
+  RequireTree;Lifecycle('create Ribbon source dispatcher');WireName(NodeName);
+  if FRibbonSources=nil then
+  begin
+    FRibbonSources:=TRuneRibbonSources.Create(Self,FHost,NodeName,Provider,RibbonSourceClaimBlocked,RibbonSourceNewBusinessBlocked);
+    FRibbonSources.FreeNotification(Self)
+  end
+  else if (FRibbonSources.Mount<>NodeName) or (FRibbonSources.Provider<>Provider) then
+    raise ERuneProtocolError.Create('One source-owned Ribbon mount/provider per live controller; replace the tree or close before rebinding');
+  Result:=FRibbonSources
+end;
+
+procedure TRuneHostController.DeferRibbonSourceWake(Dispatcher:TRuneRibbonSources);
+begin
+  OwnerOnly('defer Ribbon source wake');
+  if (Dispatcher=nil) or (Dispatcher<>FRibbonSources) or not RuneHostCallbackActive then Exit;
+  FSourceWakeDeferred:=True;
+  if not FQueuedDeferred then
+  begin
+    FDeferredNext:=DeferredHead;DeferredHead:=Self;FQueuedDeferred:=True
+  end
+end;
+
+
+procedure TRuneHostController.ManagedDeliverySettled;
+begin
+  OwnerOnly('settle managed Ribbon delivery');
+  if (FRibbonSources<>nil) and not FRibbonSources.Active and not RibbonSourceClaimBlocked then
+    try FRibbonSources.Wake
+    except try Capture(FRibbonSources.Mount,'Ribbon source deferred wake',ExceptObject) except FlagFailure end end
+end;
+
+procedure TRuneHostController.SourceDeliverySettled;
+begin
+  OwnerOnly('settle Ribbon source delivery');
+  // Bounded post only for existing managed work after the guarded owner turn.
+  if (FManagedMenus<>nil) and not RuneHostCallbackActive then FManagedMenus.Wake
+end;
+
+function TRuneHostController.BeginOwnerCellSourceTurn(const Id:string;ClaimId:UInt64):Boolean;
+begin
+  OwnerOnly('begin owner-cell source turn');
+  Result:=(ClaimId<>0) and(FCellClaimId=ClaimId) and(FCellClaimNode=Id) and(FCellSourceTurnId=0) and
+    not RuneHostCallbackActive and not FTransition and not FRunning and
+    ((FManagedMenus=nil) or not FManagedMenus.Active) and
+    ((FRibbonSources=nil) or not FRibbonSources.Active);
+  if Result then begin FCellSourceTurnId:=ClaimId;FCellSourceTurnNode:=Id end
+end;
+
+procedure TRuneHostController.EndOwnerCellSourceTurn(const Id:string;ClaimId:UInt64);
+begin
+  OwnerOnly('end owner-cell source turn');
+  if (ClaimId=0) or(FCellSourceTurnId<>ClaimId) or(FCellSourceTurnNode<>Id) then Exit;
+  FCellSourceTurnId:=0;FCellSourceTurnNode:='';
+  // Transport only; preserve the cell outcome even if a post fails. The
+  // native durable menu/source cleanup is not canceled or relabeled.
+  if FManagedMenus<>nil then
+    try FManagedMenus.Wake
+    except try Capture(FManagedMenus.Mount,'managed menu deferred wake',ExceptObject) except FlagFailure end end;
+  if FRibbonSources<>nil then
+    try FRibbonSources.Wake
+    except try Capture(FRibbonSources.Mount,'Ribbon source deferred wake',ExceptObject) except FlagFailure end end
 end;
 
 procedure TRuneHostController.SetRibbonHandler(const NodeName: string; Kind: TRuneHostRibbonHandlerKind; Handler: TRuneRibbonAction);

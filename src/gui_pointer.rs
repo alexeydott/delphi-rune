@@ -399,6 +399,7 @@ mod tests {
                 ribbon_ui: Default::default(),
                 owner_menu_ui: Default::default(),
                 owner_cell_ui: Default::default(),
+                ribbon_source_input: Default::default(),
                 close_query: None,
                 client,
                 snapshot,

@@ -118,7 +118,9 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
         }
         Route::Focus => {
             exit_tips(s, tx);
-            let key = o.key("command", &h.id);
+            let key=if o.doc(s).and_then(|m|m.controls.get(&h.id)).is_some_and(|c|c.kind==Kind::DateField){
+                let Some(key)=super::dates::focus_key(s,o,&h.id,None)else{return};key
+            }else{o.key("command",&h.id)};
             tx.focus(key.clone(), true);
             tx.scroll_into_view(key);
         }

@@ -10,7 +10,7 @@ interface
 
 uses
 {$IFDEF FPC}Classes, SysUtils, {$ELSE}System.Classes, System.SysUtils, {$ENDIF}
-  RuneBridge, RuneErrors;
+  RuneBridge, RuneErrors, RuneRibbon;
 
 type
   /// <summary>The exact lifecycle or source action offered to a managed menu provider.</summary>
@@ -101,14 +101,19 @@ type
     Dirty: Boolean;
     /// <summary>Only this exact Closed offer authorizes a persistent source close commit.</summary>
     Commit: Boolean;
+    /// <summary>True only after this exact claimed root-replacement Closed turn begins source execution.</summary>
+    /// <remarks>This permits one explicit source patch reply, not a new source callback or commit permission.
+    /// Ordinary external model patches still retire the inert next-root continuation.</remarks>
+    RootSwitchSourceExecution:Boolean;
     /// <summary>True when all native region witness fields are present.</summary>
     function HasNativeWitness: Boolean;
   end;
   /// <summary>Owner reply for a Requested population or a persistent checked Action.</summary>
   /// <remarks>Requested supplies complete menuContents XML and any nested provider declarations.
   /// Persistent checked Action supplies a strictly newer SelectionRevision and the complete Selection in
-  /// exactly the offered order; ContentsXml and Nested must be empty. Other offer kinds require an empty
-  /// reply. Returning False rejects the callback; no uncertain or rejected source action is retried.</remarks>
+  /// exactly the offered order; ContentsXml and Nested must be empty. A begun root replacement Closed source may
+  /// return one explicit authoritative patch, separate from ordinary external model updates. Other offers require
+  /// an empty reply. Returning False rejects the callback; no uncertain or rejected source action is retried.</remarks>
   TRuneManagedMenuReply = record
     /// <summary>Complete menuContents fragment for a Requested offer.</summary>
     ContentsXml: string;
@@ -118,6 +123,15 @@ type
     SelectionRevision: UInt64;
     /// <summary>Complete ordered post-action source readback. No optimistic or partial state.</summary>
     Selection: TRuneManagedCheckedRows;
+    /// <summary>Optional typed authoritative model delta from the begun root-switch Closed source.</summary>
+    /// <remarks>Only use when Offer.RootSwitchSourceExecution is True, after original source success.
+    /// Build from exact current source readback. A destination/ancestry change retires continuation,
+    /// not the actual source publication. An empty Fields set means no publication.</remarks>
+    RootSwitchDelta:TRuneRibbonModelDelta;
+    /// <summary>Exact current model generation/revision for the root-switch source delta CAS.</summary>
+    /// <remarks>Zeroed unless RootSwitchDelta fields are present. Never read an unrelated/newer
+    /// source model solely to rebase a stale delta.</remarks>
+    RootSwitchExpected:TRuneRibbonVersion;
   end;
   /// <summary>Application supplies original live source behavior, never from inside a Rune C callback.</summary>
   /// <remarks>Use weak source identities and exact provider tokens. AcceptOffer validates the source incarnation
@@ -206,6 +220,7 @@ function EncodeRuneManagedMenuDeclarations(const Declarations: TRuneManagedMenuD
 // Test-only declaration of the same private encoder used by DrainOne.
 function EncodeCheckedAcknowledgement(const O: TRuneManagedMenuOffer;
   const Reply: TRuneManagedMenuReply): UTF8String;
+function EncodeRootSwitchSourcePatch(const Delta:TRuneRibbonModelDelta;const Expected:TRuneRibbonVersion):UTF8String;
 {$ENDIF}
 
 implementation
@@ -393,7 +408,7 @@ begin
       end;
       if Result.Commit and ((Result.Kind<>rmmClosed) or not Result.Presented or not Result.Dirty or
          not (Result.Reason in [rmcDismissed,rmcOutsideObserved,rmcOwnerDeactivated,rmcReplaced,rmcBranchChanged])) then Invalid('checked close commitment');
-      if Result.Commit and (Result.Reason in [rmcOutsideObserved,rmcOwnerDeactivated]) and
+      if Result.Commit and (Result.Reason in [rmcOutsideObserved,rmcOwnerDeactivated,rmcReplaced]) and
         not Result.HasNativeWitness then Invalid('checked native close witness');
     end;
   finally
@@ -634,9 +649,38 @@ begin
   if Length(Result)>MaxXmlBytes then Invalid('checked acknowledgement bytes');
 end;
 
+function EncodeRootSwitchSourcePatch(const Delta:TRuneRibbonModelDelta;const Expected:TRuneRibbonVersion):UTF8String;
+const Prefix:UnicodeString='<rootSwitchSourcePatch>';
+  Suffix:UnicodeString='</rootSwitchSourcePatch>';
+var Json,B,Esc:UnicodeString; C:WideChar; I,J,K,N:Integer;
+begin
+  if (Expected.Generation=0) or (Expected.Revision=0) or (Delta.Fields=[]) then Invalid('source patch version/delta');
+  Json:=RuneRibbonVersionedModelPatch(Delta,Expected);
+  if (Json='') or (Length(Json)>MaxXmlBytes) then Invalid('source patch size');
+  N:=Length(Prefix)+Length(Suffix);
+  for I:=1 to Length(Json) do
+  begin
+    case Json[I] of '&':Inc(N,5); '<','>':Inc(N,4); else Inc(N) end;
+    if N>MaxXmlBytes then Invalid('source patch XML size');
+  end;
+  SetLength(B,N);J:=1;
+  for I:=1 to Length(Prefix) do begin B[J]:=Prefix[I];Inc(J) end;
+  for I:=1 to Length(Json) do
+  begin
+    C:=Json[I];
+    case C of '&':Esc:='&amp;'; '<':Esc:='&lt;'; '>':Esc:='&gt;';
+    else begin B[J]:=C;Inc(J);Continue end end;
+    for K:=1 to Length(Esc) do begin B[J]:=Esc[K];Inc(J) end;
+  end;
+  for I:=1 to Length(Suffix) do begin B[J]:=Suffix[I];Inc(J) end;
+  if J<>N+1 then Invalid('source patch encoding size');
+  Result:=WireEncode(B);
+  if Length(Result)>MaxXmlBytes then Invalid('source patch UTF8 size');
+end;
+
 function TRuneManagedMenus.DrainOne: TRuneMenuDrainResult;
 var O: TRuneManagedMenuOffer; Reply: TRuneManagedMenuReply; P: TRuneManagedMenuProvider;
-  Code: Integer; Success: Boolean; X,J: UTF8String;
+  Code,MarkerCode: Integer; Success: Boolean; X,J: UTF8String;
 begin
   OwnerOnly;
   if (FHost=nil) or not Assigned(FCallbackCheck) then Exit(rmdIdle);
@@ -692,11 +736,33 @@ begin
     Code:=rune_bridge_ribbon_menu_claim_v1(FHost,O.Ticket,1);
     if Code=RUNE_STALE then Exit;
     CheckRune('claim managed menu',Code);
-    Success:=False;
+    Success:=False; MarkerCode:=RUNE_OK; O.RootSwitchSourceExecution:=False;
     try
       if O.Kind=rmmOpened then O.Presented:=True;
+      if (O.Kind=rmmClosed) and (O.Reason=rmcReplaced) and (FProvider=P) then
+      begin
+        // Exact claimed source execution marker immediately before the original
+        // owner callback; no pump and no source invocation from Rust. A marker
+        // refusal/failure never suppresses this already claimed durable cleanup.
+        X:='<rootSwitchSourceBegin/>'; J:=EncodeRuneManagedMenuDeclarations(nil);
+        MarkerCode:=rune_bridge_ribbon_menu_reply_v1(FHost,O.Ticket,PAnsiChar(X),PAnsiChar(J));
+        O.RootSwitchSourceExecution:=MarkerCode=RUNE_OK;
+      end;
       if FProvider=P then
         Success:=P.Deliver(O,Reply) and (FProvider=P);
+      if Success and ((Reply.RootSwitchDelta.Fields<>[]) or (Reply.RootSwitchExpected.Generation<>0) or
+        (Reply.RootSwitchExpected.Revision<>0)) then
+      begin
+        if not O.RootSwitchSourceExecution or (O.Kind<>rmmClosed) or (O.Reason<>rmcReplaced) or
+          (Reply.ContentsXml<>'') or (Length(Reply.Nested)<>0) or (Reply.SelectionRevision<>0) or
+          (Length(Reply.Selection)<>0) or (Reply.RootSwitchDelta.Fields=[]) or
+          (Reply.RootSwitchExpected.Generation<>O.Generation) or (Reply.RootSwitchExpected.Revision=0) then
+          Invalid('root switch source reply');
+        X:=EncodeRootSwitchSourcePatch(Reply.RootSwitchDelta,Reply.RootSwitchExpected);
+        J:=EncodeRuneManagedMenuDeclarations(nil);
+        Code:=rune_bridge_ribbon_menu_reply_v1(FHost,O.Ticket,PAnsiChar(X),PAnsiChar(J));
+        if Code=RUNE_STALE then Success:=False else CheckRune('root switch source patch',Code);
+      end;
       if Success and ((O.Kind=rmmRequested) or
         ((O.Kind=rmmAction) and (O.Profile=rmpPersistentChecked))) then
       begin
@@ -721,6 +787,8 @@ begin
     end;
     Code:=rune_bridge_ribbon_menu_finish_v1(FHost,O.Ticket,Ord(Success));
     if Code<>RUNE_STALE then CheckRune('finish managed menu',Code);
+    if (MarkerCode<>RUNE_OK) and (MarkerCode<>RUNE_NO_CALLBACK) and (MarkerCode<>RUNE_STALE) then
+      CheckRune('root switch source execution marker',MarkerCode);
   finally
     FActive:=False;
   end;

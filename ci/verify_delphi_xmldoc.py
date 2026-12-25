@@ -83,6 +83,54 @@ def audit_file(path, source):
         if p.suffix.lower() in {".inc", ".pas"} and p.name.casefold() != "user_defines.inc": known.add(p.name)
     compiled = aliases = 0
 
+    if path.stem == 'RuneBridge':
+        # Bind the new raw receipt coverage to the exact actual DCC layout,
+        # not to similarly named fields on a different native record.
+        claim = root.find("struct[@name='TRuneRibbonSourceClaimV1']")
+        need(claim is not None and claim.get('size') == '96' and claim.get('file') == 'RuneBridge.pas',
+             'missing or changed TRuneRibbonSourceClaimV1 layout')
+        expected = [('StructSize', 0, 4), ('Operation', 4, 4), ('Kind', 8, 4), ('Permission', 12, 4),
+                    ('Receiver', 16, 8), ('Serial', 24, 8), ('Reserved', 32, 8), ('NativeSession', 40, 8),
+                    ('NativeBinding', 48, 8), ('NativeViewport', 56, 8), ('NativeFrame', 64, 8), ('NativePopup', 72, 8),
+                    ('StripLeft', 80, 4), ('StripTop', 84, 4), ('StripRight', 88, 4), ('StripBottom', 92, 4)]
+        actual = [(f.get('name'), int(f.get('offset', '-1')), int(f.get('size', '-1')))
+                  for f in claim.findall('field')]
+        need(actual == expected and all(f.get('visibility') == 'public' and f.get('file') == 'RuneBridge.pas'
+                                        for f in claim.findall('field')),
+             'missing or changed TRuneRibbonSourceClaimV1 documented fields')
+
+        # Paired printable metadata deliberately reuses the actual V2 prefix.
+        # Verify both old and new records, not loosely same-named fields.
+        embedded = {
+            'TRuneEmbedInputV1': (48, [
+                ('Size', 0, 4), ('Kind', 4, 4), ('Modifiers', 8, 4), ('Code', 12, 4),
+                ('X', 16, 4), ('Y', 20, 4), ('DX', 24, 4), ('DY', 28, 4),
+                ('Text', 32, 8), ('TextLen', 40, 4), ('Reserved', 44, 4)]),
+            'TRuneEmbedInputV2': (88, [
+                ('Input', 0, 48), ('AttachmentGeneration', 48, 4), ('Origin', 52, 4),
+                ('NativeSequence', 56, 8), ('NativeTimeMs', 64, 8), ('PointerId', 72, 8),
+                ('Button', 80, 4), ('Flags', 84, 4)]),
+        }
+        for name, (size, expected_fields) in embedded.items():
+            record = root.find(f"struct[@name='{name}']")
+            need(record is not None and record.get('size') == str(size) and record.get('file') == 'RuneBridge.pas',
+                 'missing or changed embedded input layout: ' + name)
+            fields = record.findall('field')
+            actual_fields = [(f.get('name'), int(f.get('offset', '-1')), int(f.get('size', '-1'))) for f in fields]
+            need(actual_fields == expected_fields and all(f.get('visibility') == 'public' and
+                 f.get('file') == 'RuneBridge.pas' for f in fields),
+                 'missing or changed embedded input documented fields: ' + name)
+        v1_code = root.find("struct[@name='TRuneEmbedInputV1']/field[@name='Code']/devnotes")
+        v2_input = root.find("struct[@name='TRuneEmbedInputV2']/field[@name='Input']/devnotes")
+        v2_entry = root.find("function[@name='rune_bridge_embed_input_v2']/devnotes")
+        for notes, required_text, label in [
+            (v1_code, ('paired v2', 'bit 31', 'bits 0..7', 'bits 8..16', 'bits 17..18', 'bits 19..30', 'nological'), 'V1.Code'),
+            (v2_input, ('paired printable', 'packed input.code'), 'V2.Input'),
+            (v2_entry, ('actual native cancellation', 'space', 'not strict owner-cell'), 'native V2 entry'),
+        ]:
+            need(notes is not None and all(term in ' '.join(notes.itertext()).lower() for term in required_text),
+                 'missing paired native input contract XMLDoc: ' + label)
+
     def visit(n, owner):
         nonlocal compiled, aliases
         name = n.attrib["name"]; label = f"{owner}.{name}"
@@ -116,7 +164,7 @@ def audit_file(path, source):
         # RAD emits class members in a <members> wrapper, while some
         # structs use direct children. Exclude inherited RTL/FMX methodrefs.
         for m in list(n) + n.findall("members/*"):
-            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedInputV2", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneTableCellClaimV1", "TRuneTableCellReplyV1", "TRuneManagedCheckedRow", "TRuneManagedMenuDeclaration", "TRuneManagedMenuOffer", "TRuneManagedMenuReply", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
+            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedInputV2", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneRibbonSourceClaimV1", "TRuneTableCellClaimV1", "TRuneTableCellReplyV1", "TRuneManagedCheckedRow", "TRuneManagedMenuDeclaration", "TRuneManagedMenuOffer", "TRuneManagedMenuReply", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
             if (m.tag in ROUTINE or documented_struct_field) and m.get("file") in known and m.get("visibility") in {"public","published"}:
                 visit(m, path.stem+"."+name)
     need(compiled>0, "no public summaries in " + path.name)

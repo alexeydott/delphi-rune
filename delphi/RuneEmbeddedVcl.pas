@@ -40,6 +40,21 @@ type
     /// <summary>Field-only terminal input fence for specialized native presenters during component retirement.</summary>
     /// <remarks>Not a temporary enabled state. A retired control cannot attach again. Owner GUI thread only.</remarks>
     procedure RetireNativeInput;
+    /// <summary>Opt-in physically paired Win32 printable keys for specialized Ribbon hosts.</summary>
+    function LocalizesPlainTextKeys:Boolean; virtual;
+    /// <summary>Transport one actual native mask acknowledgement from a specialized presenter.</summary>
+    function AcknowledgeNativeRibbonMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+    /// <summary>Queue an external applied-mask revocation without native reentry.</summary>
+    procedure QueueNativeRibbonMaskRevoke(const Mask: TRuneAppliedRibbonMask);
+    /// <summary>Pure owner-native local input epoch, including in-stack focus/capture invalidation.</summary>
+    function NativeRibbonInputEpoch: UInt64;
+    /// <summary>Create the ordinary adapter; specialized presenters may supply their own exact post-only native adapter.</summary>
+    function CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;virtual;
+    /// <summary>Internal opt-in owner cleanup request at exact native callback unwind.</summary>
+    procedure RequestNativeSourceSettled;
+    /// <summary>Internal specialized presenter native mask reader; ordinary rectangular hosts have no mask.</summary>
+    function ReadNativeModalMask(const Expected:TRuneAppliedRibbonMask;Full:Boolean;
+      out Actual:TRuneAppliedRibbonMask):Boolean;virtual;
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
@@ -122,6 +137,12 @@ begin
   DoubleBuffered := False;
 end;
 
+function TRuneVclHost.CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;
+begin Result:=TRuneEmbeddedWin.Create(AHost) end;
+
+procedure TRuneVclHost.RequestNativeSourceSettled;
+begin if FWin<>nil then FWin.RequestSourceNativeSettled end;
+
 procedure TRuneVclHost.CreateParams(var Params: TCreateParams);
 begin
   inherited;
@@ -164,9 +185,11 @@ begin
   if FInputRetired then
     raise ERuneError.Create('A retired native surface cannot attach another host');
   W := Handle;
-  Candidate := TRuneEmbeddedWin.Create(AHost);
+  Candidate := CreateNativeAdapter(AHost);
   try
     Candidate.StrictOwnerCellInput:=FStrictOwnerCellInput;
+    Candidate.LocalizePlainTextKeys:=LocalizesPlainTextKeys;
+    Candidate.SetModalMaskReader(ReadNativeModalMask);
     Candidate.OnCloseRequested := HandleClose;
     Candidate.OnError := HandleError;
     if Assigned(FOnFrameReady) then Candidate.OnFrameReady := HandleFrameReady;
@@ -184,6 +207,9 @@ begin
   FHost := AHost;
   Inc(FAttachmentSerial);
 end;
+
+function TRuneVclHost.LocalizesPlainTextKeys:Boolean;
+begin Result:=False end;
 
 procedure TRuneVclHost.SetStrictOwnerCellInput(Value:Boolean);
 begin
@@ -297,6 +323,28 @@ begin
     except
       Application.HandleException(Self)
     end;
+end;
+
+function TRuneVclHost.ReadNativeModalMask(const Expected:TRuneAppliedRibbonMask;Full:Boolean;
+  out Actual:TRuneAppliedRibbonMask):Boolean;
+begin
+  Actual:=Default(TRuneAppliedRibbonMask);Result:=False
+end;
+
+function TRuneVclHost.AcknowledgeNativeRibbonMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+begin
+  Result:=(FWin<>nil) and (Mask.Attachment=FAttachmentSerial) and FWin.AcknowledgeRibbonMask(Mask)
+end;
+
+procedure TRuneVclHost.QueueNativeRibbonMaskRevoke(const Mask: TRuneAppliedRibbonMask);
+begin
+  if (FWin<>nil) and (Mask.Attachment=FAttachmentSerial) then FWin.QueueRibbonMaskRevoke(Mask)
+end;
+
+function TRuneVclHost.NativeRibbonInputEpoch:UInt64;
+begin
+  if FWin=nil then Exit(0);
+  Result:=FWin.NativeInputEpoch
 end;
 
 procedure TRuneVclHost.RetireNativeInput;

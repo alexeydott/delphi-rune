@@ -114,3 +114,112 @@ fn prepared(v:Value,press:bool)->Result<Presentation,Code>{Presentation::prepare
     assert_eq!(Presentation::prepare(input(active),&r,&columns(),true,Some(&old)).unwrap_err(),INVALID_SCHEMA);
     assert!(!old.cell(0,0).unwrap().icon_action);
 }
+
+
+#[test] fn a2_blank_visual_preserves_source_value_and_requires_meaningful_explicit_name(){
+    let r=rows();let key=&r[0].key;
+    let source=r[0].cells[0].clone();
+    let page=|d|json!({"assets":[],"row_heights":[],"cells":[d]});
+    let good=json!({"row":key,"column":"left","mode":"blank","accessible_name":"Source value, visually hidden"});
+    let p=prepared(page(good.clone()),true).unwrap();let d=p.cell(0,0).unwrap();
+    assert_eq!(d.mode,Mode::Blank);assert_eq!(r[0].cells[0],source);assert!(p.icon_actions().next().is_none());assert!(p.region_actions().next().is_none());
+    let wire=serde_json::to_value(&p).unwrap();assert_eq!(wire["cells"][0]["mode"],"blank");assert!(wire["cells"][0].get("icon").is_none());
+    assert_eq!(Presentation::prepare(input(wire),&r,&columns(),true,Some(&p)).unwrap(),p);
+    for bad_name in ["", "\u{00a0}\t", "\u{200b}\u{200d}", "\u{e000}", "\nLabel", "—"]{
+        let mut d=good.clone();d["accessible_name"]=json!(bad_name);assert_eq!(prepared(page(d),true).unwrap_err(),INVALID_SCHEMA);
+    }
+    for (name,val) in [("wrap",json!(true)),("icon",json!("mark")),("icon_size",json!(16)),("gap",json!(4)),("icon_action",json!(true)),("hint",json!({"region":"icon","text":"wrong"}))]{
+        let mut d=good.clone();d[name]=val;assert_eq!(prepared(page(d),true).unwrap_err(),INVALID_SCHEMA);
+    }
+    let mut no_name=good.clone();no_name.as_object_mut().unwrap().remove("accessible_name");assert_eq!(prepared(page(no_name),true).unwrap_err(),INVALID_SCHEMA);
+    let mut unicode=good;unicode["accessible_name"]=json!("\u{5217}\u{540d}\u{1d49c}");assert!(prepared(page(unicode),true).is_ok());
+}
+
+#[test] fn a2_leading_band_explicit_art_scope_and_exclusive_action_membership(){
+    let r=rows();let row=&r[0].key;let mut d=dec(row,"left","mark",false);
+    d["action_region"]=json!({"kind":"leading_band","width_dip":23.5,"requires_art":true});
+    let page=|d|json!({"assets":[art("mark")],"row_heights":[],"cells":[d]});
+    let p=prepared(page(d.clone()),true).unwrap();assert!(p.icon_actions().next().is_none());
+    assert_eq!(p.region_actions().collect::<Vec<_>>(),vec![Cell{row:row.clone(),column:"left".into()}]);
+    assert_eq!(p.cell(0,0).unwrap().action_region.as_ref().unwrap().width_dip,23.5);
+    let wire=serde_json::to_value(&p).unwrap();assert_eq!(wire["cells"][0]["action_region"]["requires_art"],true);assert_eq!(Presentation::prepare(input(wire),&r,&columns(),true,Some(&p)).unwrap(),p);
+    for bad in [0.,3.99,4.,20.99,80.01,129.,-1.]{let mut x=d.clone();x["action_region"]["width_dip"]=json!(bad);assert_eq!(prepared(page(x),true).unwrap_err(),OUT_OF_RANGE);}
+    let mut centered=d.clone();centered["mode"]=json!("icon_only");centered["accessible_name"]=json!("Centered artwork");
+    assert_eq!(prepared(page(centered.clone()),true).unwrap_err(),OUT_OF_RANGE);
+    centered["action_region"]["width_dip"]=json!(48);assert!(prepared(page(centered),true).is_ok());
+    let mut oversized=d.clone();oversized["icon_size"]=json!(24);
+    assert_eq!(prepared(page(oversized),true).unwrap_err(),OUT_OF_RANGE);
+    let mut collision=d.clone();collision["icon_action"]=json!(true);assert_eq!(prepared(page(collision),true).unwrap_err(),INVALID_SCHEMA);
+    assert_eq!(prepared(page(d),false).unwrap_err(),INVALID_SCHEMA);
+    let artless=json!({"assets":[],"row_heights":[],"cells":[{"row":row,"column":"left","mode":"blank","accessible_name":"Explicit source action","action_region":{"kind":"leading_band","width_dip":24,"requires_art":false}}]});
+    // No authorization or test-only bypass before the actual native-source proof.
+    assert_eq!(prepared(artless.clone(),true).unwrap_err(),UNSUPPORTED);
+    let mut no_name=artless.clone();no_name["cells"][0]["accessible_name"]=json!("\u{200b}");assert_eq!(prepared(no_name,true).unwrap_err(),INVALID_SCHEMA);
+    let mut need_art=artless;need_art["cells"][0]["action_region"]["requires_art"]=json!(true);assert_eq!(prepared(need_art,true).unwrap_err(),INVALID_SCHEMA);
+}
+
+#[test] fn a2_centered_passive_hint_independent_of_art_and_action_geometry(){
+    let r=rows();let key=&r[0].key;let mut d=json!({"row":key,"column":"left","mode":"blank","accessible_name":"Source cell","hint":{"region":"leading_center","text":"Passive\nHint","width_dip":20,"height_dip":16}});
+    let page=|d|json!({"assets":[],"row_heights":[],"cells":[d]});let p=prepared(page(d.clone()),false).unwrap();
+    let h=p.cell(0,0).unwrap().hint.as_ref().unwrap();assert_eq!(h.region,HintRegion::LeadingCenter);assert_eq!(h.width_dip,Some(20.));assert_eq!(h.height_dip,Some(16.));assert!(p.icon_actions().next().is_none());assert!(p.region_actions().next().is_none());
+    for (field,v) in [("width_dip",80.01),("height_dip",28.01),("height_dip",3.99),("width_dip",0.)]{let mut x=d.clone();x["hint"][field]=json!(v);assert_eq!(prepared(page(x),false).unwrap_err(),OUT_OF_RANGE);}
+    let mut missing=d.clone();missing["hint"].as_object_mut().unwrap().remove("height_dip");assert_eq!(prepared(page(missing),false).unwrap_err(),INVALID_SCHEMA);
+    d["hint"]["region"]=json!("cell");assert_eq!(prepared(page(d),false).unwrap_err(),INVALID_SCHEMA);
+}
+
+#[test] fn a2_source_colors_are_final_independent_normal_selected_roles(){
+    let r=rows();let d=json!({"row":r[0].key,"column":"left","mode":"text","colors":{"base":{"background":"#11CC77","foreground":"#010203"},"selected":{"background":"#FEDCBA"}}});
+    let page=|d|json!({"assets":[],"row_heights":[],"cells":[d]});let p=prepared(page(d.clone()),false).unwrap();let c=p.cell(0,0).unwrap().colors.as_ref().unwrap();
+    assert_eq!(c.resolved(false,0x123456,0xabcdef),(0x11cc77,0x010203));
+    // Selected background is authoritative; omitted selected ink takes the
+    // theme selected ink, not a reapplication or blend of base source roles.
+    assert_eq!(c.resolved(true,0x123456,0xabcdef),(0xfedcba,0xabcdef));
+    let wire=serde_json::to_value(&p).unwrap();assert_eq!(wire["cells"][0]["colors"]["base"]["background"],"#11cc77");assert_eq!(Presentation::prepare(input(wire),&r,&columns(),false,Some(&p)).unwrap(),p);
+    let mut base_only=d.clone();base_only["colors"].as_object_mut().unwrap().remove("selected");let q=prepared(page(base_only),false).unwrap();assert_eq!(q.cell(0,0).unwrap().colors.as_ref().unwrap().resolved(true,1,2),(1,2));
+    for colors in [json!({}),json!({"base":{}}),json!({"selected":{}})]{let mut x=d.clone();x["colors"]=colors;assert_eq!(prepared(page(x),false).unwrap_err(),INVALID_SCHEMA);}
+    for color in [json!("#ff112233"),json!("#123"),json!("#12zz33"),json!("transparent"),json!(16777215),json!(null)]{let mut x=d.clone();x["colors"]["base"]["background"]=color;assert!(serde_json::from_value::<Object<Input>>(page(x)).is_err());}
+    let mut row=d.clone();row["colors"]["selected_scope"]=json!("active_row");
+    let selected_row=prepared(page(row.clone()),false).unwrap();
+    let roles=selected_row.cell(0,0).unwrap().colors.as_ref().unwrap();
+    assert!(roles.selected_scope.selected(false,true));assert!(!roles.selected_scope.selected(false,false));
+    assert_eq!(roles.resolved(roles.selected_scope.selected(false,true),1,2),(0xfedcba,2));
+    assert_eq!(serde_json::to_value(&selected_row).unwrap()["cells"][0]["colors"]["selected_scope"],"active_row");
+    let mut cell=row;cell["colors"]["selected_scope"]=json!("active_cell");
+    let default_scope=prepared(page(cell),false).unwrap();
+    assert!(serde_json::to_value(default_scope).unwrap()["cells"][0]["colors"].get("selected_scope").is_none());
+    let mut legacy=d;legacy.as_object_mut().unwrap().remove("colors");let q=prepared(page(legacy),false).unwrap();let old=serde_json::to_value(q).unwrap();assert!(old["cells"][0].get("colors").is_none());assert!(old["cells"][0].get("action_region").is_none());
+}
+
+#[test] fn a2_new_nested_wire_records_strict_shapes_and_bounds(){
+    let raw_cell=|extra:&str|format!(r#"{{"assets":[],"row_heights":[],"cells":[{{"row":"r","column":"c","mode":"text",{extra}}}]}}"#);
+    for raw in [r#""colors":null"#,r#""colors":[{},{}]"#,r#""colors":{"base":null}"#,r##""colors":{"base":["#112233"]}"##,r##""colors":{"base":{"foreground":"#112233","foreground":"#223344"}}"##,r##""colors":{"unknown":{"background":"#123456"}}"##,r#""colors":{"selected_scope":null}"#,r#""colors":{"selected_scope":"unknown"}"#,r#""colors":{"selected_scope":{"active_row":null}}"#,
+        r#""action_region":null"#,r#""action_region":["leading_band",20,true]"#,r#""action_region":{"kind":"leading_band","width_dip":20}"#,r#""action_region":{"kind":"leading_band","width_dip":null,"requires_art":true}"#,r#""action_region":{"kind":"leading_band","width_dip":20,"width_dip":21,"requires_art":true}"#,r#""action_region":{"kind":{"leading_band":null},"width_dip":20,"requires_art":true}"#,r#""action_region":{"kind":"unknown","width_dip":20,"requires_art":true}"#,
+        r#""hint":{"region":"leading_center","text":"Hint","width_dip":null,"height_dip":16}"#,r#""hint":{"region":"leading_center","text":"Hint","height_dip":16,"height_dip":17}"#]{
+        assert!(serde_json::from_str::<Object<Input>>(&raw_cell(raw)).is_err(),"{raw}");
+    }
+}
+
+#[test] fn a2_region_required_art_rejects_transparent_and_old_page_unchanged(){
+    let mut bytes=Vec::new();{let mut enc=png::Encoder::new(&mut bytes,1,1);enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);let mut writer=enc.write_header().unwrap();writer.write_image_data(&[0,255,0,0]).unwrap();}
+    let png=bytes.iter().map(|b|format!("{b:02x}")).collect::<String>();
+    let r=rows();let row=&r[0].key;let d=dec(row,"left","clear",false);
+    for image in [json!({"kind":"png","png":png}),json!({"kind":"svg","svg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' fill='#00ff00' fill-opacity='0'/></svg>"})]{
+        let asset=json!({"key":"clear","icon":image});let old=prepared(json!({"assets":[asset.clone()],"row_heights":[],"cells":[d.clone()]}),true).unwrap();
+        let mut active=d.clone();active["action_region"]=json!({"kind":"leading_band","width_dip":24,"requires_art":true});
+        assert_eq!(Presentation::prepare(input(json!({"assets":[asset],"row_heights":[],"cells":[active]})),&r,&columns(),true,Some(&old)).unwrap_err(),INVALID_SCHEMA);
+        assert!(old.cell(0,0).unwrap().action_region.is_none());assert_eq!(old.region_actions().count(),0);
+    }
+}
+
+#[test] fn leading_band_rejects_font_before_glyph_resolution_legacy_font_policy_unchanged(){
+    let r=rows();let row=&r[0].key;
+    let asset=json!({"key":"font","icon":{"kind":"font","family":"deliberately unavailable source font","glyph":"X"}});
+    let mut d=dec(row,"left","font",false);
+    d["action_region"]=json!({"kind":"leading_band","width_dip":24,"requires_art":true});
+    // Required-art band must use validated PNG/SVG, irrespective of glyph availability.
+    assert_eq!(prepared(json!({"assets":[asset.clone()],"row_heights":[],"cells":[d.clone()]}),true).unwrap_err(),UNSUPPORTED);
+    d.as_object_mut().unwrap().remove("action_region");
+    // A font remains subject to the existing font resolver (which may reject
+    // this deliberately unavailable family), not the new band-only restriction.
+    assert!(!matches!(prepared(json!({"assets":[asset],"row_heights":[],"cells":[d]}),true),Err(UNSUPPORTED)));
+}

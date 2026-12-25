@@ -116,6 +116,82 @@ begin
   finally SetMultiByteConversionCodePage(OldCP) end;
 {$ENDIF}
 end;
+procedure A2PresentationTests;
+var Local:TRuneTableCellState;Row,Col,K:TRuneTableKey;D,Blank:TRuneTableCellDecoration;
+  P0,P1:TRuneTableCellPresentation;Art:TRuneTableCellAsset;B,Selected:TRuneTableCellColorRole;
+  J,Wire,Name,OldText:string;Proposal:TRuneTableCellProposal;
+  procedure RejectPresentation(const Text:string);
+  var Parser:TRuneBindingJson;
+  begin
+   Parser:=nil;
+   try
+    try Parser:=TRuneBindingJson.Create(Text);ReadRuneTableCellPresentation(Parser.Root);raise Exception.Create('malformed A2 presentation accepted')
+    except on ERuneProtocolError do Inc(Checks) end
+   finally Parser.Free end
+  end;
+  procedure RejectBlank(const Text:string);
+  begin try TRuneTableCellDecoration.Blank(Row,Col,Text);raise Exception.Create('nameless blank accepted')
+   except on ERuneProtocolError do Inc(Checks) end
+  end;
+begin
+ Local:=ReadRuneTableCellState(StateJson);Row:=Local.Active.Cell.RowKey;Col:=Local.Active.Cell.ColumnKey;K:=TRuneTableKey.Text('mark');
+ OldText:=Local.Data.Rows[0].Cells[0];
+ RejectBlank('');RejectBlank('   ');RejectBlank(string(WideChar($200B)));RejectBlank(string(WideChar($E000)));RejectBlank('-');
+ SetLength(Name,3);Name[1]:=WideChar($4E2D);Name[2]:=WideChar($D801);Name[3]:=WideChar($DC00);
+ Blank:=TRuneTableCellDecoration.Blank(Row,Col,Name).WithCenteredHint('Passive'+#13#10+'hint',20,16);
+ B:=TRuneTableCellColorRole.Make(True,$112233,True,$445566);Selected:=TRuneTableCellColorRole.Make(True,$AABBCC,False,0);
+ Blank:=Blank.WithColors(B,Selected,rtccsActiveRow);
+ P0:=TRuneTableCellPresentation.Make([],[],[Blank]);P0.ValidateFor(Local.Data,False);
+ Wire:=P0.ToJson;Check(Pos('"mode":"blank"',Wire)>0,'explicit blank mode');Check(Pos('"icon":',Wire)=0,'blank has no invented art');
+ Check(Pos('"region":"leading_center"',Wire)>0,'independent passive centered hint');
+ Check(Pos('"background":"#112233"',Wire)>0,'normal source color canonical');
+ Check(Pos('"selected":{"background":"#aabbcc"}',Wire)>0,'selected final source color canonical');
+ Check(Pos('"selected_scope":"active_row"',Wire)>0,'explicit active row paint scope');
+ J:=UnicodeString(StateJson);P1:=ReadRuneTableCellState(Copy(J,1,Length(J)-1)+',"presentation":'+Wire+'}').Presentation;
+ Check(P1.ToJson=Wire,'exact A2 blank/hint/style typed roundtrip');
+ Check((P1.Cells[0].AccessibleName=Name) and (Local.Data.Rows[0].Cells[0]=OldText),'explicit accessible name independent of source');
+ Check((P1.Cells[0].BaseColors.Foreground=$445566) and not P1.Cells[0].SelectedColors.HasForeground and (P1.Cells[0].SelectedColorScope=rtccsActiveRow),'independent omitted selected ink and explicit row scope');
+ RejectPresentation(ReplaceOnce(Wire,'"width_dip":20','"width_dip":null'));
+ RejectPresentation(ReplaceOnce(Wire,'"height_dip":16','"height_dip":3'));
+ RejectPresentation(ReplaceOnce(Wire,'"leading_center"','"cell"'));
+ RejectPresentation(ReplaceOnce(Wire,'"#112233"','"#ff112233"'));
+ RejectPresentation(ReplaceOnce(Wire,'"#112233"','null'));
+ RejectPresentation(ReplaceOnce(Wire,'"background":"#112233"','"unknown":"#112233"'));
+ RejectPresentation(ReplaceOnce(Wire,'"selected":{"background":"#aabbcc"}','"selected":{}'));
+ RejectPresentation(ReplaceOnce(Wire,'"active_row"','null'));
+ RejectPresentation(ReplaceOnce(Wire,'"active_row"','"unknown"'));
+ P1:=ReadRuneTableCellState(Copy(J,1,Length(J)-1)+',"presentation":'+ReplaceOnce(Wire,'"active_row"','"active_cell"')+'}').Presentation;
+ Check((P1.Cells[0].SelectedColorScope=rtccsActiveCell) and (Pos('"selected_scope"',P1.ToJson)=0),'default cell scope canonical omission');
+ try Blank.WithLeadingBand(24,False);raise Exception.Create('unmeasured artless band accepted') except on ERuneProtocolError do Inc(Checks) end;
+ try TRuneTableCellColorRole.Make(False,1,False,0);raise Exception.Create('hidden color accepted') except on ERuneProtocolError do Inc(Checks) end;
+ try TRuneTableCellColorRole.Make(True,$FF123456,False,0);raise Exception.Create('alpha color accepted') except on ERuneProtocolError do Inc(Checks) end;
+ D:=TRuneTableCellDecoration.IconText(Row,Col,K).WithLeadingBand(24);
+ Art:=TRuneTableCellAsset.Make(K,TRuneRibbonIcon.Svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>'));
+ try TRuneTableCellPresentation.Make([TRuneTableCellAsset.Make(K,TRuneRibbonIcon.Font('Neutral Font','X'))],[],[D]);raise Exception.Create('font band accepted without actual glyph proof') except on ERuneProtocolError do Inc(Checks) end;
+ P0:=TRuneTableCellPresentation.Make([Art],[],[D]);P0.ValidateFor(Local.Data,True);
+ Wire:=P0.ToJson;
+ Check(Pos('"action_region":{"kind":"leading_band","width_dip":24,"requires_art":true}',Wire)>0,'exclusive region canonical wire');
+ Check(Pos('"icon_action":false',Wire)>0,'region not old icon action');
+ P1:=ReadRuneTableCellState(Copy(J,1,Length(J)-1)+',"presentation":'+Wire+'}').Presentation;
+ Check((P1.ToJson=Wire) and P1.Cells[0].BandAction and not P1.Cells[0].IconAction,'exact action7 region model roundtrip');
+ RejectPresentation(ReplaceOnce(Wire,'"requires_art":true','"requires_art":false'));
+ RejectPresentation(ReplaceOnce(Wire,'"requires_art":true','"requires_art":null'));
+ RejectPresentation(ReplaceOnce(Wire,'"icon_action":false','"icon_action":true'));
+ RejectPresentation(ReplaceOnce(Wire,'"leading_band"','"icon"'));
+ try D.WithIconAction;raise Exception.Create('dual region/icon action accepted') except on ERuneProtocolError do Inc(Checks) end;
+ try P0.ValidateFor(Local.Data,False);raise Exception.Create('region without press capability accepted') except on ERuneProtocolError do Inc(Checks) end;
+ D:=TRuneTableCellDecoration.IconText(Row,Col,K).WithLeadingBand(20);
+ P0:=TRuneTableCellPresentation.Make([Art],[],[D]);
+ try P0.ValidateFor(Local.Data,True);raise Exception.Create('art extent exceeds source band') except on ERuneProtocolError do Inc(Checks) end;
+ D:=TRuneTableCellDecoration.IconText(Row,Col,K,24).WithLeadingBand(24);
+ P0:=TRuneTableCellPresentation.Make([Art],[],[D]);
+ try P0.ValidateFor(Local.Data,True);raise Exception.Create('oversized artwork accepted by band') except on ERuneProtocolError do Inc(Checks) end;
+ Proposal:=ReadRuneTableCellProposal(ReplaceOnce(UnicodeString(Receipt),'"op":"press"','"op":"press_region"'));
+ Check(Proposal.Action=rtcPressRegion,'distinct source region action7');
+ R.Action:=7;VerifyRuneTableCellClaim(R,Proposal);Inc(Checks);
+ R.Action:=6;try VerifyRuneTableCellClaim(R,Proposal);raise Exception.Create('old icon claim accepted for region') except on ERuneProtocolError do Inc(Checks) end;
+ Check(Pos('"op":"accept_selection"',RuneTableCellAcceptJson(Proposal))>0,'exact region selection acknowledgement');
+end;
 begin
   Check(RUNE_EMBED_WIN32_OWNER_CELL=4,'strict surface kind');Check(SizeOf(R)=608,'claim size');Check(SizeOf(O)=40,'reply size');
   Check(NativeUInt(@R.ClaimId)-NativeUInt(@R)=16,'claim ID offset');
@@ -147,5 +223,6 @@ begin
   Check(Pos('"selection":',J)=0,'not row-only wire');
   C:=TRuneTableCellController.Create(nil);try Check(not C.Active,'no native load from controller create') finally C.Free end;
   PresentationTests;
+  A2PresentationTests;
   Writeln('PASS ',Checks,' structural typed owner-cell checks; no production DLL or GUI');
 end.

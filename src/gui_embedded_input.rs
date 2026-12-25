@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU64,Ordering};
 use rune::{Ime,Key,KeyEvent,Mods,Modifier};
 
 pub(super) unsafe fn validate<'a>(e:&'a RuneEmbedInputV1)->Result<&'a str,Code>{
+    unsafe{validate_fields(e,None)}
+}
+unsafe fn validate_fields<'a>(e:&'a RuneEmbedInputV1,paired:Option<PackedKey>)->Result<&'a str,Code>{
     if e.reserved!=0 || e.modifiers&!31!=0 || !(1..=14).contains(&e.kind)
         || ![e.x,e.y,e.dx,e.dy].iter().all(|x|x.is_finite()){return Err(BAD_ARGUMENT)}
     if e.text_len>65536{return Err(OUT_OF_RANGE)}
@@ -15,7 +18,10 @@ pub(super) unsafe fn validate<'a>(e:&'a RuneEmbedInputV1)->Result<&'a str,Code>{
     let bytes=if e.text_len==0{&[][..]}else{unsafe{std::slice::from_raw_parts(e.text.cast::<u8>(),e.text_len as usize)}};
     let text=std::str::from_utf8(bytes).map_err(|_|BAD_UTF8)?;
     match e.kind {
-        7|8=>{if e.code!=0||text.is_empty()||text.chars().any(char::is_control){return Err(BAD_ARGUMENT)}}
+        7|8=>match paired{
+            None=>{if e.code!=0||text.is_empty()||text.chars().any(char::is_control){return Err(BAD_ARGUMENT)}},
+            Some(p)=>{if !p.valid_text(text){return Err(BAD_ARGUMENT)}}
+        },
         9=>{if e.code!=0||text.is_empty()||text.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\t')){return Err(BAD_ARGUMENT)}}
         10=>{if text.chars().any(char::is_control)||(e.code!=0&&!text.is_char_boundary((e.code-1) as usize)){return Err(BAD_ARGUMENT)}}
         12..=14=>{if e.code>1||!text.is_empty(){return Err(BAD_ARGUMENT)}}
@@ -35,9 +41,115 @@ const NATIVE_DOUBLE_DOWN:u32=2;
 const NATIVE_MOUSE:u64=1;
 const NATIVE_PRIMARY:u32=1;
 
+// V2 opt-in native printable pairing. No raw layout/export expansion.
+// code: bit31 marker, VK bits0..7, scan bits8..16 (bit8 extended),
+// family bits17..18, reserved19..30 zero. This is toolkit provenance,
+// not authentication of arbitrary caller input as operating-system events.
+const KEY_PAIR_MARKER:u32=0x8000_0000;
+const KEY_PAIR_MASK:u32=KEY_PAIR_MARKER|0x0007_ffff;
+const MAX_NATIVE_KEYS:usize=256;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) enum KeyFamily{Text,Command,NoLogical}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) struct PackedKey{pub(super) vk:u8,pub(super) scan:u16,pub(super) family:KeyFamily}
+impl PackedKey{
+    fn physical(self,other:Self)->bool{self.vk==other.vk&&self.scan==other.scan}
+    fn valid_text(self,text:&str)->bool{
+        match self.family{KeyFamily::NoLogical=>text.is_empty(),_=>{
+            let mut chars=text.chars();chars.next().is_some_and(|c|!c.is_control()&&c!=' ')&&chars.next().is_none()
+        }}
+    }
+    fn key(self,text:&str)->Option<Key>{match self.family{
+        KeyFamily::Text=>Some(Key::Text(text.into())),KeyFamily::Command=>text.chars().next().map(|c|Key::Command(c.to_ascii_lowercase())),
+        KeyFamily::NoLogical=>None,
+    }}
+    fn valid_down(self,m:Mods)->bool{match self.family{
+        KeyFamily::Text=>!m.ctrl||m.alt,KeyFamily::Command=>m.ctrl&&!m.alt,KeyFamily::NoLogical=>true,
+    }}
+}
+pub(super) fn packed_key(i:&RuneEmbedInputV1)->Result<Option<PackedKey>,Code>{
+    if i.code==0||!matches!(i.kind,7|8){return Ok(None)}
+    let c=i.code;
+    if c&KEY_PAIR_MARKER==0||c&!KEY_PAIR_MASK!=0{return Err(BAD_ARGUMENT)}
+    let vk=(c&0xff) as u8;let scan=((c>>8)&0x1ff) as u16;
+    if vk==0||scan&0xff==0{return Err(BAD_ARGUMENT)}
+    let family=match (c>>17)&3{1=>KeyFamily::Text,2=>KeyFamily::Command,3=>KeyFamily::NoLogical,_=>return Err(BAD_ARGUMENT)};
+    Ok(Some(PackedKey{vk,scan,family}))
+}
+#[derive(Debug,PartialEq)]
+pub(super) enum KeyPairRoute{Down(PackedKey,Key),Up(Key),Suppressed(bool)}
+struct KeyPress{proof:PackedKey,text:String,key:Option<Key>,queued:bool,repeat_allowed:bool,fallback:bool}
+#[derive(Default,Clone,Copy,PartialEq,Eq)]
+enum KeyLane{#[default]Unset,Legacy,Paired,Retired}
+#[derive(Default)]
+pub(super) struct NativeKeyLedger{held:Vec<KeyPress>,lane:KeyLane}
+impl NativeKeyLedger{
+    pub(super) fn clear(&mut self){self.held.clear();self.lane=KeyLane::Unset;}
+    fn reject<T>(&mut self,code:Code)->Result<T,Code>{
+        // Continuity is no longer provable. No old Up or later key may
+        // borrow a retired runtime press origin. Caller must perform real
+        // native cancellation/focus loss before further key delivery.
+        self.held.clear();self.lane=KeyLane::Retired;Err(code)
+    }
+    pub(super) fn legacy(&mut self,text:&str)->Result<(),Code>{
+        if self.lane==KeyLane::Retired{return Err(STALE)}
+        // The first printable lane selects the whole focus/cancel scope,
+        // not just an outstanding alias. Ordinary code0-only behavior and
+        // named/manual navigation/modifiers and ordinary literal Space
+        // are unchanged. A paired scalar can never be ASCII space, so its
+        // historical code-zero key cannot alias a paired logical origin.
+        if text!=" "&&text.chars().count()==1{
+            if self.lane==KeyLane::Paired{return self.reject(STALE)}
+            self.lane=KeyLane::Legacy;
+        }
+        Ok(())
+    }
+    fn position(&self,p:PackedKey)->Option<usize>{self.held.iter().position(|e|e.proof.physical(p))}
+    fn conflicts(&self,key:&Key)->bool{self.held.iter().any(|e|e.key.as_ref()==Some(key))}
+    pub(super) fn offer(&mut self,p:PackedKey,text:&str,down:bool,repeat:bool)->Result<KeyPairRoute,Code>{
+        if !p.valid_text(text)||(!down&&repeat){return Err(BAD_ARGUMENT)}
+        if matches!(self.lane,KeyLane::Legacy|KeyLane::Retired){return self.reject(STALE)}
+        self.lane=KeyLane::Paired;
+        let exact=self.position(p);
+        if !down{
+            let Some(at)=exact else{return self.reject(STALE)};let e=&self.held[at];
+            if e.proof!=p||e.text!=text{return self.reject(STALE)}
+            let e=self.held.swap_remove(at);
+            return Ok(if e.queued{KeyPairRoute::Up(e.key.ok_or(STALE)?)}else{KeyPairRoute::Suppressed(!e.fallback)})
+        }
+        if repeat{
+            let Some(at)=exact else{return self.reject(STALE)};let e=&mut self.held[at];
+            // A real blocked repeat closes only repeat eligibility; the
+            // original logical Up remains owed, with its original family.
+            if p.family==KeyFamily::NoLogical{e.repeat_allowed=false;return Ok(KeyPairRoute::Suppressed(!e.fallback))}
+            if e.proof!=p||e.text!=text{return self.reject(STALE)}
+            return Ok(if e.queued&&e.repeat_allowed{KeyPairRoute::Down(p,e.key.clone().ok_or(STALE)?)}else{KeyPairRoute::Suppressed(!e.fallback)})
+        }
+        // One currently held VK, even when a caller reports a different
+        // scan for its fresh Down. This is not a second physical press proof.
+        if self.held.iter().any(|e|e.proof.vk==p.vk){return self.reject(STALE)}
+        if self.held.len()>=MAX_NATIVE_KEYS{return self.reject(OUT_OF_RANGE)}
+        let key=p.key(text);let alias=key.as_ref().is_some_and(|k|self.conflicts(k));
+        let repeat_allowed=key.is_some()&&!alias;
+        self.held.try_reserve(1).map_err(|_|OUT_OF_RANGE)?;
+        self.held.push(KeyPress{proof:p,text:text.into(),key:key.clone(),queued:false,repeat_allowed,fallback:false});
+        Ok(if repeat_allowed{KeyPairRoute::Down(p,key.expect("validated logical key"))}else{KeyPairRoute::Suppressed(true)})
+    }
+    pub(super) fn queued(&mut self,p:PackedKey,text:&str)->Result<(),Code>{
+        let at=self.position(p).ok_or(STALE)?;let e=&mut self.held[at];
+        if e.proof!=p||e.text!=text||!e.repeat_allowed||e.key.is_none(){return Err(STALE)}
+        e.queued=true;Ok(())
+    }
+    pub(super) fn block(&mut self,p:PackedKey,text:&str,fallback:bool){
+        if let Some(at)=self.position(p){let e=&mut self.held[at];if e.proof==p&&e.text==text{
+            e.repeat_allowed=false;if !e.queued{e.fallback=fallback;}
+        }}
+    }
+}
+
 pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Code> {
-    let i=&e.input;
-    let text=unsafe{validate(i)?};
+    let i=&e.input;let paired=packed_key(i)?;
+    let text=unsafe{validate_fields(i,paired)?};
     if e.attachment_generation==0||e.native_sequence==0||e.flags&!(NATIVE_CAPTURED|NATIVE_DOUBLE_DOWN)!=0{
         return Err(BAD_ARGUMENT)
     }
@@ -64,14 +176,17 @@ pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Cod
         ||(!matches!(i.kind,1..=3|6..=8)&&i.modifiers!=0) {
         return Err(BAD_ARGUMENT)
     }
-    if matches!(i.kind,7|8) { let _=logical(text,modifiers(i.modifiers),i.kind==7)?; }
+    if matches!(i.kind,7|8) {
+        if let Some(p)=paired{if i.kind==7&&!p.valid_down(modifiers(i.modifiers)){return Err(BAD_ARGUMENT)}}
+        else{let _=logical(text,modifiers(i.modifiers),i.kind==7)?;}
+    }
     Ok(text)
 }
 
 /// Consumes observations exactly once per live attachment. A renewed native
 /// surface has its own counter; an old generation can never reset the floor.
 #[derive(Default)]
-pub(super) struct NativeInputState { generation:u32, sequence:u64, time_ms:u64 }
+pub(super) struct NativeInputState { generation:u32, sequence:u64, time_ms:u64, keys:NativeKeyLedger }
 impl NativeInputState {
     pub(super) fn accept(&mut self,generation:u32,e:&RuneEmbedInputV2)->Result<(),Code> {
         if generation==0||e.attachment_generation!=generation {return Err(STALE)}
@@ -79,15 +194,19 @@ impl NativeInputState {
         if self.generation==generation&&(e.native_sequence<=self.sequence||e.native_time_ms<self.time_ms) {
             return Err(STALE)
         }
+        if self.generation!=generation{self.keys.clear();}
         self.generation=generation;
         self.sequence=e.native_sequence;
         self.time_ms=e.native_time_ms;
         Ok(())
     }
+    pub(super) fn clear_keys(&mut self){self.keys.clear();}
 }
 // Tags are process-global, even across sessions/attachments. Exhaustion is
 // terminal rather than reusing a tag which might remain in a deferred queue.
 static NEXT_NATIVE_TAG:AtomicU64=AtomicU64::new(1);
+// Initial scope carries no meaningful arrival, but knows the process-global floor.
+pub(super) fn native_tag_floor()->u64{NEXT_NATIVE_TAG.load(Ordering::Acquire).saturating_sub(1)}
 fn next_native_tag()->Result<u64,Code>{
     NEXT_NATIVE_TAG.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
 }
@@ -97,6 +216,12 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     s.native_input.accept(s.generation,e)?;
     let tag=next_native_tag()?;
     let _scope=rune_host::input::time::owner_scope(Some(tag));
+    // Source-owned failures quarantine that lane; ordinary stock/cell and
+    // physical focus/hide native lifecycle must continue unchanged.
+    if s.record_source_input(tag,e,text).is_err(){
+        if s.ui.runtime().state.ribbon_source_input.current().is_some(){let _=s.source_retire();}
+        s.ui.runtime_mut().state.ribbon_source_input.quarantine_local();
+    }
     let cell_focus_gain=if e.input.kind==12{s.cell_focus_changed(e.input.code!=0)?}else{false};
     if s.cell_enabled()&&s.live(){
         // A discrete newer native edge retires an unclaimed prior offer. Mere
@@ -107,6 +232,22 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep)?;
         }
     }
+    // Physical pair metadata is opt-in and does not authenticate a raw caller.
+    // It can only add a bounded previously admitted release identity, never
+    // turn a suppressed/IME/alias event into another source action.
+    let pair=if let Some(p)=packed_key(&e.input)?{
+        if s.cell_strict{return Err(BAD_ARGUMENT)}
+        if !s.live()||!s.menu_focused{return Err(STALE)}
+        s.native_input.keys.offer(p,text,e.input.kind==7,e.input.modifiers&16!=0).map(Some)
+    }else{
+        if matches!(e.input.kind,7|8){s.native_input.keys.legacy(text).map(|()|None)}else{Ok(None)}
+    };
+    let pair=match pair{Ok(pair)=>pair,Err(code)=>{
+        // Even a mismatched actual Up is proof of lost key continuity.
+        // Retire only exact source authority, never invent another input
+        // or authorize a later release. The toolkit must cancel (no replay).
+        let _=s.source_retire();return Err(code)
+    }};
     // Native sequence was spent once, and any owner-cell discrete boundary
     // was retired first. A checked popup may consume a true exact Escape;
     // never dispatch that same key through cell or stock Kit routing.
@@ -116,8 +257,18 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             // owner-cell receipt. Match that local classifier retirement,
             // including held cancellation tombstone and actual frame fence.
             s.ui.runtime_mut().state.owner_cell_ui.retire();
+            super::super::ribbon::owner_menu::switches::cancel_held(s.ui.runtime_mut());
             s.gate.notify();return Ok(true)
         }
+    }
+    if s.live()&&super::super::ribbon::owner_menu::switches::input(s.ui.runtime_mut(),tag,e,observed_at,super::super::source_input::meaningful(e.input.kind,text)){
+        // Existing native cell meaningful boundary ran above; retire the local
+        // capture/pair too. Do not send the owned root tail into stock Kit.
+        s.ui.runtime_mut().state.owner_cell_ui.retire();
+        s.ui.runtime_mut().state.ribbon_source_input.retire();
+        if let Some(KeyPairRoute::Down(p,_))=pair.as_ref(){s.native_input.keys.block(*p,text,false);}
+        if let Some(up@KeyPairRoute::Up(_))=pair{return dispatch_paired(s,&e.input,text,up)}
+        s.gate.notify();return Ok(true)
     }
     s.record_owner_menu_input(tag,e)?;
     if s.cell_enabled()&&s.live(){
@@ -129,7 +280,7 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             super::super::data_nav::owner_cell::Route::Legacy=>{}
         }
     }
-    let handled=dispatch_at(s,&e.input,text,Some(observed_at))?;
+    let handled=if let Some(route)=pair{dispatch_paired(s,&e.input,text,route)?}else{dispatch_at(s,&e.input,text,Some(observed_at))?};
     if cell_focus_gain{s.draw_frame();}
     Ok(handled)
 }
@@ -157,7 +308,39 @@ pub(super) fn queue_key<S:'static>(rt:&mut rune::Runtime<S>,ev:KeyEvent,down:boo
     if down&&repeat{rt.repeat_key(ev)}else{rt.key(ev)}
     None
 }
+// Same actual retained Rune queue as ordinary V2 logical keys. An explicit
+// paired Up carries the original logical variant even if current Ctrl/IME
+// or editor focus differs. An editor-bypassed Down never creates an Up.
+fn dispatch_paired(s:&mut Session,e:&RuneEmbedInputV1,text:&str,route:KeyPairRoute)->Result<bool,Code>{
+    let mods=modifiers(e.modifiers);let pressed=e.kind==7;
+    let (down,key)=match route{
+        KeyPairRoute::Suppressed(handled)=>return Ok(handled),
+        KeyPairRoute::Up(key)=>(None,key),
+        KeyPairRoute::Down(p,key)=>{
+            let printable=matches!(key,Key::Text(_))&&!mods.logo&&(!mods.ctrl||mods.alt);
+            if printable&&s.ui.runtime().ime_area().is_some(){s.native_input.keys.block(p,text,true);return Ok(false)}
+            (Some(p),key)
+        }
+    };
+    let ev=KeyEvent{key,mods};let rt=s.ui.runtime_mut();
+    let handled=if let Some(handled)=queue_key(rt,ev,pressed,e.modifiers&16!=0){handled}else{
+        // Pinned Runtime may consume a key immediately to end autoscroll,
+        // without queuing a logical press. queue_key cleared the prior flag.
+        // Such a Down must not manufacture a later release origin.
+        let early=rt.core_mut().take_key_consumed();
+        if let Some(p)=down{
+            if early{s.native_input.keys.block(p,text,false);}else{s.native_input.keys.queued(p,text)?;}
+        }
+        s.draw_frame();let rt=s.ui.runtime_mut();
+        let consumed=rt.core_mut().take_key_consumed()||early;consumed&&rt.core_mut().take_tab_exit().is_none()
+    };
+    s.gate.notify();Ok(handled)
+}
+
 pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<bool,Code>{
+    // V1 cannot borrow prior exact source-owner V2 native observations.
+    s.source_v2=false;let _=s.source_retire();
+    if matches!(e.kind,7|8){s.native_input.keys.legacy(text)?;}
     dispatch_at(s,e,text,None)
 }
 fn dispatch_at(s:&mut Session,e:&RuneEmbedInputV1,text:&str,observed_at:Option<std::time::Instant>)->Result<bool,Code>{
@@ -207,6 +390,15 @@ fn dispatch_at(s:&mut Session,e:&RuneEmbedInputV1,text:&str,observed_at:Option<s
     };
     // A newly focused managed island must present its renewed scope before
     // a following native press. Ordinary/unchanged-focus input remains unchanged.
-    if focus_gain&&s.ui.runtime().state.snapshot.owner_menu.is_some(){s.draw_frame();}
+    if focus_gain&&(s.ui.runtime().state.snapshot.owner_menu.is_some()||s.source_v2&&s.ui.runtime().state.ribbon_source_input.has_mounts()){s.draw_frame();}
     s.gate.notify();Ok(handled)
+}
+
+
+// Existing native decoder and queue; test-only local retained runtime adapter.
+// No native V2/session or OS permission can be created by this helper.
+#[cfg(test)]
+pub(super) fn calendar_test_key<S:'static>(rt:&mut rune::Runtime<S>,text:&str,flags:u32,down:bool)->Option<bool>{
+    let mods=modifiers(flags);let key=logical(text,mods,down).expect("valid native logical key");
+    queue_key(rt,KeyEvent{key,mods},down,flags&16!=0)
 }

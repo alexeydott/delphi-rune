@@ -61,7 +61,9 @@ pascal-fragment	delphi/RuneRibbon.SurfaceTypes.inc
 pascal-fragment	delphi/RuneRibbon.SurfaceWire.inc
 pascal-unit	delphi/RuneRibbon.pas
 pascal-unit	delphi/RuneRibbonCommandBindings.pas
+pascal-unit	delphi/RuneRibbonDates.pas
 pascal-unit	delphi/RuneRibbonFmx.pas
+pascal-unit	delphi/RuneRibbonSources.pas
 pascal-fragment	delphi/RuneRichControls.Data.inc
 pascal-fragment	delphi/RuneRichControls.Read.inc
 pascal-fragment	delphi/RuneRichControls.Write.inc
@@ -76,6 +78,7 @@ pascal-unit	delphi/RuneTheme.pas
 pascal-unit	delphi/RuneVclManagedMenus.pas
 pascal-unit	delphi/RuneVclPopupRegion.pas
 pascal-unit	delphi/RuneVclRibbonOverlay.pas
+pascal-unit	delphi/RuneVclRibbonSources.pas
 pascal-unit	delphi/RuneViewModel.pas
 pascal-unit	delphi/RuneWireUtf8.pas
 pascal-unit	delphi/VclToRuneJson.pas
@@ -231,6 +234,11 @@ rust	src/gui_ribbon_collection_plan.rs
 rust	src/gui_ribbon_collection_tests.rs
 rust	src/gui_ribbon_collection_view.rs
 rust	src/gui_ribbon_collections.rs
+rust	src/gui_ribbon_date.rs
+rust	src/gui_ribbon_date_draft.rs
+rust	src/gui_ribbon_date_draft_tests.rs
+rust	src/gui_ribbon_date_geometry.rs
+rust	src/gui_ribbon_date_tests.rs
 rust	src/gui_ribbon_edit_menu_tests.rs
 rust	src/gui_ribbon_edit_widget_tests.rs
 rust	src/gui_ribbon_edit_widgets.rs
@@ -241,6 +249,7 @@ rust	src/gui_ribbon_menu.rs
 rust	src/gui_ribbon_menu_geometry.rs
 rust	src/gui_ribbon_menu_guard_tests.rs
 rust	src/gui_ribbon_owner.rs
+rust	src/gui_ribbon_owner_switch.rs
 rust	src/gui_ribbon_owner_tests.rs
 rust	src/gui_ribbon_tests.rs
 rust	src/gui_ribbon_theme_tests.rs
@@ -250,6 +259,8 @@ rust	src/gui_ribbon_widget_tests.rs
 rust	src/gui_ribbon_widgets.rs
 rust	src/gui_ribbon_wrap.rs
 rust	src/gui_ribbon_wrap_tests.rs
+rust	src/gui_source_input.rs
+rust	src/gui_source_input_tests.rs
 rust	src/gui_stress.rs
 rust	src/gui_studio.rs
 rust	src/gui_studio_graph.rs
@@ -279,6 +290,8 @@ rust	src/ribbon.rs
 rust	src/ribbon_bridge_tests.rs
 rust	src/ribbon_chrome.rs
 rust	src/ribbon_compound.rs
+rust	src/ribbon_date.rs
+rust	src/ribbon_date_tests.rs
 rust	src/ribbon_editors.rs
 rust	src/ribbon_editors_fifo_tests.rs
 rust	src/ribbon_editors_tests.rs
@@ -290,9 +303,14 @@ rust	src/ribbon_menu_ffi.rs
 rust	src/ribbon_menu_host.rs
 rust	src/ribbon_menu_host_tests.rs
 rust	src/ribbon_menu_owner.rs
+rust	src/ribbon_menu_root_switch.rs
 rust	src/ribbon_menu_owner_tests.rs
 rust	src/ribbon_menu_subtree.rs
 rust	src/ribbon_menu_subtree_tests.rs
+rust	src/ribbon_source_host.rs
+rust	src/ribbon_source_host_tests.rs
+rust	src/ribbon_source_wire.rs
+rust	src/ribbon_source_wire_tests.rs
 rust	src/ribbon_surface_fifo_tests.rs
 rust	src/ribbon_surface_tests.rs
 rust	src/ribbon_toggle.rs
@@ -313,8 +331,10 @@ rust	src/svg_float.rs
 rust	src/theme.rs
 rust	src/theme_contract_tests.rs
 rust	src/theme_ffi.rs
+pascal-project	tests/RuneLocalizedPlainKeysTests.dpr
 pascal-project	tests/acceptance/ExternalRuneFmxProof.dpr
 pascal-project	tests/acceptance/ExternalRuneSdkContract.dpr
+pascal-project	tests/acceptance/RuneAppliedMaskWireTests.dpr
 pascal-project	tests/acceptance/RuneAtlasTests.dpr
 pascal-project	tests/acceptance/RuneButtonFaceWireTests.dpr
 pascal-project	tests/acceptance/RuneControlsConsumerTests.dpr
@@ -341,7 +361,9 @@ pascal-project	tests/acceptance/RunePosixPathProbe.dpr
 pascal-project	tests/acceptance/RuneProjectionLayoutTests.dpr
 pascal-project	tests/acceptance/RuneProjectionTests.dpr
 pascal-unit	tests/acceptance/RuneReadOnlyFixture.pas
+pascal-project	tests/acceptance/RuneRibbonDateWireTests.dpr
 pascal-unit	tests/acceptance/RuneRibbonFmxFixture.pas
+pascal-project	tests/acceptance/RuneRibbonSourceApiProbe.dpr
 pascal-project	tests/acceptance/RuneRibbonSurfaceTests.dpr
 pascal-project	tests/acceptance/RuneRibbonUtilitiesTests.dpr
 pascal-project	tests/acceptance/RuneRibbonWaveTests.dpr

@@ -86,6 +86,7 @@ fn rune_routes_visible_drops_shortcuts_and_filters_typing_and_key_repeat() {
         ribbon_ui: Default::default(),
         owner_menu_ui: Default::default(),
         owner_cell_ui: Default::default(),
+        ribbon_source_input: Default::default(),
     };
     state.update_fields(true);
     let mut spec = rune::AppSpec::without_init("events", (360., 240.), view::view);

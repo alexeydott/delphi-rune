@@ -15,12 +15,29 @@ uses System.Classes, System.SysUtils, Winapi.Windows, Winapi.Messages,
 type
   /// <summary>Reports a rendering/input failure on the host UI thread, after the original message returned.</summary>
   TRuneEmbeddedWinError = procedure(Sender: TObject; const AMessage: string) of object;
+  /// <summary>Internal specialized native mask witness reader; never an application source callback.</summary>
+  /// <remarks>Full reads only before the native bridge call; cached reads on the native stack are field/native-geometry only.
+  /// No user callback, event loop, focus, capture or source work.</remarks>
+  TRuneNativeModalMaskReader = function(const Expected:TRuneAppliedRibbonMask;
+    Full:Boolean;out Actual:TRuneAppliedRibbonMask):Boolean of object;
 
   /// <summary>Binds a Rune session to an existing, toolkit-owned Win64 child HWND. Does not create a window or run an event loop.</summary>
   /// <remarks>Use only on the HWND owner thread. Keep the borrowed bridge host alive until Close. Unbind before destroying the child.
   /// Do not destroy the window, control or adapter from an immediate Ribbon callback: post the close operation to its owner instead.
-  /// A native child occupies a separate rectangular drawing area; overlapping or transformed toolkit visuals are not composited.</remarks>
-  TRuneEmbeddedWin = class sealed
+  /// A native child occupies a separate rectangular drawing area; overlapping or transformed toolkit visuals are not composited.
+  /// The SDK-owned masked Ribbon presenter specializes only the protected post-only unwind hook; arbitrary application
+  /// overrides are not supported. Never enter Rune, pump messages, or invoke source work from that hook.</remarks>
+  TRuneEmbeddedWin = class
+  strict private type
+    TLogicalKeyEdge = record
+      Held, RepeatAllowed:Boolean;
+      Name:string;
+      Scan,Chord:Cardinal;
+      Family:TRuneNativeKeyFamily;
+      Layout:HKL;
+      SessionId:UInt64;
+      Generation:Cardinal;
+    end;
   strict private
     FHost: PRuneHost;
     FSession: TRuneEmbeddedSession;
@@ -35,12 +52,46 @@ type
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
+    FLocalizePlainTextKeys,FPlainDeadPending,FPlainIme:Boolean;
+    FLogicalKeys:array[0..255] of TLogicalKeyEdge;
     FInputRetired, FNativePrimaryHeld,FStrictOwnerCellInput,FStrictRejectedPrimary: Boolean;
+    // Last successful ACK is retained for exact external retirement only;
+    // the current actionable mask always comes from the presenter's local/native proof.
+    FPendingRibbonMaskRevoke, FLastRibbonMask, FLastAcknowledgedRibbonMask: TRuneAppliedRibbonMask;
+    FModalMaskReader:TRuneNativeModalMaskReader;
+    FSourceNativeSettledOwed:Boolean;
+    FModalPrimaryHeld,FModalRejectedPrimary:Boolean;
+    FModalPrimaryMask:TRuneAppliedRibbonMask;
+    FCaptureSerial,FPrimaryIngress,FModalCaptureSerial,FDeferredOwnedCaptureSerial,FCaptureReleaseRetrySerial:UInt64;
+    FNativeInputEpoch: UInt64;
+    FNativeObservationValid, FObservedShown, FObservedEnabled: Boolean;
+    FObservedWindowRect, FObservedClientRect: TRect;
+    FObservedDpi: Cardinal;
+    FRibbonMaskFaulted, FRibbonMaskSyncDeferred, FRibbonMaskTracking: Boolean;
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
+    function ModalPrimaryValid(Child:HWND;SessionId:UInt64;Generation:Cardinal;
+      InputEpoch,CaptureSerial,Ingress:UInt64;ExpectedCapture:HWND;const Mask:TRuneAppliedRibbonMask):Boolean;
+    procedure RejectModalPrimary(Child:HWND;SessionId:UInt64;Generation:Cardinal;
+      Ingress:UInt64);
+    procedure RetireNestedMeaningfulInput;
+    procedure CancelInputAndReleaseOwnedCapture;
+    procedure ReleaseExactOwnedCapture(Child:HWND;SessionId:UInt64;Generation:Cardinal;Serial,Ingress:UInt64);
+    procedure InvalidateNativeInput(RevokeMask: Boolean);
+    procedure ObserveNativeGeometry;
+    function GetNativeInputEpoch: UInt64;
+    function SameRibbonMaskBinding(const Mask: TRuneAppliedRibbonMask): Boolean;
+    procedure FlushRibbonMaskRevoke;
+    procedure LeaveNativeCall;
     procedure CheckThread;
     procedure SetStrictOwnerCellInput(Value:Boolean);
+    procedure SetLocalizePlainTextKeys(Value:Boolean);
+    procedure ClearLogicalKeys;
+    procedure RetireLogicalInput;
+    procedure InvalidateLogicalRepeat;
+    function NativeMessageKeyName(VirtualKey:Word;Data:LPARAM;Down:Boolean;KeyMods:Cardinal;
+      out Scoped,Paired:Boolean;out Scan:Cardinal;out Family:TRuneNativeKeyFamily):string;
     procedure QueueSync;
     procedure UpdateAncestorHooks;
     procedure StopTimer;
@@ -60,7 +111,12 @@ type
     function Interactive: Boolean;
     class function ChildProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall; static;
     class function RootProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall; static;
+  protected
+    /// <summary>Specialized presenter post-only signal after native stack unwind. Ordinary adapters do nothing.</summary>
+    procedure DoSourceNativeSettled;virtual;
   public
+    /// <summary>Request one specialized source cleanup wake after the current native stack exits, without entering Rust.</summary>
+    procedure RequestSourceNativeSettled;
     /// <summary>Retains but does not own the existing Rune bridge host. The GPU surface is created only for a visible, nonzero child.</summary>
     constructor Create(AHost: PRuneHost);
     /// <summary>Detaches and closes the session on the owner thread.</summary>
@@ -81,6 +137,15 @@ type
     /// <remarks>Owner-thread only. This only changes local fields; no HWND, renderer, owner callback or message pump.
     /// Normal native hosts never call it. A later safe hide or detach retires any outstanding capture/composition.</remarks>
     procedure RetireInput;
+    /// <summary>Acknowledge only the exact mask physically applied by the owner during the posted current FrameReady observer.</summary>
+    /// <remarks>Returns False for unavailable or retired source authority; ordinary native controls retain their separate input contract.</remarks>
+    function AcknowledgeRibbonMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+    /// <summary>Queue exact previously acknowledged external-mask revocation, without entering native code.</summary>
+    /// <remarks>Call before concealing/disarming or changing native geometry. Normal native detach owns retirement if the binding is destroyed.</remarks>
+    procedure QueueRibbonMaskRevoke(const Mask: TRuneAppliedRibbonMask);
+    /// <summary>Install the specialized bound native presenter's pure applied-modal-mask reader before binding.</summary>
+    /// <remarks>Internal adapter seam. Do not install owner business or reentrant code.</remarks>
+    procedure SetModalMaskReader(const Reader:TRuneNativeModalMaskReader);
     /// <summary>Offer an intercepted framework dialog key to a focused Rune child. If false, the toolkit must perform its usual traversal.</summary>
     function ForwardDialogKey(AVirtualKey: Word): Boolean;
     /// <summary>Forward an actually intercepted native dialog-key edge once, preserving its observed time and repeat flag.</summary>
@@ -90,6 +155,9 @@ type
     property Child: HWND read FChild;
     /// <summary>Strict native capture gate for an explicitly opted-in owner-cell host. Set before binding.</summary>
     property StrictOwnerCellInput:Boolean read FStrictOwnerCellInput write SetStrictOwnerCellInput;
+    /// <summary>Opt in to actual layout-aware physically paired printable Win32 keys before binding a Ribbon presenter.</summary>
+    /// <remarks>Modified physical shortcuts, named navigation, and framework text/IME commits retain their distinct routes.</remarks>
+    property LocalizePlainTextKeys:Boolean read FLocalizePlainTextKeys write SetLocalizePlainTextKeys;
     /// <summary>Borrowed session for diagnostics; nil before the first positive visible surface. Do not mutate, close, free or rebind it directly.</summary>
     property Session: TRuneEmbeddedSession read FSession;
     /// <summary>Last asynchronous failure. A fault suspends rendering until explicit unbind and rebind.</summary>
@@ -106,6 +174,9 @@ type
     /// <summary>True while an embedded native call or frame observer is on the owner-thread stack.</summary>
     /// <remarks>Defer close, unbind and HWND destruction; read only on that owner thread.</remarks>
     property CallbackActive: Boolean read FInRust;
+    /// <summary>Nonreused local native input incarnation, revoked synchronously even when native dispatch is busy.</summary>
+    /// <remarks>Zero is terminal exhaustion. A compatible draw or the normal release after a completed primary Up does not increment it.</remarks>
+    property NativeInputEpoch: UInt64 read GetNativeInputEpoch;
     /// <summary>True only while this adapter has a one-shot frame timer on the native child.</summary>
     property TimerArmed: Boolean read FTimerArmed;
     /// <summary>Deferred close request; the host decides whether to close its document or form.</summary>
@@ -119,6 +190,13 @@ type
     /// <summary>Deferred diagnostic notification on the UI thread. Exceptions never cross a Win32 callback boundary.</summary>
     property OnError: TRuneEmbeddedWinError read FOnError write FOnError;
   end;
+
+{$IFDEF RUNE_LOCALIZED_KEY_TEST}
+function RuneTestPhysicalKeyName(VirtualKey:Word):string;
+function RuneTestDecodePlainScalar(const Buffer:string;Count:Integer):string;
+function RuneTestLogicalEdgeContinuity(Held,Exact,Down,RepeatKey:Boolean;Scan:Cardinal):Boolean;
+function RuneTestTranslatePlainKey(VirtualKey,Scan:UINT;const State:TKeyboardState;Layout:HKL;out Dead:Boolean):string;
+{$ENDIF}
 
 implementation
 
@@ -221,6 +299,86 @@ begin
   Result := '';
 end;
 
+function MeaningfulNestedKey(K:Word):Boolean;
+begin
+  // Same as the ordinary trusted V2 source arrival: modifier/lock-only
+  // edges and unrepresented keys are not independent source commands.
+  case K of
+    VK_SHIFT,VK_LSHIFT,VK_RSHIFT,VK_CONTROL,VK_LCONTROL,VK_RCONTROL,
+    VK_MENU,VK_LMENU,VK_RMENU,VK_LWIN,VK_RWIN,VK_CAPITAL,VK_NUMLOCK,VK_SCROLL:Exit(False);
+  end;
+  Result:=KeyName(K)<>''
+end;
+
+// ToUnicodeEx flag 4 is the no-keyboard-state-change option starting
+// Windows 10 build 14393. Never call an older mutating translation API.
+function NoStateTranslationAvailable:Boolean;
+begin
+  Result:=(TOSVersion.Major>10) or
+    ((TOSVersion.Major=10) and (TOSVersion.Build>=14393));
+end;
+
+function DecodePlainScalar(Buffer:PWideChar;Count:Integer):string;
+var A,B:Cardinal;
+begin
+  Result:='';
+  if (Buffer=nil) or not (Count in [1,2]) then Exit;
+  A:=Ord(Buffer[0]);
+  if Count=1 then
+  begin
+    if (A<=32) or ((A>=127) and (A<=159)) or ((A>=$D800) and (A<=$DFFF)) then Exit;
+    Result:=Buffer[0];
+    Exit;
+  end;
+  B:=Ord(Buffer[1]);
+  if (A>=$D800) and (A<=$DBFF) and (B>=$DC00) and (B<=$DFFF) then
+    SetString(Result,Buffer,2);
+end;
+
+function LogicalEdgeContinuity(Held,Exact,Down,RepeatKey:Boolean;Scan:Cardinal):Boolean;
+begin
+  Result:=(Scan<=511) and ((Scan and $FF)<>0);
+  if not Result then Exit;
+  if Down then Result:=(Held=RepeatKey) and (not Held or Exact)
+  else Result:=Held and Exact and not RepeatKey;
+end;
+
+function TranslatePlainKey(VirtualKey,Scan:UINT;const State:TKeyboardState;
+  Layout:HKL;out Dead:Boolean):string;
+const NoStateChange=4;
+var Buffer:array[0..7] of WideChar; Count:Integer;
+begin
+  Result:=''; Dead:=False;
+  if not NoStateTranslationAvailable or (Layout=0) or (Scan=0) then Exit;
+  // This function is only for plain logical keys. Never reinterpret
+  // Ctrl/Alt/Meta/AltGr shortcuts as locale-produced text.
+  if ((State[VK_CONTROL] and $80)<>0) or ((State[VK_LCONTROL] and $80)<>0) or
+     ((State[VK_RCONTROL] and $80)<>0) or ((State[VK_MENU] and $80)<>0) or
+     ((State[VK_LMENU] and $80)<>0) or ((State[VK_RMENU] and $80)<>0) or
+     ((State[VK_LWIN] and $80)<>0) or ((State[VK_RWIN] and $80)<>0) then Exit;
+  Count:=ToUnicodeEx(VirtualKey,Scan,State,@Buffer[0],Length(Buffer),NoStateChange,Layout);
+  Dead:=Count<0;
+  if not Dead then Result:=DecodePlainScalar(@Buffer[0],Count);
+end;
+
+{$IFDEF RUNE_LOCALIZED_KEY_TEST}
+function RuneTestPhysicalKeyName(VirtualKey:Word):string;
+begin Result:=KeyName(VirtualKey) end;
+
+function RuneTestDecodePlainScalar(const Buffer:string;Count:Integer):string;
+begin
+  Result:='';if (Count>0) and (Count<=Length(Buffer)) then
+    Result:=DecodePlainScalar(PWideChar(Buffer),Count);
+end;
+
+function RuneTestLogicalEdgeContinuity(Held,Exact,Down,RepeatKey:Boolean;Scan:Cardinal):Boolean;
+begin Result:=LogicalEdgeContinuity(Held,Exact,Down,RepeatKey,Scan) end;
+
+function RuneTestTranslatePlainKey(VirtualKey,Scan:UINT;const State:TKeyboardState;
+  Layout:HKL;out Dead:Boolean):string;
+begin Result:=TranslatePlainKey(VirtualKey,Scan,State,Layout,Dead) end;
+{$ENDIF}
+
 constructor TRuneEmbeddedWin.Create(AHost: PRuneHost);
 begin
   inherited Create;
@@ -228,6 +386,7 @@ begin
     raise EArgumentNilException.Create('AHost');
   FHost := AHost;
   FThread := GetCurrentThreadId;
+  FNativeInputEpoch:=1;FCaptureSerial:=1;FPrimaryIngress:=1;
 end;
 
 procedure TRuneEmbeddedWin.BeforeDestruction;
@@ -252,7 +411,7 @@ end;
 
 procedure TRuneEmbeddedWin.QueueSync;
 begin
-  if (FChild <> 0) and not FPosted and not FFaulted then
+  if (FChild <> 0) and not FPosted and (not FFaulted or (FPendingRibbonMaskRevoke.Incarnation<>0)) then
     FPosted := PostMessage(FChild, MsgSync, 0, 0);
 end;
 
@@ -382,6 +541,8 @@ begin
     Exit;
   if FInRust then
     raise ERuneError.Create('Defer native HWND destruction until the current embedded event returns');
+  ClearLogicalKeys;
+  InvalidateNativeInput(False); // exact native unbind owns worker retirement
   StopTimer;
   if FBound then
   begin
@@ -412,6 +573,116 @@ begin
   FPendingCancel := False;
   FNativePrimaryHeld := False;
   FStrictRejectedPrimary:=False;
+  FModalPrimaryHeld:=False;FModalRejectedPrimary:=False;FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);
+  FModalCaptureSerial:=0;FDeferredOwnedCaptureSerial:=0;FCaptureReleaseRetrySerial:=0;FSourceNativeSettledOwed:=False;
+  FPendingRibbonMaskRevoke:=Default(TRuneAppliedRibbonMask);
+  FLastRibbonMask:=Default(TRuneAppliedRibbonMask);
+  FLastAcknowledgedRibbonMask:=Default(TRuneAppliedRibbonMask);
+  FRibbonMaskFaulted:=False;
+  FRibbonMaskSyncDeferred:=False;
+  FNativeObservationValid:=False;
+end;
+
+procedure TRuneEmbeddedWin.SetLocalizePlainTextKeys(Value:Boolean);
+begin
+  CheckThread;
+  if ((FChild<>0) or (FSession<>nil)) and (Value<>FLocalizePlainTextKeys) then
+    raise ERuneError.Create('Set plain logical key policy before opening the native session');
+  FLocalizePlainTextKeys:=Value;
+end;
+
+procedure TRuneEmbeddedWin.ClearLogicalKeys;
+var I:Integer;
+begin
+  if not FLocalizePlainTextKeys then Exit;
+  for I:=Low(FLogicalKeys) to High(FLogicalKeys) do
+    FLogicalKeys[I]:=Default(TLogicalKeyEdge);
+  FPlainDeadPending:=False; FPlainIme:=False;
+end;
+
+procedure TRuneEmbeddedWin.InvalidateLogicalRepeat;
+var I:Integer;
+begin
+  if FLocalizePlainTextKeys then
+    for I:=Low(FLogicalKeys) to High(FLogicalKeys) do
+      FLogicalKeys[I].RepeatAllowed:=False;
+end;
+
+procedure TRuneEmbeddedWin.RetireLogicalInput;
+begin
+  if not FLocalizePlainTextKeys then Exit;
+  ClearLogicalKeys;
+  // Existing native lifecycle cancellation owns matching runtime retirement.
+  if FBound then begin FPendingCancel:=True;QueueSync end;
+end;
+
+function NativePrintableCandidate(VirtualKey:Word;const Base:string):Boolean;
+begin
+  // Empty native OEM name can be a real dead key; preserve its non-logical
+  // boundary, never invent ASCII or treat VK_PACKET/IME as a press.
+  Result:=((Length(Base)=1) and (VirtualKey<>VK_SPACE)) or
+    ((Base='') and (((VirtualKey>=VK_OEM_1) and (VirtualKey<=VK_OEM_3)) or
+     ((VirtualKey>=VK_OEM_4) and (VirtualKey<=VK_OEM_8)) or (VirtualKey=VK_OEM_102)));
+end;
+
+function TRuneEmbeddedWin.NativeMessageKeyName(VirtualKey:Word;Data:LPARAM;
+  Down:Boolean;KeyMods:Cardinal;out Scoped,Paired:Boolean;out Scan:Cardinal;out Family:TRuneNativeKeyFamily):string;
+var Base,Current:string;Edge:TLogicalKeyEdge;Chord:Cardinal;Layout:HKL;
+    State:TKeyboardState;Dead,RepeatKey:Boolean;
+  function ExactEdge(const E:TLogicalKeyEdge):Boolean;
+  begin Result:=E.Held and (E.SessionId=FSession.SessionId) and
+    (E.Generation=FSession.Generation) and (E.Scan=Scan) end;
+  function Translate:string;
+  begin
+    Result:='';
+    if FPlainDeadPending or FPlainIme or (Layout=0) or not GetKeyboardState(State) then Exit;
+    if ((State[VK_SHIFT] and $80)<>0)<>((KeyMods and 1)<>0) then Exit;
+    Result:=TranslatePlainKey(VirtualKey,Scan and $FF,State,Layout,Dead);
+    if Dead then FPlainDeadPending:=True;
+    if GetKeyboardLayout(0)<>Layout then Result:='';
+  end;
+begin
+  Base:=KeyName(VirtualKey);Result:=Base;Scoped:=False;Paired:=False;Scan:=0;Family:=rnkNoLogical;
+  if not FLocalizePlainTextKeys or (VirtualKey>High(FLogicalKeys)) then Exit;
+  Edge:=FLogicalKeys[VirtualKey];Scoped:=Edge.Held or NativePrintableCandidate(VirtualKey,Base);
+  if not Scoped then Exit;
+  Result:='';
+  if (FSession=nil) or (GetFocus<>FChild) then begin RetireNestedMeaningfulInput;Exit end;
+  Scan:=(NativeUInt(Data) shr 16) and $1FF;
+  RepeatKey:=Down and ((KeyMods and 16)<>0);
+  if (VirtualKey=0) or not LogicalEdgeContinuity(Edge.Held,ExactEdge(Edge),Down,RepeatKey,Scan) then
+  begin
+    // Missing scan, fresh nonrepeat with held VK, stale repeat or mismatched
+    // Up means native continuity was lost. Never release an older press on
+    // behalf of this ambiguous edge, or silently leave a source offer live.
+    RetireNestedMeaningfulInput;Exit;
+  end;
+  Chord:=KeyMods and $E;
+  if not Down then
+  begin
+    Paired:=True;Family:=Edge.Family;Result:=Edge.Name;
+    FLogicalKeys[VirtualKey]:=Default(TLogicalKeyEdge);
+    // Original exact logical family and physical identity; current actual mods.
+    Exit;
+  end;
+  Layout:=GetKeyboardLayout(0);
+  if RepeatKey then
+  begin
+    Paired:=True; // exact physical repeat boundary, even when blocked logically
+    if not Edge.RepeatAllowed or (Edge.Chord<>Chord) or (Edge.Layout<>Layout) then
+    begin FLogicalKeys[VirtualKey].RepeatAllowed:=False;Exit end;
+    if Chord=0 then Current:=Translate else Current:=DecodePlainScalar(PWideChar(Base),Length(Base));
+    if (Current='') or (Current<>Edge.Name) then
+    begin FLogicalKeys[VirtualKey].RepeatAllowed:=False;Exit end;
+    Family:=Edge.Family;Result:=Edge.Name;Exit;
+  end;
+  if Chord<>0 then Current:=DecodePlainScalar(PWideChar(Base),Length(Base)) else Current:=Translate;
+  if Current<>'' then
+    if ((Chord and 2)<>0) and ((Chord and 4)=0) then Family:=rnkCommand else Family:=rnkText;
+  Edge:=Default(TLogicalKeyEdge);Edge.Held:=True;Edge.RepeatAllowed:=Current<>'';
+  Edge.Name:=Current;Edge.Family:=Family;Edge.Scan:=Scan;Edge.Chord:=Chord;Edge.Layout:=Layout;
+  Edge.SessionId:=FSession.SessionId;Edge.Generation:=FSession.Generation;
+  FLogicalKeys[VirtualKey]:=Edge;Paired:=True;Result:=Current;
 end;
 
 procedure TRuneEmbeddedWin.SetStrictOwnerCellInput(Value:Boolean);
@@ -434,9 +705,175 @@ begin
   FClosed := True;
 end;
 
+function TRuneEmbeddedWin.GetNativeInputEpoch:UInt64;
+begin
+  CheckThread;Result:=FNativeInputEpoch
+end;
+
+procedure TRuneEmbeddedWin.InvalidateNativeInput(RevokeMask:Boolean);
+var Old:TRuneAppliedRibbonMask;
+begin
+  if not FRibbonMaskTracking then Exit;
+  // Pure owner-local retirement before the deferred V2 focus/capture/layout
+  // transport. No native source callback or business call here.
+  if FNativeInputEpoch<>0 then
+  begin
+    if FNativeInputEpoch=High(UInt64) then FNativeInputEpoch:=0
+    else Inc(FNativeInputEpoch)
+  end;
+  if RevokeMask and (FLastRibbonMask.Incarnation<>0) then
+  begin
+    Old:=FLastRibbonMask;FLastRibbonMask:=Default(TRuneAppliedRibbonMask);
+    QueueRibbonMaskRevoke(Old)
+  end
+end;
+
+procedure TRuneEmbeddedWin.ObserveNativeGeometry;
+var ClientRect,WindowRect:TRect;Dpi:Cardinal;Shown,Enabled:Boolean;H:HWND;
+begin
+  if not FRibbonMaskTracking or (FChild=0) then Exit;
+  if not GetClientRect(FChild,ClientRect) or not GetWindowRect(FChild,WindowRect) then
+  begin
+    if FNativeObservationValid then InvalidateNativeInput(True);
+    FNativeObservationValid:=False;Exit
+  end;
+  Dpi:=GetDpiForWindow(FChild);if Dpi=0 then Dpi:=96;
+  Shown:=IsWindowVisible(FChild) and (FRoot<>0) and IsWindowVisible(FRoot) and not IsIconic(FRoot);
+  Enabled:=True;H:=FChild;
+  while H<>0 do
+  begin
+    if not IsWindowEnabled(H) then begin Enabled:=False;Break end;
+    if H=FRoot then Break;
+    H:=GetParent(H)
+  end;
+  if FNativeObservationValid and
+    ((not EqualRect(FObservedWindowRect,WindowRect)) or
+     (not EqualRect(FObservedClientRect,ClientRect)) or (FObservedDpi<>Dpi) or
+     (FObservedShown and not Shown) or (FObservedEnabled and not Enabled)) then
+    InvalidateNativeInput(True);
+  FObservedWindowRect:=WindowRect;FObservedClientRect:=ClientRect;
+  FObservedDpi:=Dpi;FObservedShown:=Shown;FObservedEnabled:=Enabled;FNativeObservationValid:=True
+end;
+
+function TRuneEmbeddedWin.SameRibbonMaskBinding(const Mask: TRuneAppliedRibbonMask): Boolean;
+begin
+  Result:=(Mask.Incarnation<>0) and FBound and (FHost<>nil) and (FChild<>0) and
+    (Mask.Window=NativeUInt(FChild)) and (FSession<>nil) and
+    (Mask.Snapshot.Session=FSession.SessionId) and (Mask.Snapshot.Generation=FSession.Generation)
+end;
+
+function TRuneEmbeddedWin.AcknowledgeRibbonMask(const Mask: TRuneAppliedRibbonMask): Boolean;
+var Req: TRuneRibbonSourceClaimV1; Code: Integer;
+begin
+  CheckThread;
+  Result:=False;
+  if not FFrameObserver or not FInRust then Exit;
+  // Ordinary embeds have no mask lane and incur no extra geometry probes.
+  // The first actual presenter ACK attempt starts this opt-in observation.
+  if not FRibbonMaskTracking then
+  begin
+    FRibbonMaskTracking:=True;
+    ObserveNativeGeometry
+  end;
+  if FRibbonMaskFaulted or FInputRetired or
+    (FPendingRibbonMaskRevoke.Incarnation<>0) or (FNativeInputEpoch=0) or
+    (Mask.InputEpoch<>FNativeInputEpoch) or not SameRibbonMaskBinding(Mask) or
+    not RuneRibbonMaskFresh(FLastAcknowledgedRibbonMask,Mask) or not GetHasDrawnCurrentSurface then Exit;
+  Req:=RuneRibbonMaskRequest(Mask,False);
+  Code:=rune_bridge_ribbon_claim_event_v1(FHost,@Req);
+  if Code=RUNE_OK then
+  begin
+    // Keep the observed-frame floor even on local authority clear, focus
+    // loss, or an exact queued revoke. Never re-ACK the same old Drawn.
+    FLastAcknowledgedRibbonMask:=Mask;
+    FLastRibbonMask:=Mask;
+    if not FFrameObserver or not FInRust or not SameRibbonMaskBinding(Mask) or
+      (FNativeInputEpoch<>Mask.InputEpoch) or not GetHasDrawnCurrentSurface then
+    begin
+      QueueRibbonMaskRevoke(Mask);
+      Exit(False)
+    end;
+    Exit(True)
+  end;
+  // No source or switch may execute on this mask after an unavailable ACK.
+  // This opt-in source fence never faults unrelated rectangular input.
+  if (Code<>RUNE_STALE) and (Code<>RUNE_BUSY) then FRibbonMaskFaulted:=True
+end;
+
+procedure TRuneEmbeddedWin.QueueRibbonMaskRevoke(const Mask: TRuneAppliedRibbonMask);
+begin
+  CheckThread;
+  if not SameRibbonMaskBinding(Mask) then Exit;
+  if (FLastRibbonMask.Incarnation=Mask.Incarnation) and (FLastRibbonMask.Snapshot.Frame=Mask.Snapshot.Frame) then
+    FLastRibbonMask:=Default(TRuneAppliedRibbonMask);
+  if FPendingRibbonMaskRevoke.Incarnation=0 then FPendingRibbonMaskRevoke:=Mask
+  else if (FPendingRibbonMaskRevoke.Incarnation<>Mask.Incarnation) or
+    (FPendingRibbonMaskRevoke.Snapshot.Frame<>Mask.Snapshot.Frame) then
+    FRibbonMaskFaulted:=True; // no overwrite of older exact owed retirement
+  QueueSync
+end;
+
+procedure TRuneEmbeddedWin.FlushRibbonMaskRevoke;
+var Req:TRuneRibbonSourceClaimV1;Code:Integer;Mask:TRuneAppliedRibbonMask;
+begin
+  if FInRust or (FPendingRibbonMaskRevoke.Incarnation=0) then Exit;
+  Mask:=FPendingRibbonMaskRevoke;
+  if not SameRibbonMaskBinding(Mask) then
+  begin
+    // Session unbind/close already retires the old worker/native authority.
+    FPendingRibbonMaskRevoke:=Default(TRuneAppliedRibbonMask);
+    Exit
+  end;
+  Req:=RuneRibbonMaskRequest(Mask,True);
+  Code:=rune_bridge_ribbon_claim_event_v1(FHost,@Req);
+  if Code=RUNE_BUSY then
+  begin
+    // Another actual native callback is still unwinding. Preserve the exact
+    // request. Do not spin the message loop on a rejected callback.
+    FRibbonMaskSyncDeferred:=True;
+    Exit
+  end;
+  FPendingRibbonMaskRevoke:=Default(TRuneAppliedRibbonMask);
+  if (Code<>RUNE_OK) and (Code<>RUNE_STALE) then FRibbonMaskFaulted:=True
+end;
+
+procedure TRuneEmbeddedWin.DoSourceNativeSettled;
+begin end;
+
+procedure TRuneEmbeddedWin.RequestSourceNativeSettled;
+begin
+  CheckThread;
+  if not FRibbonMaskTracking or not FBound then Exit;
+  if FInRust then FSourceNativeSettledOwed:=True
+  else
+    // Specialized presenter posts owner work only. No claim or business.
+    try DoSourceNativeSettled except InvalidateNativeInput(True) end
+end;
+
+procedure TRuneEmbeddedWin.LeaveNativeCall;
+begin
+  FInRust:=False;
+  // Only an explicitly queued exact retirement needs this once. Normal
+  // native input and frame scheduling retain their existing behavior.
+  if FRibbonMaskSyncDeferred then
+  begin
+    FRibbonMaskSyncDeferred:=False;
+    QueueSync
+  end;
+  if FSourceNativeSettledOwed then
+  begin
+    FSourceNativeSettledOwed:=False;
+    // This is still a native window-procedure stack. Specialized hook only
+    // posts a later owner turn, even if no compatible frame can be drawn.
+    try DoSourceNativeSettled except InvalidateNativeInput(True) end
+  end
+end;
+
 procedure TRuneEmbeddedWin.RetireInput;
 begin
   FInputRetired := True;
+  ClearLogicalKeys;
+  InvalidateNativeInput(True);
   FHigh := #0;
   // No native or renderer call is allowed here: this can run from a component
   // removal notification. Normal synchronization or detach owns cancellation.
@@ -467,13 +904,16 @@ var
   V, Focused, Created, Dark: Boolean;
   Surface:TRuneEmbedSurfaceV1;
 begin
-  if (FChild = 0) or FFaulted then
-    Exit;
+  if FChild = 0 then Exit;
   if FInRust then
   begin
-    QueueSync;
+    if FPendingRibbonMaskRevoke.Incarnation<>0 then FRibbonMaskSyncDeferred:=True
+    else QueueSync;
     Exit
   end;
+  ObserveNativeGeometry;
+  FlushRibbonMaskRevoke; // owner thread, before any new binding or actual draw
+  if FFaulted then Exit;
   if FNeedAncestors then
     UpdateAncestorHooks;
   if not GetClientRect(FChild, R) then
@@ -494,12 +934,12 @@ begin
     if FBound and FPendingCancel then
     begin
       FPendingCancel := False;
-      CancelInput;
-      if GetCapture = FChild then
-        ReleaseCapture
+      CancelInputAndReleaseOwnedCapture;
+      if FFaulted then Exit
     end;
     if not FBound then
     begin
+      ClearLogicalKeys;
       Surface:=RuneEmbedWin32(FChild,W,H,S);
       if FStrictOwnerCellInput then Surface.Kind:=RUNE_EMBED_WIN32_OWNER_CELL; // explicit Win64 trusted owner-cell adapter
       if FSession = nil then
@@ -518,9 +958,8 @@ begin
       StopTimer;
       if FVisible then
       begin
-        CancelInput;
-        if GetCapture = FChild then
-          ReleaseCapture;
+        CancelInputAndReleaseOwnedCapture;
+        if FFaulted then Exit;
         FDrawnGeneration := 0;
         FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 13, 0)
       end;
@@ -547,9 +986,8 @@ begin
     begin
       if FFocused and not Focused then
       begin
-        CancelInput;
-        if GetCapture = FChild then
-          ReleaseCapture
+        CancelInputAndReleaseOwnedCapture;
+        if FFaulted then Exit
       end
       else
         FSession.NativeFlagEvent(FSession.CaptureNativeInput(GetTickCount64), 12, Ord(Focused));
@@ -567,7 +1005,7 @@ begin
       end;
     end;
   finally
-    FInRust := False
+    LeaveNativeCall
   end;
 end;
 
@@ -589,6 +1027,7 @@ procedure TRuneEmbeddedWin.CancelInput;
 var ObservedTimeMs: UInt64;
 begin
   ObservedTimeMs := GetTickCount64;
+  ClearLogicalKeys;
   FNativePrimaryHeld := False;
   FHigh := #0;
   FTracking := False;
@@ -599,6 +1038,50 @@ begin
     FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 12, 0);
   end;
   FFocused := False;
+end;
+
+procedure TRuneEmbeddedWin.ReleaseExactOwnedCapture(Child:HWND;SessionId:UInt64;Generation:Cardinal;Serial,Ingress:UInt64);
+begin
+  if not SamePrimaryAttachment(Child,SessionId,Generation) or (Serial=0) or (Serial<>FCaptureSerial) or
+    (Ingress<>FPrimaryIngress) or (GetCapture<>Child) then Exit;
+  FDeferredOwnedCaptureSerial:=Serial;
+  ReleaseCapture;
+  // Successful loss is synchronously observed by WM_CAPTURECHANGED. Never
+  // clear a replacement serial; retain this exact debt if Win32 did not release.
+  if SamePrimaryAttachment(Child,SessionId,Generation) and (Serial=FCaptureSerial) then
+  begin
+    if GetCapture<>Child then begin FDeferredOwnedCaptureSerial:=0;FCaptureReleaseRetrySerial:=0 end
+    else if FCaptureReleaseRetrySerial<>Serial then
+    begin
+      FCaptureReleaseRetrySerial:=Serial;InvalidateNativeInput(True);
+      FPendingCancel:=True;FRibbonMaskSyncDeferred:=True;QueueSync
+    end
+    else Fault('Cannot release exact owned Ribbon native capture') // bounded retry, fail closed
+  end
+end;
+
+procedure TRuneEmbeddedWin.CancelInputAndReleaseOwnedCapture;
+var Child:HWND; SessionId,Serial,Ingress:UInt64; Generation:Cardinal; Own:Boolean;
+begin
+  if not FRibbonMaskTracking then
+  begin
+    CancelInput;
+    if GetCapture=FChild then ReleaseCapture;
+    Exit
+  end;
+  // Capture ownership is continuous and exact, never just the HWND alias.
+  Child:=FChild;SessionId:=FSession.SessionId;Generation:=FSession.Generation;
+  Serial:=FCaptureSerial;Ingress:=FPrimaryIngress;
+  Own:=(Serial<>0) and (GetCapture=Child) and
+    ((FDeferredOwnedCaptureSerial=Serial) or (FNativePrimaryHeld and
+      ((not FModalPrimaryHeld) or (FModalCaptureSerial=Serial))));
+  if Own then FDeferredOwnedCaptureSerial:=Serial;
+  if FModalPrimaryHeld then FModalRejectedPrimary:=True;
+  FModalPrimaryHeld:=False;FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);FModalCaptureSerial:=0;
+  try CancelInput
+  finally
+    if Own then ReleaseExactOwnedCapture(Child,SessionId,Generation,Serial,Ingress)
+  end
 end;
 
 procedure TRuneEmbeddedWin.QueueFrameReady;
@@ -638,7 +1121,7 @@ begin
       FDrawnGeneration := FSession.Generation;
     end;
   finally
-    FInRust := False
+    LeaveNativeCall
   end;
   if (R.Flags and RUNE_EMBED_HOST_CLOSE) <> 0 then
   begin
@@ -687,6 +1170,8 @@ procedure TRuneEmbeddedWin.Fault(const AMessage: string);
 begin
   if FFaulted then
     Exit;
+  ClearLogicalKeys;
+  InvalidateNativeInput(True);
   FFaulted := True;
   FDrawnGeneration := 0;
   FLastError := AMessage;
@@ -792,7 +1277,7 @@ begin
   try
     Result := FSession.KeyDown(Name, Mods)
   finally
-    FInRust := False
+    LeaveNativeCall
   end;
   if Result and not FInputRetired then
     RequestFrame;
@@ -808,7 +1293,10 @@ begin
   if not Interactive or (GetFocus <> FChild) then
     Exit;
   if FInRust then
-    Exit(True); // targeted reentrant toolkit key never falls back to VCL
+  begin
+    if MeaningfulNestedKey(AVirtualKey) then RetireNestedMeaningfulInput;
+    Exit(True) // targeted reentrant toolkit key never falls back to VCL
+  end;
   if FPendingCancel then
   begin
     QueueSync;
@@ -822,7 +1310,7 @@ begin
     Stamp := FSession.CaptureNativeInput(AObservedTimeMs);
     Result := FSession.NativeKeyEvent(Stamp, True, Name, Mods(ARepeat))
   finally
-    FInRust := False
+    LeaveNativeCall
   end;
   if Result and not FInputRetired then
     RequestFrame;
@@ -835,6 +1323,44 @@ begin
     (Msg = WM_UNICHAR) or (Msg = WM_IME_STARTCOMPOSITION) or
     (Msg = WM_IME_COMPOSITION) or (Msg = WM_IME_ENDCOMPOSITION) or
     (Msg = WM_IME_CHAR) or (Msg = WM_IME_KEYDOWN) or (Msg = WM_IME_KEYUP);
+end;
+
+function MeaningfulNestedInput(Msg:UINT;W:WPARAM):Boolean;
+begin
+  // No passive move/leave, modifiers/locks or matching key-release churn.
+  // A swallowed pointer release cannot settle its actual held pair; treat it
+  // as cancellation rather than advancing a normal matching Up receipt.
+  case Msg of
+    WM_LBUTTONDOWN,WM_LBUTTONUP,WM_LBUTTONDBLCLK,
+    WM_RBUTTONDOWN,WM_RBUTTONUP,WM_RBUTTONDBLCLK,WM_MBUTTONDOWN,WM_MBUTTONUP,WM_MBUTTONDBLCLK,
+    WM_XBUTTONDOWN,WM_XBUTTONUP,WM_XBUTTONDBLCLK,WM_MOUSEWHEEL,WM_MOUSEHWHEEL,
+    WM_CHAR,WM_IME_STARTCOMPOSITION,WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION,WM_IME_CHAR:Result:=True;
+    WM_KEYDOWN,WM_SYSKEYDOWN,WM_IME_KEYDOWN:Result:=MeaningfulNestedKey(Word(W));
+    WM_UNICHAR:Result:=W<>$FFFF;
+  else Result:=False end
+end;
+
+procedure TRuneEmbeddedWin.RetireNestedMeaningfulInput;
+begin
+  if FLocalizePlainTextKeys then ClearLogicalKeys;
+  if not FBound then Exit;
+  if not FRibbonMaskTracking then
+  begin
+    if FLocalizePlainTextKeys then begin FPendingCancel:=True;QueueSync end;
+    Exit;
+  end;
+  // Field-only, synchronous local revocation; no nested raw call or source
+  // callback. The still-owed old Closed cleanup belongs to the worker.
+  if FPrimaryIngress<>0 then
+    if FPrimaryIngress=High(UInt64) then FPrimaryIngress:=0 else Inc(FPrimaryIngress);
+  InvalidateNativeInput(True);
+  FPendingCancel:=True;
+  FModalRejectedPrimary:=True;
+  // Keep exact original held ownership for deferred cancellation; it cannot
+  // release replacement capture after a real WM_CAPTURECHANGED/ingress.
+  FRibbonMaskSyncDeferred:=True;
+  QueueSync
 end;
 
 function TRuneEmbeddedWin.SamePrimaryAttachment(Child:HWND;SessionId:UInt64;Generation:Cardinal):Boolean;
@@ -860,18 +1386,97 @@ begin
   else FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64),5,0,0,0,0,0,False)
 end;
 
+procedure TRuneEmbeddedWin.SetModalMaskReader(const Reader:TRuneNativeModalMaskReader);
+begin
+  CheckThread;
+  if (FChild<>0) or (FSession<>nil) then raise ERuneError.Create('Set native modal reader before binding');
+  FModalMaskReader:=Reader
+end;
+
+function ModalStripPoint(const Mask:TRuneAppliedRibbonMask;const P:TPoint):Boolean;
+var I:Integer;X,Y:Cardinal;
+begin
+  Result:=False;
+  if (Mask.Incarnation=0) or (Mask.Snapshot.Status<>RUNE_EMBED_POPUP_PRESENTED) or
+    (Mask.Snapshot.Popup=0) or (Mask.Snapshot.RectCount=0) or (Mask.Snapshot.RectCount>33) or
+    (P.X<0) or (P.Y<0) then Exit;
+  X:=Cardinal(P.X);Y:=Cardinal(P.Y);
+  if (X<Mask.Strip.Left) or (X>=Mask.Strip.Right) or (Y<Mask.Strip.Top) or (Y>=Mask.Strip.Bottom) then Exit;
+  for I:=0 to Integer(Mask.Snapshot.RectCount)-1 do
+    with Mask.Snapshot.Rects[I] do
+      if (X>=Left) and (X<Right) and (Y>=Top) and (Y<Bottom) then Exit;
+  Result:=True
+end;
+
+function CompatibleModalPrimary(const Old,Current:TRuneAppliedRibbonMask):Boolean;
+var I:Integer;
+begin
+  Result:=False;
+  if (Old.Incarnation=0) or (Current.Incarnation=0) or (Old.InputEpoch=0) or
+    (Old.InputEpoch<>Current.InputEpoch) or (Old.Window<>Current.Window) or (Old.Attachment<>Current.Attachment) or
+    (Old.Snapshot.Status<>RUNE_EMBED_POPUP_PRESENTED) or (Current.Snapshot.Status<>RUNE_EMBED_POPUP_PRESENTED) or
+    (Old.Snapshot.Session<>Current.Snapshot.Session) or (Old.Snapshot.Generation<>Current.Snapshot.Generation) or
+    (Old.Snapshot.Viewport<>Current.Snapshot.Viewport) or (Old.Snapshot.Popup=0) or
+    (Old.Snapshot.Popup<>Current.Snapshot.Popup) or (Current.Snapshot.Frame<Old.Snapshot.Frame) or
+    (Old.Snapshot.WidthPx<>Current.Snapshot.WidthPx) or (Old.Snapshot.HeightPx<>Current.Snapshot.HeightPx) or
+    (Old.Snapshot.Scale<>Current.Snapshot.Scale) or (Old.Snapshot.RectCount=0) or
+    (Old.Snapshot.RectCount>33) or (Old.Snapshot.RectCount<>Current.Snapshot.RectCount) or
+    not CompareMem(@Old.Strip,@Current.Strip,SizeOf(Old.Strip)) then Exit;
+  for I:=0 to Integer(Old.Snapshot.RectCount)-1 do
+    if not CompareMem(@Old.Snapshot.Rects[I],@Current.Snapshot.Rects[I],SizeOf(Old.Snapshot.Rects[I])) then Exit;
+  Result:=True
+end;
+
+function TRuneEmbeddedWin.ModalPrimaryValid(Child:HWND;SessionId:UInt64;Generation:Cardinal;
+  InputEpoch,CaptureSerial,Ingress:UInt64;ExpectedCapture:HWND;const Mask:TRuneAppliedRibbonMask):Boolean;
+var Actual:TRuneAppliedRibbonMask;
+begin
+  // Only the pure cached reader may run on this native stack. An actual
+  // announced compatible later frame is permitted at Up, never during this call.
+  Result:=SamePrimaryAttachment(Child,SessionId,Generation) and not FInputRetired and
+    not FFaulted and not FPendingCancel and (InputEpoch<>0) and (InputEpoch=FNativeInputEpoch) and
+    (Mask.InputEpoch=InputEpoch) and (CaptureSerial<>0) and (CaptureSerial=FCaptureSerial) and
+    (Ingress<>0) and (Ingress=FPrimaryIngress) and IsWindow(Child) and (GetFocus=Child) and
+    (GetCapture=ExpectedCapture) and Assigned(FModalMaskReader) and
+    FModalMaskReader(Mask,False,Actual) and (Actual.Incarnation=Mask.Incarnation) and
+    (Actual.Snapshot.Frame=Mask.Snapshot.Frame) and CompatibleModalPrimary(Mask,Actual)
+end;
+
+procedure TRuneEmbeddedWin.RejectModalPrimary(Child:HWND;SessionId:UInt64;Generation:Cardinal;
+  Ingress:UInt64);
+var ReleaseOwn:Boolean;CaptureSerial:UInt64;
+begin
+  // Never release/modify a foreign or replacement native capture. The exact
+  // originating targeted tail is consumed and the actual V2 receipt canceled.
+  if not SamePrimaryAttachment(Child,SessionId,Generation) or (Ingress<>FPrimaryIngress) then Exit;
+  CaptureSerial:=FCaptureSerial;
+  ReleaseOwn:=FModalPrimaryHeld and FNativePrimaryHeld and SameRibbonMaskBinding(FModalPrimaryMask) and
+    (CaptureSerial<>0) and (CaptureSerial=FModalCaptureSerial) and (GetCapture=Child);
+  if ReleaseOwn then FDeferredOwnedCaptureSerial:=CaptureSerial;
+  FNativePrimaryHeld:=False;FModalPrimaryHeld:=False;FModalRejectedPrimary:=True;
+  FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);FModalCaptureSerial:=0;
+  try
+    if FInputRetired or FFaulted then begin FPendingCancel:=FBound;QueueSync end
+    else FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64),5,0,0,0,0,0,False)
+  finally
+    if ReleaseOwn then ReleaseExactOwnedCapture(Child,SessionId,Generation,CaptureSerial,Ingress)
+  end
+end;
+
 function TRuneEmbeddedWin.InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
 var
   X, Y, S, DX, DY: Single;
   P: TPoint;
   Tracker: TTrackMouseEvent;
   K: string;
-  WasCaptured, HadCapture: Boolean;
-  Code: Cardinal;
+  WasCaptured, HadCapture,ModalCandidate,ModalUpValid,AcquiredByThis,GuardedIngress,ScopedKey,PairedKey,KeyDownNow:Boolean;
+  ModalMask,ModalHint:TRuneAppliedRibbonMask;
+  Code,KeyMods,KeyScan:Cardinal;
+  KeyFamily:TRuneNativeKeyFamily;
   ObservedTimeMs: UInt64;
-  ObservedChild:HWND;
+  ObservedChild,PreviousCapture:HWND;
   ObservedGeneration:Cardinal;
-  ObservedSession:UInt64;
+  ObservedSession,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress:UInt64;
   Stamp: TRuneNativeInputStamp;
 begin
   AResult := 0;
@@ -884,7 +1489,12 @@ begin
     Exit;
   end;
   if FInRust then
-    Exit(TargetedInputMessage(Msg));
+  begin
+    if MeaningfulNestedInput(Msg,W) or (FLocalizePlainTextKeys and
+       ((Msg=WM_KEYDOWN) or (Msg=WM_SYSKEYDOWN) or (Msg=WM_KEYUP) or (Msg=WM_SYSKEYUP) or
+        (Msg=WM_DEADCHAR) or (Msg=WM_SYSDEADCHAR))) then RetireNestedMeaningfulInput;
+    Exit(TargetedInputMessage(Msg))
+  end;
   if not Interactive then
     Exit;
   // Stamp ingress before SetFocus, model callbacks or any synchronous draw.
@@ -901,6 +1511,61 @@ begin
     Exit;
   X := SmallInt(LOWORD(NativeUInt(L))) / S;
   Y := SmallInt(HIWORD(NativeUInt(L))) / S;
+  ModalCandidate:=False;ModalUpValid:=False;GuardedIngress:=False;
+  ModalMask:=Default(TRuneAppliedRibbonMask);ModalHint:=Default(TRuneAppliedRibbonMask);
+  ObservedChild:=0;ObservedSession:=0;ObservedGeneration:=0;
+  ObservedInputEpoch:=0;ObservedCaptureSerial:=0;ObservedIngress:=0;
+  // Full actual applied-mask read before FInRust and any native focus/capture.
+  // Ordinary embeds incur no read. FLastRibbonMask alone is never authority:
+  // the old known receipt can only help fail closed on an unavailable proof.
+  if FRibbonMaskTracking and Assigned(FModalMaskReader) and
+    ((Msg=WM_LBUTTONDOWN) or (Msg=WM_LBUTTONDBLCLK) or (Msg=WM_LBUTTONUP)) then
+  begin
+    // Capture original native stack before any full mask reader, including
+    // false or now-closed readback. A newer ingress never inherits this message.
+    GuardedIngress:=True;
+    if FPrimaryIngress<>0 then
+      if FPrimaryIngress=High(UInt64) then FPrimaryIngress:=0 else Inc(FPrimaryIngress);
+    ObservedChild:=FChild;ObservedSession:=FSession.SessionId;ObservedGeneration:=FSession.Generation;
+    ObservedInputEpoch:=FNativeInputEpoch;ObservedCaptureSerial:=FCaptureSerial;ObservedIngress:=FPrimaryIngress;
+    if (Msg=WM_LBUTTONDOWN) or (Msg=WM_LBUTTONDBLCLK) then
+    begin
+      P:=Point(SmallInt(LOWORD(NativeUInt(L))),SmallInt(HIWORD(NativeUInt(L))));
+      if FModalPrimaryHeld then ModalCandidate:=True
+      else
+      begin
+        // An exact pending external revoke or durable last ACK is only a
+        // denial hint. A newer closed/different region never retargets this
+        // original old-modal press into an ordinary current stock control.
+        if SameRibbonMaskBinding(FPendingRibbonMaskRevoke) and ModalStripPoint(FPendingRibbonMaskRevoke,P) then
+          ModalHint:=FPendingRibbonMaskRevoke
+        else if SameRibbonMaskBinding(FLastAcknowledgedRibbonMask) and ModalStripPoint(FLastAcknowledgedRibbonMask,P) then
+          ModalHint:=FLastAcknowledgedRibbonMask;
+        if ModalHint.Incarnation<>0 then
+        begin
+          ModalCandidate:=True;
+          if (FPendingRibbonMaskRevoke.Incarnation<>0) or
+            not FModalMaskReader(Default(TRuneAppliedRibbonMask),True,ModalMask) or
+            not CompatibleModalPrimary(ModalHint,ModalMask) or not ModalStripPoint(ModalMask,P) then
+            ModalMask:=Default(TRuneAppliedRibbonMask)
+        end
+      end
+    end
+    else if (Msg=WM_LBUTTONUP) and FModalPrimaryHeld and not FModalRejectedPrimary then
+      ModalUpValid:=FModalMaskReader(Default(TRuneAppliedRibbonMask),True,ModalMask) and
+        CompatibleModalPrimary(FModalPrimaryMask,ModalMask) and (FModalCaptureSerial=ObservedCaptureSerial);
+    if not SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) or
+      (ObservedIngress<>FPrimaryIngress) then Exit(True);
+    if (ObservedIngress=0) or (ObservedInputEpoch<>FNativeInputEpoch) or
+      (ObservedCaptureSerial<>FCaptureSerial) then
+    begin
+      // A real native loss in this exact old stack, never a replacement's flags.
+      FInRust:=True;
+      try RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress)
+      finally LeaveNativeCall end;
+      Exit(True)
+    end
+  end;
   FInRust := True;
   try
     case Msg of
@@ -928,62 +1593,126 @@ begin
         end;
       WM_LBUTTONDOWN, WM_LBUTTONDBLCLK:
         begin
-          ObservedChild:=FChild;ObservedSession:=FSession.SessionId;ObservedGeneration:=FSession.Generation;
-          if FStrictOwnerCellInput then
+          if not GuardedIngress then begin
+            ObservedChild:=FChild;ObservedSession:=FSession.SessionId;ObservedGeneration:=FSession.Generation;
+          end;
+          if FStrictOwnerCellInput and not ModalCandidate then
           begin
             if (GetCapture<>0) and (GetCapture<>ObservedChild) then
             begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           end;
-          FStrictRejectedPrimary:=False;
+          FStrictRejectedPrimary:=False;FModalRejectedPrimary:=False;
+          if ModalCandidate and ((GetCapture<>0) or (ModalMask.Incarnation=0) or
+            not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,0,ModalMask)) then
+          begin RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);Exit(True) end;
           Winapi.Windows.SetFocus(FChild);
-          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          if GuardedIngress and (ObservedIngress<>FPrimaryIngress) then Exit(True);
+          if ModalCandidate and not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,0,ModalMask) then
+          begin RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);Exit(True) end;
+          if FStrictOwnerCellInput and not ModalCandidate and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
           begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           if FInputRetired then Exit(True);
           if GetFocus = FChild then
           begin
             if not FFocused then
               FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 12, 1);
-            if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+            if GuardedIngress and (ObservedIngress<>FPrimaryIngress) then Exit(True);
+            if FStrictOwnerCellInput and not ModalCandidate and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
             begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
             FFocused := True
           end;
           if FInputRetired then Exit(True);
-          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          if FStrictOwnerCellInput and not ModalCandidate and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
           begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
+          if ModalCandidate and not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,0,ModalMask) then
+          begin RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);Exit(True) end;
           Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
           Result := FSession.NativePointerEvent(Stamp, 2, X, Y, 0, 0, Mods, GetCapture = FChild, FStrictOwnerCellInput and (Msg=WM_LBUTTONDBLCLK));
-          if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+          if GuardedIngress and (ObservedIngress<>FPrimaryIngress) then Exit(True);
+          if ModalCandidate and not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,0,ModalMask) then
+          begin RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);Exit(True) end;
+          if FStrictOwnerCellInput and not ModalCandidate and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
           begin RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);Exit(True) end;
           if Result and not FInputRetired then
           begin
-            Winapi.Windows.SetCapture(FChild);
-            if FStrictOwnerCellInput and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
+            HadCapture:=GetCapture=ObservedChild;
+            PreviousCapture:=Winapi.Windows.SetCapture(FChild);
+            // Capture may succeed while a nested actual message retires the
+            // gesture. Retain only the exact continuous acquisition from none
+            // as a release-only tombstone, never as a held source receipt.
+            AcquiredByThis:=GuardedIngress and not HadCapture and (PreviousCapture=0) and
+              (GetCapture=ObservedChild) and SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) and
+              (ObservedCaptureSerial<>0) and (ObservedCaptureSerial=FCaptureSerial);
+            if AcquiredByThis then FDeferredOwnedCaptureSerial:=ObservedCaptureSerial;
+            if GuardedIngress and ((ObservedIngress<>FPrimaryIngress) or
+              not SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) or
+              (ObservedCaptureSerial<>FCaptureSerial)) then Exit(True);
+            if ModalCandidate and (not AcquiredByThis or not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,ObservedChild,ModalMask)) then
+            begin
+              try RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress)
+              finally
+                if AcquiredByThis then ReleaseExactOwnedCapture(ObservedChild,ObservedSession,ObservedGeneration,ObservedCaptureSerial,ObservedIngress)
+              end;
+              Exit(True)
+            end;
+            if FStrictOwnerCellInput and not ModalCandidate and not StrictPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration) then
             begin
               RejectStrictPrimary(ObservedChild,ObservedSession,ObservedGeneration);
-              if (GetCapture=ObservedChild) and SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) then ReleaseCapture;
+              if GuardedIngress then begin
+                if AcquiredByThis then ReleaseExactOwnedCapture(ObservedChild,ObservedSession,ObservedGeneration,ObservedCaptureSerial,ObservedIngress)
+              end else if (GetCapture=ObservedChild) and SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) then ReleaseCapture;
               Exit(True)
             end;
             FNativePrimaryHeld := GetCapture = FChild;
-            if not FNativePrimaryHeld then
+            if ModalCandidate then
+            begin
+              FModalPrimaryHeld:=FNativePrimaryHeld;
+              if FModalPrimaryHeld then begin FModalPrimaryMask:=ModalMask;FModalCaptureSerial:=FCaptureSerial end
+              else begin RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);Exit(True) end;
+            end
+            else if not FNativePrimaryHeld then
               // Native capture failed; explicitly cancel, never synthesize a release.
               FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64), 5, 0, 0, 0, 0, 0, False);
-          end;
+          end
+          else if ModalCandidate then FModalRejectedPrimary:=True;
           Result := True;
         end;
       WM_LBUTTONUP:
         begin
-          if FStrictRejectedPrimary then
+          if FStrictRejectedPrimary or FModalRejectedPrimary then
           begin
-            FStrictRejectedPrimary:=False;
+            FStrictRejectedPrimary:=False;FModalRejectedPrimary:=False;FModalPrimaryHeld:=False;
+            FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);FModalCaptureSerial:=0;
             Exit(True)
+          end;
+          ModalCandidate:=FModalPrimaryHeld;
+          if ModalCandidate then
+          begin
+            if not GuardedIngress then Exit(True);
+            if not ModalUpValid or (GetCapture<>ObservedChild) or not ModalPrimaryValid(ObservedChild,ObservedSession,ObservedGeneration,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress,ObservedChild,ModalMask) then
+            begin
+              RejectModalPrimary(ObservedChild,ObservedSession,ObservedGeneration,ObservedIngress);
+              if SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) and (ObservedIngress=FPrimaryIngress) then
+                FModalRejectedPrimary:=False; // this exact Up already consumed its tail
+              // RejectModalPrimary releases only known original continuous
+              // capture, never another capture reacquired by this HWND.
+              Exit(True)
+            end;
           end;
           HadCapture := GetCapture = FChild;
           WasCaptured := FNativePrimaryHeld and HadCapture;
           Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
           FSession.NativePointerEvent(Stamp, 3, X, Y, 0, 0, Mods, WasCaptured);
+          if GuardedIngress and (not SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) or
+            (ObservedIngress<>FPrimaryIngress) or (ObservedCaptureSerial<>FCaptureSerial)) then Exit(True);
           FNativePrimaryHeld := False;
-          if HadCapture and (GetCapture = FChild) then
-            ReleaseCapture;
+          if ModalCandidate then begin FModalPrimaryHeld:=False;FModalPrimaryMask:=Default(TRuneAppliedRibbonMask);FModalCaptureSerial:=0 end;
+          if GuardedIngress then
+          begin
+            if WasCaptured or (FDeferredOwnedCaptureSerial=ObservedCaptureSerial) then
+              ReleaseExactOwnedCapture(ObservedChild,ObservedSession,ObservedGeneration,ObservedCaptureSerial,ObservedIngress)
+          end
+          else if HadCapture and (GetCapture=FChild) then ReleaseCapture;
           Result := True;
         end;
       WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
@@ -1002,17 +1731,27 @@ begin
         end;
       WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP:
         begin
-          K := KeyName(Word(W));
-          if K = '' then
-            Exit;
-          Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
-          if (Msg = WM_KEYDOWN) or (Msg = WM_SYSKEYDOWN) then
-            Result := FSession.NativeKeyEvent(Stamp, True, K, Mods((L and $40000000) <> 0))
-          else
-            Result := FSession.NativeKeyEvent(Stamp, False, K, Mods);
+          KeyDownNow:=(Msg=WM_KEYDOWN) or (Msg=WM_SYSKEYDOWN);
+          KeyMods:=Mods(KeyDownNow and ((L and $40000000)<>0));
+          K:=NativeMessageKeyName(Word(W),L,KeyDownNow,KeyMods,ScopedKey,PairedKey,KeyScan,KeyFamily);
+          if not PairedKey and (K='') then Exit(ScopedKey);
+          Stamp:=FSession.CaptureNativeInput(ObservedTimeMs);
+          if PairedKey then Result:=FSession.NativePairedKeyEvent(Stamp,KeyDownNow,K,KeyMods,Word(W),KeyScan,KeyFamily)
+          else Result:=FSession.NativeKeyEvent(Stamp,KeyDownNow,K,KeyMods);
         end;
+      WM_DEADCHAR, WM_SYSDEADCHAR:
+        if FLocalizePlainTextKeys then FPlainDeadPending:=True;
       WM_CHAR:
-        Result := TextUnit(WideChar(W), ObservedTimeMs);
+        begin
+          // Only the actual valid native commit (or paired low surrogate)
+          // ends dead-char suppression. Mark before the existing callback.
+          if FLocalizePlainTextKeys and (W>=32) and (W<=$FFFF) and
+             not ((W>=127) and (W<=159)) and
+             (not ((W>=$D800) and (W<=$DFFF)) or
+              ((W>=$DC00) and (W<=$DFFF) and (Ord(FHigh)>=$D800) and (Ord(FHigh)<=$DBFF))) then
+            FPlainDeadPending:=False;
+          Result:=TextUnit(WideChar(W),ObservedTimeMs);
+        end;
       WM_UNICHAR:
         begin
           Code := Cardinal(W);
@@ -1024,6 +1763,7 @@ begin
           FHigh := #0;
           if (Code < $20) or (Code = $7F) or (Code > $10FFFF) or ((Code >= $D800) and (Code <= $DFFF)) then
             Exit;
+          if FLocalizePlainTextKeys then FPlainDeadPending:=False;
           if Code <= $FFFF then
             Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar(Code))
           else
@@ -1032,16 +1772,22 @@ begin
             Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar($D800 + (Code shr 10)) + WideChar($DC00 + (Code and $3FF)))
           end;
         end;
+      WM_IME_STARTCOMPOSITION:
+        if FLocalizePlainTextKeys then FPlainIme:=True;
       WM_IME_COMPOSITION:
-        Result := ImeComposition(L, ObservedTimeMs);
+        begin
+          if FLocalizePlainTextKeys then FPlainIme:=True;
+          Result:=ImeComposition(L,ObservedTimeMs);
+        end;
       WM_IME_ENDCOMPOSITION:
         begin
+          if FLocalizePlainTextKeys then begin FPlainIme:=False;FPlainDeadPending:=False end;
           FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
           FHigh := #0
         end;
     end;
   finally
-    FInRust := False
+    LeaveNativeCall
   end;
   // Do not force every pointer move to draw: the Rune Waker and scheduling result own dirty work.
 end;
@@ -1083,7 +1829,7 @@ begin
           Cb(Self);
         finally
           FFrameObserver := False;
-          FInRust := False;
+          LeaveNativeCall;
         end;
       end;
     end;
@@ -1130,20 +1876,38 @@ begin
       end;
     WM_WINDOWPOSCHANGED:
       begin
+        ObserveNativeGeometry;
         FNeedAncestors := True;
         QueueSync
       end;
     WM_SIZE, WM_SHOWWINDOW, WM_ENABLE, WM_DPICHANGED_AFTERPARENT:
-      QueueSync;
+      begin
+        // Compare actual native observations so benign repeated window
+        // messages or the normal wake after an applied mask do not retire it.
+        if ((Msg=WM_ENABLE) or (Msg=WM_SHOWWINDOW)) and (W=0) then
+        begin RetireLogicalInput;InvalidateNativeInput(True) end;
+        ObserveNativeGeometry;
+        QueueSync
+      end;
     WM_THEMECHANGED, WM_SETTINGCHANGE:
       begin
         FNeedTheme := True;
         QueueSync
       end;
+    WM_INPUTLANGCHANGE:
+      InvalidateLogicalRepeat;
     WM_SETFOCUS:
-      if FBound and not FInputRetired then
-        QueueSync;
+      begin
+        ClearLogicalKeys;
+        if FBound and not FInputRetired then QueueSync;
+      end;
     WM_KILLFOCUS, WM_CANCELMODE:
+      begin
+        ClearLogicalKeys;
+        // Ordinary actions cannot survive actual focus-away/back or cancel
+        // even if the queued V2 retirement is delayed by a native callback.
+        // An observed close may still need its separate durable old mask.
+        InvalidateNativeInput(False);
       if FInputRetired then
         FPendingCancel := FBound
       else if FBound and not FFaulted and FInRust then
@@ -1155,17 +1919,28 @@ begin
       begin
         FInRust := True;
         try
-          CancelInput
+          if FRibbonMaskTracking then CancelInputAndReleaseOwnedCapture else CancelInput
         finally
-          FInRust := False
+          LeaveNativeCall
         end;
-        if GetCapture = FChild then
-          ReleaseCapture;
+        if not FRibbonMaskTracking and (GetCapture=FChild) then ReleaseCapture;
+      end;
       end;
     WM_CAPTURECHANGED:
       begin
+        // Every actual own native capture transition advances its independent
+        // continuous-capture serial, even when a cancel is already in flight.
+        // Normal own release changes this serial, not source input authority.
+        if FRibbonMaskTracking then
+        begin
+          FDeferredOwnedCaptureSerial:=0;FCaptureReleaseRetrySerial:=0;
+          if FCaptureSerial<>0 then
+            if FCaptureSerial=High(UInt64) then FCaptureSerial:=0 else Inc(FCaptureSerial)
+        end;
         // A normal release clears FNativePrimaryHeld before ReleaseCapture.
         // A reentrant external loss must be reconciled before another input.
+        // Normal ReleaseCapture occurs with FNativePrimaryHeld=False.
+        if FNativePrimaryHeld then InvalidateNativeInput(False);
         if FInputRetired then
           FPendingCancel := FBound
         else if FBound and not FFaulted and FInRust and FNativePrimaryHeld then
@@ -1181,7 +1956,7 @@ begin
           try
             FSession.NativePointerEvent(FSession.CaptureNativeInput(GetTickCount64), 5, 0, 0, 0, 0, 0, False)
           finally
-            FInRust := False
+            LeaveNativeCall
           end;
         end;
       end;
@@ -1231,11 +2006,23 @@ begin
         end;
       WM_WINDOWPOSCHANGED:
         begin
+          A.ObserveNativeGeometry;
           A.FNeedAncestors := True;
           A.QueueSync
         end;
       WM_SHOWWINDOW, WM_SIZE, WM_DPICHANGED, WM_ENABLE:
-        A.QueueSync;
+        begin
+          if ((Msg=WM_ENABLE) or (Msg=WM_SHOWWINDOW)) and (W=0) then
+          begin A.RetireLogicalInput;A.InvalidateNativeInput(True) end;
+          A.ObserveNativeGeometry;
+          A.QueueSync
+        end;
+      WM_INPUTLANGCHANGE:
+        A.InvalidateLogicalRepeat;
+      WM_ACTIVATE:
+        if LOWORD(W)=WA_INACTIVE then begin A.RetireLogicalInput;A.InvalidateNativeInput(False) end;
+      WM_ACTIVATEAPP:
+        if W=0 then begin A.RetireLogicalInput;A.InvalidateNativeInput(False) end;
       WM_THEMECHANGED, WM_SETTINGCHANGE:
         begin
           A.FNeedTheme := True;

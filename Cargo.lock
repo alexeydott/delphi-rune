@@ -504,6 +504,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-i18n"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=d2cf2fd99fc7b7307d5809ee8af0edaabce84461#d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-json",
+ "rune-objc",
+ "rune-time",
+ "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "rune-image"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=d2cf2fd99fc7b7307d5809ee8af0edaabce84461#d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
@@ -962,6 +977,7 @@ dependencies = [
  "rune",
  "rune-frame-meter",
  "rune-host",
+ "rune-i18n",
  "rune-kit-core",
  "rune-svg",
  "serde",
