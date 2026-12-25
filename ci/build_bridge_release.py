@@ -328,7 +328,8 @@ def check_fpc(lib, work):
                          ("mfc-ribbon-api-tests", "tests/acceptance/RuneMfcRibbonApiTests.dpr"),
                          ("mfc-parser-contract", "tests/acceptance/RuneMfcParserContract.dpr")):
         run("fpc", "-B", "-uUSER_DEFINES_INC", "-O2", f"-Fu{ROOT / 'delphi'}", f"-FU{units}", f"-FE{stage}",
-            f"-o{name}", *([f"-Fu{ROOT / 'examples/pascal/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("examples/pascal/") else []),
+            f"-o{name}", *(["-dRUNE_MANAGED_MENU_WIRE_TESTS"] if name == "rune-managed-menu-wire-tests" else []),
+            *([f"-Fu{ROOT / 'examples/pascal/shared'}", f"-Fu{(ROOT / source).parent}"] if source.startswith("examples/pascal/") else []),
             ROOT / source, cwd=stage)
     # Bare Pascal consumer: no extra link flags or process-wide Unicode manager.
     # The binary directory and runner system directories contain no installed bridge.

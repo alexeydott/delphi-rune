@@ -6,6 +6,7 @@ fn decl(id: &str, provider: u64) -> Declaration {
     Declaration {
         id: id.into(),
         provider,
+        profile: crate::ribbon::owner_menu::Profile::Regular,
     }
 }
 fn fixture() -> ManagedDoc {

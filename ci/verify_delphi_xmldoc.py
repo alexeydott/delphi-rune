@@ -36,9 +36,10 @@ FPC_MEMBERS_IN_SHARED_UNITS = {
 # RAD 23 emits no namespace node at all for these straightforward Pascal type synonyms.
 # Require their exact public targets and their own summaries directly beside the declarations.
 SOURCE_SYNONYMS = {
-    "RuneControllerFmx": ("TRuneFmxControllerError", "TRuneBindingError"),
-    "RuneControllerVcl": ("TRuneVclControllerError", "TRuneBindingError"),
-    "RuneManagedMenus": ("TRuneManagedMenuDeclarations", "array of TRuneManagedMenuDeclaration"),
+    "RuneControllerFmx": (("TRuneFmxControllerError", "TRuneBindingError"),),
+    "RuneControllerVcl": (("TRuneVclControllerError", "TRuneBindingError"),),
+    "RuneManagedMenus": (("TRuneManagedMenuDeclarations", "array of TRuneManagedMenuDeclaration"),
+                         ("TRuneManagedCheckedRows", "array of TRuneManagedCheckedRow")),
 }
 INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
@@ -115,7 +116,7 @@ def audit_file(path, source):
         # RAD emits class members in a <members> wrapper, while some
         # structs use direct children. Exclude inherited RTL/FMX methodrefs.
         for m in list(n) + n.findall("members/*"):
-            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedInputV2", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneTableCellClaimV1", "TRuneTableCellReplyV1", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
+            documented_struct_field = name in {"TRuneEmbedSurfaceV1", "TRuneEmbedInputV1", "TRuneEmbedInputV2", "TRuneEmbedPopupRectV1", "TRuneEmbedPopupSnapshotV1", "TRuneTableCellClaimV1", "TRuneTableCellReplyV1", "TRuneManagedCheckedRow", "TRuneManagedMenuDeclaration", "TRuneManagedMenuOffer", "TRuneManagedMenuReply", "TRuneChoiceItem", "TRuneRouteKey"} and m.tag == "field"
             if (m.tag in ROUTINE or documented_struct_field) and m.get("file") in known and m.get("visibility") in {"public","published"}:
                 visit(m, path.stem+"."+name)
     need(compiled>0, "no public summaries in " + path.name)
@@ -129,11 +130,12 @@ def check_coverage(xml_dir, source, units):
     need(len(units)==len(set(units)) and set(units)==expected,
          "unclassified or missing public units: " + ", ".join(sorted(expected ^ set(units))))
     checked = [audit_file(xml_dir/(u+".xml"), source) for u in units]
-    for unit, (alias, target) in SOURCE_SYNONYMS.items():
+    for unit, synonyms in SOURCE_SYNONYMS.items():
         src = (source/(unit+".pas")).read_text(encoding="utf-8-sig").split("\nimplementation",1)[0]
-        matches = re.findall(r"(?im)^\s*"+re.escape(alias)+r"\s*=\s*"+re.escape(target)+r"\s*;",src)
-        need(len(matches)==1, "missing or changed public alias: "+unit+"."+alias)
-        check_note(source_note(src,alias),unit+"."+alias)
+        for alias, target in synonyms:
+            matches = re.findall(r"(?im)^\s*"+re.escape(alias)+r"\s*=\s*"+re.escape(target)+r"\s*;",src)
+            need(len(matches)==1, "missing or changed public alias: "+unit+"."+alias)
+            check_note(source_note(src,alias),unit+"."+alias)
     need(set(FPC_MEMBERS_IN_SHARED_UNITS) <= set(units), "FPC members of a shared unit cannot replace its Win64 XML")
     fpc_notes = 0
     for unit, names in (*FPC_SOURCE_ONLY.items(), *FPC_MEMBERS_IN_SHARED_UNITS.items()):
@@ -142,7 +144,7 @@ def check_coverage(xml_dir, source, units):
             check_note(source_note(src,name),unit+"."+name)
             fpc_notes += 1
     return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
-            "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":len(SOURCE_SYNONYMS), "fpc_only_source_summaries":fpc_notes,
+            "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":sum(map(len, SOURCE_SYNONYMS.values())), "fpc_only_source_summaries":fpc_notes,
             "internal_mfc_implementation_units":sorted(INTERNAL)}
 
 

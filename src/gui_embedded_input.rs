@@ -92,11 +92,11 @@ fn next_native_tag()->Result<u64,Code>{
     NEXT_NATIVE_TAG.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
 }
 pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<bool,Code> {
+    let observed_at=std::time::Instant::now();
     if e.flags&NATIVE_DOUBLE_DOWN!=0&&!s.cell_strict{return Err(BAD_ARGUMENT)}
     s.native_input.accept(s.generation,e)?;
     let tag=next_native_tag()?;
     let _scope=rune_host::input::time::owner_scope(Some(tag));
-    s.record_owner_menu_input(tag,e)?;
     let cell_focus_gain=if e.input.kind==12{s.cell_focus_changed(e.input.code!=0)?}else{false};
     if s.cell_enabled()&&s.live(){
         // A discrete newer native edge retires an unclaimed prior offer. Mere
@@ -106,6 +106,21 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             let keep=super::super::data_nav::owner_cell::continuation_keep(s.ui.runtime(),e);
             s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep)?;
         }
+    }
+    // Native sequence was spent once, and any owner-cell discrete boundary
+    // was retired first. A checked popup may consume a true exact Escape;
+    // never dispatch that same key through cell or stock Kit routing.
+    if e.input.kind==7&&e.origin==NATIVE_KEY&&e.input.modifiers==0&&text=="Escape"&&s.live()&&s.menu_focused{
+        if s.popup_overlay.checked_escape(s.ui.runtime_mut(),true,tag){
+            // The actor boundary above already retired pending/accepted
+            // owner-cell receipt. Match that local classifier retirement,
+            // including held cancellation tombstone and actual frame fence.
+            s.ui.runtime_mut().state.owner_cell_ui.retire();
+            s.gate.notify();return Ok(true)
+        }
+    }
+    s.record_owner_menu_input(tag,e)?;
+    if s.cell_enabled()&&s.live(){
         let scale=s.cell_pixels.map_or(1.,|p|p.2);
         match super::super::data_nav::owner_cell::input(s.ui.runtime_mut(),e,text,scale){
             super::super::data_nav::owner_cell::Route::Handled=>{s.gate.notify();return Ok(true)}
@@ -114,7 +129,7 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             super::super::data_nav::owner_cell::Route::Legacy=>{}
         }
     }
-    let handled=dispatch(s,&e.input,text)?;
+    let handled=dispatch_at(s,&e.input,text,Some(observed_at))?;
     if cell_focus_gain{s.draw_frame();}
     Ok(handled)
 }
@@ -143,6 +158,9 @@ pub(super) fn queue_key<S:'static>(rt:&mut rune::Runtime<S>,ev:KeyEvent,down:boo
     None
 }
 pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<bool,Code>{
+    dispatch_at(s,e,text,None)
+}
+fn dispatch_at(s:&mut Session,e:&RuneEmbedInputV1,text:&str,observed_at:Option<std::time::Instant>)->Result<bool,Code>{
     match e.kind{
         13=>{let was=s.live();s.requested_visible=e.code!=0;s.transition(was);return Ok(true)}
         14=>{let dark=e.code!=0;let rt=s.ui.runtime_mut();rt.state.theme.set_embedded_system(dark);
@@ -151,7 +169,7 @@ pub(super) fn dispatch(s:&mut Session,e:&RuneEmbedInputV1,text:&str)->Result<boo
         _=>{}
     }
     let focus_gain=e.kind==12&&e.code!=0&&!s.menu_focused;
-    if e.kind==12 { s.owner_menu_focus(e.code!=0)?; }
+    if e.kind==12 { s.owner_menu_focus(e.code!=0,observed_at)?; }
     let rt=s.ui.runtime_mut();
     let mods=modifiers(e.modifiers);
     let modifiers_changed=(1..=6).contains(&e.kind)&&rt.held_mods()!=mods;

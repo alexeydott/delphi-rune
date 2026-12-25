@@ -24,6 +24,8 @@ type
   TRuneEmbedPopupRectV1 = RuneBridge.TRuneEmbedPopupRectV1;
   /// <summary>Atomic bounded menu geometry and a logical whole-popup dismissal fence.</summary>
   TRuneEmbedPopupSnapshotV1 = RuneBridge.TRuneEmbedPopupSnapshotV1;
+  /// <summary>Exact native-owner close attestation; invalidation never commits owner checked state.</summary>
+  TRunePopupDismissCause = (rpcInvalidated, rpcOutsideObserved, rpcOwnerDeactivated);
 
   /// <summary>Outcome of one on-demand frame. It is not a measurement of monitor scanout.</summary>
   TRuneEmbedFrameResult = record
@@ -128,6 +130,10 @@ type
     /// replaced popup token is an idempotent false result. An older drawn-frame
     /// serial of the same still-open root is allowed for outside dismissal only.</remarks>
     function DismissPopup(const Witness: TRuneEmbedPopupSnapshotV1): Boolean;
+    /// <summary>Close the exact actually applied popup due to a genuine observed native owner event.</summary>
+    /// <remarks>OutsideObserved and OwnerDeactivated attest true native events; never use them for layout/fault
+    /// invalidation or to manufacture an owner action. Requires same current native session and applied witness.</remarks>
+    function DismissPopupObserved(const Witness:TRuneEmbedPopupSnapshotV1; Cause:TRunePopupDismissCause):Boolean;
     /// <summary>Capture one toolkit-observed input identity before delivering it.</summary>
     /// <param name="AObservedTimeMs">Monotonic native ingress time in milliseconds, not a wall clock.</param>
     /// <remarks>Toolkit adapters only; do not call for synthesized legacy input or reuse for another event.
@@ -468,6 +474,26 @@ begin
   finally
     LeaveCall;
   end;
+end;
+
+function TRuneEmbeddedSession.DismissPopupObserved(const Witness:TRuneEmbedPopupSnapshotV1;
+  Cause:TRunePopupDismissCause):Boolean;
+var Changed:Cardinal;
+begin
+  if Cause=rpcInvalidated then Exit(DismissPopup(Witness));
+  EnterCall('embed observed popup dismiss');
+  try
+    RequireSession('embed observed popup dismiss',True);
+    if (Witness.Session<>FSessionId) or (Witness.Generation<>FGeneration) then
+      raise ERuneBridgeInputError.CreateStatus('embed observed popup dismiss',RUNE_STALE);
+    ValidatePopupSnapshot(Witness);
+    if (Witness.Status<>RUNE_EMBED_POPUP_PRESENTED) or (Witness.Popup=0) or (Witness.Frame=0) then Exit(False);
+    Changed:=0;
+    CheckRune('embed observed popup dismiss',rune_bridge_embed_popup_dismiss_v2(FSessionId,FGeneration,
+      Witness.Viewport,Witness.Frame,Witness.Popup,Ord(Cause),@Changed));
+    if Changed>1 then raise ERuneProtocolError.Create('Embedded observed popup dismissal returned a non-Boolean flag');
+    Result:=Changed<>0;
+  finally LeaveCall end;
 end;
 
 function TRuneEmbeddedSession.DispatchInput(var E: TRuneEmbedInputV1): Boolean;

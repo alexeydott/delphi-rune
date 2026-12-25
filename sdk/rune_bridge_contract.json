@@ -1574,6 +1574,41 @@
       ]
     },
     {
+      "name": "rune_bridge_embed_popup_dismiss_v2",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "session",
+          "u64"
+        ],
+        [
+          "generation",
+          "u32"
+        ],
+        [
+          "viewport",
+          "u64"
+        ],
+        [
+          "frame",
+          "u64"
+        ],
+        [
+          "token",
+          "u64"
+        ],
+        [
+          "cause",
+          "u32"
+        ],
+        [
+          "out_changed",
+          "u32_out"
+        ]
+      ]
+    },
+    {
       "name": "rune_bridge_ribbon_menu_register_v1",
       "group": "app",
       "result": "code",
@@ -2068,17 +2103,19 @@
         "presentation": "Expanded deck and compact QAT/utility display actual check state and full accessible label; collapsed group/menu presents a native checkable item. Not an unlabeled icon-only toggle."
       },
       "managed_menu": {
-        "registration": "Explicit owner opt-in for a regular empty menu in one managed mount per host, fenced by exact current generation and revision. Provider declarations have unique exact IDs, nonzero application-owned provider incarnations. Reimport retires registration.",
+        "registration": "Explicit owner opt-in for a regular or persistent_checked empty Menu in one managed mount per host, fenced by exact generation/revision. Provider identifiers unique, nonzero application-owned incarnation. Reimport retires registration.",
         "declarations": {
           "object": "providers",
           "row": [
             "id",
-            "provider"
+            "provider",
+            "profile"
           ],
           "max_providers": 4096,
-          "max_utf8_bytes": 1048576
+          "max_utf8_bytes": 1048576,
+          "profile": "Optional: regular (default) or persistent_checked; exact string, unknown/extra fields rejected."
         },
-        "reply": "Complete strict menuContents XML fragment for a claimed Requested offer, plus explicit nested provider declarations. XML and declaration payloads bounded separately, validated against whole document graph before publication. No partial changes.",
+        "reply": "Claimed Requested: complete strict menuContents XML + explicit bounded nested declarations; persistent_checked requires positive strictly increasing sourceRevision on each accepted population, at most 128 direct toggleButton/menu separator/separator children, exact unique IDs, no nested providers. Claimed persistent checked Action only: checkedState XML sourceRevision positive and greater than current source revision; complete ordered item id/pressed rows for exactly the current toggle children, no nested declarations/assets. Atomic validation and publication only at successful exact finish; no optimistic checked mutation nor partial correction.",
         "offer_fields": {
           "ticket": "u64",
           "kind": "requested|opened|closed|action",
@@ -2092,7 +2129,7 @@
           "provider": "u64",
           "path": "string[]",
           "presented": "bool",
-          "reason": "null|dismissed|replaced|branch_changed|invalidated|rejected|deactivated",
+          "reason": "null|dismissed|replaced|branch_changed|invalidated|rejected|deactivated|outside_observed|owner_deactivated",
           "leaf": "null|string",
           "pressed": "null|bool",
           "epoch": "u64",
@@ -2101,14 +2138,28 @@
           "native_binding": "null|u32",
           "native_viewport": "null|u64",
           "native_frame": "null|u64",
-          "native_popup": "null|u64"
+          "native_popup": "null|u64",
+          "profile": "regular|persistent_checked",
+          "source_revision": "null|u64 (positive)",
+          "checked_state": "null|array of exact {id:string,pressed:bool}",
+          "dirty": "bool",
+          "commit": "bool"
         },
-        "max_offer_bytes_including_nul": 16384,
+        "max_offer_bytes_including_nul": 65536,
         "read": "Owner thread only. next NULL/0 reserves/measures the same inert offer, BUFFER_SHORT leaves output untouched. required=0 means no currently available offer.",
-        "claim_finish": "Exact one-use ticket; claim accept=0 declines without source callback, accept=1 authorizes only the current exact offer; stale does not replay. Reply only for requested; finish success=0/1 completes the exact claim. A claimed owner turn is not retried. Host destruction while a source turn is claimed returns BUSY.",
+        "claim_finish": "Exact one-use owner ticket; decline never calls source; accepted reply only for Requested or persistent_checked Action. Source action only after immediate live owner permission revalidation; no callback during claim, no pump/foreign source between claim and call. Successful checked action finish publishes exact complete source acknowledgement and sticky dirty; failed/uncertain result cannot replay or authorize dirty close. Claimed owner turn not retried, host destruction returns BUSY.",
         "events": "ribbon_menu_wake is a post-only deferred transport signal. Never execute a source provider inside native bridge callbacks; owner checks live weak source and current permissions immediately before claim.",
         "presentation": "Opened is offered after a genuine presented menu. For bounded embedded mode the owner must attest the actual applied native region using exact session/binding/viewport/popup with frame at least the offered frame for the same live branch. Only acknowledged Opened marks Closed.presented=true. Pending or canceled unpresented branches do not claim a native CloseUp. Transient leaf actions require exact current presented and acknowledged ancestor chain and never fall through to legacy action routing.",
-        "expiry": "Pending Requested and unacknowledged Opened work expire after five seconds per phase. Unclaimed Action expires five seconds after the exact leaf is consumed, even if no offer is read. Owed Closed cleanup does not expire: it remains bounded by 32 reserved lifecycle credits until exact claim, explicit decline or receiver detachment. Reverse branch order is retained. Stale offers cannot execute a source action. A new actual presentation fence can supersede an unclaimed Opened ticket, but not replay a consumed action."
+        "expiry": "Pending Requested and unacknowledged Opened work expire after five seconds per phase. Unclaimed Action expires five seconds after the exact leaf is consumed, even if no offer is read. Owed Closed cleanup does not expire: it remains bounded by 32 reserved lifecycle credits until exact claim, explicit decline or receiver detachment. Reverse branch order is retained. Stale offers cannot execute a source action. A new actual presentation fence can supersede an unclaimed Opened ticket, but not replay a consumed action. Persistent checked unclaimed action expiry/decline clears same-branch actual pending disable and publishes new state. Late focus-loss business attestation has a separate nonrenewing 250ms deadline; never expires owed cleanup.",
+        "persistent_checked": "Only genuine exact transient clicked/keyed toggle receipt after acknowledged Opened requests desired inverse pressed and immutable current ordered source state. Menu remains open; while pending, checked rows are actually disabled, terminal/expiry/decline publishes reenable. Dirty sticks on any accepted selection, even when toggled back. Already-consumed selection precedes ordinary durable Closed; owner executes source close business only if commit=true and exact original live source revalidated; generic invalidated/rejected/deactivated/no-op/retired/uncertain never commit. Ordinary dismissal, source-approved outside, true owner deactivation, explicit regular branch replacement can commit accepted dirty state. Closed cleanup remains distinct/durable with no replay.",
+        "dismiss_popup_observed_v2": {
+          "cause": {
+            "invalidated": 0,
+            "outside_observed": 1,
+            "owner_deactivated": 2
+          },
+          "fence": "Same owner-thread Win64 embedded session/binding/viewport/frame/popup with current actually installed compatible native mask. Cause 0 exactly v1 generic invalidation. Causes1/2 only genuinely observed owner-native outside press/owner deactivation, never hide/disable/layout/fault/synthetic events. Older frame admitted only contiguous identical actual plan and physical rectangles; cross-revision prepaint close-only exception restricted to exact source-accepted selection-only lineage, never row/nav/focus. Every checked provider on path independently proves lineage; no ancestor proof substitution. True owner deactivation after earlier child focus loss may attest same exact native/branch/source scope within nonrenewed 250ms original edge and before unclaimed Closed; generic deactivation stays no-commit otherwise. No expiry for durable Closed. VCL owner must record actual native observation before generic disarm clears applied witness. Late business attestation arises only from validated actual V2 ingress; ordinary V1 focus loss never mints it."
+        }
       }
     },
     "control": {

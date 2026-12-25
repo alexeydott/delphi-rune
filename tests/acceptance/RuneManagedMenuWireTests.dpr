@@ -15,7 +15,8 @@ const
     '"generation":1,"revision":0,"gui_scope":2,"gesture":3,"branch":4,"request":5,"provider":9007199254740993,' +
     '"path":["root"],"presented":false,"reason":null,"leaf":null,"pressed":null,"epoch":1,' +
     '"drawn_frame":null,"native_session":null,"native_binding":null,"native_viewport":null,' +
-    '"native_frame":null,"native_popup":null}';
+    '"native_frame":null,"native_popup":null,"profile":"regular","source_revision":null,'+
+    '"checked_state":null,"dirty":false,"commit":false}';
 
 type
   TProbe = class(TRuneManagedMenuProvider)
@@ -143,6 +144,86 @@ begin
   end;
 end;
 
+{$IFDEF RUNE_MANAGED_MENU_WIRE_TESTS}
+procedure CheckedAcknowledgementUnicode;
+var O:TRuneManagedMenuOffer; R:TRuneManagedMenuReply; U,Expected,RawId:UTF8String;
+    Id,Special:UnicodeString; Raised:Boolean;
+{$IFDEF FPC}
+    PreviousCodePage:TSystemCodePage;
+{$ENDIF}
+  procedure MustReject;
+  begin
+    Raised:=False;
+    try U:=EncodeCheckedAcknowledgement(O,R)
+    except on E:ERuneProtocolError do Raised:=True end;
+    Check(Raised,'invalid checked acknowledgement rejected');
+  end;
+  function Bytes(const V:array of Byte):UTF8String;
+  var I:Integer;
+  begin
+    SetLength(Result,Length(V));
+    for I:=0 to High(V) do Result[I+1]:=AnsiChar(V[I]);
+  end;
+  function JoinRaw(const Parts:array of UTF8String):UTF8String;
+  var I,N,At:Integer;
+  begin
+    N:=0;
+    for I:=0 to High(Parts) do Inc(N,Length(Parts[I]));
+    SetLength(Result,N); At:=1;
+    for I:=0 to High(Parts) do
+    begin
+      N:=Length(Parts[I]);
+      if N>0 then Move(Parts[I][1],Result[At],N);
+      Inc(At,N);
+    end;
+  end;
+  function SameRaw(const A,B:UTF8String):Boolean;
+  begin
+    Result:=(Length(A)=Length(B)) and
+      ((Length(A)=0) or CompareMem(@A[1],@B[1],Length(A)));
+  end;
+begin
+{$IFDEF FPC}
+  PreviousCodePage:=DefaultSystemCodePage;
+  SetMultiByteConversionCodePage(1252);
+  try
+    Check(DefaultSystemCodePage=1252,'non-UTF8 default codepage');
+{$ENDIF}
+    // Cyrillic U+0416, CJK U+4E2D, Deseret U+10400: all are alphanumeric
+    // in the native stable ID grammar. Build from code units, not source ACP.
+    Id:=UnicodeString(WideChar($0416))+WideChar($4E2D)+WideChar($D801)+WideChar($DC00);
+    RawId:=Bytes([$D0,$96,$E4,$B8,$AD,$F0,$90,$90,$80]);
+    O:=Default(TRuneManagedMenuOffer); R:=Default(TRuneManagedMenuReply);
+    O.SourceRevision:=9007199254740993; R.SelectionRevision:=High(UInt64);
+    SetLength(O.CheckedState,2); SetLength(R.Selection,2);
+    O.CheckedState[0].Id:=Id; O.CheckedState[1].Id:='ordinary';
+    R.Selection[0].Id:=Id; R.Selection[0].Pressed:=True;
+    R.Selection[1].Id:='ordinary'; R.Selection[1].Pressed:=False;
+    Expected:=JoinRaw([UTF8String('<checkedState sourceRevision="18446744073709551615"><item id="'),
+      RawId,UTF8String('" pressed="true"/><item id="ordinary" pressed="false"/></checkedState>')]);
+    U:=EncodeCheckedAcknowledgement(O,R);
+    Check(SameRaw(U,Expected),'checked acknowledgement exact Unicode UTF8 bytes');
+    // &, <, and quote are NOT accepted native stable IDs. This separately
+    // tests the private serializer's defensive XML attribute escaping.
+    Special:=Id+'&<"'; O.CheckedState[0].Id:=Special; R.Selection[0].Id:=Special;
+    Expected:=JoinRaw([UTF8String('<checkedState sourceRevision="18446744073709551615"><item id="'),
+      RawId,UTF8String('&amp;&lt;&quot;" pressed="true"/><item id="ordinary" pressed="false"/></checkedState>')]);
+    Check(SameRaw(EncodeCheckedAcknowledgement(O,R),Expected),'defensive XML attribute escape preserves Unicode');
+    R.SelectionRevision:=O.SourceRevision; MustReject;
+    R.SelectionRevision:=High(UInt64);
+    R.Selection[0].Id:='ordinary'; R.Selection[1].Id:=Special; MustReject;
+    R.Selection[1].Id:='ordinary';
+    O.CheckedState[0].Id:=UnicodeString(WideChar($D801)); R.Selection[0].Id:=O.CheckedState[0].Id; MustReject;
+    O.CheckedState[0].Id:=UnicodeString(WideChar(0)); R.Selection[0].Id:=O.CheckedState[0].Id; MustReject;
+{$IFDEF FPC}
+  finally
+    SetMultiByteConversionCodePage(PreviousCodePage);
+  end;
+  Check(DefaultSystemCodePage=PreviousCodePage,'default codepage restored');
+{$ENDIF}
+end;
+{$ENDIF}
+
 procedure Run;
 var O: TRuneManagedMenuOffer; J,S: string; D: TRuneManagedMenuDeclarations; U: UTF8String;
 begin
@@ -188,6 +269,62 @@ begin
   U:=EncodeRuneManagedMenuDeclarations(D);
   Check(U=UTF8String('{"providers":[{"id":"root","provider":9007199254740993},{"id":"a\"b","provider":18446744073709551615}]}'),
     'exact declaration encoding/escaping');
+  D[0].Profile:=rmpPersistentChecked;
+  Check(EncodeRuneManagedMenuDeclarations(D)=UTF8String('{"providers":[{"id":"root","provider":9007199254740993,"profile":"persistent_checked"},{"id":"a\"b","provider":18446744073709551615}]}'),
+    'explicit checked profile declaration');
+
+  // Exact new checked profile receipts: null only before source population;
+  // complete ordered distinct rows and an actual desired inverse state.
+  J:=Replace(Requested,'"profile":"regular"','"profile":"persistent_checked"');
+  O:=DecodeRuneManagedMenuOffer(J);
+  Check((O.Profile=rmpPersistentChecked) and (O.SourceRevision=0) and not O.Dirty and not O.Commit,'checked request initial snapshot absent');
+  Reject(Replace(J,'"source_revision":null','"source_revision":0'));
+  Reject(Replace(J,'"dirty":false','"dirty":true'));
+  Reject(Replace(J,'"commit":false','"commit":true'));
+  S:=Replace(J,'"kind":"requested"','"kind":"action"');
+  S:=Replace(S,'"presented":false','"presented":true');
+  S:=Replace(S,'"drawn_frame":null','"drawn_frame":8');
+  S:=Replace(S,'"leaf":null','"leaf":"one"');
+  S:=Replace(S,'"pressed":null','"pressed":true');
+  S:=Replace(S,'"source_revision":null','"source_revision":9007199254740993');
+  S:=Replace(S,'"checked_state":null','"checked_state":[{"id":"one","pressed":false},{"id":"two","pressed":true}]');
+  O:=DecodeRuneManagedMenuOffer(S);
+  Check((O.Kind=rmmAction) and O.HasPressed and O.Pressed and
+    (O.SourceRevision=UInt64(9007199254740993)) and (Length(O.CheckedState)=2) and
+    (O.CheckedState[0].Id='one') and not O.CheckedState[0].Pressed and
+    (O.CheckedState[1].Id='two') and O.CheckedState[1].Pressed,'exact checked desired action receipt');
+  Reject(Replace(S,'"leaf":"one"','"leaf":"alien"'));
+  Reject(Replace(S,'"pressed":true','"pressed":false'));
+  Reject(Replace(S,'"id":"two"','"id":"one"'));
+  Reject(Replace(S,'"id":"two"','"id":"two","unknown":true'));
+  Reject(Replace(S,'"source_revision":9007199254740993','"source_revision":null'));
+  Reject(Replace(S,'"checked_state":[','"unknown":['));
+  Reject(Replace(S,'"commit":false','"commit":true'));
+  J:=Replace(S,'"kind":"action"','"kind":"closed"');
+  J:=Replace(J,'"leaf":"one"','"leaf":null');
+  J:=Replace(J,'"pressed":true','"pressed":null');
+  J:=Replace(J,'"reason":null','"reason":"outside_observed"');
+  J:=Replace(J,'"dirty":false','"dirty":true');
+  J:=Replace(J,'"commit":false','"commit":true');
+  // A committing actual native outside/deactivation close without the full
+  // applied native proof is malformed, even with Presented=true.
+  Reject(J);
+  Reject(Replace(J,'"reason":"outside_observed"','"reason":"owner_deactivated"'));
+  J:=Replace(J,'"native_session":null','"native_session":41');
+  J:=Replace(J,'"native_binding":null','"native_binding":2');
+  J:=Replace(J,'"native_viewport":null','"native_viewport":7');
+  J:=Replace(J,'"native_frame":null','"native_frame":9');
+  J:=Replace(J,'"native_popup":null','"native_popup":12');
+  Reject(Replace(J,'"native_frame":9','"native_frame":null'));
+  O:=DecodeRuneManagedMenuOffer(J);
+  Check((O.Kind=rmmClosed) and O.Commit and O.Dirty and (O.Reason=rmcOutsideObserved),'exact dirty checked outside source close');
+  O:=DecodeRuneManagedMenuOffer(Replace(J,'"reason":"outside_observed"','"reason":"owner_deactivated"'));
+  Check(O.Reason=rmcOwnerDeactivated,'exact native owner deactivation close');
+  Reject(Replace(J,'"reason":"outside_observed"','"reason":"deactivated"'));
+  Reject(Replace(J,'"reason":"outside_observed"','"reason":"invalidated"'));
+  Reject(Replace(J,'"dirty":true','"dirty":false'));
+  Reject(Replace(J,'"presented":true','"presented":false'));
+  Reject(Replace(J,'"profile":"persistent_checked"','"profile":"regular"'));
   SetLength(D,0);
   Check(EncodeRuneManagedMenuDeclarations(D)=UTF8String('{"providers":[]}'),'empty nested declarations');
 end;
@@ -196,6 +333,9 @@ begin
   try
     Run;
     WeakRoles;
+{$IFDEF RUNE_MANAGED_MENU_WIRE_TESTS}
+    CheckedAcknowledgementUnicode;
+{$ENDIF}
     Writeln('Managed menu wire checks=',Checks);
   except
     on E: Exception do

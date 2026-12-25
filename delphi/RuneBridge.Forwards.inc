@@ -57,6 +57,11 @@ begin
   Result := TEmbedPopupDismissV1(RequireBridgeProc(rbEmbedPopupDismissV1))(ASession, AGeneration, AViewport, AFrame, AToken, AChanged);
 end;
 
+function rune_bridge_embed_popup_dismiss_v2(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; ACause: Cardinal; AChanged: PCardinal): Integer; cdecl;
+begin
+  Result := TEmbedPopupDismissV2(RequireBridgeProc(rbEmbedPopupDismissV2))(ASession, AGeneration, AViewport, AFrame, AToken, ACause, AChanged);
+end;
+
 function rune_bridge_table_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
 begin
   Result := TTableGetV1(RequireBridgeProc(rbTableGetV1))(AHost, AName, ABuffer, ACapacity, ARequired);

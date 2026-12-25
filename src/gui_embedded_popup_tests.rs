@@ -339,3 +339,173 @@ fn branch_and_reimport_fence_no_replay_and_opaque_square_surfaces() {
         assert_eq!(ledger.snapshot(rt, true).status, Status::Closed);
     });
 }
+/// Headless pinned Rune draws/hits with a modelled native region fence;
+/// actual Win64 applied HRGN and genuine input are a separate owner fixture.
+fn managed_checked_geometry(
+    run:impl FnOnce(&mut rune::Runtime<WindowState>,&RuneHost,&mut PopupOverlay,Fence,u64)
+) {
+    use crate::ribbon::owner_menu::{Declaration,Profile};
+    let _g=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let host=RuneHost::start(None,std::ptr::null_mut()).unwrap();
+    let mut tree:UiNode=serde_json::from_value(json!({"name":"Root","kind":"form","w":700,"h":400,"fmx_layout":true,
+        "children":[{"name":"Ribbon","kind":"ribbon","x":0,"y":0,"w":700,"h":132}]})).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();
+    host.change(move|s|{
+        s.replace_tree(tree);s.install_ribbon("Ribbon",RibbonModel::parse(r#"<customUI><ribbon><tabs><tab id="home" label="Home"><group id="g"><menu id="root" label="Root"/></group></tab></tabs></ribbon></customUI>"#)?)
+    }).unwrap();
+    let m=host.run(|s|s.ribbon_model("Ribbon",false)).unwrap();
+    host.menu_register("Ribbon".into(),m.generation,m.revision,vec![Declaration{id:"root".into(),provider:1,profile:Profile::PersistentChecked}]).unwrap();
+    let scope=host.open_embedded_gui().unwrap();let client=scope.client();
+    let id=client.owner_menu_gui_id().unwrap();client.owner_menu_native_scope(id,Some(true),None).unwrap();
+    let snap=client.snapshot(None).unwrap().unwrap();
+    let state=WindowState::from_snapshot(client,snap,None);
+    let mut spec=rune::AppSpec::without_init("Checked geometry fixture",(700.,400.),view::view);spec.poll=Some(poll);
+    let mut rt=spec.with_state(state).headless_runtime((700.,400.),rune::Env::new(true,1.));
+    let mut geometry=PopupOverlay::new(19,1,(700,400),1.);
+    geometry.set_enabled(&mut rt,true);
+    fn draw(rt:&mut rune::Runtime<WindowState>,g:&mut PopupOverlay){
+        for _ in 0..6 {
+            rt.frame(0.016);
+            if rt.core().last_frame_paint_passes()>0{
+                g.after_frame(rt,true);
+                let s=g.snapshot(rt,true);
+                let native=(s.status==Status::Presented).then(||crate::host::NativeMenuFence{
+                    session:s.fence.session,binding:s.fence.binding,viewport:s.fence.viewport,frame:s.fence.frame,popup:s.fence.popup});
+                crate::gui::ribbon::owner_menu::after_drawn(rt,native);
+            }
+        }
+    }
+    fn physical_click(rt:&mut rune::Runtime<WindowState>,g:&mut PopupOverlay,id:&str,tag:&mut u64){
+        let suffix=id.as_bytes().iter().map(|b|format!("{b:02x}")).collect::<String>();
+        let e=rt.elements().into_iter().find(|e|!e.exiting&&e.key.as_ref().is_some_and(|k|
+            (k.contains("-command-")||k.contains("-entry-"))&&k.ends_with(&format!("-{suffix}")))).unwrap();
+        let p=[e.visible[0]+e.visible[2]/2.,e.visible[1]+e.visible[3]/2.];
+        let at=std::time::Instant::now();
+        *tag+=1;crate::gui::ribbon::owner_menu::input(rt,*tag,2,p,1,1,false,false);
+        {let _t=rune_host::input::time::scope(Some(at));let _o=rune_host::input::time::owner_scope(Some(*tag));rt.window_pointer_down(p[0],p[1]);}
+        *tag+=1;crate::gui::ribbon::owner_menu::input(rt,*tag,3,p,1,1,true,false);
+        {let _t=rune_host::input::time::scope(Some(at));let _o=rune_host::input::time::owner_scope(Some(*tag));rt.window_pointer_up(p[0],p[1]);}
+        draw(rt,g);
+    }
+    fn take(h:&RuneHost,kind:&str)->u64{
+        let o=h.menu_next().unwrap().unwrap();assert_eq!(o["kind"],kind,"{o}");let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());t
+    }
+    draw(&mut rt,&mut geometry);let mut tag=0;
+    physical_click(&mut rt,&mut geometry,"root",&mut tag);
+    let q=take(&host,"requested");
+    host.menu_reply(q,r#"<menuContents sourceRevision="1"><toggleButton id="one" label="One"/><toggleButton id="two" label="Two"/></menuContents>"#.into(),vec![]).unwrap();host.menu_finish(q,true).unwrap();draw(&mut rt,&mut geometry);
+    let q=take(&host,"opened");host.menu_finish(q,true).unwrap();draw(&mut rt,&mut geometry);
+    physical_click(&mut rt,&mut geometry,"one",&mut tag);
+    let prior=geometry.snapshot(&rt,true);
+    assert_eq!(prior.status,Status::Presented);assert!(!prior.rects.is_empty());
+    let q=take(&host,"action");
+    host.menu_reply(q,r#"<checkedState sourceRevision="2"><item id="one" pressed="true"/><item id="two" pressed="false"/></checkedState>"#.into(),vec![]).unwrap();host.menu_finish(q,true).unwrap();
+    // No draw or native region update after accepting this new selection.
+    rt.update(|s,_|{s.refresh();});
+    assert_eq!(geometry.snapshot(&rt,true).status,Status::Pending);
+    assert_eq!(geometry.close_witness(&rt,true),Some(prior.fence));
+    run(&mut rt,&host,&mut geometry,prior.fence,tag);
+    drop(rt);drop(scope);
+}
+
+#[test]
+fn checked_selection_ack_before_paint_whole_close_preserves_only_exact_source(){
+    use crate::ribbon::owner_menu::actor::CloseReason;
+    for mode in 0..3 {
+        managed_checked_geometry(|rt,h,g,f,tag|{
+            match mode {
+                0=>assert!(g.checked_escape(rt,true,tag+1)),
+                1=>assert!(g.dismiss_observed(rt,true,f,CloseReason::OutsideObserved)),
+                2=>{
+                    // Genuine ordering model: child focus loss before owner's
+                    // separately observed deactivation, old actual mask retained.
+                    g.capture_focus_retirement(rt,true,std::time::Instant::now());
+                    let id=rt.state.client.owner_menu_gui_id().unwrap();
+                    rt.state.client.owner_menu_native_scope(id,Some(false),None).unwrap();
+                    g.focus_lost(rt);
+                    assert!(g.dismiss_observed(rt,true,f,CloseReason::OwnerDeactivated));
+                },
+                _=>unreachable!()
+            }
+            let o=h.menu_next().unwrap().unwrap();
+            assert_eq!(o["kind"],"closed");assert_eq!(o["source_revision"],2);assert_eq!(o["commit"],true);
+            assert_eq!(o["reason"],["dismissed","outside_observed","owner_deactivated"][mode]);
+            assert_eq!(o["checked_state"][0]["pressed"],true);
+            let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());h.menu_finish(t,true).unwrap();
+            assert!(h.menu_next().unwrap().is_none());
+        });
+    }
+}
+
+#[test]
+fn checked_close_only_cannot_authorize_stale_viewport_or_unrelated_model_patch(){
+    use crate::ribbon::owner_menu::actor::CloseReason;
+    managed_checked_geometry(|rt,_h,g,f,tag|{
+        g.resize((701,400),1.);
+        let id=rt.state.client.owner_menu_gui_id().unwrap();
+        rt.state.client.owner_menu_native_scope(id,None,Some(2)).unwrap();
+        assert!(!g.checked_escape(rt,true,tag+1));
+        assert!(!g.dismiss_observed(rt,true,f,CloseReason::OutsideObserved));
+    });
+    managed_checked_geometry(|rt,h,g,f,tag|{
+        h.change_content(|s|s.patch_ribbon("Ribbon",r#"{"controls":[{"id":"root","label":"Changed root"}]}"#)).unwrap();
+        assert!(!g.checked_escape(rt,true,tag+1));
+        assert!(!g.dismiss_observed(rt,true,f,CloseReason::OutsideObserved));
+        // A new actual render has a changed plan. The previously applied old
+        // mask must not be promoted merely because token/path are unchanged.
+        for _ in 0..6{
+            rt.frame(0.016);
+            if rt.core().last_frame_paint_passes()>0{
+                g.after_frame(rt,true);let snap=g.snapshot(rt,true);
+                let native=(snap.status==Status::Presented).then(||crate::host::NativeMenuFence{
+                    session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
+                crate::gui::ribbon::owner_menu::after_drawn(rt,native);
+            }
+        }
+        let fresh=g.snapshot(rt,true);assert_eq!(fresh.status,Status::Presented);
+        assert!(fresh.fence.frame>f.frame);
+        assert!(!g.dismiss_observed(rt,true,f,CloseReason::OutsideObserved));
+        assert!(g.dismiss_observed(rt,true,fresh.fence,CloseReason::OutsideObserved));
+        let o=h.menu_next().unwrap().unwrap();assert_eq!(o["commit"],true);assert_eq!(o["source_revision"],2);
+        let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());h.menu_finish(t,true).unwrap();
+    });
+}
+#[test]
+fn checked_native_close_accepts_actual_earlier_identical_plan_and_rectangles_only(){
+    use crate::ribbon::owner_menu::actor::CloseReason;
+    managed_checked_geometry(|rt,h,g,_old,_tag|{
+        let draw=|rt:&mut rune::Runtime<WindowState>,g:&mut PopupOverlay|{
+            rt.invalidate();rt.frame(0.016);assert!(rt.core().last_frame_paint_passes()>0);
+            g.after_frame(rt,true);let snap=g.snapshot(rt,true);assert_eq!(snap.status,Status::Presented);
+            crate::gui::ribbon::owner_menu::after_drawn(rt,Some(crate::host::NativeMenuFence{
+                session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup}));
+        };
+        // First actual paint of selection acknowledgement establishes a new
+        // plan floor. Another identical real active paint does not retire
+        // the earlier native mask when every physical rectangle still agrees.
+        for _ in 0..12{draw(rt,g);}
+        let applied=g.snapshot(rt,true);
+        draw(rt,g);let latest=g.snapshot(rt,true);
+        assert!(latest.fence.frame>applied.fence.frame);assert_eq!(latest.rects,applied.rects);
+        assert!(applied.fence.frame>=g.compatible_since_frame);
+        assert!(g.dismiss_observed(rt,true,applied.fence,CloseReason::OutsideObserved));
+        let o=h.menu_next().unwrap().unwrap();assert_eq!(o["commit"],true);
+        let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());h.menu_finish(t,true).unwrap();
+    });
+}
+
+#[test]
+fn expired_actual_focus_ingress_never_mints_a_new_late_deactivation_candidate(){
+    use crate::ribbon::owner_menu::actor::CloseReason;
+    managed_checked_geometry(|rt,h,g,f,_|{
+        let ingress=std::time::Instant::now()-RETIRED_FOCUS_TIMEOUT;
+        g.capture_focus_retirement(rt,true,ingress);
+        assert!(g.retired_focus.is_none());
+        let id=rt.state.client.owner_menu_gui_id().unwrap();
+        rt.state.client.owner_menu_native_scope_at(id,Some(false),None,ingress).unwrap();
+        g.focus_lost(rt);
+        assert!(!g.dismiss_observed(rt,true,f,CloseReason::OwnerDeactivated));
+        let o=h.menu_next().unwrap().unwrap();assert_eq!(o["commit"],false);assert_eq!(o["reason"],"deactivated");
+        let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());h.menu_finish(t,true).unwrap();
+    });
+}

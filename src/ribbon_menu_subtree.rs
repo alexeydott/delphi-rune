@@ -10,12 +10,21 @@ use std::collections::BTreeSet;
 const MAX_DYNAMIC_DEPTH: usize = MAX_DEPTH;
 const MAX_DYNAMIC_METADATA: usize = MAX_XML_BYTES;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Profile {
+    #[default]
+    Regular,
+    PersistentChecked,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Declaration {
     pub(crate) id: String,
     // An opaque nonzero *incarnation*, not a source pointer, name, or callback.
     // A re-bound owner must issue a different one before using the same ID.
     pub(crate) provider: u64,
+    pub(crate) profile: Profile,
 }
 
 #[derive(Clone, Debug)]
@@ -23,6 +32,10 @@ pub(crate) struct ManagedDoc {
     pub(crate) model: Arc<RibbonModel>,
     pub(crate) declarations: BTreeMap<String, u64>,
     pub(crate) transient: BTreeSet<String>,
+    pub(crate) profiles: BTreeMap<String, Profile>,
+    // Source incarnation is the declared provider. Revision is authoritative
+    // owner snapshot version for that incarnation, not the Rune revision.
+    pub(crate) source_revisions: BTreeMap<String, u64>,
 }
 
 #[derive(Debug)]
@@ -37,6 +50,12 @@ pub(super) struct PathIdentity {
     // additionally proves the exact live physical placement.
     pub(super) anchor: Vec<String>,
     pub(super) path: Vec<(String, Option<u64>)>,
+}
+
+fn positive(s:&str)->Result<u64,Code>{
+    checked(!s.is_empty() && !s.starts_with('0') &&
+        s.bytes().all(|b|b.is_ascii_digit()),INVALID_SCHEMA)?;
+    s.parse().map_err(|_|OUT_OF_RANGE)
 }
 
 fn ordinary(k: RibbonKind) -> bool {
@@ -89,21 +108,23 @@ fn external_refs(m: &RibbonModel) -> impl Iterator<Item = &str> {
         )
 }
 
-fn declaration_map(entries: Vec<Declaration>) -> Result<BTreeMap<String, u64>, Code> {
+fn declaration_map(entries: Vec<Declaration>) -> Result<(BTreeMap<String, u64>, BTreeMap<String, Profile>), Code> {
     checked(entries.len() <= MAX_CONTROLS, OUT_OF_RANGE)?;
     let mut ids = BTreeMap::new();
     let mut providers = HashSet::new();
-    for Declaration { id, provider } in entries {
+    let mut profiles = BTreeMap::new();
+    for Declaration { id, provider, profile } in entries {
         checked(
             key_ok(&id)
                 && !id.starts_with(ANON)
                 && provider != 0
                 && providers.insert(provider)
-                && ids.insert(id, provider).is_none(),
+                && ids.insert(id.clone(), provider).is_none(),
             INVALID_SCHEMA,
         )?;
+        profiles.insert(id, profile);
     }
-    Ok(ids)
+    Ok((ids, profiles))
 }
 
 // Bound aggregate non-raster metadata retained across *all* owner subtrees;
@@ -174,7 +195,7 @@ impl ManagedDoc {
     // Prototype initial registration is declaration-only: begin with an empty
     // authored menu. Nested declarations are installed with a prepared reply.
     pub(crate) fn new(model: RibbonModel, declarations: Vec<Declaration>) -> Result<Self, Code> {
-        let declarations = declaration_map(declarations)?;
+        let (declarations, profiles) = declaration_map(declarations)?;
         for id in declarations.keys() {
             let c = model.controls.get(id).ok_or(UNKNOWN_CONTROL)?;
             checked(
@@ -186,6 +207,8 @@ impl ManagedDoc {
             model: Arc::new(model),
             declarations,
             transient: BTreeSet::new(),
+            profiles,
+            source_revisions: BTreeMap::new(),
         };
         result.validate()?;
         Ok(result)
@@ -194,6 +217,11 @@ impl ManagedDoc {
     pub(crate) fn validate(&mut self) -> Result<(), Code> {
         self.model.validate_graph()?;
         checked(self.model.controls.len() <= MAX_CONTROLS, OUT_OF_RANGE)?;
+        checked(self.profiles.len() == self.declarations.len() &&
+            self.profiles.keys().all(|id| self.declarations.contains_key(id)) &&
+            self.source_revisions.iter().all(|(id, v)| *v != 0 &&
+                self.profile(id) == Profile::PersistentChecked &&
+                self.declarations.contains_key(id)), INVALID_SCHEMA)?;
         let mut transient = BTreeSet::new();
         let mut providers = HashSet::new();
         for (id, provider) in &self.declarations {
@@ -202,7 +230,17 @@ impl ManagedDoc {
                 c.kind == RibbonKind::Menu && *provider != 0 && providers.insert(*provider),
                 INVALID_SCHEMA,
             )?;
-            transient.extend(descendants(&self.model, id)?);
+            let children = descendants(&self.model, id)?;
+            if self.profile(id) == Profile::PersistentChecked {
+                checked(children.len() <= 128 &&
+                    children.len() == c.children.len() &&
+                    (children.is_empty() || self.source_revisions.contains_key(id)) &&
+                    children.iter().all(|child| self.model.controls.get(child).is_some_and(|r|
+                        matches!(r.kind, RibbonKind::ToggleButton | RibbonKind::MenuSeparator | RibbonKind::Separator) &&
+                        r.parent.as_deref() == Some(id.as_str()) && !self.declarations.contains_key(child)
+                    )), INVALID_SCHEMA)?;
+            }
+            transient.extend(children);
         }
         checked(
             !external_refs(&self.model).any(|id| transient.contains(id)),
@@ -222,6 +260,78 @@ impl ManagedDoc {
     pub(crate) fn provider(&self, id: &str) -> Option<u64> {
         self.declarations.get(id).copied()
     }
+    pub(crate) fn profile(&self, id: &str) -> Profile {
+        self.profiles.get(id).copied().unwrap_or_default()
+    }
+    pub(crate) fn source_revision(&self, id: &str) -> Option<u64> {
+        self.source_revisions.get(id).copied()
+    }
+    pub(crate) fn checked_rows(&self, id: &str) -> Result<Vec<(String, bool)>, Code> {
+        checked(self.profile(id) == Profile::PersistentChecked, INVALID_SCHEMA)?;
+        let c = self.model.controls.get(id).ok_or(STALE)?;
+        Ok(c.children.iter().filter_map(|id| self.model.controls.get(id)
+            .filter(|c| c.kind == RibbonKind::ToggleButton)
+            .map(|c|(c.id.clone(),c.pressed))).collect())
+    }
+    // Ordinary public patches cannot mutate a provider-owned selection's
+    // authored occurrence/state. A checked acknowledgement is the sole CAS.
+    pub(crate) fn preserve_checked(&self, next: &Self) -> Result<(), Code> {
+        for (id, profile) in &self.profiles {
+            if *profile != Profile::PersistentChecked { continue; }
+            checked(next.profile(id) == *profile &&
+                next.provider(id) == self.provider(id) &&
+                next.source_revision(id) == self.source_revision(id), STALE)?;
+            let old = self.model.controls.get(id).ok_or(STALE)?;
+            let new = next.model.controls.get(id).ok_or(STALE)?;
+            checked(old.children == new.children && old.children.iter().all(|row|
+                self.model.controls.get(row).zip(next.model.controls.get(row))
+                    .is_some_and(|(a,b)|Arc::ptr_eq(a,b))), STALE)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn checked_ack(
+        &self, root: &str, expected_source: u64, expected_revision: u64, xml: &str
+    ) -> Result<Self, Code> {
+        checked(self.model.revision == expected_revision &&
+            self.source_revision(root) == Some(expected_source) &&
+            self.profile(root) == Profile::PersistentChecked, STALE)?;
+        checked(xml.len() <= MAX_XML_BYTES, OUT_OF_RANGE)?;
+        check_prolog(xml)?;
+        let doc=Document::parse_with_options(xml,ParsingOptions{
+            allow_dtd:false,nodes_limit:512,entity_resolver:None,
+        }).map_err(|_|INVALID_SCHEMA)?;
+        let fragment=doc.root_element();
+        checked(fragment.tag_name().name()=="checkedState" &&
+            fragment.tag_name().namespace().is_none(),INVALID_SCHEMA)?;
+        check_element(fragment,None,|a| a=="sourceRevision")?;
+        let source=positive(fragment.attribute("sourceRevision").ok_or(INVALID_SCHEMA)?)?;
+        checked(source > expected_source, STALE)?;
+        let old=self.checked_rows(root)?;
+        let mut rows=Vec::new();
+        for n in fragment.children().filter(Node::is_element) {
+            checked(n.tag_name().name()=="item" && n.tag_name().namespace().is_none() &&
+                n.children().all(|n|!n.is_element()),INVALID_SCHEMA)?;
+            check_element(n,None,|a|matches!(a,"id"|"pressed"))?;
+            let id=n.attribute("id").ok_or(INVALID_SCHEMA)?;
+            checked(rows.len()<old.len() && id==old[rows.len()].0,INVALID_SCHEMA)?;
+            let pressed=match n.attribute("pressed"){
+                Some("true")=>true,Some("false")=>false,_=>return Err(INVALID_SCHEMA)
+            };
+            rows.push((id.to_owned(),pressed));
+        }
+        checked(rows.len()==old.len(),INVALID_SCHEMA)?;
+        let mut next=self.clone();
+        let model=Arc::make_mut(&mut next.model);
+        let controls=Arc::make_mut(&mut model.controls);
+        for (id,pressed) in rows {
+            let c=controls.get_mut(&id).ok_or(STALE)?;
+            if c.pressed!=pressed { Arc::make_mut(c).pressed=pressed; }
+        }
+        model.revision=model.revision.checked_add(1).ok_or(OUT_OF_RANGE)?;
+        next.source_revisions.insert(root.to_owned(),source);
+        next.validate()?;
+        Ok(next)
+    }
     pub(crate) fn is_transient(&self, id: &str) -> bool {
         self.transient.contains(id)
     }
@@ -232,6 +342,7 @@ impl ManagedDoc {
         let mut next = self.clone();
         next.model = Arc::new(self.model.patched(json)?);
         next.validate()?;
+        self.preserve_checked(&next)?;
         Ok(next)
     }
 
@@ -325,7 +436,13 @@ impl ManagedDoc {
                 && matches!(ns, None | Some(NS_2006 | NS_2009 | NS_PROPOSAL)),
             INVALID_SCHEMA,
         )?;
-        check_element(fragment, ns, |_| false)?;
+        let profile=self.profile(root);
+        check_element(fragment, ns, |a| profile==Profile::PersistentChecked && a=="sourceRevision")?;
+        let source=if profile==Profile::PersistentChecked {
+            let v=positive(fragment.attribute("sourceRevision").ok_or(INVALID_SCHEMA)?)?;
+            checked(self.source_revision(root).is_none_or(|old|v>old),STALE)?;
+            Some(v)
+        }else{None};
         // Constrain this first supported subset *before* allocating/rasterizing.
         // Explicit IDs even for separators; no automatic ordinal identity.
         for n in fragment.descendants().skip(1).filter(Node::is_element) {
@@ -333,7 +450,11 @@ impl ManagedDoc {
                 n.attribute("id").is_some_and(key_ok)
                     && n.attribute("idMso").is_none()
                     && !n.attributes().any(|a| a.name().starts_with("get"))
-                    && RibbonKind::from_xml(n.tag_name().name()).is_some_and(ordinary),
+                    && RibbonKind::from_xml(n.tag_name().name()).is_some_and(|kind|
+                        if profile==Profile::PersistentChecked {
+                            n.parent()==Some(fragment) &&
+                            matches!(kind,RibbonKind::ToggleButton|RibbonKind::MenuSeparator|RibbonKind::Separator)
+                        }else{ordinary(kind)}),
                 INVALID_SCHEMA,
             )?;
         }
@@ -342,7 +463,8 @@ impl ManagedDoc {
             !external_refs(&self.model).any(|id| old.contains(id)),
             INVALID_SCHEMA,
         )?;
-        let new_decl = declaration_map(nested)?;
+        let (new_decl,new_profiles) = declaration_map(nested)?;
+        checked(profile!=Profile::PersistentChecked || new_decl.is_empty(), INVALID_SCHEMA)?;
         let mut assets = IconAssets::default();
         for c in self.model.controls.values() {
             for icon in c.icon.iter().chain(
@@ -397,6 +519,10 @@ impl ManagedDoc {
             INVALID_SCHEMA,
         )?;
         next.declarations.retain(|id, _| !old.contains(id));
+        next.profiles.retain(|id,_|!old.contains(id));
+        next.source_revisions.retain(|id,_|!old.contains(id));
+        if let Some(v)=source{next.source_revisions.insert(root.to_owned(),v);}
+        next.profiles.extend(new_profiles);
         for (id, provider) in new_decl {
             checked(new.contains(&id), INVALID_SCHEMA)?;
             let c = next.model.controls.get(&id).ok_or(INVALID_SCHEMA)?;

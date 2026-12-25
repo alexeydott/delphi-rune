@@ -31,13 +31,14 @@ type
     FOwnerThread: Cardinal;
     FModeSession: UInt64;
     FModeGeneration: Cardinal;
-    FWitness: TRuneEmbedPopupSnapshotV1;
+    FWitness, FObservedOutsideFence: TRuneEmbedPopupSnapshotV1;
     FBusy, FClosing, FFailed, FInputAllowed, FDisarmPending: Boolean;
     FFailure: string;
     FBindingRequired, FResourcesRetired: Boolean;
     FOnFallback: TNotifyEvent;
     FOnFrameSettled: TNotifyEvent;
     procedure ClearWitness;
+    function TryGetNativeAppliedWitness(out Witness:TRuneEmbedPopupSnapshotV1):Boolean;
     procedure SetInputAllowed(Value: Boolean);
     function GetCallbackActive: Boolean;
     procedure FrameReady(Sender: TObject);
@@ -53,7 +54,7 @@ type
     function ApplyStrip(PopupOpen: Boolean): Boolean;
     procedure HandleCreated;
     procedure HandleDestroying;
-    procedure CloseCurrentPopup;
+    procedure CloseCurrentPopup(Cause:TRunePopupDismissCause);
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
@@ -345,6 +346,7 @@ begin
   else Removed := False;
   if not Removed or FClosing then Exit;
   FResourcesRetired := True;
+  FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
   // Native Win32 subclass input is intercepted BEFORE the VCL WndProc.
   // Suppress that current adapter synchronously through local fields only.
   if (FSurface <> nil) and not (csDestroying in FSurface.ComponentState) then
@@ -482,6 +484,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.BeginLayoutChange;
 begin
+  FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
   if FClosing or FFailed or FBusy then Exit;
   FBusy := True;
   try
@@ -696,6 +699,8 @@ begin
         FSurface.RequestFrame;
         Exit;
       end;
+      if (FObservedOutsideFence.Popup<>0) and (FObservedOutsideFence.Popup<>Snapshot.Popup) then
+        FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
       FWitness := Snapshot;
       FSurface.Enabled := True;
     except
@@ -708,13 +713,11 @@ begin
   end;
 end;
 
-function TRuneVclRibbonOverlay.TryGetAppliedPopupWitness(
+function TRuneVclRibbonOverlay.TryGetNativeAppliedWitness(
   out Witness: TRuneEmbedPopupSnapshotV1): Boolean;
 var
   S: TRuneEmbeddedSession;
-  Live: TRuneEmbedPopupSnapshotV1;
   E: TRuneVclPopupExtent;
-  I: Integer;
 begin
   Witness := Default(TRuneEmbedPopupSnapshotV1);
   Result := False;
@@ -738,6 +741,16 @@ begin
     (FWitness.WidthPx <> Cardinal(E.Width)) or
     (FWitness.HeightPx <> Cardinal(E.Height)) or
     (Abs(FWitness.Scale - E.Dpi / 96.0) > 0.0001) then Exit;
+  Witness:=FWitness;
+  Result:=True;
+end;
+
+function TRuneVclRibbonOverlay.TryGetAppliedPopupWitness(out Witness:TRuneEmbedPopupSnapshotV1):Boolean;
+var S:TRuneEmbeddedSession; Live:TRuneEmbedPopupSnapshotV1; I:Integer; Applied:TRuneEmbedPopupSnapshotV1;
+begin
+  Witness:=Default(TRuneEmbedPopupSnapshotV1);Result:=False;
+  if not TryGetNativeAppliedWitness(Applied) then Exit;
+  S:=FSurface.Session;
   // This is a read-only native query. The application must not infer an
   // applied mask from the result when FrameReady has not installed it yet.
   try
@@ -749,34 +762,42 @@ begin
   end;
   if (Live.Status <> RUNE_EMBED_POPUP_PRESENTED) or
     (Live.Size <> SizeOf(Live)) or
-    (Live.Generation <> FWitness.Generation) or (Live.Session <> FWitness.Session) or
-    (Live.Viewport <> FWitness.Viewport) or (Live.Popup <> FWitness.Popup) or
-    (Live.Frame < FWitness.Frame) or (Live.RectCount <> FWitness.RectCount) or
-    (Live.WidthPx <> FWitness.WidthPx) or (Live.HeightPx <> FWitness.HeightPx) or
-    (Live.Scale <> FWitness.Scale) then Exit;
-  for I := 0 to Integer(FWitness.RectCount) - 1 do
-    if not CompareMem(@Live.Rects[I], @FWitness.Rects[I], SizeOf(Live.Rects[I])) then Exit;
+    (Live.Generation <> Applied.Generation) or (Live.Session <> Applied.Session) or
+    (Live.Viewport <> Applied.Viewport) or (Live.Popup <> Applied.Popup) or
+    (Live.Frame < Applied.Frame) or (Live.RectCount <> Applied.RectCount) or
+    (Live.WidthPx <> Applied.WidthPx) or (Live.HeightPx <> Applied.HeightPx) or
+    (Live.Scale <> Applied.Scale) then Exit;
+  for I := 0 to Integer(Applied.RectCount) - 1 do
+    if not CompareMem(@Live.Rects[I], @Applied.Rects[I], SizeOf(Live.Rects[I])) then Exit;
   // Return only the frame actually applied to the native region. The live
   // renderer may have advanced, but identical rectangles alone don't certify
   // that an unapplied newer frame is visible.
-  Witness := FWitness;
+  Witness := Applied;
   Result := True;
 end;
 
-procedure TRuneVclRibbonOverlay.CloseCurrentPopup;
+procedure TRuneVclRibbonOverlay.CloseCurrentPopup(Cause:TRunePopupDismissCause);
 var
   S: TRuneEmbeddedSession;
+  Observed:Boolean;
 begin
   if FWitness.Popup <> 0 then
   begin
     S := FSurface.Session;
+    Observed:=False;
     if S <> nil then
       try
-        S.DismissPopup(FWitness);
+        if Cause=rpcInvalidated then S.DismissPopup(FWitness)
+        else begin
+          Observed:=S.DismissPopupObserved(FWitness,Cause);
+          if not Observed then S.DismissPopup(FWitness);
+        end;
       except
         on E: ERuneBridgeError do
           if E.Status <> RUNE_STALE then raise;
       end;
+    if Observed and (Cause=rpcOutsideObserved) then FObservedOutsideFence:=FWitness
+    else FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
     ClearWitness;
     if not ApplyStrip(False) then FRegion.Conceal;
     FSurface.RequestFrame;
@@ -784,33 +805,52 @@ begin
 end;
 
 procedure TRuneVclRibbonOverlay.ObserveMessage(const Msg: TMsg);
+var Observed:Boolean; W:TRuneEmbedPopupSnapshotV1; Cause:TRunePopupDismissCause;
 begin
   if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
-  FBusy := True;
+  Observed:=False;
+  FBusy:=True;
   try
     try
-      if FRegion.ObserveOutsideDown(Msg) then CloseCurrentPopup;
-    except
-      on E: Exception do Fail(E.Message);
-    end;
-  finally
-    FBusy := False;
-  end;
+      Observed:=FRegion.ObserveOutsideDown(Msg);
+    except on E:Exception do Fail(E.Message) end;
+  finally FBusy:=False end;
+  if not Observed or FClosing or FFailed or not ResourcesCurrent then Exit;
+  Cause:=rpcInvalidated;
+  // Exact physical mask/viewport check outside the presenter busy turn; no
+  // native business callback occurs during this read-only attestation.
+  try
+    if TryGetNativeAppliedWitness(W) then Cause:=rpcOutsideObserved;
+    FBusy:=True;
+    try CloseCurrentPopup(Cause)
+    finally FBusy:=False end;
+  except on E:Exception do Fail(E.Message) end;
 end;
 
 procedure TRuneVclRibbonOverlay.NotifyDeactivate;
+var W:TRuneEmbedPopupSnapshotV1; Cause:TRunePopupDismissCause; S:TRuneEmbeddedSession;
 begin
   if FClosing or FFailed or FBusy or not ResourcesCurrent then Exit;
-  FBusy := True;
+  Cause:=rpcInvalidated;
+  // Actual deactivation can follow child WM_KILLFOCUS. The HWND/mask proof
+  // remains exact, while Rust requires its one-shot same-terminal gesture
+  // retirement witness. Never use this for disable/hide/rebind/layout/fault.
   try
+    if TryGetNativeAppliedWitness(W) then Cause:=rpcOwnerDeactivated;
+    FBusy:=True;
     try
-      CloseCurrentPopup;
-    except
-      on E: Exception do Fail(E.Message);
-    end;
-  finally
-    FBusy := False;
-  end;
+      if (FWitness.Popup=0) and (FObservedOutsideFence.Popup<>0) then
+      begin
+        // A later genuine owner deactivation cancels a consumed but not
+        // yet claimed outside-close toggle; the earlier dirty close stays owed.
+        W:=FObservedOutsideFence;FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
+        S:=FSurface.Session;
+        if (S<>nil) and (S.SessionId=W.Session) and (S.Generation=W.Generation) then
+          S.DismissPopupObserved(W,rpcOwnerDeactivated);
+      end
+      else CloseCurrentPopup(Cause);
+    finally FBusy:=False end;
+  except on E:Exception do Fail(E.Message) end;
 end;
 
 procedure TRuneVclRibbonOverlay.Fail(const Text: string);

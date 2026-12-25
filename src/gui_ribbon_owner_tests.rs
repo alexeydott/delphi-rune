@@ -84,6 +84,9 @@ fn finish(h: &RuneHost, o: &Value) {
     h.menu_finish(ticket(o), true).unwrap();
 }
 fn with_fixture(f: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &RefCell<Vec<String>>)) {
+    with_fixture_profile(crate::ribbon::owner_menu::Profile::Regular,f)
+}
+fn with_fixture_profile(profile:crate::ribbon::owner_menu::Profile,f: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &RefCell<Vec<String>>)) {
     let _guard = WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut events = RefCell::new(Vec::<String>::new());
     let host = RuneHost::start(
@@ -107,10 +110,12 @@ fn with_fixture(f: impl FnOnce(&mut rune::Runtime<WindowState>, &RuneHost, &RefC
             crate::ribbon::owner_menu::Declaration {
                 id: "load".into(),
                 provider: 1,
+            profile,
             },
             crate::ribbon::owner_menu::Declaration {
                 id: "other".into(),
                 provider: 2,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
             },
         ],
     )
@@ -156,7 +161,8 @@ fn managed_gui_actual_pointer_open_nested_action_and_exact_closed_order() {
         assert!(rt.state.ribbon_ui.popup.is_none());
         assert_eq!(h.menu_next().unwrap().unwrap(), req);
         accept(h, &req);
-        h.menu_reply(ticket(&req),r#"<menuContents><menu id="nested" label="Nested"/><button id="do" label="Execute"/></menuContents>"#.into(),vec![crate::ribbon::owner_menu::Declaration{id:"nested".into(),provider:3}]).unwrap();
+        h.menu_reply(ticket(&req),r#"<menuContents><menu id="nested" label="Nested"/><button id="do" label="Execute"/></menuContents>"#.into(),vec![crate::ribbon::owner_menu::Declaration{id:"nested".into(),provider:3,
+            profile: crate::ribbon::owner_menu::Profile::Regular,}]).unwrap();
         finish(h, &req);
         frames(rt);
         let opened = offer(h, "opened");
@@ -304,6 +310,7 @@ fn managed_gui_empty_root_keytip_and_nested_keyboard_use_real_deferred_provider(
             vec![crate::ribbon::owner_menu::Declaration {
                 id: "nested".into(),
                 provider: 3,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
             }],
         )
         .unwrap();
@@ -476,6 +483,7 @@ fn managed_static_leaf_cannot_rebase_consumed_receipt_after_raw_wake_patch() {
         vec![crate::ribbon::owner_menu::Declaration {
             id: "provider".into(),
             provider: 9,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
         }],
     )
     .unwrap();
@@ -536,4 +544,69 @@ fn managed_static_leaf_cannot_rebase_consumed_receipt_after_raw_wake_patch() {
     drop(rt);
     drop(scope);
     drop(h);
+}
+
+#[test]
+fn actual_persistent_checked_native_tag_and_owner_ack_do_not_close_or_replay(){
+    with_fixture_profile(crate::ribbon::owner_menu::Profile::PersistentChecked,|rt,h,events|{
+        let mut tag=0;let o=model(rt);
+        click(rt,&o.key("command","load"),&mut tag);
+        let req=offer(h,"requested");accept(h,&req);
+        h.menu_reply(ticket(&req),r#"<menuContents sourceRevision="1"><toggleButton id="one" label="One" pressed="true"/><toggleButton id="two" label="Two"/></menuContents>"#.into(),vec![]).unwrap();
+        finish(h,&req);frames(rt);
+        let opened=offer(h,"opened");accept(h,&opened);finish(h,&opened);frames(rt);
+        let o=model(rt);
+        click(rt,&o.key("entry","one"),&mut tag);
+        let act=offer(h,"action");assert_eq!(act["pressed"],false);assert_eq!(act["source_revision"],1);
+        assert!(rt.state.ribbon_ui.popup.is_some());assert!(rt.state.snapshot.owner_menu.as_ref().unwrap().checked_pending);
+        assert!(rt.state.snapshot.owner_menu.as_ref().unwrap().model.controls["one"].pressed);
+        accept(h,&act);
+        h.menu_reply(ticket(&act),r#"<checkedState sourceRevision="2"><item id="one" pressed="false"/><item id="two" pressed="true"/></checkedState>"#.into(),vec![]).unwrap();
+        finish(h,&act);frames(rt);
+        assert!(rt.state.ribbon_ui.popup.is_some());assert!(!rt.state.snapshot.owner_menu.as_ref().unwrap().checked_pending);
+        assert!(!rt.state.snapshot.owner_menu.as_ref().unwrap().model.controls["one"].pressed);
+        assert!(rt.state.snapshot.owner_menu.as_ref().unwrap().model.controls["two"].pressed);
+        assert!(h.menu_next().unwrap().is_none());
+        assert!(!events.borrow().iter().any(|x|x=="ribbon_action"));
+    });
+}
+#[test]
+fn actual_persistent_pending_decline_and_consumer_expiry_publish_visible_rows(){
+    for outcome in 0..3{
+        with_fixture_profile(crate::ribbon::owner_menu::Profile::PersistentChecked,|rt,h,events|{
+            let mut tag=0;let o=model(rt);click(rt,&o.key("command","load"),&mut tag);
+            let req=offer(h,"requested");accept(h,&req);
+            h.menu_reply(ticket(&req),r#"<menuContents sourceRevision="1"><toggleButton id="one" label="One"/><toggleButton id="two" label="Two"/></menuContents>"#.into(),vec![]).unwrap();
+            finish(h,&req);frames(rt);let opened=offer(h,"opened");accept(h,&opened);finish(h,&opened);frames(rt);
+            let o=model(rt);let key=o.key("entry","one");click(rt,&key,&mut tag);
+            let action=offer(h,"action");
+            assert!(rt.state.snapshot.owner_menu.as_ref().unwrap().checked_pending);
+            let branch=rt.state.snapshot.owner_menu.as_ref().unwrap().branch.clone();
+            assert!(rt.elements().iter().find(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str())).unwrap().disabled);
+            let later=Instant::now()+std::time::Duration::from_secs(6);
+            match outcome{
+                0=>assert!(!h.menu_claim(ticket(&action),false).unwrap()),
+                1=>assert_eq!(h.menu_claim_at(ticket(&action),true,later),Err(crate::STALE)),
+                2=>assert!(h.menu_next_at(later).unwrap().is_none()),
+                _=>unreachable!()
+            }
+            // No unrelated model mutation and no fresh owner callback needed.
+            // Consumer cleared pending; its wrapper must publish the changed stamp.
+            let published=rt.state.client.snapshot(Some(rt.state.snapshot.stamp)).unwrap().expect("consumer did not publish");
+            assert!(!published.owner_menu.as_ref().unwrap().checked_pending);
+            assert_eq!(published.owner_menu.as_ref().unwrap().branch,branch);
+            // The GUI's regular poll must observe that stamp and invalidate
+            // the real layout/paint. Do not consume it by mutating WindowState
+            // out-of-band inside this test before the normal poll.
+            frames(rt);
+            assert!(!rt.state.snapshot.owner_menu.as_ref().unwrap().checked_pending);
+            assert_eq!(rt.state.snapshot.owner_menu.as_ref().unwrap().branch,branch);
+            assert!(!rt.elements().iter().find(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str())).unwrap().disabled);
+            click(rt,&key,&mut tag);let fresh=offer(h,"action");assert_ne!(ticket(&fresh),ticket(&action));
+            assert_eq!(fresh["leaf"],"one");
+            assert!(!h.menu_claim(ticket(&fresh),false).unwrap());
+            assert!(h.menu_next().unwrap().is_none());
+            assert!(!events.borrow().iter().any(|x|x=="ribbon_action"));
+        });
+    }
 }

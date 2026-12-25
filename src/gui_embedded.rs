@@ -129,14 +129,24 @@ impl Session{
         self.ui.runtime_mut().state.owner_cell_ui.native(None);self.cell_sent=false;self.cell_focused=false;Ok(())
     }
     fn owner_menu_scope(&mut self,native:Option<bool>,viewport:Option<u64>)->Result<(),Code>{
+        self.owner_menu_scope_at(native,viewport,std::time::Instant::now())
+    }
+    fn owner_menu_scope_at(&mut self,native:Option<bool>,viewport:Option<u64>,at:std::time::Instant)->Result<(),Code>{
         if native==Some(false)||viewport.is_some(){self.ui.runtime_mut().state.owner_menu_ui.retire();}
         let client=self.ui.runtime().state.client.clone();
-        if let Some(id)=client.owner_menu_gui_id(){client.owner_menu_native_scope(id,native,viewport)?;}
+        if let Some(id)=client.owner_menu_gui_id(){client.owner_menu_native_scope_at(id,native,viewport,at)?;}
         Ok(())
     }
-    fn owner_menu_focus(&mut self,focused:bool)->Result<(),Code>{
+    fn owner_menu_focus(&mut self,focused:bool,observed_at:Option<std::time::Instant>)->Result<(),Code>{
+        if !focused && self.menu_focused && self.live(){
+            self.ui.runtime_mut().update(|s,_|{s.refresh();});
+            if let Some(at)=observed_at{self.popup_overlay.capture_focus_retirement(self.ui.runtime(),true,at);}
+            else{self.popup_overlay.clear_focus_retirement();}
+        }else if focused{
+            self.popup_overlay.clear_focus_retirement();
+        }
         self.menu_focused=focused;
-        self.owner_menu_scope(Some(focused&&self.live()),None)?;
+        self.owner_menu_scope_at(Some(focused&&self.live()),None,observed_at.unwrap_or_else(std::time::Instant::now))?;
         if focused&&self.live(){self.ui.runtime_mut().invalidate();}
         Ok(())
     }
@@ -156,7 +166,12 @@ impl Session{
         self.gate.enable(now);
         self.popup_overlay.visibility_changed();
         if !now{let _=self.cell_focus_changed(false);}else{let _=self.cell_sync();}
-        if !now{self.menu_focused=false;}
+        if !now{
+            self.menu_focused=false;
+            if self.ui.runtime().state.snapshot.owner_menu.is_some(){
+                let _=self.ui.runtime().state.client.owner_menu_revoke_retired_business();
+            }
+        }
         let _=self.owner_menu_scope(Some(now&&self.menu_focused),None);
         let rt=self.ui.runtime_mut();
         if !now { self.popup_overlay.focus_lost(rt); }
@@ -453,6 +468,35 @@ pub unsafe extern "C" fn rune_bridge_embed_popup_dismiss_v1(id:u64,generation:u3
             if changed&&live{v.gate.notify()}
             unsafe {out_changed.write_unaligned(u32::from(changed));}
             Ok(())
+        })
+    })
+}
+
+/// Explicit native-owner attestation of the actually applied bounded popup
+/// cause: 0 invalidated, 1 observed outside down, 2 owner deactivated.
+/// Invalidation retains v1 semantics. Other causes must be genuine host
+/// observations, never invented to invoke an owner close business action.
+#[no_mangle]
+pub unsafe extern "C" fn rune_bridge_embed_popup_dismiss_v2(
+    id:u64,generation:u32,viewport:u64,frame:u64,token:u64,cause:u32,out_changed:*mut u32
+)->Code{
+    if cause==0{return unsafe{rune_bridge_embed_popup_dismiss_v1(id,generation,viewport,frame,token,out_changed)}}
+    crate::call(||{
+        use crate::ribbon::owner_menu::actor::CloseReason;
+        if out_changed.is_null(){return Err(BAD_ARGUMENT)}
+        unsafe{out_changed.write_unaligned(0);}
+        let reason=match cause{1=>CloseReason::OutsideObserved,2=>CloseReason::OwnerDeactivated,_=>return Err(BAD_ARGUMENT)};
+        if token==0||frame==0{return Err(BAD_ARGUMENT)}
+        with_session(id,|v|{
+            if !v.bound||v.generation!=generation{return Err(STALE)}
+            if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
+            let live=v.live();
+            let current=v.popup_overlay.snapshot(v.ui.runtime(),live);
+            if current.fence.viewport!=viewport||frame>current.fence.frame{return Err(STALE)}
+            let expected=popup::Fence{session:id,binding:generation,viewport,frame,popup:token};
+            let changed=v.popup_overlay.dismiss_observed(v.ui.runtime_mut(),live,expected,reason);
+            if changed&&live{v.gate.notify()}
+            unsafe{out_changed.write_unaligned(u32::from(changed));}Ok(())
         })
     })
 }

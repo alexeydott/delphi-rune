@@ -17,53 +17,107 @@ type
   TRuneManagedMenuKind = (rmmRequested, rmmOpened, rmmClosed, rmmAction);
   /// <summary>Logical close reason; a close without a presented witness is not a native CloseUp.</summary>
   TRuneManagedMenuCloseReason = (rmcNone, rmcDismissed, rmcReplaced, rmcBranchChanged,
-    rmcInvalidated, rmcRejected, rmcDeactivated);
+    rmcInvalidated, rmcRejected, rmcDeactivated, rmcOutsideObserved, rmcOwnerDeactivated);
+  /// <summary>Regular one-shot menu (default) or persistent owner-accepted checked list.</summary>
+  /// <remarks>The persistent profile keeps the popup open for accepted toggles. Only complete, ordered owner
+  /// acknowledgements publish checked state; there is no optimistic mutation or implicit source close commit.</remarks>
+  TRuneManagedMenuProfile = (rmpRegular, rmpPersistentChecked);
+  /// <summary>One authoritative source checkbox occurrence in the ordered accepted selection.</summary>
+  TRuneManagedCheckedRow = record
+    /// <summary>Exact occurrence ID from the authoritative opened subtree.</summary>
+    Id: string;
+    /// <summary>Authoritative owner checked state.</summary>
+    Pressed: Boolean;
+  end;
+  /// <summary>Complete ordered selection including disabled and hidden source rows.</summary>
+  TRuneManagedCheckedRows = array of TRuneManagedCheckedRow;
 
   /// <summary>Stable menu identity and nonzero application-owned provider incarnation.</summary>
   TRuneManagedMenuDeclaration = record
-    /// <summary>Exact ID of an empty regular menu in the current RibbonX document.</summary>
+    /// <summary>Exact ID of an empty Menu in the current RibbonX document.</summary>
     Id: string;
     /// <summary>Nonzero provider token. Do not recycle it for a different source incarnation.</summary>
     Provider: UInt64;
+    /// <summary>Explicit menu profile. Default rmpRegular preserves ordinary behavior.</summary>
+    Profile: TRuneManagedMenuProfile;
   end;
   /// <summary>Bounded owner declarations, including nested menus from a requested reply.</summary>
   TRuneManagedMenuDeclarations = array of TRuneManagedMenuDeclaration;
   /// <summary>One copied, exact offer. Receipt values are protocol identities, not native object pointers.</summary>
   TRuneManagedMenuOffer = record
-    /// <summary>One-use native offer ticket and exact Ribbon model generation/revision.</summary>
-    Ticket, Generation, Revision: UInt64;
-    /// <summary>Continuous GUI scope and exact native gesture/branch identity.</summary>
-    GuiScope, Gesture, Branch: UInt64;
-    /// <summary>Provider request, non-reused source token and owner epoch.</summary>
-    Request, Provider, Epoch: UInt64;
+    /// <summary>One-use native offer ticket.</summary>
+    Ticket: UInt64;
+    /// <summary>Exact Ribbon model generation.</summary>
+    Generation: UInt64;
+    /// <summary>Exact Ribbon model revision.</summary>
+    Revision: UInt64;
+    /// <summary>Continuous GUI scope.</summary>
+    GuiScope: UInt64;
+    /// <summary>Exact native gesture identity.</summary>
+    Gesture: UInt64;
+    /// <summary>Exact logical branch identity.</summary>
+    Branch: UInt64;
+    /// <summary>Exact provider request identity.</summary>
+    Request: UInt64;
+    /// <summary>Non-reused source provider token.</summary>
+    Provider: UInt64;
+    /// <summary>Exact owner epoch.</summary>
+    Epoch: UInt64;
     /// <summary>Requested, Opened, Closed, or Action.</summary>
     Kind: TRuneManagedMenuKind;
-    /// <summary>Exact mount and nullable action leaf ID.</summary>
-    Mount, Leaf: string;
+    /// <summary>Exact Ribbon mount ID.</summary>
+    Mount: string;
+    /// <summary>Exact action leaf ID, empty when absent.</summary>
+    Leaf: string;
     /// <summary>Exact ordered nonempty menu path.</summary>
     Path: array of string;
     /// <summary>Whether the provider's presented lifecycle is acknowledged, not merely logically open.</summary>
     Presented: Boolean;
     /// <summary>Logical close reason for Closed, None otherwise.</summary>
     Reason: TRuneManagedMenuCloseReason;
-    /// <summary>Optional desired checked state of an Action.</summary>
-    HasPressed, Pressed: Boolean;
+    /// <summary>Whether an Action carries a desired checked state.</summary>
+    HasPressed: Boolean;
+    /// <summary>Desired checked state, valid only when HasPressed is True.</summary>
+    Pressed: Boolean;
     /// <summary>Zero denotes an absent presentation frame.</summary>
     DrawnFrame: UInt64;
-    /// <summary>All fields zero for full embedded mode; otherwise the native bounded-region fence.</summary>
-    NativeSession, NativeViewport, NativeFrame, NativePopup: UInt64;
+    /// <summary>Native bounded-region session, zero for full embedded mode.</summary>
+    NativeSession: UInt64;
+    /// <summary>Exact native viewport incarnation, zero when absent.</summary>
+    NativeViewport: UInt64;
+    /// <summary>Actual native presentation frame, zero when absent.</summary>
+    NativeFrame: UInt64;
+    /// <summary>Exact native popup token, zero when absent.</summary>
+    NativePopup: UInt64;
     /// <summary>Current native binding generation for a bounded-region offer.</summary>
     NativeBinding: Cardinal;
+    /// <summary>Persistent checked profile has an exact source snapshot, not an optimistic toggle.</summary>
+    Profile: TRuneManagedMenuProfile;
+    /// <summary>Nonzero strictly increasing owner selection revision after successful population or checked acknowledgement.</summary>
+    SourceRevision: UInt64;
+    /// <summary>Complete exact ordered accepted selection, including hidden or disabled checkbox rows.</summary>
+    CheckedState: TRuneManagedCheckedRows;
+    /// <summary>Sticky accepted owner action, even when selected values return to the initial state.</summary>
+    Dirty: Boolean;
+    /// <summary>Only this exact Closed offer authorizes a persistent source close commit.</summary>
+    Commit: Boolean;
     /// <summary>True when all native region witness fields are present.</summary>
     function HasNativeWitness: Boolean;
   end;
-  /// <summary>A requested reply contains complete menuContents XML and nested declared provider tokens.</summary>
-  /// <remarks>For other offer kinds, leave these fields empty. Returning False rejects the callback.</remarks>
+  /// <summary>Owner reply for a Requested population or a persistent checked Action.</summary>
+  /// <remarks>Requested supplies complete menuContents XML and any nested provider declarations.
+  /// Persistent checked Action supplies a strictly newer SelectionRevision and the complete Selection in
+  /// exactly the offered order; ContentsXml and Nested must be empty. Other offer kinds require an empty
+  /// reply. Returning False rejects the callback; no uncertain or rejected source action is retried.</remarks>
   TRuneManagedMenuReply = record
     /// <summary>Complete menuContents fragment for a Requested offer.</summary>
     ContentsXml: string;
     /// <summary>Exact explicit provider declarations for nested dynamic menus.</summary>
     Nested: TRuneManagedMenuDeclarations;
+    /// <summary>New authoritative owner revision for a persistent checked Action.</summary>
+    SelectionRevision: UInt64;
+    /// <summary>Complete ordered post-action source readback. No optimistic or partial state.</summary>
+    Selection: TRuneManagedCheckedRows;
   end;
   /// <summary>Application supplies original live source behavior, never from inside a Rune C callback.</summary>
   /// <remarks>Use weak source identities and exact provider tokens. AcceptOffer validates the source incarnation
@@ -73,9 +127,14 @@ type
   public
     /// <summary>Check that this exact offer still belongs to the intended source and is eligible.</summary>
     function AcceptOffer(const Offer: TRuneManagedMenuOffer): Boolean; virtual; abstract;
-    /// <summary>Run the original owner behavior once. Requested must return a complete bounded reply.</summary>
-    /// <remarks>Opened is called only after an actual presentation acknowledgement. For Closed inspect Presented
-    /// before invoking a source CloseUp. Action is an already-consumed real gesture, not a replayable command.</remarks>
+    /// <summary>Run the original owner behavior once after a live source check and exact claim.</summary>
+    /// <remarks>Requested returns a complete bounded reply. Opened follows actual presentation acknowledgement.
+    /// Action is an already-consumed physical or keyboard gesture, not replayable. Persistent checked Action
+    /// returns the complete ordered authoritative selection and a newer source revision; the popup remains open.
+    /// Closed is durable cleanup. Presented alone is not permission to commit checked source changes:
+    /// invoke the persistent source close business behavior only when Commit is True and the exact weak source
+    /// incarnation and permission still agree. Unpresented, generic invalidated or uncertain closures must
+    /// never synthesize a source close commitment.</remarks>
     function Deliver(const Offer: TRuneManagedMenuOffer; out Reply: TRuneManagedMenuReply): Boolean; virtual; abstract;
   end;
   /// <summary>Read-only toolkit attestation of the exact physically applied offer witness.</summary>
@@ -143,13 +202,19 @@ function DecodeRuneManagedMenuOffer(const Json: string): TRuneManagedMenuOffer;
 /// <summary>Serialize exact bounded provider declarations without floating-point or locale conversion.</summary>
 function EncodeRuneManagedMenuDeclarations(const Declarations: TRuneManagedMenuDeclarations): UTF8String;
 
+{$IFDEF RUNE_MANAGED_MENU_WIRE_TESTS}
+// Test-only declaration of the same private encoder used by DrainOne.
+function EncodeCheckedAcknowledgement(const O: TRuneManagedMenuOffer;
+  const Reply: TRuneManagedMenuReply): UTF8String;
+{$ENDIF}
+
 implementation
 
 uses RuneBindingJson, RuneWireUtf8
 {$IF DEFINED(MSWINDOWS)}, {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}{$ENDIF};
 
 const
-  MaxOfferBytes = 16384;
+  MaxOfferBytes = 65536;
   MaxXmlBytes = 1048576;
 
 function ThreadNow: NativeUInt;
@@ -207,14 +272,14 @@ begin
 end;
 
 function DecodeRuneManagedMenuOffer(const Json: string): TRuneManagedMenuOffer;
-var D: TRuneBindingJson; R,V,C: TRuneJsonValue; S: string; I: Integer; N: UInt64;
+var D: TRuneBindingJson; R,V,C: TRuneJsonValue; S: string; I,J: Integer; N: UInt64; Found: Boolean;
 begin
   Result := Default(TRuneManagedMenuOffer);
   if (Json = '') or (Length(WireEncode(Json)) >= MaxOfferBytes) then Invalid('size');
   D := TRuneBindingJson.Create(Json);
   try
     R := D.Root;
-    if (R.Kind <> jkObject) or (R.Count <> 22) then Invalid('fields');
+    if (R.Kind <> jkObject) or (R.Count <> 27) then Invalid('fields');
     Result.Ticket := UIntField(R,'ticket');
     Result.Generation := UIntField(R,'generation');
     Result.Revision := UIntField(R,'revision');
@@ -243,6 +308,8 @@ begin
     else if S='invalidated' then Result.Reason := rmcInvalidated
     else if S='rejected' then Result.Reason := rmcRejected
     else if S='deactivated' then Result.Reason := rmcDeactivated
+    else if S='outside_observed' then Result.Reason := rmcOutsideObserved
+    else if S='owner_deactivated' then Result.Reason := rmcOwnerDeactivated
     else Invalid('reason');
     V := RequiredField(R,'path');
     if (V.Kind<>jkArray) or (V.Count<1) or (V.Count>32) then Invalid('path');
@@ -280,6 +347,55 @@ begin
     if Result.HasPressed and (Result.Kind<>rmmAction) then Invalid('pressed scope');
     if (Result.Kind=rmmAction) and (not Result.Presented or (Result.DrawnFrame=0)) then Invalid('action presentation');
     if (Result.Kind=rmmOpened) and (Result.DrawnFrame=0) then Invalid('opened frame');
+    S:=StrField(R,'profile');
+    if S='regular' then Result.Profile:=rmpRegular
+    else if S='persistent_checked' then Result.Profile:=rmpPersistentChecked
+    else Invalid('profile');
+    Result.SourceRevision:=UIntField(R,'source_revision',True);
+    Result.Dirty:=BoolField(R,'dirty');
+    Result.Commit:=BoolField(R,'commit');
+    V:=RequiredField(R,'checked_state');
+    if V.Kind<>jkNull then
+    begin
+      if (V.Kind<>jkArray) or (V.Count<1) or (V.Count>128) then Invalid('checked state');
+      SetLength(Result.CheckedState,V.Count);
+      for I:=0 to V.Count-1 do
+      begin
+        C:=V.Child(I);
+        if (C.Kind<>jkObject) or (C.Count<>2) then Invalid('checked row');
+        Result.CheckedState[I].Id:=StrField(C,'id');
+        Result.CheckedState[I].Pressed:=BoolField(C,'pressed');
+        for J:=0 to I-1 do
+          if Result.CheckedState[J].Id=Result.CheckedState[I].Id then Invalid('duplicate checked row');
+      end;
+    end;
+    if Result.Profile=rmpRegular then
+    begin
+      if (Result.SourceRevision<>0) or (V.Kind<>jkNull) or Result.Dirty or Result.Commit then Invalid('regular profile fields');
+    end
+    else
+    begin
+      if (Result.SourceRevision=0)<>(V.Kind=jkNull) then Invalid('source selection receipt');
+      if (Result.Kind=rmmRequested) and ((Result.SourceRevision<>0) or Result.Dirty) then Invalid('requested checked state');
+      if (Result.Kind in [rmmOpened,rmmAction]) and (Result.SourceRevision=0) then Invalid('missing checked snapshot');
+      if Result.Dirty and (Result.SourceRevision=0) then Invalid('dirty source scope');
+      if Result.Kind=rmmAction then
+      begin
+        if not Result.HasPressed then Invalid('checked action desired');
+        Found:=False;
+        for I:=0 to High(Result.CheckedState) do
+          if Result.CheckedState[I].Id=Result.Leaf then
+          begin
+            Found:=True;
+            if Result.Pressed=Result.CheckedState[I].Pressed then Invalid('checked action desired');
+          end;
+        if not Found then Invalid('checked leaf');
+      end;
+      if Result.Commit and ((Result.Kind<>rmmClosed) or not Result.Presented or not Result.Dirty or
+         not (Result.Reason in [rmcDismissed,rmcOutsideObserved,rmcOwnerDeactivated,rmcReplaced,rmcBranchChanged])) then Invalid('checked close commitment');
+      if Result.Commit and (Result.Reason in [rmcOutsideObserved,rmcOwnerDeactivated]) and
+        not Result.HasNativeWitness then Invalid('checked native close witness');
+    end;
   finally
     D.Free
   end;
@@ -297,7 +413,9 @@ begin
       if (Declarations[I].Id='') or (Length(WireEncode(Declarations[I].Id))>256) or
         (Declarations[I].Provider=0) then Invalid('provider identity');
       if I<>0 then B.Append(',');
-      S := '{"id":'+RuneBindingQuote(Declarations[I].Id)+',"provider":'+UnicodeString(UIntToStr(Declarations[I].Provider))+'}';
+      S := '{"id":'+RuneBindingQuote(Declarations[I].Id)+',"provider":'+UnicodeString(UIntToStr(Declarations[I].Provider));
+      if Declarations[I].Profile=rmpPersistentChecked then S:=S+',"profile":"persistent_checked"';
+      S:=S+'}';
       B.Append(S);
     end;
     B.Append(']}');
@@ -482,6 +600,40 @@ begin
   if Code<>RUNE_STALE then CheckRune('decline managed menu',Code);
 end;
 
+function EncodeCheckedAcknowledgement(const O:TRuneManagedMenuOffer;const Reply:TRuneManagedMenuReply):UTF8String;
+var I:Integer; B:UnicodeString;
+  function Esc(const S:UnicodeString):UnicodeString;
+  var J:Integer;
+  begin
+    // Work on Unicode code units throughout. Valid surrogate pairs survive
+    // unchanged; WireEncode validates the final value before emitting UTF-8.
+    // FPC's AnsiString StringReplace overload is locale-dependent.
+    Result:='';
+    for J:=1 to Length(S) do
+      case S[J] of
+        '&': Result:=Result+'&amp;';
+        '<': Result:=Result+'&lt;';
+        '"': Result:=Result+'&quot;';
+      else
+        Result:=Result+S[J];
+      end;
+  end;
+begin
+  if (Reply.SelectionRevision<=O.SourceRevision) or
+    (Length(Reply.Selection)<>Length(O.CheckedState)) or (Length(Reply.Selection)=0) or
+    (Length(Reply.Nested)<>0) or (Reply.ContentsXml<>'') then Invalid('checked acknowledgement');
+  // UIntToStr emits ASCII digits only; the explicit cast is lossless.
+  B:='<checkedState sourceRevision="'+UnicodeString(UIntToStr(Reply.SelectionRevision))+'">';
+  for I:=0 to High(Reply.Selection) do
+  begin
+    if Reply.Selection[I].Id<>O.CheckedState[I].Id then Invalid('checked acknowledgement order');
+    B:=B+'<item id="'+Esc(Reply.Selection[I].Id)+'" pressed="';
+    if Reply.Selection[I].Pressed then B:=B+'true"/>' else B:=B+'false"/>';
+  end;
+  Result:=WireEncode(B+'</checkedState>');
+  if Length(Result)>MaxXmlBytes then Invalid('checked acknowledgement bytes');
+end;
+
 function TRuneManagedMenus.DrainOne: TRuneMenuDrainResult;
 var O: TRuneManagedMenuOffer; Reply: TRuneManagedMenuReply; P: TRuneManagedMenuProvider;
   Code: Integer; Success: Boolean; X,J: UTF8String;
@@ -545,9 +697,11 @@ begin
       if O.Kind=rmmOpened then O.Presented:=True;
       if FProvider=P then
         Success:=P.Deliver(O,Reply) and (FProvider=P);
-      if Success and (O.Kind=rmmRequested) then
+      if Success and ((O.Kind=rmmRequested) or
+        ((O.Kind=rmmAction) and (O.Profile=rmpPersistentChecked))) then
       begin
-        X:=WireEncode(Reply.ContentsXml);
+        if O.Kind=rmmRequested then X:=WireEncode(Reply.ContentsXml)
+        else X:=EncodeCheckedAcknowledgement(O,Reply);
         if (Length(X)=0) or (Length(X)>MaxXmlBytes) then Invalid('reply contents');
         J:=EncodeRuneManagedMenuDeclarations(Reply.Nested);
         Code:=rune_bridge_ribbon_menu_reply_v1(FHost,O.Ticket,PAnsiChar(X),PAnsiChar(J));

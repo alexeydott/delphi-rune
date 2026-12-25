@@ -18,7 +18,7 @@
     <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
     <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
     <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
-    <DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+    <DCC_Define>RUNE_PROJECT_MANIFEST;RUNE_MANAGED_MENU_WIRE_TESTS;$(DCC_Define)</DCC_Define>
   </PropertyGroup>
   <ItemGroup>
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>

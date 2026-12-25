@@ -90,7 +90,13 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(57, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(58, sum(r["group"] == "app" for r in rows))
+        observed = next(r for r in rows if r["name"] == "rune_bridge_embed_popup_dismiss_v2")
+        self.assertEqual(["u64","u32","u64","u64","u64","u32","u32_out"],[t for _,t in observed["args"]])
+        menu=self.current["wire"]["ribbon"]["managed_menu"]
+        self.assertEqual(65536,menu["max_offer_bytes_including_nul"])
+        self.assertEqual({"invalidated":0,"outside_observed":1,"owner_deactivated":2},menu["dismiss_popup_observed_v2"]["cause"])
+        self.assertEqual(27,len(menu["offer_fields"]))
         self.assertEqual({"rune_bridge_table_cell_get_v1", "rune_bridge_table_cell_patch_v1",
                           "rune_bridge_table_cell_claim_v1", "rune_bridge_table_cell_reply_v1"},
                          {r["name"] for r in rows if r["name"].startswith("rune_bridge_table_cell_")})

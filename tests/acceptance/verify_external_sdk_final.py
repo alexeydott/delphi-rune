@@ -360,6 +360,7 @@ def read_contract(archive, paths):
     rows=obj["exports"]
     declared={r["name"]:r["group"] for r in rows}
     required_embed = {"rune_bridge_embed_" + op + "_v1" for op in ("open","bind","unbind","close","resize","frame","input","popup_mode","popup_snapshot","popup_dismiss")}
+    required_embed.add("rune_bridge_embed_popup_dismiss_v2")
     require(len(rows)==len(declared) and set(declared.values())=={"app","diagnostic"}
             and all(declared.get(n)=="app" for n in required_embed | {"rune_bridge_ribbon_menu_"+op+"_v1" for op in ("register","next","claim","reply","finish")} | {"rune_bridge_table_cell_"+op+"_v1" for op in ("get","patch","claim","reply")} | {MARKER,"rune_bridge_embed_input_v2","rune_bridge_table_get_v1","rune_bridge_table_patch_v1"}),
             "missing, duplicate or unclassified ABI exports")

@@ -343,6 +343,8 @@ pascal-project	tests/acceptance/RuneRobustnessTests.dpr
 pascal-project	tests/acceptance/RuneSdkIdentityInputs.dpr
 pascal-project	tests/acceptance/RuneTableCellModelTests.dpr
 pascal-project	tests/acceptance/RuneVclManagedMenuTests.dpr
+pascal-project	tests/acceptance/RuneVclManagedOwnerCellTests.dpr
+pascal-project	tests/acceptance/RuneVclPersistentMenuTests.dpr
 pascal-project	tests/acceptance/RuneVclPopupRegionTests.dpr
 pascal-unit	tests/acceptance/RuneVisibilityFixture.pas
 pascal-project	tests/acceptance/animation/AnimationProbe.dpr

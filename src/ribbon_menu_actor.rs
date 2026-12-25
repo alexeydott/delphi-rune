@@ -286,6 +286,15 @@ impl Actor {
         Ok(true)
     }
     // UI close is exact; logical owner-global cancel is a separate API.
+    // Narrow whole-popup key dismissal after the host has proved native
+    // presentation and selection-only lineage. Spend a serial exactly once;
+    // unlike a row hit, no revision rebasing can create a new action.
+    pub(crate) fn dismiss_checked_escape(&mut self,b:&Branch,activation:u64,viewport:u64,serial:u64)->Result<bool,Code>{
+        checked(self.owner()?==&b.owner&&self.live(b)&&activation==self.activation&&
+            self.lease.as_ref().is_some_and(|l|l.viewport==viewport)&&serial>self.last_trigger,STALE)?;
+        self.last_trigger=serial;
+        self.dismiss_owner(b,CloseReason::Dismissed)
+    }
     pub(crate) fn dismiss_ui(&mut self, b: &Branch, input: Trigger) -> Result<bool, Code> {
         self.input(&b.owner, input)?;
         checked(self.live(b), STALE)?;
@@ -336,6 +345,12 @@ impl Actor {
         Ok(())
     }
     pub(crate) fn publish(&mut self, next: ManagedDoc) -> Result<(), Code> {
+        self.doc.preserve_checked(&next)?;
+        self.publish_checked_source(next)
+    }
+    // Only the exact owner-acknowledged candidate may bypass ordinary
+    // transient checked-row immutability. Caller stages and verifies scope.
+    pub(crate) fn publish_checked_source(&mut self, next: ManagedDoc) -> Result<(), Code> {
         checked(
             next.model.generation == self.doc.model.generation
                 && next.model.revision >= self.doc.model.revision,
@@ -704,6 +719,23 @@ impl Actor {
         )?;
         let result = actual.clone();
         self.dismiss_owner(&p.branch, CloseReason::Dismissed)?;
+        Ok(result)
+    }
+    pub(crate) fn claim_persistent_checked(
+        &mut self,p:&Proof,input:Trigger,row:&Arc<RibbonControl>
+    )->Result<Arc<RibbonControl>,Code>{
+        self.input(&p.branch.owner,input)?;
+        checked(self.proof.as_ref()==Some(p)&&p.activation==input.activation&&
+            p.frame==input.frame&&self.live(&p.branch)&&self.turn.is_none(),STALE)?;
+        let level=p.branch.path.last().ok_or(STALE)?;
+        let actual=self.doc.model.controls.get(&row.id).ok_or(STALE)?;
+        checked(self.doc.profile(level)==Profile::PersistentChecked&&
+            Arc::ptr_eq(actual,row)&&actual.parent.as_ref()==Some(level)&&
+            actual.kind==RibbonKind::ToggleButton&&self.doc.model.can_activate(&row.id),STALE)?;
+        let result=actual.clone();
+        // No close or optimistic model update. A second source action cannot
+        // be minted until a new actual Drawn and the host's pending gate clear.
+        self.proof=None;
         Ok(result)
     }
 }

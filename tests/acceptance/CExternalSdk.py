@@ -206,6 +206,8 @@ def main():
     run([cc, *flags, "/c" if WIN else "-c", header_check], work, env)
     if "RuneTableCellClaimV1" in json.loads(manifest.read_text("utf-8"))["structs"]:
         run([cc, *flags, "/c" if WIN else "-c", SOURCE / "owner_cell_contract.c"], work, env)
+    if any(row["name"] == "rune_bridge_embed_popup_dismiss_v2" for row in json.loads(manifest.read_text("utf-8"))["exports"]):
+        run([cc, *flags, "/c" if WIN else "-c", SOURCE / "checked_popup_contract.c"], work, env)
     stub = work / "synthetic.c"
     stub.write_text(STUB, encoding="ascii")
     checks = {}

@@ -146,6 +146,31 @@ output size and non-null pointer before writing anything. With the correct
 size, the output is zeroed before session validation and then fully populated
 on success.
 
+
+
+### Observed native dismissal
+
+`DismissPopup` and the original `rune_bridge_embed_popup_dismiss_v1` are
+invalidation-only operations for owner-controlled persistent checked menus.
+Do not use an invalidation to commit source changes. The exact paired contract
+also exposes `TRuneEmbeddedSession.DismissPopupObserved` and
+`rune_bridge_embed_popup_dismiss_v2`. The latter carries the actual session,
+binding generation, viewport, applied frame and popup token, plus a cause:
+`rpcInvalidated`, `rpcOutsideObserved`, or `rpcOwnerDeactivated` in Pascal.
+Use the observed causes only for a real, trusted native gesture or actual
+owner deactivation with the corresponding current applied witness. A generic
+permission change, hidden/disabled surface, rebind, resize, fault, or stale
+mask is invalidation, not a business-level close.
+
+The native observation is bounded to its original time and exact scope; do
+not renew it when deferred work is delivered. The current applied frame
+compatibility is reset when layout, popup path, region or source lineage
+changes. A successful physical dismissal only schedules the managed owner
+receipt. The original sibling pointer/focus remains independent. Only a
+claimed, current persistent `rmmClosed` with `Commit=True` authorizes the
+owner to commit an accepted dirty selection; a generic dismissal is never a
+replacement source action.
+
 For a custom Win64 VCL owner, `TRuneVclHost.OnFrameReady` is an optional,
 coalesced, generation-tagged notification after the native frame call and
 scheduler return. It includes successful no-draw calls because an earlier

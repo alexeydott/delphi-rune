@@ -14,10 +14,12 @@ fn fixture() -> OwnerMenuHost {
                 Declaration {
                     id: "root".into(),
                     provider: 1,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
                 },
                 Declaration {
                     id: "other".into(),
                     provider: 2,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
                 },
             ],
         )
@@ -216,6 +218,7 @@ fn owed_reverse_closed_offer_survives_delay_and_retired_document_until_exact_cla
         vec![Declaration {
             id: "nested".into(),
             provider: 3,
+            profile: crate::ribbon::owner_menu::Profile::Regular,
         }],
     )
     .unwrap();
@@ -397,4 +400,195 @@ fn new_real_root_gesture_retires_unfetched_expired_action_without_poll_or_next()
     let new = h.next(1, created + OFFER_TIMEOUT).unwrap().unwrap();
     assert_eq!(new["kind"], "requested");
     assert_eq!(new["provider"], 2);
+}
+
+fn checked_fixture(now:Instant)->OwnerMenuHost{
+    let mut h=fixture();
+    h.actor.doc.profiles.insert("root".into(),Profile::PersistentChecked);
+    h.actor.doc.validate().unwrap();
+    begin(&mut h,1,1,now);
+    let q=requested(&mut h,now);
+    h.reply(q,r#"<menuContents sourceRevision="1"><toggleButton id="a" pressed="true"/><toggleButton id="b"/></menuContents>"#,vec![]).unwrap();
+    h.finish(q,true).unwrap();draw(&mut h,2,None);
+    let opened=h.next(1,now).unwrap().unwrap();
+    assert_eq!(opened["profile"],"persistent_checked");
+    assert_eq!(opened["source_revision"],1);
+    assert_eq!(opened["checked_state"],json!([{"id":"a","pressed":true},{"id":"b","pressed":false}]));
+    assert!(h.claim(t(&opened),true,now).unwrap());h.finish(t(&opened),true).unwrap();
+    h
+}
+fn checked_click(h:&mut OwnerMenuHost,id:&str,serial:u64){
+    let proof=h.actor.proof().unwrap();let row=h.actor.doc.model.controls[id].clone();
+    assert!(h.leaf(&proof,Trigger{viewport:proof.viewport,activation:proof.activation,frame:proof.frame,serial},&row).unwrap());
+}
+fn ack_checked(h:&mut OwnerMenuHost,now:Instant,source:u64,a:bool,b:bool){
+    let o=h.next(1,now).unwrap().unwrap();assert_eq!(o["kind"],"action");assert_eq!(o["profile"],"persistent_checked");
+    assert!(h.claim(t(&o),true,now).unwrap());
+    h.reply(t(&o),&format!("<checkedState sourceRevision=\"{source}\"><item id=\"a\" pressed=\"{a}\"/><item id=\"b\" pressed=\"{b}\"/></checkedState>"),vec![]).unwrap();
+    h.finish(t(&o),true).unwrap();
+}
+#[test]
+fn persistent_checked_ack_retains_branch_and_sticky_dirty_without_optimistic_model(){
+    let now=Instant::now();let mut h=checked_fixture(now);
+    checked_click(&mut h,"a",2);
+    assert!(h.actor.current().is_some());assert!(h.actor.doc.model.controls["a"].pressed);
+    assert!(h.checked_pending());let old=h.actor.doc.model.revision;
+    ack_checked(&mut h,now,2,false,false);
+    assert!(!h.checked_pending());assert!(!h.actor.doc.model.controls["a"].pressed);
+    assert_eq!(h.actor.doc.model.revision,old+1);assert!(h.actor.current().is_some());
+    draw(&mut h,3,None);checked_click(&mut h,"a",3);ack_checked(&mut h,now,3,true,false);
+    let b=h.actor.current().cloned().unwrap();h.actor.dismiss_owner(&b,CloseReason::Dismissed).unwrap();
+    let close=h.next(1,now).unwrap().unwrap();assert_eq!(close["kind"],"closed");
+    assert_eq!(close["source_revision"],3);assert_eq!(close["dirty"],true);assert_eq!(close["commit"],true);
+    assert_eq!(close["checked_state"],json!([{"id":"a","pressed":true},{"id":"b","pressed":false}]));
+    assert!(h.claim(t(&close),true,now).unwrap());h.finish(t(&close),true).unwrap();
+    assert!(h.next(1,now).unwrap().is_none());
+}
+#[test]
+fn persistent_checked_consumed_toggle_precedes_ordinary_durable_close(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);
+    let b=h.actor.current().cloned().unwrap();
+    h.actor.dismiss_owner(&b,CloseReason::OutsideObserved).unwrap();h.ordinary_closed(&b,CloseReason::OutsideObserved);
+    ack_checked(&mut h,now,2,true,true);
+    let close=h.next(1,now).unwrap().unwrap();assert_eq!(close["kind"],"closed");
+    assert_eq!(close["reason"],"outside_observed");assert_eq!(close["commit"],true);assert_eq!(close["checked_state"][1]["pressed"],true);
+}
+#[test]
+fn persistent_generic_lifecycle_loss_never_attests_deactivation_commit(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    h.sync(false).unwrap();let close=h.next(1,now).unwrap().unwrap();
+    assert_eq!(close["reason"],"deactivated");assert_eq!(close["dirty"],true);assert_eq!(close["commit"],false);
+}
+#[test]
+fn persistent_explicit_owner_deactivation_only_commits_accepted_snapshot(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    draw(&mut h,3,None);checked_click(&mut h,"a",3); // consumed but unclaimed
+    let b=h.actor.current().cloned().unwrap();h.actor.dismiss_owner(&b,CloseReason::OwnerDeactivated).unwrap();h.action=None;
+    let close=h.next(1,now).unwrap().unwrap();
+    assert_eq!(close["reason"],"owner_deactivated");assert_eq!(close["commit"],true);
+    assert_eq!(close["checked_state"],json!([{"id":"a","pressed":true},{"id":"b","pressed":true}]));
+}
+#[test]
+fn persistent_retirement_revokes_already_reserved_commit_ticket(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    let b=h.actor.current().cloned().unwrap();h.actor.dismiss_owner(&b,CloseReason::Dismissed).unwrap();
+    let old=h.next(1,now).unwrap().unwrap();assert_eq!(old["commit"],true);
+    h.retire().unwrap();assert_eq!(h.claim(t(&old),true,now),Ok(false));
+    let fresh=h.next(1,now).unwrap().unwrap();assert_ne!(t(&fresh),t(&old));assert_eq!(fresh["commit"],false);
+    assert!(h.claim(t(&fresh),true,now).unwrap());h.finish(t(&fresh),true).unwrap();
+}
+#[test]
+fn persistent_bad_order_ack_is_one_shot_and_never_commits_uncertain_source(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);
+    let o=h.next(1,now).unwrap().unwrap();assert!(h.claim(t(&o),true,now).unwrap());
+    let old=h.actor.doc.model.clone();
+    let invalid=r#"<checkedState sourceRevision="2"><item id="b" pressed="true"/><item id="a" pressed="false"/></checkedState>"#;
+    assert_eq!(h.reply(t(&o),invalid,vec![]),Err(crate::INVALID_SCHEMA));
+    let valid=r#"<checkedState sourceRevision="2"><item id="a" pressed="true"/><item id="b" pressed="true"/></checkedState>"#;
+    assert_eq!(h.reply(t(&o),valid,vec![]),Err(STALE));h.finish(t(&o),false).unwrap();
+    assert!(Arc::ptr_eq(&old,&h.actor.doc.model));
+    let close=h.next(1,now).unwrap().unwrap();assert_eq!(close["commit"],false);
+}
+
+#[test]
+fn persistent_outside_pending_survives_exact_same_owner_focus_departure(){
+    let now=Instant::now();let mut h=checked_fixture(now);
+    checked_click(&mut h,"b",2);let branch=h.actor.current().cloned().unwrap();
+    h.actor.dismiss_owner(&branch,CloseReason::OutsideObserved).unwrap();
+    h.ordinary_closed(&branch,CloseReason::OutsideObserved);
+    h.sync(false).unwrap();
+    assert!(h.action.as_ref().unwrap().outside_focus_epoch.is_some());
+    ack_checked(&mut h,now,2,true,true);
+    let close=h.next(1,now).unwrap().unwrap();assert_eq!(close["commit"],true);
+    assert_eq!(close["checked_state"][1]["pressed"],true);
+}
+#[test]
+fn persistent_outside_focus_regain_cancels_unclaimed_toggle(){
+    let now=Instant::now();let mut h=checked_fixture(now);
+    checked_click(&mut h,"b",2);let branch=h.actor.current().cloned().unwrap();
+    h.actor.dismiss_owner(&branch,CloseReason::OutsideObserved).unwrap();
+    h.ordinary_closed(&branch,CloseReason::OutsideObserved);
+    h.sync(false).unwrap();h.sync(true).unwrap();
+    assert!(h.action.is_none());let close=h.next(1,now).unwrap().unwrap();
+    assert_eq!(close["commit"],false);assert_eq!(close["checked_state"][1]["pressed"],false);
+}
+#[test]
+fn late_actual_deactivation_upgrades_only_exact_unclaimed_terminal_provider(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    draw(&mut h,3,fence(1,3,10));
+    let b=h.actor.current().cloned().unwrap();let (_,activation,_)=h.actor.scope().unwrap();
+    h.sync(false).unwrap();
+    let inert=h.next(1,now).unwrap().unwrap();assert_eq!(inert["reason"],"deactivated");assert_eq!(inert["commit"],false);
+    let mut alien=fence(1,3,10).unwrap();alien.binding=2;
+    assert_eq!(h.attest_retired_deactivation(&b,alien,activation,1,now),Err(STALE));
+    // Alien binding cannot consume the exact original terminal witness.
+    assert!(h.attest_retired_deactivation(&b,fence(1,3,10).unwrap(),activation,1,now).unwrap());
+}
+#[test]
+fn late_deactivation_reissues_reserved_inert_closed_ticket_once(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    draw(&mut h,3,fence(1,3,10));let b=h.actor.current().cloned().unwrap();let (_,activation,_)=h.actor.scope().unwrap();
+    h.sync(false).unwrap();let old=h.next(1,now).unwrap().unwrap();assert_eq!(old["commit"],false);
+    assert!(h.attest_retired_deactivation(&b,fence(1,3,10).unwrap(),activation,1,now).unwrap());
+    assert_eq!(h.claim(t(&old),true,now),Ok(false));
+    let fresh=h.next(1,now).unwrap().unwrap();assert_ne!(t(&old),t(&fresh));
+    assert_eq!(fresh["reason"],"owner_deactivated");assert_eq!(fresh["commit"],true);
+    assert!(h.claim(t(&fresh),true,now).unwrap());h.finish(t(&fresh),true).unwrap();
+    assert!(!h.attest_retired_deactivation(&b,fence(1,3,10).unwrap(),activation,1,now).unwrap());
+}
+#[test]
+fn invalidation_before_late_deactivation_attestation_never_upgrades(){
+    let now=Instant::now();let mut h=checked_fixture(now);checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+    draw(&mut h,3,fence(1,3,10));let b=h.actor.current().cloned().unwrap();let (_,activation,_)=h.actor.scope().unwrap();
+    h.sync(false).unwrap();h.revoke_retired_business();
+    assert!(!h.attest_retired_deactivation(&b,fence(1,3,10).unwrap(),activation,1,now).unwrap());
+    assert_eq!(h.next(1,now).unwrap().unwrap()["commit"],false);
+}
+#[test]
+fn retired_focus_deadline_is_not_renewed_or_durable_close_expiry(){
+    for (delay,upgrade) in [(RETIRED_FOCUS_TIMEOUT-Duration::from_millis(1),true),
+                            (RETIRED_FOCUS_TIMEOUT,false),(RETIRED_FOCUS_TIMEOUT+Duration::from_secs(20),false)]{
+        let now=Instant::now();let mut h=checked_fixture(now);
+        checked_click(&mut h,"b",2);ack_checked(&mut h,now,2,true,true);
+        draw(&mut h,3,fence(1,3,10));let b=h.actor.current().cloned().unwrap();let (_,activation,_)=h.actor.scope().unwrap();
+        h.sync_at(false,now).unwrap();
+        let old=h.next(1,now).unwrap().unwrap();assert_eq!(old["commit"],false);
+        h.sync_at(false,now+delay).unwrap(); // redundant loss cannot renew
+        assert_eq!(h.attest_retired_deactivation(&b,fence(1,3,10).unwrap(),activation,1,now+delay).unwrap(),upgrade);
+        let far=now+Duration::from_secs(50);
+        let fresh=h.next(1,far).unwrap().unwrap();
+        assert_eq!(fresh["commit"],upgrade);
+        if upgrade{assert_ne!(t(&fresh),t(&old));}else{assert_eq!(t(&fresh),t(&old));}
+        assert!(h.claim(t(&fresh),true,far).unwrap());h.finish(t(&fresh),true).unwrap();
+    }
+}
+#[test]
+fn nested_checked_cannot_borrow_ordinary_ancestor_draw_after_external_patch(){
+    for reason in [CloseReason::OutsideObserved,CloseReason::OwnerDeactivated]{
+        for fresh in [false,true]{
+            let now=Instant::now();let mut h=fixture();begin(&mut h,1,1,now);
+            let q=requested(&mut h,now);
+            h.reply(q,r#"<menuContents><menu id="nested"/></menuContents>"#,vec![Declaration{
+                id:"nested".into(),provider:3,profile:Profile::PersistentChecked}]).unwrap();h.finish(q,true).unwrap();
+            draw(&mut h,2,fence(1,2,10));let o=h.next(1,now).unwrap().unwrap();assert!(h.claim(t(&o),true,now).unwrap());h.finish(t(&o),true).unwrap();
+            let p=h.actor.proof().unwrap();h.actor.navigate(&p.branch,Trigger{viewport:p.viewport,activation:p.activation,frame:p.frame,serial:2},Some(&p),vec!["root".into(),"nested".into()]).unwrap();
+            h.track_pending(now);let q=requested(&mut h,now);
+            h.reply(q,r#"<menuContents sourceRevision="1"><toggleButton id="a" pressed="true"/><toggleButton id="b"/></menuContents>"#,vec![]).unwrap();h.finish(q,true).unwrap();
+            draw(&mut h,3,fence(1,3,10));let o=h.next(1,now).unwrap().unwrap();assert_eq!(o["provider"],3);assert!(h.claim(t(&o),true,now).unwrap());h.finish(t(&o),true).unwrap();
+            checked_click(&mut h,"b",3);ack_checked(&mut h,now,2,true,true);
+            let candidate=h.actor.doc.patch(r#"{"controls":[{"id":"root","label":"External"}]}"#).unwrap();
+            h.publish_external(candidate).unwrap();let b=h.actor.current().cloned().unwrap();
+            assert_eq!(h.native_close(&b,fence(1,3,10).unwrap(),reason),Err(STALE));
+            assert_eq!(h.actor.current(),Some(&b));
+            if fresh{
+                draw(&mut h,4,fence(1,4,10));
+                assert!(h.native_close(&b,fence(1,4,10).unwrap(),reason).unwrap());
+            }else{assert!(h.actor.dismiss_owner(&b,CloseReason::Invalidated).unwrap());}
+            let c=h.next(1,now).unwrap().unwrap();assert_eq!(c["provider"],3);assert_eq!(c["commit"],fresh);assert_eq!(c["source_revision"],2);
+            assert_eq!(c["checked_state"][1]["pressed"],true);
+            assert!(h.claim(t(&c),true,now).unwrap());h.finish(t(&c),true).unwrap();
+            let parent=h.next(1,now).unwrap().unwrap();assert_eq!(parent["provider"],1);assert_eq!(parent["commit"],false);
+            assert!(h.claim(t(&parent),true,now).unwrap());h.finish(t(&parent),true).unwrap();assert!(h.next(1,now).unwrap().is_none());
+        }
+    }
 }

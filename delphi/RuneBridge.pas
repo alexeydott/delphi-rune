@@ -334,6 +334,12 @@ const
   RUNE_EMBED_POPUP_PRESENTED = 2;
   /// <summary>Active popup is outside the bounded plain-menu contract.</summary>
   RUNE_EMBED_POPUP_UNSUPPORTED = 3;
+  /// <summary>Generic popup invalidation without persistent source commit.</summary>
+  RUNE_EMBED_POPUP_DISMISS_INVALIDATED = 0;
+  /// <summary>Genuine owner-native outside press on the exact applied popup.</summary>
+  RUNE_EMBED_POPUP_DISMISS_OUTSIDE_OBSERVED = 1;
+  /// <summary>Genuine owner deactivation on the exact applied popup.</summary>
+  RUNE_EMBED_POPUP_DISMISS_OWNER_DEACTIVATED = 2;
   /// <summary>Explicit strict Win64 native owner-cell input adapter kind, never ordinary kind 1.</summary>
   RUNE_EMBED_WIN32_OWNER_CELL = 4;
   /// <summary>Open a GPU layer on an existing native child surface. On success the calling thread owns the session; the Pascal host remains borrowed.</summary>
@@ -360,6 +366,8 @@ function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled
 function rune_bridge_embed_popup_snapshot_v1(ASession: UInt64; AGeneration: Cardinal; AOut: PRuneEmbedPopupSnapshotV1; ASize: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Cancel a matching logical plain-menu gesture without replaying input.</summary>
 function rune_bridge_embed_popup_dismiss_v1(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; AChanged: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+  /// <summary>Observe exact applied native popup dismissal cause. Cause zero retains v1 invalidation; other causes require a genuine owner observation.</summary>
+  function rune_bridge_embed_popup_dismiss_v2(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; ACause: Cardinal; AChanged: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read the owner table state. Required bytes include the final NUL; short buffers are not written.</summary>
 function rune_bridge_table_get_v1(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Install or compare-and-swap the owner table snapshot, returning the committed generation and revision without a callback.</summary>

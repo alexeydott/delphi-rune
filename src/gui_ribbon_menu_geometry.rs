@@ -171,3 +171,14 @@ pub(in crate::gui) fn dismiss_geometry(s: &mut WindowState, expected_token: u64)
     };
     if let Some(b)=p.managed.clone(){super::super::owner_menu::retire(s,&b);true}else{Gate::new(p).dismiss(&mut s.ribbon_ui)}
 }
+
+
+/// Exact owner attestation is separate from programmatic invalidation.
+pub(in crate::gui) fn dismiss_geometry_observed(
+    s:&mut WindowState,fence:crate::host::NativeMenuFence,reason:crate::ribbon::owner_menu::actor::CloseReason
+)->bool{
+    if fence.popup==0||inspect_plan(s).token()!=fence.popup{return false;}
+    let Some(p)=&s.ribbon_ui.popup else{return false};
+    if let Some(b)=p.managed.clone(){super::super::owner_menu::dismiss_observed(s,&b,fence,reason)}
+    else{Gate::new(p).dismiss(&mut s.ribbon_ui)}
+}

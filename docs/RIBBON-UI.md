@@ -410,7 +410,7 @@ controller; the `Icon Studio` sample includes an owner-driven visual change.
 
 An optional system-font-only example (not auto-imported and not required for Linux/CI) is in the complete Windows demo package as `ribbon-samples/ribbon-sample-system-fonts-win.ribbonx` (not the SDK archive). On a PC with both families installed, open it using `RuneRibbonGallery.exe --xml <path>`. No Microsoft font files are copied.
 
-## Owner-managed regular menus
+## Owner-managed menus
 
 A regular menu may have content that is only known when the user opens it.
 Author an empty menu and declare its owner provider explicitly after importing
@@ -473,3 +473,52 @@ from a logical open alone. Compound editor palettes, arbitrary native
 floating windows and application-specific source focus or commit rules need
 their own explicitly supported integration; do not substitute ordinary menu
 buttons for them.
+
+### Persistent owner-checked menus
+
+For a menu whose checked rows stay open while the owner changes its selection,
+set `Declarations[0].Profile := rmpPersistentChecked` before `RegisterAt`.
+The default `rmpRegular` remains a one-shot ordinary menu. The persistent
+profile supports direct `toggleButton` rows and separators, not arbitrary
+editors or nested providers within that checked level. A regular parent can
+declare a distinct persistent child provider. Each provider retains its own
+exact source, branch and checked-state revision.
+
+For a persistent `rmmRequested`, return a complete fragment with a positive,
+application-owned source revision and exact stable row IDs. For example:
+
+```xml
+<menuContents sourceRevision="1">
+  <toggleButton id="showNames" label="Show names" pressed="true"/>
+  <toggleButton id="showLabels" label="Show labels" pressed="false"/>
+</menuContents>
+```
+
+For `rmmAction`, verify `SourceRevision` and the current owner selection
+against `CheckedState`, including disabled and hidden rows. `Leaf` and
+`Pressed` identify the exact requested change. Execute the owner operation
+once, then return `Reply.SelectionRevision` (strictly greater than the
+offered source revision) and `Reply.Selection`, a **complete authoritative
+readback** in the same stable-ID order. The readback may reflect related
+owner-side changes. Leave `ContentsXml` and `Nested` empty for this action.
+The renderer keeps the checked menu open, disables its pending action surface
+until the owner result is resolved, and does not optimistically change checked
+state. A stale, failed or uncertain result is never replayed.
+
+The receipt's `Dirty` flag is sticky after an accepted action, even if the
+selection later returns to its initial values. For `rmmClosed`, execute a
+source close-commit only when `Offer.Commit` is True and the exact source
+incarnation remains valid. A clean close, unpresented cancellation, invalidation,
+or uncertain owner result is cleanup only. `Presented` alone does **not**
+authorize business commit. A genuine Escape, native outside gesture, or true
+owner deactivation may commit the accepted dirty selection once. For a bounded
+native outside/deactivation commit the offer carries the exact applied frame,
+session, binding, viewport and popup witness; validate those identities as
+part of the source gate, rather than treating any focus loss as a source close.
+A provider's return and source-side errors do not authorize an automatic retry.
+
+For the initial interactive adapter use the bounded Win64 VCL Ribbon binding.
+See the neutral persistent-menu acceptance fixture for deferred owner delivery,
+native sibling click/focus, Escape, clean close, dirty toggle-back, deactivation
+and invalidation. This does not claim support for arbitrary floating windows,
+compound editors, or application-specific focus rules.

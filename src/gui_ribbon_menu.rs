@@ -9,7 +9,7 @@ use rune_kit_core::{Menu, MenuEntry, MenuItem};
 use std::rc::Rc;
 #[path = "gui_ribbon_menu_geometry.rs"]
 mod geometry;
-pub(in crate::gui) use geometry::{MenuPlan, configure_geometry, dismiss_geometry, inspect_plan};
+pub(in crate::gui) use geometry::{MenuPlan, configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan};
 pub(super) use geometry::next_overlay_mark;
 
 #[cfg(test)]
@@ -191,8 +191,13 @@ fn item(
     let owner = &p.o;
     let key = owner.key("entry", &c.id);
     let doc = p.m;
-    let en = doc.effectively_enabled(&c.id) && (!is_menu(c) || super::owner_menu::has_entries(p.s,doc,c));
+    let waiting=gate.managed.as_ref().is_some_and(|b|
+        c.kind==Kind::ToggleButton && c.parent.as_ref()==b.path.last() &&
+        p.s.snapshot.owner_menu.as_ref().is_some_and(|v|
+            v.branch.as_ref()==Some(b)&&v.checked_pending));
+    let en = !waiting && doc.effectively_enabled(&c.id) && (!is_menu(c) || super::owner_menu::has_entries(p.s,doc,c));
     let mut entry = MenuItem::new(title(c)).key(key).aria_disabled(!en);
+    if waiting{entry=entry.a11y_description("Waiting for source selection");}
     if c.kind == Kind::DropDown {
         if let Some(item) = c.selected_index.and_then(|i| c.items.get(i)) {
             entry = entry

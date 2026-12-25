@@ -290,6 +290,8 @@ try {
         # The actual bounded VCL fixture needs a foreground interactive desktop.
         # Build it here; run --self-test explicitly under the local GUI acceptance lease.
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneVclManagedMenuTests.dproj') $testOut $waveUnits
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneVclPersistentMenuTests.dproj') $testOut $waveUnits
+        Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneVclManagedOwnerCellTests.dproj') $testOut $waveUnits
         Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $tests 'RuneOwnerCellVclTests.dproj') $testOut $waveUnits
 
         if (-not $reuseNative) {

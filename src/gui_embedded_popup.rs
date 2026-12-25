@@ -4,8 +4,10 @@
 //! No C exports yet. Future owner-thread ABI calls must use the existing
 //! with_session / generation checks, enable this ledger explicitly, and copy
 //! the entire bounded snapshot (never expose a mutable pointer to Rune).
+use std::time::{Duration,Instant};
+const RETIRED_FOCUS_TIMEOUT:Duration=Duration::from_millis(250);
 use super::super::{
-    ribbon::menu::{configure_geometry, dismiss_geometry, inspect_plan, MenuPlan},
+    ribbon::menu::{configure_geometry, dismiss_geometry, dismiss_geometry_observed, inspect_plan, MenuPlan},
     WindowState,
 };
 
@@ -137,6 +139,11 @@ pub(super) struct PopupOverlay {
     pixels: (u32, u32),
     scale: f32,
     cached: Option<(MenuPlan, Vec<PhysicalRect>)>,
+    // Monotone exact identical rendered-plan/rectangle run. A host may
+    // still have installed its earlier frame, but never a different plan.
+    compatible_since_frame:u64,
+    retired_focus: Option<(Fence,crate::ribbon::owner_menu::actor::Branch,u64,u64,Instant,u64)>,
+    observed_outside: Option<(Fence,crate::ribbon::owner_menu::actor::Branch)> ,
 }
 impl PopupOverlay {
     pub fn new(session: u64, binding: u32, pixels: (u32, u32), scale: f32) -> Self {
@@ -150,6 +157,8 @@ impl PopupOverlay {
             pixels,
             scale,
             cached: None,
+            compatible_since_frame:0,
+            retired_focus:None,observed_outside:None,
         }
     }
     pub fn set_enabled(&mut self, rt: &mut rune::Runtime<WindowState>, value: bool) {
@@ -170,6 +179,35 @@ impl PopupOverlay {
 
     /// Called before losing native focus/visibility or unbinding. Only plain
     /// supported menu gestures are closed here; no owner callback or replay.
+    // Close-only witness: a source-accepted revision may wait for its next
+    // draw while the exact same popup path's previously applied mask is
+    // still on screen. Never use this older physical receipt for a row hit,
+    // navigation, focus, or a new gesture.
+    fn close_witness(&self,rt:&rune::Runtime<WindowState>,live:bool)->Option<Fence>{
+        if !self.enabled||!self.valid||!live||!compatible_viewport(rt,self.pixels,self.scale){return None}
+        let current=inspect_plan(&rt.state);
+        let (old,rects)=self.cached.as_ref()?;
+        match (&current,old){
+            (MenuPlan::Open{token:a,keys:ak,..},MenuPlan::Open{token:b,keys:bk,..})
+                if a==b&&ak==bk&&!rects.is_empty()=>Some(Fence{session:self.session,binding:self.binding,
+                    viewport:self.viewport,frame:self.frame,popup:*a}),
+            _=>None
+        }
+    }
+    pub fn capture_focus_retirement(&mut self,rt:&rune::Runtime<WindowState>,live:bool,at:Instant){
+        self.retired_focus=None;
+        let Some(fence)=self.close_witness(rt,live) else{return};
+        let Some(view)=rt.state.snapshot.owner_menu.as_ref() else{return};
+        let Some(branch)=&view.branch else{return};
+        // A pending consumed selection may have revoked the input proof;
+        // the previous actually applied whole-popup witness still exists.
+        // Worker matches the original provider/branch/native receipt again.
+        if !view.registered||!view.eligible||view.model.revision!=branch.model_revision{return}
+        if at.elapsed()<RETIRED_FOCUS_TIMEOUT{
+            self.retired_focus=Some((fence,branch.clone(),view.activation,view.viewport,at,self.compatible_since_frame));
+        }
+    }
+    pub fn clear_focus_retirement(&mut self){self.retired_focus=None;self.observed_outside=None;}
     pub fn focus_lost(&mut self, rt: &mut rune::Runtime<WindowState>) {
         if !self.enabled {
             return;
@@ -185,6 +223,7 @@ impl PopupOverlay {
 
     fn invalidate(&mut self) {
         self.cached = None;
+        self.clear_focus_retirement();
         if let Some(next) = self.viewport.checked_add(1) {
             self.viewport = next
         } else {
@@ -222,7 +261,11 @@ impl PopupOverlay {
         };
         self.frame = next;
         let plan = inspect_plan(&rt.state);
-        self.cached = collect(rt, &plan, self.pixels, self.scale).map(|rects| (plan, rects));
+        if self.observed_outside.as_ref().is_some_and(|(f,_)|
+            plan.token()!=0 && plan.token()!=f.popup){self.observed_outside=None;}
+        let next=collect(rt,&plan,self.pixels,self.scale).map(|rects|(plan,rects));
+        if self.cached!=next||next.is_none(){self.compatible_since_frame=self.frame;}
+        self.cached=next;
     }
     pub fn snapshot(&self, rt: &rune::Runtime<WindowState>, live: bool) -> Snapshot {
         let plan = if self.enabled && live && self.valid {
@@ -275,6 +318,86 @@ impl PopupOverlay {
             status,
             rects,
         }
+    }
+    /// Only actual toolkit V2 unmodified non-repeat Escape may enter here.
+    /// Refresh immutable worker snapshot before reading the exact still
+    /// displayed popup, and never use this close witness for row activation.
+    pub fn checked_escape(&mut self,rt:&mut rune::Runtime<WindowState>,live:bool,serial:u64)->bool{
+        rt.update(|s,_|{s.refresh();});
+        let Some(w)=self.close_witness(rt,live) else{return false};
+        let Some(v)=rt.state.snapshot.owner_menu.as_ref().filter(|v|v.registered&&v.eligible&&v.accepted) else{return false};
+        let Some(branch)=v.branch.clone() else{return false};
+        if v.render_path!=branch.path{return false;}
+        let activation=v.activation;let viewport=v.viewport;
+        let fence=crate::host::NativeMenuFence{session:w.session,binding:w.binding,viewport:w.viewport,frame:w.frame,popup:w.popup};
+        let mut closed=false;
+        rt.update(|s,_|{
+            closed=s.client.owner_menu_checked_escape(branch,fence,activation,viewport,serial).unwrap_or(false);
+            s.refresh();
+        });
+        if closed{self.cached=None;}
+        closed
+    }
+    pub fn dismiss_observed(
+        &mut self,rt:&mut rune::Runtime<WindowState>,live:bool,expected:Fence,reason:crate::ribbon::owner_menu::actor::CloseReason
+    )->bool{
+        rt.update(|s,_|{s.refresh();});
+        let snap=self.snapshot(rt,live);
+        let current=snap.fence;
+        let actual=self.close_witness(rt,live);
+        if actual.is_none() {
+            use crate::ribbon::owner_menu::actor::CloseReason;
+            if reason!=CloseReason::OwnerDeactivated||!live||!self.enabled||!self.valid{return false}
+            // A genuine subsequent owner deactivation cancels only the
+            // outstanding unclaimed toggle from the already attested outside
+            // gesture. It never revokes the earlier durable dirty close.
+            if let Some((old,_))=&self.observed_outside {
+                if old.session==expected.session&&old.binding==expected.binding&&old.viewport==expected.viewport&&
+                    old.popup==expected.popup&&expected.frame==old.frame&&
+                    current.session==old.session&&current.binding==old.binding&&current.viewport==old.viewport{
+                    let (_,branch)=self.observed_outside.take().unwrap();
+                    let fence=crate::host::NativeMenuFence{session:expected.session,binding:expected.binding,
+                        viewport:expected.viewport,frame:expected.frame,popup:expected.popup};
+                    let mut changed=false;
+                    rt.update(|s,_|{changed=s.client.owner_menu_cancel_outside(branch,fence).unwrap_or(false);s.refresh();});
+                    return changed
+                }
+            }
+            let Some((old,_,_,_,created,floor))=&self.retired_focus else{return false};
+            if created.elapsed()>=RETIRED_FOCUS_TIMEOUT{
+                self.retired_focus=None;return false;
+            }
+            if old.session!=expected.session||old.binding!=expected.binding||old.viewport!=expected.viewport||
+                old.popup!=expected.popup||expected.frame==0||expected.frame<*floor||expected.frame>old.frame||
+                current.session!=old.session||current.binding!=old.binding||current.viewport!=old.viewport{return false}
+            let (_,branch,activation,viewport,_,_)=self.retired_focus.take().unwrap();
+            let fence=crate::host::NativeMenuFence{session:expected.session,binding:expected.binding,
+                viewport:expected.viewport,frame:expected.frame,popup:expected.popup};
+            let mut changed=false;
+            rt.update(|s,_|{
+                changed=s.client.owner_menu_attest_retired_deactivation(branch,fence,activation,viewport).unwrap_or(false);
+                s.refresh();
+            });
+            return changed
+        }
+        let current=actual.unwrap();
+        if expected.popup==0 || current.popup!=expected.popup ||
+            current.session!=expected.session||current.binding!=expected.binding||
+            current.viewport!=expected.viewport||expected.frame==0||expected.frame<self.compatible_since_frame||expected.frame>current.frame{
+            return false
+        }
+        let fence=crate::host::NativeMenuFence{session:expected.session,binding:expected.binding,
+            viewport:expected.viewport,frame:expected.frame,popup:expected.popup};
+        let branch=rt.state.snapshot.owner_menu.as_ref().and_then(|v|v.branch.clone());
+        let mut closed=false;
+        rt.update(|s,_|closed=dismiss_geometry_observed(s,fence,reason));
+        if closed{
+            self.cached=None;
+            if reason==crate::ribbon::owner_menu::actor::CloseReason::OutsideObserved{
+                self.observed_outside=branch.map(|b|(expected,b));
+            }
+        }
+        closed
     }
     pub fn dismiss(
         &mut self,

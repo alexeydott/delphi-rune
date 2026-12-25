@@ -60,6 +60,9 @@ pub(crate) enum CloseReason {
     Invalidated,
     Rejected,
     Deactivated,
+    // Separate from generic eligibility loss.
+    OutsideObserved,
+    OwnerDeactivated,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

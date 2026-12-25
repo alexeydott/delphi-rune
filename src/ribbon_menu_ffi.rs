@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //! Explicit deferred owner-menu offer/claim/reply/finish. The ordinary Ribbon
 //! API never manufactures provider callbacks from a model query or import.
-use crate::ribbon::owner_menu::Declaration;
+use crate::ribbon::owner_menu::{Declaration,Profile};
 use crate::{
     call, host_ref, Code, RuneHost, BAD_ARGUMENT, BUFFER_SHORT, BUSY, INVALID_SCHEMA, OUT_OF_RANGE,
     STALE,
@@ -17,12 +17,14 @@ use std::{
 };
 const LIMIT: usize = crate::ribbon::MAX_XML_BYTES;
 const MAX_PROVIDERS: usize = 4096;
-const MAX_OFFER: usize = 16384;
+const MAX_OFFER: usize = 65536;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Provider {
     id: String,
     provider: u64,
+    #[serde(default)]
+    profile: Profile,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +73,7 @@ fn declarations(s: &str) -> Result<Vec<Declaration>, Code> {
         .map(|v| Declaration {
             id: v.id,
             provider: v.provider,
+            profile: v.profile,
         })
         .collect())
 }

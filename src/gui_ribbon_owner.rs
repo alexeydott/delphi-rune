@@ -5,7 +5,7 @@
 use super::*;
 use crate::{
     host::OwnerMenuView,
-    ribbon::owner_menu::actor::{Branch, Owner as ActorOwner, Proof, Trigger},
+    ribbon::owner_menu::actor::{Branch, CloseReason, Owner as ActorOwner, Proof, Trigger},
 };
 use std::collections::{BTreeMap, VecDeque};
 
@@ -638,6 +638,10 @@ pub(super) fn retire(s: &mut WindowState, b: &Branch) {
     s.refresh();
 }
 
+pub(super) fn dismiss_observed(s:&mut WindowState,b:&Branch,fence:crate::host::NativeMenuFence,reason:CloseReason)->bool{
+    let result=s.client.owner_menu_native_dismiss(b.clone(),fence,reason).unwrap_or(false);
+    s.refresh();result
+}
 pub(super) fn select(s: &mut WindowState, b: &Branch, o: &Owner, id: &str) -> Option<bool> {
     if !s
         .snapshot

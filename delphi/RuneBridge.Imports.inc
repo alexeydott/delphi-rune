@@ -5,7 +5,7 @@ type
   TBridgeSymbol = (rbSdkContractV1, rbHostCreate, rbSetOverlayOpen, rbHostDestroy, rbLoadTree, rbPatchVisibility, rbPushText, rbPatchListItems, rbPatchEdit, rbPatchInput, rbDataNav,
     rbRenderHeadlessPng, rbEmitTestEvent, rbEditInput, rbGetEdit, rbPress, rbSelectItem, rbSetImagePng, rbValidatePng, rbPatchCanvas, rbSetValue, rbRunWindowChecked, rbRunWindow, rbSetEnabled,
     rbAnimationV1, rbPatchFill, rbRegisterFontV1, rbPatchLayoutV1, rbRibbonLoadV1, rbRibbonPatchV1, rbRibbonGetV1, rbThemeSetV1, rbThemeGetV1, rbControlPatchV1, rbControlGetV1, rbEmbedOpenV1,
-    rbEmbedBindV1, rbEmbedUnbindV1, rbEmbedCloseV1, rbEmbedResizeV1, rbEmbedFrameV1, rbEmbedInputV1, rbEmbedPopupModeV1, rbEmbedPopupSnapshotV1, rbEmbedPopupDismissV1, rbTableGetV1, rbTablePatchV1, rbRibbonMenuRegisterV1, rbRibbonMenuNextV1, rbRibbonMenuClaimV1, rbRibbonMenuReplyV1, rbRibbonMenuFinishV1, rbEmbedInputV2, rbTableCellGetV1, rbTableCellPatchV1, rbTableCellClaimV1, rbTableCellReplyV1);
+    rbEmbedBindV1, rbEmbedUnbindV1, rbEmbedCloseV1, rbEmbedResizeV1, rbEmbedFrameV1, rbEmbedInputV1, rbEmbedPopupModeV1, rbEmbedPopupSnapshotV1, rbEmbedPopupDismissV1, rbEmbedPopupDismissV2, rbTableGetV1, rbTablePatchV1, rbRibbonMenuRegisterV1, rbRibbonMenuNextV1, rbRibbonMenuClaimV1, rbRibbonMenuReplyV1, rbRibbonMenuFinishV1, rbEmbedInputV2, rbTableCellGetV1, rbTableCellPatchV1, rbTableCellClaimV1, rbTableCellReplyV1);
   TEmbedOpenV1 = function(AHost: PRuneHost; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; ASession: PRuneEmbedSessionId; AGeneration: PCardinal): Integer; cdecl;
   TEmbedBindV1 = function(ASession: UInt64; ASurface: PRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer; AGeneration: PCardinal): Integer; cdecl;
   TEmbedUnbindV1 = function(ASession: UInt64): Integer; cdecl;
@@ -17,6 +17,7 @@ type
   TEmbedPopupModeV1 = function(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl;
   TEmbedPopupSnapshotV1 = function(ASession: UInt64; AGeneration: Cardinal; AOut: PRuneEmbedPopupSnapshotV1; ASize: Cardinal): Integer; cdecl;
   TEmbedPopupDismissV1 = function(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; AChanged: PCardinal): Integer; cdecl;
+  TEmbedPopupDismissV2 = function(ASession: UInt64; AGeneration: Cardinal; AViewport, AFrame, AToken: UInt64; ACause: Cardinal; AChanged: PCardinal): Integer; cdecl;
   TTableGetV1 = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
   TTablePatchV1 = function(AHost: PRuneHost; AName, APatch: PAnsiChar; AGeneration, ARevision: PRuneEmbedSessionId): Integer; cdecl;
   TTableCellGetV1 = function(AHost: PRuneHost; AName, ABuffer: PAnsiChar; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
@@ -56,5 +57,5 @@ const
     'rune_bridge_validate_png', 'rune_bridge_patch_canvas', 'rune_bridge_set_value', 'rune_bridge_run_window_checked', 'rune_bridge_run_window', 'rune_bridge_set_enabled', 'rune_bridge_animation_v1',
     'rune_bridge_patch_fill', 'rune_bridge_register_font_v1', 'rune_bridge_patch_layout_v1', 'rune_bridge_ribbon_load_v1', 'rune_bridge_ribbon_patch_v1', 'rune_bridge_ribbon_get_v1',
     'rune_bridge_set_theme_v1', 'rune_bridge_get_theme_v1', 'rune_bridge_control_patch_v1', 'rune_bridge_control_get_v1', 'rune_bridge_embed_open_v1', 'rune_bridge_embed_bind_v1',
-    'rune_bridge_embed_unbind_v1', 'rune_bridge_embed_close_v1', 'rune_bridge_embed_resize_v1', 'rune_bridge_embed_frame_v1', 'rune_bridge_embed_input_v1', 'rune_bridge_embed_popup_mode_v1', 'rune_bridge_embed_popup_snapshot_v1', 'rune_bridge_embed_popup_dismiss_v1', 'rune_bridge_table_get_v1', 'rune_bridge_table_patch_v1',
+    'rune_bridge_embed_unbind_v1', 'rune_bridge_embed_close_v1', 'rune_bridge_embed_resize_v1', 'rune_bridge_embed_frame_v1', 'rune_bridge_embed_input_v1', 'rune_bridge_embed_popup_mode_v1', 'rune_bridge_embed_popup_snapshot_v1', 'rune_bridge_embed_popup_dismiss_v1', 'rune_bridge_embed_popup_dismiss_v2', 'rune_bridge_table_get_v1', 'rune_bridge_table_patch_v1',
     'rune_bridge_ribbon_menu_register_v1', 'rune_bridge_ribbon_menu_next_v1', 'rune_bridge_ribbon_menu_claim_v1', 'rune_bridge_ribbon_menu_reply_v1', 'rune_bridge_ribbon_menu_finish_v1', 'rune_bridge_embed_input_v2', 'rune_bridge_table_cell_get_v1', 'rune_bridge_table_cell_patch_v1', 'rune_bridge_table_cell_claim_v1', 'rune_bridge_table_cell_reply_v1');

@@ -51,6 +51,7 @@ RUNE_SDK_APP(rune_bridge_table_patch_v1, int32_t, (RuneHost *host, const char *n
 RUNE_SDK_APP(rune_bridge_embed_popup_mode_v1, int32_t, (uint64_t session, uint32_t generation, uint32_t enabled))
 RUNE_SDK_APP(rune_bridge_embed_popup_snapshot_v1, int32_t, (uint64_t session, uint32_t generation, RuneEmbedPopupSnapshotV1 *out, uint32_t out_size))
 RUNE_SDK_APP(rune_bridge_embed_popup_dismiss_v1, int32_t, (uint64_t session, uint32_t generation, uint64_t viewport, uint64_t frame, uint64_t token, uint32_t *out_changed))
+RUNE_SDK_APP(rune_bridge_embed_popup_dismiss_v2, int32_t, (uint64_t session, uint32_t generation, uint64_t viewport, uint64_t frame, uint64_t token, uint32_t cause, uint32_t *out_changed))
 RUNE_SDK_APP(rune_bridge_ribbon_menu_register_v1, int32_t, (RuneHost *host, const char *target_utf8, uint64_t generation, uint64_t revision, const char *declarations_utf8))
 RUNE_SDK_APP(rune_bridge_ribbon_menu_next_v1, int32_t, (RuneHost *host, char *buffer, uint32_t capacity, uint32_t *required))
 RUNE_SDK_APP(rune_bridge_ribbon_menu_claim_v1, int32_t, (RuneHost *host, uint64_t ticket, uint32_t accept))
