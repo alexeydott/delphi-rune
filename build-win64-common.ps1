@@ -84,10 +84,157 @@ function Get-RuneDelphiBuildEnvironment([string]$DelphiRoot) {
     } finally { $proc.Dispose() }
 }
 
-function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
+# The lease is shared by every SDK-owned source producer/reader. Older SDK
+# processes cannot participate; stop them normally before one-time migration.
+function Assert-RuneOrdinaryPath([string]$Path,[switch]$MissingLeaf) {
+    $full=[IO.Path]::GetFullPath($Path)
+    $current=[IO.Path]::GetPathRoot($full)
+    $parts=@($full.Substring($current.Length).Split([char]92,[StringSplitOptions]::RemoveEmptyEntries))
+    for($i=0;$i -lt $parts.Count;$i++){
+        $current=Join-Path $current $parts[$i]
+        try{$entry=Get-Item -LiteralPath $current -Force -ErrorAction Stop}
+        catch [System.Management.Automation.ItemNotFoundException] {
+            if($MissingLeaf -and $i -eq $parts.Count-1){return}
+            throw
+        }
+        if(($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){
+            throw "Refusing linked/reparse source or cache path: $current"
+        }
+    }
+}
+function Enter-RuneWin64SourceLease([string]$TargetDir) {
+    $full=[IO.Path]::GetFullPath($TargetDir)
+    Assert-RuneOrdinaryPath $full -MissingLeaf
+    [void][IO.Directory]::CreateDirectory($full)
+    Assert-RuneOrdinaryPath $full
+    $path=Join-Path $full 'rune-win64-source.lock'
+    Assert-RuneOrdinaryPath $path -MissingLeaf
+    $token=[Text.Encoding]::ASCII.GetBytes([Guid]::NewGuid().ToString('N'))
+    try{$stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
+    catch{throw 'SDK-owned Win64 Rune source is already locked; do not disturb an active/interrupted build.'}
+    try{
+        $stream.Write($token,0,$token.Length);$stream.Flush($true)
+        return [pscustomobject]@{Path=$path;Stream=$stream;Token=$token}
+    }catch{$stream.Dispose();throw}
+}
+function Exit-RuneWin64SourceLease([object]$Lease) {
+    if(-not $Lease){return}
+    $Lease.Stream.Dispose()
+    Assert-RuneOrdinaryPath $Lease.Path
+    if([Convert]::ToBase64String([IO.File]::ReadAllBytes($Lease.Path)) -ne [Convert]::ToBase64String($Lease.Token)){
+        throw 'SDK-owned source lock changed; refusing removal.'
+    }
+    Remove-Item -LiteralPath $Lease.Path -Force
+}
+function Set-RuneDateMarkerAtomic([string]$Marker,[byte[]]$Bytes) {
+    Assert-RuneOrdinaryPath $Marker
+    $temp=$Marker+'.date-migrate-'+[Guid]::NewGuid().ToString('N')
+    $backup=$temp+'.previous'
+    $committed=$false
+    try {
+        $stream=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{$stream.Write($Bytes,0,$Bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+        [IO.File]::Replace($temp,$Marker,$backup)
+        $committed=$true
+    } finally {
+        $cleanup=@($temp)
+        if($committed){$cleanup+=$backup}
+        foreach($path in $cleanup){
+            if(Test-Path -LiteralPath $path -PathType Leaf){
+                Assert-RuneOrdinaryPath $path
+                Remove-Item -LiteralPath $path -Force
+            }
+        }
+    }
+}
+
+# Transaction is usable by the offline fault-injection fixture as well as the
+# canonical producer. Its callers hold the exact SDK-owned source lease.
+function Invoke-RuneDateSourceTransition(
+    [string]$Source,[string]$Marker,[object]$Before,[string]$OldPatch,[string]$NewPatch,
+    [scriptblock]$Proof,[scriptblock]$Apply,[scriptblock]$Fingerprint,[scriptblock]$VerifyFinal) {
+    Assert-RuneOrdinaryPath $Source
+    Assert-RuneOrdinaryPath $Marker
+    $oldMarker=[IO.File]::ReadAllBytes($Marker)
+    $oldFingerprint=& $Fingerprint
+    if([Text.Encoding]::UTF8.GetString($oldMarker) -ne $oldFingerprint){
+        throw 'DateField cache marker differs before migration.'
+    }
+    if($Before.state -eq 'new') {
+        & $VerifyFinal
+        return
+    }
+    if($Before.state -notin @('old','pre')){throw 'Unexpected DateField migration state.'}
+    $stamps=@{}
+    $prefix=[IO.Path]::GetFullPath($Source).TrimEnd([char]92)+[char]92
+    foreach($entry in $Before.files.PSObject.Properties){
+        $file=[IO.Path]::GetFullPath((Join-Path $Source $entry.Name))
+        if(-not $file.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){
+            throw 'DateField proof contains a file outside its source.'
+        }
+        Assert-RuneOrdinaryPath $file
+        $stamps[$file]=(Get-Item -LiteralPath $file -Force).LastWriteTimeUtc
+    }
+    try {
+        if($Before.state -eq 'old'){
+            & $Apply $OldPatch $true
+            if((& $Proof).state -ne 'pre'){throw 'DateField v1 did not reverse to exact preimage.'}
+        }
+        & $Apply $NewPatch $false
+        if((& $Proof).state -ne 'new'){throw 'DateField cumulative patch postimage differs.'}
+        & $VerifyFinal
+        $newFingerprint=& $Fingerprint
+        Set-RuneDateMarkerAtomic $Marker ([Text.Encoding]::UTF8.GetBytes($newFingerprint))
+        if([IO.File]::ReadAllText($Marker) -ne $newFingerprint){throw 'DateField final marker mismatch.'}
+    } catch {
+        $migrationError=$_
+        try {
+            # Roll back only independently proven exact states. Never reset
+            # an unrecognized/mixed checkout or erase caller edits.
+            $current=& $Proof
+            if($current.state -eq 'new'){
+                & $Apply $NewPatch $true
+                $current=& $Proof
+            }
+            if($Before.state -eq 'old' -and $current.state -eq 'pre'){
+                & $Apply $OldPatch $false
+            }
+            $restored=& $Proof
+            if($restored.state -ne $Before.state -or $restored.tree -ne $Before.tree -or
+                $restored.raw_diff_sha256 -ne $Before.raw_diff_sha256 -or $restored.status_sha256 -ne $Before.status_sha256 -or
+                (& $Fingerprint) -ne $oldFingerprint){throw 'Exact DateField rollback proof differs.'}
+            $markerNow=[IO.File]::ReadAllBytes($Marker)
+            if([Convert]::ToBase64String($markerNow) -ne [Convert]::ToBase64String($oldMarker)){
+                Set-RuneDateMarkerAtomic $Marker $oldMarker
+            }
+            foreach($file in $stamps.Keys){
+                Assert-RuneOrdinaryPath $file
+                [IO.File]::SetLastWriteTimeUtc($file,$stamps[$file])
+            }
+        }catch {throw "DateField migration failed and exact rollback could not be proved; refusing reset: $($_.Exception.Message)"}
+        throw $migrationError
+    }
+}
+
+function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='',[object]$SourceLease=$null) {
     # Release normally uses the project target; a coordinated worktree may
     # select the same existing shared dependency cache instead of cloning again.
     if(-not $TargetDir){$TargetDir=Join-Path $Root 'target'}
+    Assert-RuneOrdinaryPath $TargetDir
+    if(-not $SourceLease -or -not $SourceLease.Stream.CanWrite -or
+        $SourceLease.Path -ine (Join-Path ([IO.Path]::GetFullPath($TargetDir)) 'rune-win64-source.lock')){
+        throw 'Rune source preparation requires the exclusive producer/reader lease.'
+    }
+    $savedGit=@{}
+    $safeGit=@{GIT_OPTIONAL_LOCKS='0';GIT_NO_REPLACE_OBJECTS='1';GIT_CONFIG_NOSYSTEM='1';
+        GIT_CONFIG_SYSTEM='NUL';GIT_CONFIG_GLOBAL='NUL';GIT_ATTR_NOSYSTEM='1';GIT_TERMINAL_PROMPT='0'}
+    $gitKeys=@((Get-ChildItem Env: | Where-Object Name -Like 'GIT_*').Name)+@($safeGit.Keys)
+    foreach($key in ($gitKeys|Sort-Object -Unique)){
+        $savedGit[$key]=[Environment]::GetEnvironmentVariable($key,'Process')
+        [Environment]::SetEnvironmentVariable($key,$null,'Process')
+    }
+    foreach($key in $safeGit.Keys){[Environment]::SetEnvironmentVariable($key,$safeGit[$key],'Process')}
+    try {
     $revision='d2cf2fd99fc7b7307d5809ee8af0edaabce84461'
     $patch=Join-Path $Root 'benchmarks\rune-compare\rune-live-render.patch'
     if((Get-FileHash -LiteralPath $patch).Hash -ne 'E81306B910C536DBE907529943B5FB802D7D15FD512960D801DF7A7C46B62555'){throw 'Rune renderer patch hash mismatch.'}
@@ -99,8 +246,11 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
     if((Get-FileHash -LiteralPath $inputTagPatch).Hash -ne '15A4268A408868F2DC2A45B0696A5E1B9C34F3A1A746D46A6B9C6B3E9FF20622'){throw 'Rune native input owner tag patch hash mismatch.'}
     $datePickerPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datepicker.patch'
     if((Get-FileHash -LiteralPath $datePickerPatch).Hash -ne '3CDEBEDCF6F0A89F65EE3FC72045B9B8F4F933797004840246D2FD5FFA899C7C'){throw 'Rune calendar optional lens forwarding patch hash mismatch.'}
-    $dateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-optional-lens.patch'
-    if((Get-FileHash -LiteralPath $dateFieldPatch).Hash -ne '8E95C9A4C13839B4C8C9C37FBAEA065EA8C1050DBD9364C21897D8B1494E3881'){throw 'Rune date field optional lens patch hash mismatch.'}
+    # V1 remains a migration-only input, never applied to a fresh checkout.
+    $oldDateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-optional-lens.patch'
+    if((Get-FileHash -LiteralPath $oldDateFieldPatch).Hash -ne '8E95C9A4C13839B4C8C9C37FBAEA065EA8C1050DBD9364C21897D8B1494E3881'){throw 'Rune date field migration patch hash mismatch.'}
+    $dateFieldPatch=Join-Path $Root 'benchmarks\rune-compare\rune-ribbon-datefield-intent-cumulative.patch'
+    if((Get-FileHash -LiteralPath $dateFieldPatch).Hash -ne '713385E2921257454F22C93786DEC0CF34512274FFF5B6EF49F2B9DBBDED10F7'){throw 'Rune cumulative date field patch hash mismatch.'}
     $source=Join-Path $targetDir 'rune-patched-d2cf2fd'
     $marker=Join-Path $targetDir 'rune-patched-d2cf2fd.diff.sha256'
     function Get-RuneDiffHash {
@@ -110,89 +260,71 @@ function Initialize-RuneWin64Source([string]$Root,[string]$TargetDir='') {
         $sha=[Security.Cryptography.SHA256]::Create()
         try{[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
     }
+    Assert-RuneOrdinaryPath $source -MissingLeaf
+    Assert-RuneOrdinaryPath $marker -MissingLeaf
+    function Get-DateFieldPatchProof {
+        $proof=& python -B (Join-Path $Root 'ci/rune_date_patch_cache.py') --classify $source --proof-root $TargetDir
+        if($LASTEXITCODE -ne 0){throw 'DateField source proof failed.'}
+        return ($proof | ConvertFrom-Json)
+    }
     if(-not(Test-Path -LiteralPath $source)){
+        if(Test-Path -LiteralPath $marker){throw 'Unexpected source marker without owned Rune checkout.'}
         $checkouts=Join-Path $env:CARGO_HOME 'git\checkouts'
         $candidates=@(Get-ChildItem -LiteralPath $checkouts -Directory -ErrorAction SilentlyContinue | Where-Object Name -Like 'rune-*' | ForEach-Object {
             Get-ChildItem -LiteralPath $_.FullName -Directory | Where-Object Name -EQ 'd2cf2fd'
         })
         if($candidates.Count -eq 1){
-            & git clone --no-hardlinks --no-checkout -- $candidates[0].FullName $source
+            Assert-RuneOrdinaryPath $candidates[0].FullName
+            & git clone --no-hardlinks --no-checkout --template= -- $candidates[0].FullName $source
         }else{
-            & git clone --no-checkout https://github.com/anomalyco/rune $source
+            & git clone --no-checkout --template= https://github.com/anomalyco/rune $source
         }
         if($LASTEXITCODE -ne 0){throw 'Could not obtain pinned Rune checkout.'}
+        Assert-RuneOrdinaryPath $source
+        & python -B (Join-Path $Root 'ci/rune_date_patch_cache.py') --validate-upstream $source --proof-root $TargetDir | Out-Null
+        if($LASTEXITCODE -ne 0){throw 'Unsafe fresh Rune checkout.'}
         & git -C $source -c core.autocrlf=false checkout --detach $revision
         if($LASTEXITCODE -ne 0){throw 'Could not select pinned Rune revision.'}
-        & git -C $source apply --check $patch
-        if($LASTEXITCODE -ne 0){throw 'Rune patch does not apply.'}
-        & git -C $source apply $patch
-        if($LASTEXITCODE -ne 0){throw 'Rune patch application failed.'}
-        # Include the three new files introduced by the pinned patch in the diff.
-        & git -C $source add -N -- changelog/unreleased/2026-12-22-manual-renderer-policy.md crates/rune-host/src/app/requests/live_renderer.rs crates/rune-host/src/window/linux/live_renderer.rs
-        if($LASTEXITCODE -ne 0){throw 'Cannot fingerprint patch additions.'}
-        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
-    }
-    $head=(& git -C $source rev-parse HEAD).Trim()
-    if($LASTEXITCODE -ne 0 -or $head -ne $revision){throw 'Unexpected renderer source revision.'}
-    & git -C $source apply --reverse --check $patch
-    if($LASTEXITCODE -ne 0){throw 'Renderer source is not the expected patched revision.'}
-    if(-not(Test-Path -LiteralPath $marker) -or ([IO.File]::ReadAllText($marker) -ne (Get-RuneDiffHash))){throw 'Patched Rune checkout has additional changes.'}
-    # Apply the separately pinned Win32 visibility correction only after validating
-    # the exact existing checkout and old renderer patch fingerprint. Idempotent.
-    & git -C $source apply --reverse --check $hidePatch 2>$null
-    if($LASTEXITCODE -ne 0){
-        & git -C $source apply --check --whitespace=error $hidePatch
-        if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction does not apply.'}
-        & git -C $source apply --whitespace=error $hidePatch
-        if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction failed.'}
-        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
-    }
-    & git -C $source apply --reverse --check $hidePatch
-    if($LASTEXITCODE -ne 0){throw 'Win32 visibility correction missing or changed.'}
-    # The source tree is shared with Linux packaging. Apply only to the exact
-    # old file after verifying the existing checkout and the trusted patch above.
-    $mediaSource=Join-Path $source 'crates\rune-media-av\src\video\linux\ffi\element.rs'
-    $mediaAfter='83D01CD09E0182D3A3FFB3D38747FD8023076E5146B072B04DB54440904FCCAF'
-    $mediaHash=(Get-FileHash -LiteralPath $mediaSource).Hash
-    if($mediaHash -ne $mediaAfter){
-        if($mediaHash -ne '1B7ED5AC6DD0CFC388DB35F8CD7FFDEC4735975A7804B1362EB7C21474D25218'){throw 'Unexpected original Rune GStreamer provider.'}
-        & git -C $source -c core.autocrlf=false apply --check --whitespace=error $mediaPatch
-        if($LASTEXITCODE -ne 0){throw 'GStreamer range correction does not apply.'}
-        & git -C $source -c core.autocrlf=false apply --whitespace=error $mediaPatch
-        if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $mediaSource).Hash -ne $mediaAfter){throw 'GStreamer source correction could not be verified.'}
-        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
-    }
-    & git -C $source -c core.autocrlf=false apply --reverse --check $mediaPatch
-    if($LASTEXITCODE -ne 0){throw 'GStreamer range correction missing or changed.'}
-    # Native input observations retain their exact owner tag across the Rune queue.
-    # Upgrade the verified shared checkout once; leave the immutable Cargo cache alone.
-    & git -C $source -c core.autocrlf=false apply --reverse --check $inputTagPatch 2>$null
-    if($LASTEXITCODE -ne 0){
-        & git -C $source -c core.autocrlf=false apply --check --whitespace=error $inputTagPatch
-        if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction does not apply.'}
-        & git -C $source -c core.autocrlf=false apply --whitespace=error $inputTagPatch
-        if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction failed.'}
-        [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
-    }
-    & git -C $source -c core.autocrlf=false apply --reverse --check $inputTagPatch
-    if($LASTEXITCODE -ne 0){throw 'Native input owner tag correction missing or changed.'}
-    # Optional date lenses retire only occurrence-owned bindings, preserving legacy editors.
-    # Each patch is independently reversible; update the fingerprint after each exact application.
-    foreach($datePatch in @($datePickerPatch,$dateFieldPatch)){
-        & git -C $source -c core.autocrlf=false apply --reverse --check $datePatch 2>$null
-        if($LASTEXITCODE -ne 0){
-            & git -C $source -c core.autocrlf=false apply --check --whitespace=error $datePatch
-            if($LASTEXITCODE -ne 0){throw 'Optional date lens correction does not apply.'}
-            & git -C $source -c core.autocrlf=false apply --whitespace=error $datePatch
-            if($LASTEXITCODE -ne 0){throw 'Optional date lens correction failed.'}
-            [IO.File]::WriteAllText($marker,(Get-RuneDiffHash))
+        foreach($part in @($patch,$hidePatch,$mediaPatch,$inputTagPatch,$datePickerPatch)){
+            & git -C $source -c core.autocrlf=false apply --check $part
+            if($LASTEXITCODE -ne 0){throw 'Pinned Rune patch does not apply.'}
+            & git -C $source -c core.autocrlf=false apply $part
+            if($LASTEXITCODE -ne 0){throw 'Pinned Rune patch application failed.'}
         }
-        & git -C $source -c core.autocrlf=false apply --reverse --check $datePatch
-        if($LASTEXITCODE -ne 0){throw 'Optional date lens correction missing or changed.'}
+        & git -C $source -c core.autocrlf=false add -N -- changelog/unreleased/2026-12-22-manual-renderer-policy.md crates/rune-host/src/app/requests/live_renderer.rs crates/rune-host/src/window/linux/live_renderer.rs
+        if($LASTEXITCODE -ne 0){throw 'Cannot fingerprint patch additions.'}
+        if((Get-DateFieldPatchProof).state -ne 'pre'){throw 'Fresh Rune first five patches are not exact.'}
+        $markerBytes=[Text.Encoding]::UTF8.GetBytes((Get-RuneDiffHash))
+        $initial=[IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{$initial.Write($markerBytes,0,$markerBytes.Length);$initial.Flush($true)}finally{$initial.Dispose()}
+    }
+    # Existing caches are never advanced from a partial/older prefix. Prove
+    # every expected tracked byte, raw Date postimage and exact original marker
+    # before any mutation, including ignored/untracked/staged content.
+    & python -B (Join-Path $Root 'ci/rune_date_patch_cache.py') --validate-upstream $source --proof-root $TargetDir | Out-Null
+    if($LASTEXITCODE -ne 0){throw 'Unsafe existing Rune checkout.'}
+    $beforeDate=Get-DateFieldPatchProof
+    if(-not(Test-Path -LiteralPath $marker -PathType Leaf) -or
+        ([IO.File]::ReadAllText($marker) -ne (Get-RuneDiffHash))){throw 'Patched Rune checkout marker differs or is missing.'}
+    function Invoke-DateFieldPatch([string]$Patch,[bool]$Reverse=$false) {
+        $patchArgs=@();if($Reverse){$patchArgs+= '--reverse'}
+        & git -C $source -c core.autocrlf=false apply @patchArgs --check --whitespace=error $Patch
+        if($LASTEXITCODE -ne 0){throw 'Exact DateField patch preflight failed.'}
+        & git -C $source -c core.autocrlf=false apply @patchArgs --whitespace=error $Patch
+        if($LASTEXITCODE -ne 0){throw 'Exact DateField patch operation failed.'}
+    }
+    Invoke-RuneDateSourceTransition $source $marker $beforeDate $oldDateFieldPatch $dateFieldPatch {Get-DateFieldPatchProof} {param($file,$reverse) Invoke-DateFieldPatch $file $reverse} {Get-RuneDiffHash} {
+        & git -C $source -c core.autocrlf=false apply --reverse --check $dateFieldPatch
+        if($LASTEXITCODE -ne 0){throw 'DateField cumulative reverse-check failed.'}
+        & git -C $source -c core.autocrlf=false apply --reverse --check $datePickerPatch
+        if($LASTEXITCODE -ne 0){throw 'Independent DatePicker reverse-check failed.'}
     }
     $untracked=@(& git -C $source ls-files --others --exclude-standard)
     if($LASTEXITCODE -ne 0 -or $untracked.Count -ne 0){throw 'Unexpected untracked files in patched Rune source.'}
     return $source
+    } finally {
+        foreach($key in $savedGit.Keys){[Environment]::SetEnvironmentVariable($key,$savedGit[$key],'Process')}
+    }
 }
 
 function New-RuneWin64BuildStage([string]$Root,[string]$RuneSource) {
@@ -359,12 +491,14 @@ function Build-RuneNativeWin64Project([string]$Root,[string]$Manifest,[string]$B
     $targetDir=Join-Path $Root 'target'
     $stage=$null
     $complete=$false
+    $sourceLease=$null
     Push-Location -LiteralPath $Root
     try {
         $env:RUSTUP_HOME=Join-Path $targetDir 'rustup-home'
         $env:CARGO_HOME=Join-Path $targetDir 'cargo-home'
         $env:CARGO_TARGET_DIR=$targetDir
-        $source=Initialize-RuneWin64Source $Root
+        $sourceLease=Enter-RuneWin64SourceLease $targetDir
+        $source=Initialize-RuneWin64Source $Root -TargetDir $targetDir -SourceLease $sourceLease
         $stage=New-RuneWin64BuildStage $Root $source
         $crate=Split-Path -Parent (Get-Item -LiteralPath $Manifest).FullName
         $subject=Split-Path -Leaf $crate
@@ -390,6 +524,7 @@ function Build-RuneNativeWin64Project([string]$Root,[string]$Manifest,[string]$B
         & (Join-Path $Root 'tests\acceptance\check_runtime_win64.ps1') -Path (Join-Path $Out "$Binary.exe")
         $complete=$true
     } finally {
+        Exit-RuneWin64SourceLease $sourceLease
         Pop-Location
         foreach($k in $old.Keys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process')}
         if($stage -and $complete){Remove-RuneBuildStage $Root $stage}

@@ -819,3 +819,6 @@ mod ribbon_bridge_tests;
 
 #[cfg(test)]
 mod date_optional_lens_probe;
+
+#[cfg(test)]
+mod date_intent_probe;

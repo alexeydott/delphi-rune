@@ -15,6 +15,7 @@ import tempfile
 from types import SimpleNamespace
 
 import distribution_notices as dist
+import rune_date_patch_cache as date_cache
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-pc-windows-msvc"
@@ -235,12 +236,17 @@ def bridge(args):
         if args.receipt:
             r=json.loads(args.receipt.read_bytes())
             # The sealed producer recorded the exact private path, not an arbitrary alternative checkout.
-            m=regular(r["engine"]["manifest"]).resolve()
+            m=date_cache.ordinary_path(Path(r["engine"]["manifest"]))
             valid(tuple(m.parts[-3:])==("crates","rune-media-av","Cargo.toml"),"unexpected candidate engine manifest")
             upstream=m.parents[2]
-            run_dist("candidate","--receipt",args.receipt,"--upstream",upstream,"--toolchain",args.toolchain,
-                     "--rust-std-notice",args.standard,"--out",bundle)
-            remember(bundle);return
+            caches=[ROOT/"target"]
+            if os.environ.get("CARGO_TARGET_DIR"):
+                cache=Path(os.environ["CARGO_TARGET_DIR"]);caches.extend((cache,cache.parent))
+            with date_cache.owned_read_lease(upstream,caches):
+                run_dist("candidate","--receipt",args.receipt,"--upstream",upstream,"--toolchain",args.toolchain,
+                         "--rust-std-notice",args.standard,"--out",bundle)
+                remember(bundle)
+            return
         md=tmp/"metadata.json";metadata(args,md,core=True)
         collect(args,bundle,md,args.manifest.parent/"release-artifacts.jsonl",args.leaf)
 

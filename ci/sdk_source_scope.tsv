@@ -174,6 +174,7 @@ rust	src/data_nav.rs
 rust	src/data_nav_owner_tree.rs
 rust	src/data_nav_owner_tree_tests.rs
 rust	src/data_nav_tests.rs
+rust	src/date_intent_probe.rs
 rust	src/date_optional_lens_probe.rs
 rust	src/destruction_tests.rs
 rust	src/event_graphics.rs

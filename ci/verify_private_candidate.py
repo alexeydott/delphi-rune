@@ -20,6 +20,7 @@ import cargo_win64_artifacts as witness
 import native_inventory as inventory
 import native_release_paths as native_paths
 import verify_native_contract as sdk
+import rune_date_patch_cache as date_cache
 
 ROOT = release.ROOT
 FMX = "1dc49f1c676e9291306d8f67e2ad5cea88e64e22a3e30c54c7c410d065c4006d"
@@ -221,7 +222,7 @@ NATIVE_INPUT_SPEC = ("Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml
                   "ci/verify_native_contract.py", "ci/verify_private_candidate.py",
                   "ci/native_inventory.py", "ci/native_release_paths.py", "ci/build_bridge_release.py",
                   *LICENSE_AWARE_PRODUCER_SCRIPTS,
-                  "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_bridge_win64.ps1",
+                  "ci/build_fpc_native.py", "ci/rune_date_patch_cache.py", "ci/cargo_win64_artifacts.py", "ci/verify_bridge_win64.ps1",
                   "build-win64-common.ps1", "tests/acceptance/check_exports_win64.ps1",
                   "tests/acceptance/check_runtime_win64.ps1")
 
@@ -237,6 +238,15 @@ def require_pinned_input_paths(pin, input_spec=NATIVE_INPUT_SPEC, *, allow_chang
 
 
 def build(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_only=False):
+    upstream=date_cache.ordinary_path(upstream)
+    caches=[shared, shared.parent, ROOT/"target", ROOT/"target/linux"]
+    if os.environ.get("RUNE_LINUX_CACHE"):
+        caches.append(Path(os.environ["RUNE_LINUX_CACHE"]))
+    with date_cache.owned_read_lease(upstream,caches):
+        return _build_unleased(target,shared,upstream,pin,oracle,resume,frozen_sha,verify_only)
+
+
+def _build_unleased(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_only=False):
     require((resume is None)==(frozen_sha is None) and (not verify_only or resume is not None),
             "Use --resume-frozen and its independently recorded --frozen-sha256 together")
     shared=shared.resolve(strict=True);upstream=upstream.resolve(strict=True);oracle=oracle.resolve(strict=True)
@@ -274,9 +284,8 @@ def build(target,shared,upstream,pin,oracle,resume=None,frozen_sha=None,verify_o
 
 def check_stage(target,shared,upstream,pin,oracle,out,scratch,frozen,verify_only):
     evidence=scratch if frozen is not None else out
-    if os.name!="nt" or frozen is not None:
-        with tempfile.TemporaryDirectory(prefix="upstream-proof-",dir=scratch) as d:
-            fpc.verify_tree(upstream,Path(d))
+    with tempfile.TemporaryDirectory(prefix="upstream-proof-",dir=scratch) as d:
+        fpc.verify_tree(upstream,Path(d))
     reference,reference_cfg=release.stage_bridge(evidence,upstream)
     sources,digest=native_source_manifest(reference,reference_cfg)
     if frozen is None:

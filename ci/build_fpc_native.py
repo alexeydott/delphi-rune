@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -20,6 +20,7 @@ import build_bridge_release as release
 import cargo_win64_artifacts as witness
 import native_release_paths as native_paths
 import verify_native_contract as sdk_contract
+import rune_date_patch_cache as date_cache
 
 TARGET = "x86_64-unknown-linux-gnu"
 MEDIA = "rune-media-av"
@@ -29,7 +30,8 @@ MEDIA = "rune-media-av"
 def source_stage(cache):
     # The fixed private stage serializes source population and package staging.
     # mkdir is exclusive: never reuse/remove an existing checkout, lock or user file.
-    work = cache / "fpc-native-source"
+    cache = date_cache.ordinary_path(cache)
+    work = date_cache.ordinary_path(cache / "fpc-native-source", missing_leaf=True)
     try:
         work.mkdir(mode=0o700)
     except FileExistsError as e:
@@ -38,7 +40,7 @@ def source_stage(cache):
     try:
         yield work
     finally:
-        now = work.lstat()
+        now = date_cache.ordinary_path(work).lstat()
         if (now.st_dev, now.st_ino) != (owner.st_dev, owner.st_ino) or not stat.S_ISDIR(now.st_mode):
             raise RuntimeError(f"Native workspace replaced; refusing to remove {work}")
         shutil.rmtree(work)
@@ -50,66 +52,54 @@ def git_source(mirror, cargo_home):
     # Cargo has often fetched this exact revision already. git fetch uses only
     # its committed object, never local modifications in a developer checkout.
     for p in sorted((cargo_home / "git/checkouts").glob("rune-*/" + release.PIN[:7])):
-        cmd = ["git", "-C", str(p), "rev-parse", "--verify", "HEAD"]
-        v = subprocess.run(cmd, capture_output=True, text=True)
+        cmd = [*date_cache.git_prefix(p), "rev-parse", "--verify", "HEAD"]
+        v = subprocess.run(cmd, capture_output=True, text=True, env=date_cache.clean_git_environment())
         if v.returncode == 0 and v.stdout.strip() == release.PIN:
             return str(p.resolve())
     return release.UPSTREAM
 
 
 def verified_upstream(cache, work, mirror):
-    # A stable path *and* stable source mtimes let Cargo reuse Rune path crates.
     # An explicitly shared tree is verified but never patched by this script.
     explicit = os.environ.get("RUNE_LINUX_PATCHED_SOURCE")
-    key = hashlib.sha256(json.dumps([release.PIN, list(release.PATCHES.items())]).encode()).hexdigest()[:16]
+    key = date_cache.patch_key(release.PIN, release.PATCHES)
     upstream = Path(explicit).absolute() if explicit else cache / ("rune-source-" + key)
     if upstream.is_symlink():
         raise RuntimeError(f"Refusing a symlink for the patched source: {upstream}")
     if not upstream.exists():
         if explicit:
             raise RuntimeError(f"The requested patched Rune source does not exist: {upstream}")
-        ephemeral = work / "fresh-upstream"
-        release.prepare_upstream(ephemeral, mirror)
-        # Both directories are on the same cache volume; never publish partial input.
-        ephemeral.rename(upstream)
-    upstream = upstream.resolve(strict=True)
+        # Preserve the original SDK-owned cache pathname and Cargo path-crate
+        # identities when upgrading the single reviewed predecessor. The
+        # content-addressed current path is preferred if it already exists.
+        transition = date_cache.configured_transition(release.ROOT, release.PIN, release.PATCHES)
+        previous = transition.previous_owned_path(cache) if transition else None
+        if previous is not None:
+            transition.migrate(previous, work, owned_cache=cache)
+            upstream = previous
+        else:
+            ephemeral = work / "fresh-upstream"
+            release.prepare_upstream(ephemeral, mirror)
+            verify_tree(ephemeral,work)
+            # Same cache volume; never publish partial input.
+            ephemeral.rename(upstream)
+    upstream = date_cache.ordinary_path(upstream)
     if not upstream.is_dir():
         raise RuntimeError(f"Not a patched Rune source directory: {upstream}")
-    with tempfile.TemporaryDirectory(prefix="git-proof-",dir=work) as isolated:
-        verify_tree(upstream, Path(isolated))
+    verify_tree(upstream, work)
     return upstream
 
 
 def verify_tree(upstream, work):
-    # Independently replay the pinned patchset into a private Git index/object
-    # directory. Compare that expected index with every tracked and untracked
-    # source file; a matching media file alone is insufficient. Neither the
-    # supplied checkout nor the package's original Cargo.lock is written.
-    git = ["git","-c","core.autocrlf=false","-C", str(upstream)]
-    if subprocess.check_output([*git,"rev-parse","HEAD"],text=True).strip() != release.PIN:
-        raise RuntimeError("Patched upstream is not at the pinned Rune commit")
-    original_objects = subprocess.check_output(
-        [*git,"rev-parse","--path-format=absolute","--git-path","objects"], text=True).strip()
-    objects = work / "check-objects"; objects.mkdir()
-    env = dict(os.environ, GIT_OBJECT_DIRECTORY=str(objects),
-               GIT_ALTERNATE_OBJECT_DIRECTORIES=original_objects,
-               GIT_INDEX_FILE=str(work/"check-index"), GIT_OPTIONAL_LOCKS="0")
-    def check(*args):
-        return subprocess.check_output([*git,*args],env=env)
-    check("read-tree",release.PIN)
-    for name, digest in release.PATCHES.items():
-        patch = release.ROOT / "benchmarks/rune-compare" / name
-        if release.digest(patch) != digest:
-            raise RuntimeError(f"Patch hash mismatch: {patch}")
-        check("apply","--cached","--whitespace=nowarn",str(patch))
-    expected = check("write-tree").decode("ascii").strip()
-    # A Git checkout shared with Windows may store CRLF versions of unchanged
-    # text files; compare their canonical Git contents, never rewrite them.
-    # The media reader's *raw* postimage is independently pinned by resolved_media().
-    if subprocess.run([*git,"-c","core.autocrlf=input","diff","--quiet","--no-ext-diff",expected,"--"],env=env).returncode:
-        raise RuntimeError("Patched upstream working tree differs from the pinned revision plus reviewed patches")
-    if check("ls-files","--others","-z"):
-        raise RuntimeError("Patched upstream contains extra files; use a clean source checkout")
+    # Exact complete whole-tree verification, shared with the local reviewed
+    # DateField migration. No writes to the supplied source or its Git index.
+    transition=date_cache.configured_transition(release.ROOT,release.PIN,release.PATCHES)
+    if transition is not None:
+        result=transition.classify(upstream,work)
+        if result["state"]!="new":
+            raise RuntimeError("Patched upstream working tree is not the exact current cumulative DateField state")
+        return result["tree"]
+    return date_cache.verify_tree(upstream, work, release.PIN, release.ROOT, release.PATCHES)
 
 
 def compile_leaf(cargo, options, stage, shared, package, env):
@@ -162,13 +152,20 @@ def build(cache, mirror, resolve_only=False, notice_out=None):
         raise RuntimeError("The local FPC package requires x86_64 Linux")
     if not resolve_only and notice_out is None:
         raise ValueError("A native retail build requires a new --notice-out directory")
-    cache = cache.resolve(strict=True)
+    cache = date_cache.ordinary_path(cache)
     shared = Path(os.environ["CARGO_TARGET_DIR"]).resolve()
     shared.mkdir(parents=True, exist_ok=True)
     toolchain = tomllib.loads((release.ROOT/"Cargo.toml").read_text("utf-8"))["package"]["rust-version"]
     original = release.digest(release.ROOT/"Cargo.lock")
     mirror = git_source(mirror, Path(os.environ["CARGO_HOME"]))
-    with source_stage(cache) as work:
+    with ExitStack() as leases:
+        work = leases.enter_context(source_stage(cache))
+        explicit=os.environ.get("RUNE_LINUX_PATCHED_SOURCE")
+        if explicit:
+            external=date_cache.ordinary_path(Path(explicit))
+            if external.parent!=cache:
+                candidates=[release.ROOT/"target/linux",shared,shared.parent]
+                leases.enter_context(date_cache.owned_read_lease(external,candidates))
         upstream = verified_upstream(cache, work, mirror)
         stage, cfg = release.stage_bridge(work, upstream)
         cargo = ["rustup", "run", toolchain, "cargo", "--config", str(cfg)]

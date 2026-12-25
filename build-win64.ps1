@@ -115,6 +115,7 @@ if ($prebuilt) { Assert-RuneDelphiManifest $prebuilt }
 if ($prebuiltGui) { Assert-Win64Gui $prebuiltGui; Assert-RuneDelphiManifest $prebuiltGui }
 
 $oldEncodedRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$sourceLease=$null
 Push-Location -LiteralPath $root
 try {
     & python -B (Join-Path $root 'tools\generate_sdk_contract.py') --check
@@ -143,7 +144,8 @@ try {
             Assert-ExitCode 'Install the project-local Rust toolchain' $LASTEXITCODE
         }
         $env:RUNE_RC=Find-RuneResourceCompiler
-        $runeSource=Initialize-RuneWin64Source $root
+        $sourceLease=Enter-RuneWin64SourceLease $targetDir
+        $runeSource=Initialize-RuneWin64Source $root -TargetDir $targetDir -SourceLease $sourceLease
         $releaseFlags = & python -B (Join-Path $root 'ci\native_release_paths.py') --target $target --shared $targetDir --upstream $runeSource
         Assert-ExitCode 'Prepare private-path remapping' $LASTEXITCODE
         $env:CARGO_ENCODED_RUSTFLAGS = $releaseFlags
@@ -318,6 +320,7 @@ try {
     Write-Output "Verified Win64 demo: $exe"
     Write-Output "PNG previews: $(Join-Path $out 'headless_preview.png'), $(Join-Path $out 'fmx_preview.png')"
 } finally {
+    Exit-RuneWin64SourceLease $sourceLease
     $env:CARGO_ENCODED_RUSTFLAGS = $oldEncodedRustFlags
     $env:CARGO_TARGET_DIR = $envTarget
     $env:RUSTUP_HOME = $oldRustupHome

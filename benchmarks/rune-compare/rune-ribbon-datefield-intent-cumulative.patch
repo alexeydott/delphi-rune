@@ -1,0 +1,929 @@
+diff --git a/crates/rune-headless/src/date_time/date_field.rs b/crates/rune-headless/src/date_time/date_field.rs
+--- a/crates/rune-headless/src/date_time/date_field.rs
++++ b/crates/rune-headless/src/date_time/date_field.rs
+@@ -179,8 +179,8 @@
+         };
+         self.build_popover_inner(
+             inputs,
+-            &|bk: &str| wire.map(|w| make_picker_close(w.lens(), bk)),
+-            &mut |bk: &str| Some(make_popover_embed_hooks(wire?, bk, apply_pick.take()?)),
++            &|bk: &str| wire.and_then(|w| w.lens().map(|lens| make_picker_close(lens, bk))),
++            &mut |bk: &str| make_popover_embed_hooks(wire?, bk, apply_pick.take()?),
+         )
+     }
+ 
+@@ -285,15 +285,16 @@
+     w: &SegmentFieldWiring<B>,
+     picker_btn_key: &str,
+     apply_pick: impl Fn(&mut B::State, DateValue) -> (bool, Option<B::Value>) + 'static,
+-) -> PopoverEmbedHooks
++) -> Option<PopoverEmbedHooks>
+ where
+     B::State: PickerState,
+ {
+-    let lens_p = Rc::clone(w.lens());
++    let field_lens = w.lens()?;
++    let lens_p = Rc::clone(field_lens);
+     let lens: OptionalLens<DatePickerState> =
+         Rc::new(pin_opt_lens(move |s| lens_p(s).popover_mut().picker_mut()));
+     let (lens_s, on_change, on_commit, bk_s) =
+-        (Rc::clone(w.lens()), w.on_change(), w.on_commit(), picker_btn_key.to_owned());
++        (Rc::clone(field_lens), w.on_change(), w.on_commit(), picker_btn_key.to_owned());
+     let on_select: SelectFn<DateValue> =
+         Rc::new(move |mut s: StateAccess<'_>, picked: DateValue, tx: &mut Tx| {
+             let st = lens_s(s.reborrow());
+@@ -307,8 +308,8 @@
+                 cb(s, next, tx);
+             }
+         });
+-    let on_escape = make_picker_close(w.lens(), picker_btn_key);
+-    PopoverEmbedHooks { lens, on_select, on_escape }
++    let on_escape = make_picker_close(field_lens, picker_btn_key);
++    Some(PopoverEmbedHooks { lens, on_select, on_escape })
+ }
+ 
+ macro_rules! impl_date_picker_builders {
+@@ -364,6 +365,7 @@
+         pub fn on_edit<S: 'static>(mut self, f: impl for<'a> Fn(&'a mut S) -> &'a mut $State + 'static) -> Self {
+             let f = std::rc::Rc::new(f);
+             let f_close = std::rc::Rc::clone(&f);
++            self.common.opt_lens = None;
+             self.common.lens = Some($crate::date_time::bind::erase_lens::<S, $State>(move |s| f(s)));
+             self.picker.legacy_close = Some(Box::new(move |btn_key| {
+                 std::rc::Rc::new(move |s, tx| {
+@@ -375,6 +377,7 @@
+         }
+         #[doc = concat!("Installs a pre-erased [`crate::Lens`]`<`[`", stringify!($State), "`]`>`.")]
+         pub fn on_edit_lens(mut self, lens: $crate::Lens<$State>) -> Self {
++            self.common.opt_lens = None;
+             self.common.lens = Some(lens);
+             self.picker.legacy_close = None;
+             self
+@@ -428,6 +431,23 @@
+         lens(s).popover_mut().close();
+         tx.focus(bk.clone(), true);
+     })
++}
++
++/// A genuine native draft mutation of the opt-in standalone date field.
++/// The value may be unchanged; retyping the same complete day can be deliberate.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum DateFieldEdit {
++    Digit, SegmentClear, WholeClear, WholeReplace, Step, Limit, Accessibility, Paste,
++}
++
++/// Actual native action reason, independently of the legacy on_commit callback.
++/// The consumer decides whether to publish a complete civil value; blur and
++/// partial drafts must never be turned into a source clear implicitly.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum DateFieldGesture {
++    Edited { edit: DateFieldEdit, changed: bool },
++    Enter { complete_before: bool, invalid_before: bool, shift: bool, repeat: bool },
++    Blur,
+ }
+ 
+ /// Headless segmented civil date field (`role="group"` containing `role="spinbutton"` year, month,
+@@ -465,7 +485,33 @@
+ 
+     /// Whether the trailing calendar popover button is enabled.
+     pub fn shows_picker(&self) -> bool {
+-        self.show_picker
++        self.show_picker && self.common.opt_lens.is_none()
++    }
++
++    /// Binds a standalone segmented date field to a revocable occurrence.
++    /// The accessor must return None when this exact occurrence is no longer eligible.
++    /// Retired handlers perform no field or owner action. The built-in popover is
++    /// unavailable with this binding; the owner must mount a separately guarded picker.
++    pub fn on_edit_opt<S: 'static>(mut self, f: impl for<'a> Fn(&'a mut S) -> Option<&'a mut DateFieldState> + 'static) -> Self {
++        self.common.lens = None;
++        self.common.opt_lens = Some(super::bind::erase_opt_lens(f));
++        self.picker.legacy_close = None;
++        self
++    }
++
++    /// Observe actual completed native operations of the revocable standalone field.
++    /// This observer is inactive on legacy infallible bindings and stops if the occurrence retires.
++    pub fn on_gesture<S: 'static>(mut self, f: impl Fn(&mut S, DateFieldGesture, &mut Tx) + 'static) -> Self {
++        self.common.date_gesture = Some(super::bind::erase_notify(f));
++        self
++    }
++
++    /// Enables whole-field Ctrl/Command+A selection for a revocable standalone date field.
++    /// Backspace/Delete clears its complete draft, while typing replaces from the first
++    /// locale-ordered segment. Legacy attached/infallible fields are unchanged.
++    pub fn whole_selection(mut self, enabled: bool) -> Self {
++        self.common.whole_selection = enabled;
++        self
+     }
+ 
+     /// Shows or hides the trailing calendar popover button (default `true`).
+@@ -492,6 +538,7 @@
+     /// Builds the field [`El`] and returns its optional pre-wired [`DatePickerPopover`] handle so
+     /// custom design systems can wrap the field and calendar in their own shell and popover chrome.
+     pub fn build_parts(mut self) -> (El, Option<DatePickerPopover>) {
++        self.show_picker = self.shows_picker();
+         let constraints = DateConstraints::normalized(
+             self.common.min,
+             self.common.max,
+@@ -538,13 +585,13 @@
+                 .common
+                 .state
+                 .format_segment(dseg, &spec.format, self.common.labels.as_ref());
++            // Whole selection highlights each visible segment without inventing
++            // multiple accessibility focus owners.
++            let selected = self.common.opt_lens.is_some() && self.common.whole_selection
++                && self.common.state.whole_selected() && !self.common.read_only;
+             let seg_el = self.common.build_segment(
+-                wire.as_ref(),
+-                dseg,
+-                fmt,
+-                &prefix,
+-                active_seg,
+-                show_invalid,
++                wire.as_ref(), dseg, fmt, &prefix,
++                if selected { Some(dseg) } else { active_seg }, show_invalid,
+             );
+             seg_row = seg_row.child(seg_el);
+         }
+@@ -569,7 +616,7 @@
+                 self.common.disabled || self.common.read_only,
+                 None,
+                 wire.as_ref()
+-                    .map(|w| (w.lens(), constraints.min, constraints.max)),
++                    .and_then(|w| Some((w.lens()?, constraints.min, constraints.max))),
+             )
+         });
+ 
+@@ -627,6 +674,18 @@
+ }
+ 
+ impl FieldBackend for DateBackend {
++    fn draft_status(state: &DateFieldState) -> (bool, bool) {
++        (state.year().is_some() && state.month().is_some() && state.day().is_some(), state.is_invalid())
++    }
++    fn whole_selected(state: &DateFieldState) -> bool { state.whole_selected() }
++    fn bump_interaction(state: &mut DateFieldState) -> Option<u64>{state.bump_interaction()}
++    fn interaction_epoch(state: &DateFieldState) -> Option<u64>{state.interaction_epoch()}
++    fn set_whole_selected(state: &mut DateFieldState, selected: bool) {
++        state.set_whole_selected(selected);
++    }
++    fn clear_whole(state: &mut DateFieldState) -> Option<Change<DateValue>> {
++        Some(state.clear_whole_draft())
++    }
+     impl_common_backend_ops!(DateFieldState, DateValue, DateSegment);
+ 
+     fn first_segment(&self) -> DateSegment {
+diff --git a/crates/rune-headless/src/date_time/date_state.rs b/crates/rune-headless/src/date_time/date_state.rs
+--- a/crates/rune-headless/src/date_time/date_state.rs
++++ b/crates/rune-headless/src/date_time/date_state.rs
+@@ -22,6 +22,8 @@
+     pub(crate) popover: DatePopoverPhase,
+     pub(crate) paste: PasteSlot,
+     out_of_range: bool,
++    whole_selected: bool,
++    interaction_epoch: Option<u64>,
+ }
+ 
+ impl Default for DateFieldState {
+@@ -41,6 +43,8 @@
+             popover: DatePopoverPhase::Closed,
+             paste: PasteSlot::default(),
+             out_of_range: false,
++            whole_selected: false,
++            interaction_epoch: None,
+         };
+         s.set_value(value);
+         s
+@@ -93,6 +97,34 @@
+         self.value.is_none()
+     }
+ 
++    /// Whether the opt-in whole-field keyboard selection is active.
++    /// This is a draft interaction state, not a published civil value.
++    pub fn whole_selected(&self) -> bool { self.whole_selected }
++
++    pub(super) fn set_whole_selected(&mut self, selected: bool) {
++        if selected && let Some(seg) = self.phase.active_segment() {
++            apply_no_effect(&mut self.phase, SegmentEditEvent::Settled(seg));
++        }
++        self.whole_selected = selected;
++    }
++
++    // Optional intent path only. Zero is exhausted/terminal; never wrap and
++    // never allow an old async clipboard result to alias a newer interaction.
++    pub(super) fn bump_interaction(&mut self) -> Option<u64> {
++        let next=match self.interaction_epoch {
++            None=>1, Some(0)=>0, Some(old)=>old.checked_add(1).unwrap_or(0),
++        };
++        self.interaction_epoch=Some(next);
++        (next!=0).then_some(next)
++    }
++    pub(super) fn interaction_epoch(&self) -> Option<u64> { self.interaction_epoch.filter(|n|*n!=0) }
++
++    pub(super) fn clear_whole_draft(&mut self) -> Change<DateValue> {
++        let prior = self.value;
++        self.set_value(None);
++        Change::between(prior, None)
++    }
++
+     /// Whether any segment inside this field currently has keyboard focus.
+     pub fn is_focused(&self) -> bool {
+         self.phase.is_focused()
+@@ -142,6 +174,8 @@
+     /// Programmatically sets the date value, syncing all segments and any open picker.
+     pub fn set_value(&mut self, value: Option<DateValue>) {
+         self.value = value;
++        self.whole_selected = false;
++        if self.interaction_epoch.is_some() { self.bump_interaction(); }
+         self.slots = DateSlots::from_option(value);
+         self.out_of_range = false;
+         if let Some(picker) = self.popover.picker_mut() {
+diff --git a/crates/rune-headless/src/date_time/dt_field.rs b/crates/rune-headless/src/date_time/dt_field.rs
+--- a/crates/rune-headless/src/date_time/dt_field.rs
++++ b/crates/rune-headless/src/date_time/dt_field.rs
+@@ -241,7 +241,7 @@
+                 controls,
+                 self.common.disabled || self.common.read_only,
+                 self.on_date_picker_toggle.take(),
+-                wire.as_ref().map(|w| (w.lens(), min_date, max_date)),
++                wire.as_ref().and_then(|w| Some((w.lens()?, min_date, max_date))),
+             )
+         });
+ 
+diff --git a/crates/rune-headless/src/date_time/keys.rs b/crates/rune-headless/src/date_time/keys.rs
+--- a/crates/rune-headless/src/date_time/keys.rs
++++ b/crates/rune-headless/src/date_time/keys.rs
+@@ -58,7 +58,7 @@
+     fn clear_segment(&mut self, seg: Self::Seg, tx: &mut Tx);
+ 
+     /// Commits the draft.
+-    fn commit(&mut self, tx: &mut Tx);
++    fn commit(&mut self, shift: bool, tx: &mut Tx);
+ 
+     /// Whether `text` is this field's segment separator for `seg`.
+     fn is_separator(&self, seg: Self::Seg, text: &str) -> bool;
+@@ -149,7 +149,7 @@
+             if ops.read_only() {
+                 return false;
+             }
+-            ops.commit(tx);
++            ops.commit(ev.mods.shift, tx);
+             true
+         }
+         Key::Text(txt) => {
+diff --git a/crates/rune-headless/src/date_time/machine.rs b/crates/rune-headless/src/date_time/machine.rs
+--- a/crates/rune-headless/src/date_time/machine.rs
++++ b/crates/rune-headless/src/date_time/machine.rs
+@@ -382,7 +382,7 @@
+     pub display: &'a str,
+     /// `true` when the segment currently holds no value and renders a placeholder.
+     pub placeholder: bool,
+-    /// `true` when this segment is active/focused and the field is enabled.
++    /// `true` when this segment is active/focused (or in opt-in whole-field visual selection) and enabled.
+     pub active: bool,
+     /// `true` when the field is currently marked invalid and enabled.
+     pub invalid: bool,
+diff --git a/crates/rune-headless/src/date_time/mod.rs b/crates/rune-headless/src/date_time/mod.rs
+--- a/crates/rune-headless/src/date_time/mod.rs
++++ b/crates/rune-headless/src/date_time/mod.rs
+@@ -25,7 +25,7 @@
+     CalendarDay, CalendarDayState, CalendarMonth, CalendarNavAction, CalendarNavState,
+     CalendarWeekdayState, MonthGrid, day_key, end_of_week, start_of_week,
+ };
+-pub use date_field::DateField;
++pub use date_field::{DateField, DateFieldEdit, DateFieldGesture};
+ pub use date_state::DateFieldState;
+ pub use dt_field::DateTimeField;
+ pub use dt_state::DateTimeFieldState;
+diff --git a/crates/rune-headless/src/date_time/picker.rs b/crates/rune-headless/src/date_time/picker.rs
+--- a/crates/rune-headless/src/date_time/picker.rs
++++ b/crates/rune-headless/src/date_time/picker.rs
+@@ -640,8 +640,8 @@
+ }
+ 
+ impl PickerWiring {
+-    fn dispatch(&self, mut s: StateAccess<'_>, tx: &mut Tx, event: DatePickerEvent) {
+-        let Some(st) = (self.lens)(s.reborrow()) else { return };
++    fn dispatch(&self, mut s: StateAccess<'_>, tx: &mut Tx, event: DatePickerEvent) -> bool {
++        let Some(st) = (self.lens)(s.reborrow()) else { return false };
+         let effects = st.step_with_options(
+             event,
+             self.first_day_of_week,
+@@ -690,11 +690,12 @@
+                 }
+             }
+         }
++        true
+     }
+ 
+     fn bind_nav(&self, e: El, event: DatePickerEvent) -> El {
+         let w = self.clone_wire();
+-        e.on_press(TxHandler::from_erased(move |s, tx| w.dispatch(s, tx, event)))
++        e.on_press(TxHandler::from_erased(move |s, tx| { w.dispatch(s, tx, event); }))
+     }
+ 
+     pub(super) fn bind_day(&self, mut e: El, date: DateValue, day_disabled: bool) -> El {
+@@ -710,8 +711,7 @@
+         let w_key = self.clone_wire();
+         e = e.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+             let Some(event) = picker_key_event(ev, tx.key_direction(), date) else { return false };
+-            w_key.dispatch(s, tx, event);
+-            true
++            w_key.dispatch(s, tx, event)
+         }));
+         if !day_disabled {
+             if self.range_mode {
+@@ -748,7 +748,7 @@
+             }
+             let w_press = self.clone_wire();
+             e = e.on_press(TxHandler::from_erased(move |s, tx| {
+-                w_press.dispatch(s, tx, DatePickerEvent::Select(date))
++                w_press.dispatch(s, tx, DatePickerEvent::Select(date));
+             }));
+         }
+         e
+diff --git a/crates/rune-headless/src/date_time/wiring.rs b/crates/rune-headless/src/date_time/wiring.rs
+--- a/crates/rune-headless/src/date_time/wiring.rs
++++ b/crates/rune-headless/src/date_time/wiring.rs
+@@ -122,6 +122,7 @@
+ }
+ 
+ use super::bind::{ValueFn, notify, notify_change};
++use super::date_field::{DateFieldEdit, DateFieldGesture};
+ use super::keys::{SegmentKey, SegmentOps, handle_segment_key};
+ use super::labels::DateLabels;
+ use super::machine::{
+@@ -129,7 +130,7 @@
+     SegmentState, TimeSegment, apply_no_effect, decorate_segment, neighbor, seg_key,
+     step_segment_phase,
+ };
+-use crate::{Lens, StrHandler};
++use crate::{Lens, Notify, OptionalLens, StrHandler};
+ 
+ pub(super) type RenderSegmentFn<Seg> = Box<dyn Fn(SegmentState<'_, Seg>) -> El>;
+ 
+@@ -209,6 +210,9 @@
+     pub(super) read_only: bool,
+     pub(super) disabled: bool,
+     pub(super) lens: Option<Lens<State>>,
++    pub(super) opt_lens: Option<OptionalLens<State>>,
++    pub(super) date_gesture: Option<Notify<DateFieldGesture>>,
++    pub(super) whole_selection: bool,
+     pub(super) on_change: Option<ValueFn<Value>>,
+     pub(super) on_commit: Option<ValueFn<Value>>,
+     pub(super) on_paste_rejected: Option<StrHandler>,
+@@ -225,7 +229,7 @@
+         Self {
+             state, key: None, min: None, max: None, allow_empty: true,
+             label: None, labels: None, description: None, invalid: false, read_only: false, disabled: false,
+-            lens: None, on_change: None, on_commit: None, on_paste_rejected: None, on_focus_change: None, on_key: None,
++            lens: None, opt_lens: None, date_gesture: None, whole_selection: false, on_change: None, on_commit: None, on_paste_rejected: None, on_focus_change: None, on_key: None,
+             container: None, segments_container: None, leading: None, render_segment: None,
+         }
+     }
+@@ -252,7 +256,7 @@
+     pub(super) fn finish_container<B: FieldBackend<State = State>>(&mut self, prefix: &str, show_invalid: bool, seg_row: El, trailing: Option<El>, wire: Option<&SegmentFieldWiring<B>>) -> El {
+         let shell = ContainerShell {
+             prefix, show_invalid, read_only: self.read_only, disabled: self.disabled,
+-            paste_slot: self.lens.is_some().then(|| B::paste_slot(&self.state)),
++            paste_slot: (self.lens.is_some() || self.opt_lens.is_some()).then(|| B::paste_slot(&self.state)),
+             container: self.container.take(), key: self.key.take(), label: self.label.as_deref(),
+             description: self.description.take(), leading: self.leading.take(),
+             on_focus_change: self.on_focus_change.take(),
+@@ -416,7 +420,7 @@
+         ) -> $crate::date_time::wiring::Outcome<$Value> {
+             use $crate::date_time::wiring::SegAction as A;
+             match action {
+-                A::Commit => Some(state.commit(&self.spec)),
++                A::Commit(_) => Some(state.commit(&self.spec)),
+                 A::Step(seg, d) => Some(state.apply_step_and_clamp(seg, d, &self.spec)),
+                 A::Limit(seg, max) => Some(state.apply_limit_and_clamp(seg, max, &self.spec)),
+                 A::A11ySet(seg, target) => state.apply_a11y_set(seg, target, &self.spec),
+@@ -439,8 +443,14 @@
+ pub(super) type Outcome<V> = Option<(Change<V>, Option<V>)>;
+ 
+ #[derive(Clone, Copy)]
++pub(super) enum CommitOrigin {
++    Enter { shift: bool, repeat: bool },
++    Blur,
++}
++
++#[derive(Clone, Copy)]
+ pub(super) enum SegAction<Seg> {
+-    Commit,
++    Commit(CommitOrigin),
+     Step(Seg, i32),
+     Limit(Seg, bool),
+     A11ySet(Seg, f64),
+@@ -448,7 +458,7 @@
+ 
+ fn map_action<Seg>(action: SegAction<u8>, f: fn(u8) -> Option<Seg>) -> Option<SegAction<Seg>> {
+     Some(match action {
+-        SegAction::Commit => SegAction::Commit,
++        SegAction::Commit(origin) => SegAction::Commit(origin),
+         SegAction::Step(s, d) => SegAction::Step(f(s)?, d),
+         SegAction::Limit(s, m) => SegAction::Limit(f(s)?, m),
+         SegAction::A11ySet(s, v) => SegAction::A11ySet(f(s)?, v),
+@@ -465,6 +475,12 @@
+     fn phase(state: &mut Self::State) -> &mut SegmentEditPhase<Self::Seg>;
+     fn first_segment(&self) -> Self::Seg;
+     fn segments(&self) -> Vec<Self::Seg>;
++    fn draft_status(_state: &Self::State) -> (bool, bool) { (false, false) }
++    fn whole_selected(_state: &Self::State) -> bool { false }
++    fn bump_interaction(_state:&mut Self::State)->Option<u64>{None}
++    fn interaction_epoch(_state:&Self::State)->Option<u64>{None}
++    fn set_whole_selected(_state: &mut Self::State, _selected: bool) {}
++    fn clear_whole(_state: &mut Self::State) -> Option<Change<Self::Value>> { None }
+     fn supports_a11y_set(_seg: Self::Seg) -> bool {
+         true
+     }
+@@ -515,7 +531,9 @@
+ }
+ 
+ struct WiringInner<B: FieldBackend> {
+-    lens: Lens<B::State>,
++    lens: FieldLens<B::State>,
++    date_gesture: Option<Notify<DateFieldGesture>>,
++    whole_selection: bool,
+     on_change: Option<ValueFn<B::Value>>,
+     on_commit: Option<ValueFn<B::Value>>,
+     on_paste_rejected: Option<StrHandler>,
+@@ -523,12 +541,71 @@
+     meta: WiringMeta,
+ }
+ 
++// Keep the infallible path unchanged: occurrence checks are required only for optional bindings.
++enum FieldLens<T> {
++    Legacy(Lens<T>),
++    Guarded(OptionalLens<T>),
++}
++
++impl<T> FieldLens<T> {
++    fn get<'a>(&self, s: StateAccess<'a>) -> Option<&'a mut T> {
++        match self {
++            Self::Legacy(lens) => Some(lens(s)),
++            Self::Guarded(lens) => lens(s),
++        }
++    }
++    fn current(&self, s: StateAccess<'_>) -> bool {
++        match self {
++            Self::Legacy(_) => true,
++            Self::Guarded(lens) => lens(s).is_some(),
++        }
++    }
++    fn legacy(&self) -> Option<&Lens<T>> {
++        match self {
++            Self::Legacy(lens) => Some(lens),
++            Self::Guarded(_) => None,
++        }
++    }
++}
++
++enum WholeKey { Normal, Consumed, Retired, First(u8) }
++
++impl<B: FieldBackend> WiringInner<B> {
++    fn gesture(&self, mut s: StateAccess<'_>, origin_id: Option<u64>, g: DateFieldGesture, tx: &mut Tx) {
++        if let Some(cb) = &self.date_gesture && origin_id.is_some() &&
++            self.state_id(s.reborrow()) == origin_id {
++            cb(s, g, tx);
++        }
++    }
++    fn edited(&self, s: StateAccess<'_>, origin_id: Option<u64>, edit: DateFieldEdit, changed: bool, tx: &mut Tx) {
++        self.gesture(s, origin_id, DateFieldGesture::Edited { edit, changed }, tx);
++    }
++    fn notify(&self, mut s: StateAccess<'_>, origin_id: Option<u64>, tx: &mut Tx, changed: Change<B::Value>, committed: Option<B::Value>) {
++        if self.lens.legacy().is_some() {
++            notify(s, tx, changed, committed, &self.on_change, &self.on_commit);
++            return;
++        }
++        notify_change(s.reborrow(), tx, changed, &self.on_change);
++        // A change callback may retire the occurrence. Never chain its commit to a replacement.
++        if let Some(cb) = &self.on_commit && if let Some(id)=origin_id { self.state_id(s.reborrow()) == Some(id) } else { self.lens.current(s.reborrow()) } {
++            cb(s, committed, tx);
++        }
++    }
++}
++
+ trait ErasedWiring: 'static {
+     fn meta(&self) -> &WiringMeta;
+     fn first_segment_suffix(&self) -> &'static str;
+     fn segments(&self) -> ([u8; 7], u8);
+-    fn state_id(&self, s: StateAccess<'_>) -> u64;
+-    fn read_phase(&self, s: StateAccess<'_>) -> SegmentEditPhase<SegId>;
++    fn current(&self, s: StateAccess<'_>) -> bool;
++    fn clear_selection(&self, s: StateAccess<'_>);
++    fn keeps_redirect_typing(&self) -> bool;
++    fn guarded_date_keys(&self) -> bool;
++    fn bump_interaction(&self,s:StateAccess<'_>)->Option<u64>;
++    fn interaction_epoch(&self,s:StateAccess<'_>)->Option<u64>;
++    fn whole_key(&self, s: StateAccess<'_>, seg: u8, ev: &KeyEvent, tx: &mut Tx) -> WholeKey;
++    fn state_id(&self, s: StateAccess<'_>) -> Option<u64>;
++    fn read_phase(&self, s: StateAccess<'_>) -> Option<SegmentEditPhase<SegId>>;
+     fn write_phase(&self, s: StateAccess<'_>, phase: SegmentEditPhase<SegId>);
+     fn dispatch_action(&self, s: StateAccess<'_>, action: SegAction<u8>, tx: &mut Tx);
+     fn clear_segment(&self, s: StateAccess<'_>, seg: u8, tx: &mut Tx);
+@@ -553,51 +630,137 @@
+     fn meta(&self) -> &WiringMeta { &self.meta }
+     fn first_segment_suffix(&self) -> &'static str { self.backend.first_segment().key_suffix() }
+     fn segments(&self) -> ([u8; 7], u8) { pack_segments(&self.backend.segments()) }
+-    fn state_id(&self, s: StateAccess<'_>) -> u64 { B::state_id((self.lens)(s)) }
+-    fn read_phase(&self, s: StateAccess<'_>) -> SegmentEditPhase<SegId> { phase_to_id(*B::phase((self.lens)(s))) }
++    fn current(&self, s: StateAccess<'_>) -> bool { self.lens.current(s) }
++    fn keeps_redirect_typing(&self) -> bool { self.whole_selection }
++    fn clear_selection(&self, s: StateAccess<'_>) {
++        if self.whole_selection && let Some(state) = self.lens.get(s) {
++            B::set_whole_selected(state, false);
++        }
++    }
++    fn guarded_date_keys(&self) -> bool {
++        self.whole_selection || self.date_gesture.is_some()
++    }
++    fn bump_interaction(&self,s:StateAccess<'_>)->Option<u64>{
++        if !self.guarded_date_keys(){return None;}
++        B::bump_interaction(self.lens.get(s)?)
++    }
++    fn interaction_epoch(&self,s:StateAccess<'_>)->Option<u64>{
++        if !self.guarded_date_keys(){return None;}
++        B::interaction_epoch(self.lens.get(s)?)
++    }
++    fn whole_key(&self, mut s: StateAccess<'_>, seg: u8, ev: &KeyEvent, tx: &mut Tx) -> WholeKey {
++        if !self.whole_selection || self.meta.read_only { return WholeKey::Normal; }
++        let Some(state) = self.lens.get(s.reborrow()) else { return WholeKey::Retired };
++        let command_a = !ev.mods.shift && !ev.mods.alt && !ev.mods.logo &&
++            (ev.is_command('a') || (matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("a")) && (ev.mods.cmd || ev.mods.ctrl)));
++        if command_a {
++            B::set_whole_selected(state, true);
++            return WholeKey::Consumed;
++        }
++        if !B::whole_selected(state) || is_paste_key(ev) { return WholeKey::Normal; }
++        let plain = ev.mods.is_empty();
++        let text_mods = !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.logo;
++        let clear = plain && matches!(&ev.key, Key::Backspace | Key::Delete);
++        let replace = text_mods && matches!(&ev.key, Key::Text(t) if t.len() == 1 && t.as_bytes()[0].is_ascii_digit());
++        if !(clear || replace) {
++            // Unsupported shortcuts/unrecognized text retain the current draft selection.
++            // Actual navigation and separator keys release the visual selection.
++            if plain && (matches!(&ev.key, Key::Left | Key::Right) ||
++                matches!(&ev.key, Key::Text(t) if self.is_separator(seg, t, false) || self.is_separator(seg, t, true))) {
++                B::set_whole_selected(state, false);
++            }
++            return WholeKey::Normal;
++        }
++        let origin_id = B::state_id(state);
++        let Some(changed) = B::clear_whole(state) else { return WholeKey::Normal };
++        let first = self.backend.first_segment();
++        if replace { *B::phase(state) = SegmentEditPhase::Focused { segment: first }; }
++        // WholeReplace's temporary empty draft is not a WholeClear gesture and
++        // not a source commit. Retest exact guard AND state ID after each callback.
++        notify_change(s.reborrow(), tx, changed, &self.on_change);
++        if self.state_id(s.reborrow()) != Some(origin_id) { return WholeKey::Consumed; }
++        self.edited(s.reborrow(), Some(origin_id), if clear { DateFieldEdit::WholeClear } else { DateFieldEdit::WholeReplace },
++            !matches!(changed, Change::Unchanged), tx);
++        if replace && self.state_id(s.reborrow()) == Some(origin_id) {
++            tx.focus(seg_key(&self.meta.prefix, first.key_suffix()), true);
++            WholeKey::First(first.to_id())
++        } else { WholeKey::Consumed }
++    }
++    fn state_id(&self, s: StateAccess<'_>) -> Option<u64> { Some(B::state_id(self.lens.get(s)?)) }
++    fn read_phase(&self, s: StateAccess<'_>) -> Option<SegmentEditPhase<SegId>> { Some(phase_to_id(*B::phase(self.lens.get(s)?))) }
+     fn write_phase(&self, s: StateAccess<'_>, phase: SegmentEditPhase<SegId>) {
+-        if let Some(phase) = phase_from_id(phase) { *B::phase((self.lens)(s)) = phase; }
++        if let Some(phase) = phase_from_id(phase) && let Some(state) = self.lens.get(s) { *B::phase(state) = phase; }
+     }
+     fn dispatch_action(&self, mut s: StateAccess<'_>, action: SegAction<u8>, tx: &mut Tx) {
+         let Some(action) = map_action(action, B::Seg::from_id) else { return };
+-        let outcome = self.backend.run_action((self.lens)(s.reborrow()), action);
++        if self.guarded_date_keys() && tx.by_keys() && matches!(&action, SegAction::Step(..)|SegAction::Limit(..)) {
++            let mods = tx.key_modifier_state();
++            if mods.alt_graph() || mods.hyper() || mods.xkb_meta() { return; }
++        }
++        let Some(state) = self.lens.get(s.reborrow()) else { return };
++        let origin_id = (self.whole_selection || self.date_gesture.is_some()).then(|| B::state_id(state));
++        if origin_id.is_some(){B::bump_interaction(state);}
++        if self.whole_selection { B::set_whole_selected(state, false); }
++        let (complete, invalid) = if self.date_gesture.is_some() {
++            B::draft_status(state)
++        } else { (false, false) };
++        let outcome = self.backend.run_action(state, action);
+         if let Some((changed, committed)) = outcome {
+-            notify(s, tx, changed, committed, &self.on_change, &self.on_commit);
++            self.notify(s.reborrow(), origin_id, tx, changed, committed);
++            let changed = !matches!(changed, Change::Unchanged);
++            let signal = match action {
++                SegAction::Commit(CommitOrigin::Enter { shift, repeat }) =>
++                    DateFieldGesture::Enter { complete_before: complete, invalid_before: invalid, shift, repeat },
++                SegAction::Commit(CommitOrigin::Blur) => DateFieldGesture::Blur,
++                SegAction::Step(..) => DateFieldGesture::Edited { edit: DateFieldEdit::Step, changed },
++                SegAction::Limit(..) => DateFieldGesture::Edited { edit: DateFieldEdit::Limit, changed },
++                SegAction::A11ySet(..) => DateFieldGesture::Edited { edit: DateFieldEdit::Accessibility, changed },
++            };
++            self.gesture(s, origin_id, signal, tx);
+         }
+     }
+     fn clear_segment(&self, mut s: StateAccess<'_>, seg: u8, tx: &mut Tx) {
+         let Some(seg) = B::Seg::from_id(seg) else { return };
+-        let changed = self.backend.clear_segment((self.lens)(s.reborrow()), seg);
+-        notify_change(s, tx, changed, &self.on_change);
++        let Some(state) = self.lens.get(s.reborrow()) else { return };
++        let origin_id = (self.whole_selection || self.date_gesture.is_some()).then(|| B::state_id(state));
++        let changed = self.backend.clear_segment(state, seg);
++        notify_change(s.reborrow(), tx, changed, &self.on_change);
++        self.edited(s, origin_id, DateFieldEdit::SegmentClear, !matches!(changed, Change::Unchanged), tx);
+     }
+     fn is_separator(&self, seg: u8, text: &str, auto: bool) -> bool {
+         B::Seg::from_id(seg).is_some_and(|seg| if auto { self.backend.is_auto_advanced_separator(seg, text) } else { self.backend.is_separator(seg, text) })
+     }
+-    fn digit_bounds(&self, s: StateAccess<'_>, seg: u8) -> Option<(u8, u32, u32, bool)> { self.backend.digit_bounds((self.lens)(s), B::Seg::from_id(seg)?) }
++    fn digit_bounds(&self, s: StateAccess<'_>, seg: u8) -> Option<(u8, u32, u32, bool)> { self.backend.digit_bounds(self.lens.get(s)?, B::Seg::from_id(seg)?) }
+     fn apply_digit(&self, mut s: StateAccess<'_>, seg: u8, value: u32, next: Option<u8>, tx: &mut Tx) {
+         let Some(seg) = B::Seg::from_id(seg) else { return };
+-        let state = (self.lens)(s.reborrow());
++        let Some(state) = self.lens.get(s.reborrow()) else { return };
++        let origin_id = (self.whole_selection || self.date_gesture.is_some()).then(|| B::state_id(state));
+         let changed = self.backend.apply_digit(state, seg, value);
+         if let Some(next) = next.and_then(B::Seg::from_id) {
+             *B::phase(state) = SegmentEditPhase::AutoAdvanced { segment: next };
+         }
+-        notify_change(s, tx, changed, &self.on_change);
+-    }
+-    fn alt_down(&self, s: StateAccess<'_>, tx: &mut Tx) -> bool { self.backend.alt_down(s, &self.lens, self.meta.read_only, tx) }
++        notify_change(s.reborrow(), tx, changed, &self.on_change);
++        self.edited(s, origin_id, DateFieldEdit::Digit, !matches!(changed, Change::Unchanged), tx);
++    }
++    fn alt_down(&self, s: StateAccess<'_>, tx: &mut Tx) -> bool { self.lens.legacy().is_some_and(|lens| self.backend.alt_down(s, lens, self.meta.read_only, tx)) }
+     fn period_text(&self, mut s: StateAccess<'_>, seg: u8, text: &str, tx: &mut Tx) -> bool {
+         let Some(seg) = B::Seg::from_id(seg) else { return false };
+-        let Some(changed) = self.backend.period_text(s.reborrow(), &self.lens, seg, text) else {
++        let Some(lens) = self.lens.legacy() else { return false };
++        let Some(changed) = self.backend.period_text(s.reborrow(), lens, seg, text) else {
+             return false;
+         };
+         notify_change(s, tx, changed, &self.on_change);
+         true
+     }
+     fn apply_paste(&self, mut s: StateAccess<'_>, orig_id: u64, raw: &str, tx: &mut Tx) {
+-        let state = (self.lens)(s.reborrow());
++        let Some(state) = self.lens.get(s.reborrow()) else { return };
+         if B::state_id(state) != orig_id || !B::phase(state).is_focused() { return; }
+         let pasted = self.backend.apply_paste(state, raw);
+         if let Some((changed, committed)) = pasted {
+-            notify(s, tx, changed, committed, &self.on_change, &self.on_commit);
++            if self.whole_selection { B::set_whole_selected(state, false); }
++            let origin_id = (self.whole_selection || self.date_gesture.is_some()).then_some(orig_id);
++            self.notify(s.reborrow(), origin_id, tx, changed, committed);
++            self.edited(s, origin_id, DateFieldEdit::Paste, !matches!(changed, Change::Unchanged), tx);
+         } else if let Some(cb) = &self.on_paste_rejected {
+             cb(s, raw, tx);
+         }
+@@ -608,20 +771,27 @@
+ 
+ impl<B: FieldBackend> SegmentFieldWiring<B> {
+     pub(super) fn from_common(common: &FieldCommon<B::State, B::Value, B::Seg>, prefix: &str, backend: B) -> Option<Self> {
+-        let lens = Rc::clone(common.lens.as_ref().filter(|_| !common.disabled)?);
++        if common.disabled { return None; }
++        let lens = if let Some(opt) = &common.opt_lens {
++            FieldLens::Guarded(Rc::clone(opt))
++        } else {
++            FieldLens::Legacy(Rc::clone(common.lens.as_ref()?))
++        };
+         let meta = WiringMeta {
+             on_key: common.on_key.clone(), prefix: Rc::from(prefix),
+             read_only: common.read_only, paste_slot: B::paste_slot(&common.state).downgrade(),
+         };
+         Some(Self(Rc::new(WiringInner {
+-            lens, on_change: common.on_change.clone(), on_commit: common.on_commit.clone(),
++            lens, date_gesture: common.opt_lens.as_ref().and(common.date_gesture.clone()),
++            whole_selection: common.opt_lens.is_some() && common.whole_selection,
++            on_change: common.on_change.clone(), on_commit: common.on_commit.clone(),
+             on_paste_rejected: common.on_paste_rejected.clone(), backend, meta,
+         })))
+     }
+ 
+     #[inline]
+     fn erased(&self) -> Rc<dyn ErasedWiring> { Rc::clone(&self.0) as Rc<dyn ErasedWiring> }
+-    pub(super) fn lens(&self) -> &Lens<B::State> { &self.0.lens }
++    pub(super) fn lens(&self) -> Option<&Lens<B::State>> { self.0.lens.legacy() }
+     pub(super) fn on_change(&self) -> Option<ValueFn<B::Value>> { self.0.on_change.clone() }
+     pub(super) fn on_commit(&self) -> Option<ValueFn<B::Value>> { self.0.on_commit.clone() }
+ }
+@@ -631,23 +801,33 @@
+     let first_key = seg_key(&w.meta().prefix, w.first_segment_suffix());
+     let wp = Rc::clone(&w);
+     e.hit()
+-        .on_press(TxHandler::from_erased(move |s, tx| {
+-            let target = wp.read_phase(s).active_segment()
++        .on_press(TxHandler::from_erased(move |mut s, tx| {
++            if wp.guarded_date_keys(){wp.bump_interaction(s.reborrow());}
++            wp.clear_selection(s.reborrow());
++            let Some(phase) = wp.read_phase(s) else { return };
++            let target = phase.active_segment()
+                 .map(|seg| seg_key(&wp.meta().prefix, seg.key_suffix()))
+                 .unwrap_or_else(|| first_key.clone());
+             tx.focus(target, false);
+         }))
+         .role("group")
+         .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, within, tx| {
++            if !w.current(s.reborrow()) { return; }
++            let origin_id=if w.guarded_date_keys(){w.state_id(s.reborrow())}else{None};
++            if w.guarded_date_keys()&&origin_id.is_none(){return;}
++            if w.guarded_date_keys(){w.bump_interaction(s.reborrow());}
+             if !within {
+-                let mut phase = w.read_phase(s.reborrow());
++                w.clear_selection(s.reborrow());
++                let Some(mut phase) = w.read_phase(s.reborrow()) else { return };
+                 let effects = step_segment_phase(&mut phase, SegmentEditEvent::FieldBlurred);
+                 w.write_phase(s.reborrow(), phase);
+                 if !w.meta().read_only && !effects.is_empty() {
+-                    w.dispatch_action(s.reborrow(), SegAction::Commit, tx);
++                    w.dispatch_action(s.reborrow(), SegAction::Commit(CommitOrigin::Blur), tx);
+                 }
+             }
+-            if let Some(cb) = &on_focus_change { cb.call(s, within, tx); }
++            if let Some(cb) = &on_focus_change && if w.guarded_date_keys(){
++                origin_id.is_some()&&w.state_id(s.reborrow())==origin_id
++            }else{w.current(s.reborrow())}{cb.call(s,within,tx);}
+         }))
+ }
+ 
+@@ -655,27 +835,76 @@
+ fn bind_segment_erased(w: Rc<dyn ErasedWiring>, mut e: El, seg: u8, supports_a11y_set: bool) -> El {
+     let wf = Rc::clone(&w);
+     e = e.on_focus_change_handler(BoolHandler::from_erased(move |mut s, focused, _tx| {
++        if wf.guarded_date_keys(){wf.bump_interaction(s.reborrow());}
++        if !focused { wf.clear_selection(s.reborrow()); }
+         let ev = if focused {
+             SegmentEditEvent::SegmentFocused(SegId(seg))
+         } else {
+             SegmentEditEvent::SegmentBlurred(SegId(seg))
+         };
+-        let mut phase = wf.read_phase(s.reborrow());
++        let Some(mut phase) = wf.read_phase(s.reborrow()) else { return };
++        if focused && wf.keeps_redirect_typing()
++            && matches!(phase, SegmentEditPhase::Typing { segment, .. } if segment == SegId(seg))
++        {
++            return;
++        }
+         apply_no_effect(&mut phase, ev);
+         wf.write_phase(s, phase);
+     }));
+ 
+     let wk = Rc::clone(&w);
+     e = e.on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
++        if !wk.current(s.reborrow()) { return false; }
++        if wk.guarded_date_keys() {
++            // Even a rejected genuine newer action makes an old async paste
++            // obsolete. Modifier-only/lock events do not. Bump before the
++            // policy rejection, but do not mutate the draft or invoke a source.
++            if !matches!(&ev.key,Key::Modifier{..}|Key::CapsLock|Key::NumLock|Key::ScrollLock){
++                wk.bump_interaction(s.reborrow());
++            }
++            let mods = tx.key_modifier_state();
++            if mods.alt_graph() || mods.hyper() || mods.xkb_meta() {
++                // Decline the edit, but consume the date-local key. Returning
++                // false for AltGraph+Home/End/arrow would route the same key
++                // through RuntimeCore.focus_key's semantic spinbutton step/
++                // limit, mutating the draft despite the rejected key. This is
++                // not a global shortcut policy: unrelated keys still fall through.
++                return matches!(&ev.key,Key::Text(_)|Key::Backspace|Key::Delete|
++                    Key::Left|Key::Right|Key::Up|Key::Down|Key::PageUp|Key::PageDown|
++                    Key::Home|Key::End|Key::Enter|Key::Escape|Key::Command('a'|'A'|'v'|'V'|'x'|'X'));
++            }
++            // Shift+Delete/Backspace is not an explicit clear. Shift+Enter is
++            // observed for owner policy; Shift+Insert and genuine digit text
++            // (some keyboard layouts need Shift) keep their existing paths.
++            if ev.mods.shift && matches!(&ev.key, Key::Backspace | Key::Delete) {
++                return true;
++            }
++        }
+         let meta = wk.meta();
+-        if let Some(hook) = &meta.on_key && hook.call(s.reborrow(), ev, tx) { return true; }
++        if let Some(hook) = &meta.on_key {
++            let origin_id=if wk.guarded_date_keys(){wk.state_id(s.reborrow())}else{None};
++            if wk.guarded_date_keys()&&origin_id.is_none(){return false;}
++            if hook.call(s.reborrow(), ev, tx) { return true; }
++            if wk.guarded_date_keys(){
++                if wk.state_id(s.reborrow())!=origin_id{return false;}
++            }else if !wk.current(s.reborrow()){return false;}
++        }
++        let seg = match wk.whole_key(s.reborrow(), seg, ev, tx) {
++            WholeKey::Normal => seg,
++            WholeKey::First(first) => first,
++            WholeKey::Consumed => return true,
++            WholeKey::Retired => return false,
++        };
+         if is_paste_key(ev) {
+             if !meta.read_only {
+                 let captured_gen = latest_live_gen(&meta.paste_slot, &meta.prefix);
+-                let orig_id = wk.state_id(s);
++                let epoch=if wk.guarded_date_keys(){wk.interaction_epoch(s.reborrow())}else{None};
++                if wk.guarded_date_keys()&&epoch.is_none(){return false;}
++                let Some(orig_id) = wk.state_id(s) else { return false };
+                 if let Some(captured_gen) = captured_gen {
+                     let (slot_weak, prefix) = (Weak::clone(&meta.paste_slot), Rc::clone(&meta.prefix));
+-                    tx.read_clipboard_erased(move |s, content, tx| {
++                    let origin = Rc::clone(&wk);
++                    tx.read_clipboard_erased(move |mut s, content, tx| {
+                         // Upgrade Weak + verify prefix, mount_gen, live token & focused prefix
+                         // BEFORE resolving any lens so unmounting, disabling, unwiring,
+                         // cross-mirror focus moves, or cross-window rendering never apply stale paste.
+@@ -685,6 +914,10 @@
+                         if latest.meta().read_only || !is_prefix_segment_focused(latest.as_ref(), &prefix, tx) {
+                             return;
+                         }
++                        // A replacement may reuse the state ID and prefix while changing the
++                        // owner occurrence. Current wiring alone cannot authorize old clipboard work.
++                        if !origin.current(s.reborrow()) { return; }
++                        if origin.guarded_date_keys()&&(epoch.is_none()||origin.interaction_epoch(s.reborrow())!=epoch){return;}
+                         latest.apply_paste(s, orig_id, content.text(), tx);
+                     });
+                 }
+@@ -744,7 +977,7 @@
+     fn read_only(&self) -> bool { self.w.meta().read_only }
+     fn phase(&mut self) -> &mut SegmentEditPhase<SegId> {
+         if !self.phase_dirty {
+-            self.phase = self.w.read_phase(self.s.reborrow());
++            self.phase = self.w.read_phase(self.s.reborrow()).unwrap_or(SegmentEditPhase::Idle);
+             self.phase_dirty = true;
+         }
+         &mut self.phase
+@@ -757,15 +990,22 @@
+         self.flush_phase();
+         self.w.clear_segment(self.s.reborrow(), seg.0, tx);
+     }
+-    fn commit(&mut self, tx: &mut Tx) { self.flush_phase(); self.w.dispatch_action(self.s.reborrow(), SegAction::Commit, tx); }
++    fn commit(&mut self, shift: bool, tx: &mut Tx) {
++        self.flush_phase();
++        let origin = CommitOrigin::Enter { shift, repeat: tx.key_repeat() };
++        self.w.dispatch_action(self.s.reborrow(), SegAction::Commit(origin), tx);
++    }
+     fn is_separator(&self, seg: SegId, text: &str) -> bool { self.w.is_separator(seg.0, text, false) }
+     fn is_auto_advanced_separator(&self, seg: SegId, text: &str) -> bool { self.w.is_separator(seg.0, text, true) }
+     fn digit_bounds(&mut self, seg: SegId) -> Option<(u8, u32, u32, bool)> { self.flush_phase(); self.w.digit_bounds(self.s.reborrow(), seg.0) }
+     fn apply_digit(&mut self, seg: SegId, value: u32, advance: bool, tx: &mut Tx) {
+         self.flush_phase();
+         let next = advance.then(|| neighbor(&self.segments(), seg, 1)).flatten();
++        let origin_id = if self.w.guarded_date_keys() { self.w.state_id(self.s.reborrow()) } else { None };
+         self.w.apply_digit(self.s.reborrow(), seg.0, value, next.map(|n| n.0), tx);
+-        if let Some(next) = next { tx.focus(seg_key(self.prefix(), next.key_suffix()), true); }
++        if let Some(next) = next && if self.w.guarded_date_keys() {
++            origin_id.is_some() && self.w.state_id(self.s.reborrow()) == origin_id
++        } else { self.w.current(self.s.reborrow()) } { tx.focus(seg_key(self.prefix(), next.key_suffix()), true); }
+     }
+     fn alt_down(&mut self, tx: &mut Tx) -> bool { self.flush_phase(); self.w.alt_down(self.s.reborrow(), tx) }
+     fn period_text(&mut self, seg: SegId, text: &str, tx: &mut Tx) -> bool { self.flush_phase(); self.w.period_text(self.s.reborrow(), seg.0, text, tx) }
+diff --git a/crates/rune-kit-core/src/controls/date_picker/field.rs b/crates/rune-kit-core/src/controls/date_picker/field.rs
+--- a/crates/rune-kit-core/src/controls/date_picker/field.rs
++++ b/crates/rune-kit-core/src/controls/date_picker/field.rs
+@@ -51,6 +51,27 @@
+     impl_segmented_field_builders!(common: DateValue);
+     impl_segmented_field_builders!(date_picker: DateFieldState);
+ 
++    /// Binds a standalone segmented field to a revocable owner occurrence.
++    /// Return None when the exact occurrence is retired. With this binding the built-in
++    /// popover is unavailable; use a separately guarded DatePicker and owner portal.
++    pub fn on_edit_opt<S: 'static>(mut self, f: impl for<'a> Fn(&'a mut S) -> Option<&'a mut DateFieldState> + 'static) -> Self {
++        self.inner = self.inner.on_edit_opt(f);
++        self.bind_popover = None;
++        self
++    }
++
++    /// Observe actual native edit/Enter/blur reasons of a guarded standalone date field.
++    pub fn on_gesture<S: 'static>(mut self, f: impl Fn(&mut S, crate::DateFieldGesture, &mut rune::Tx) + 'static) -> Self {
++        self.inner = self.inner.on_gesture(f);
++        self
++    }
++
++    /// Enables actual whole-field keyboard selection and replacement on the guarded standalone field.
++    pub fn whole_selection(mut self, enabled: bool) -> Self {
++        self.inner = self.inner.whole_selection(enabled);
++        self
++    }
++
+     /// Shows or hides the trailing calendar popover button (default `true`).
+     pub fn show_picker(mut self, show: bool) -> Self {
+         self.inner = self.inner.show_picker(show);
+diff --git a/crates/rune-kit-core/src/controls/date_picker/mod.rs b/crates/rune-kit-core/src/controls/date_picker/mod.rs
+--- a/crates/rune-kit-core/src/controls/date_picker/mod.rs
++++ b/crates/rune-kit-core/src/controls/date_picker/mod.rs
+@@ -12,7 +12,7 @@
+ pub use self::field::DateField;
+ use crate::{DateValue, FocusRingMetrics, Kit, State, Weekday, glyphs};
+ pub use rune_headless::{
+-    CalendarDay, CalendarMonth, CalendarRangeState, DateFieldState, DateLabels, DatePickerEffect,
++    CalendarDay, CalendarMonth, CalendarRangeState, DateFieldEdit, DateFieldGesture, DateFieldState, DateLabels, DatePickerEffect,
+     DatePickerEvent, DatePickerPhase, DatePickerState, DatePopoverPhase, DateRange, DateSegment,
+     DateSelectionMode, MonthGrid, RangeRole, SegmentEditPhase,
+ };
+diff --git a/crates/rune-kit-core/src/lib.rs b/crates/rune-kit-core/src/lib.rs
+--- a/crates/rune-kit-core/src/lib.rs
++++ b/crates/rune-kit-core/src/lib.rs
+@@ -125,6 +125,8 @@
+ pub use controls::date_picker::CalendarMonth;
+ pub use controls::date_picker::CalendarRangeState;
+ pub use controls::date_picker::DateField;
++pub use controls::date_picker::DateFieldEdit;
++pub use controls::date_picker::DateFieldGesture;
+ pub use controls::date_picker::DateFieldState;
+ pub use controls::date_picker::DateLabels;
+ pub use controls::date_picker::DatePicker;

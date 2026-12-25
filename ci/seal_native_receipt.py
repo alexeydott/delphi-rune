@@ -6,10 +6,12 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
 
+import rune_date_patch_cache as date_cache
 from native_inventory import sha
 from verify_private_candidate import repo_git, require_pinned_input_paths, LICENSE_AWARE_PRODUCER_SCRIPTS
 
@@ -20,6 +22,18 @@ def require(condition, reason):
 
 
 def seal(candidate, upstream):
+    upstream=date_cache.ordinary_path(upstream)
+    root=Path(__file__).resolve().parents[1]
+    caches=[root/"target",root/"target/linux"]
+    for name in ("RUNE_LINUX_CACHE","CARGO_TARGET_DIR"):
+        if os.environ.get(name):
+            path=Path(os.environ[name])
+            caches.extend((path,path.parent))
+    with date_cache.owned_read_lease(upstream,caches):
+        return _seal_unleased(candidate,upstream)
+
+
+def _seal_unleased(candidate, upstream):
     candidate = candidate.resolve(strict=True)
     stage = candidate.parent
     upstream = upstream.resolve(strict=True)
@@ -33,7 +47,11 @@ def seal(candidate, upstream):
     licensed = subprocess.run([*repo, "cat-file", "-e", native_pin + ":ci/distribution_notices.py"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     if licensed:
+        date_cache_producer = ("ci/rune_date_patch_cache.py",) if subprocess.run(
+            [*repo, "cat-file", "-e", native_pin + ":ci/rune_date_patch_cache.py"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 else ()
         require_pinned_input_paths(native_pin, (
+            *date_cache_producer,
             *LICENSE_AWARE_PRODUCER_SCRIPTS, "ci/verify_private_candidate.py",
             "ci/build_bridge_release.py", "ci/native_inventory.py", "ci/native_release_paths.py",
             "ci/build_fpc_native.py", "ci/cargo_win64_artifacts.py", "ci/verify_native_contract.py",

@@ -28,6 +28,7 @@ function Check([string] $what) {
 function FileHash([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
 $completed=$false
 $old=@{RUSTUP_HOME=$env:RUSTUP_HOME;CARGO_HOME=$env:CARGO_HOME;CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR}
+$sourceLease=$null
 Push-Location -LiteralPath $root
 try {
         $env:RUSTUP_HOME=Join-Path $targetDir 'rustup-home'
@@ -38,10 +39,15 @@ try {
         foreach($source in @($compiler,$native,(Join-Path $rtl 'FMX.Forms.dcu'))){
             if(-not(Test-Path -LiteralPath $source -PathType Leaf)){throw "Missing build input: $source"}
         }
-        $runePath=Initialize-RuneWin64Source $root
-        if($PatchedRuneSource -and -not [string]::Equals((Get-Item -LiteralPath $PatchedRuneSource).FullName,$runePath,[StringComparison]::OrdinalIgnoreCase)){
-            throw 'The benchmark must use the same canonical Rune source as rune_bridge.dll.'
+        if($PatchedRuneSource){
+            Assert-RuneOrdinaryPath $PatchedRuneSource
+            $expected=[IO.Path]::GetFullPath((Join-Path $targetDir 'rune-patched-d2cf2fd'))
+            if(-not [string]::Equals([IO.Path]::GetFullPath($PatchedRuneSource),$expected,[StringComparison]::OrdinalIgnoreCase)){
+                throw 'The benchmark must use the same canonical Rune source as rune_bridge.dll.'
+            }
         }
+        $sourceLease=Enter-RuneWin64SourceLease $targetDir
+        $runePath=Initialize-RuneWin64Source $root -TargetDir $targetDir -SourceLease $sourceLease
         $nc=Join-Path $stage 'examples\rust\rune-compare-native'
         [void][IO.Directory]::CreateDirectory($nc)
         $nativeDir=Split-Path -Parent $native
@@ -134,6 +140,7 @@ try {
     Write-Output "Run benchmarks\rune-compare\run_compare.py for measurements/validation."
     $completed=$true
 } finally {
+    Exit-RuneWin64SourceLease $sourceLease
     foreach($key in $old.Keys){[Environment]::SetEnvironmentVariable($key,$old[$key],'Process')}
     Pop-Location
     if($completed -and -not $KeepStage -and (Test-Path -LiteralPath $stage -PathType Container)){

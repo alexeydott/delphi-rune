@@ -24,6 +24,7 @@ import native_release_paths as native_paths
 import verify_native_contract as sdk_contract
 import distribution_notices as dist
 import native_inventory
+import rune_date_patch_cache as date_cache
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "d2cf2fd99fc7b7307d5809ee8af0edaabce84461"
@@ -33,7 +34,7 @@ PATCHES = {
     "rune-gst-appsrc-pull.patch": "5c98c88d30d61374f56e6eceac0b69cf4345106764d13a86163a81b4e3e53c17",
     "rune-native-input-owner-tag.patch": "15a4268a408868f2dc2a45b0696a5e1b9c34f3a1a746d46a6b9c6b3e9ff20622",
     "rune-ribbon-datepicker.patch": "3cdebedcf6f0a89f65ee3fc72045b9b8f4f933797004840246d2fd5ffa899c7c",
-    "rune-ribbon-datefield-optional-lens.patch": "8e95c9a4c13839b4c8c9c37fbaea065ea8c1050dbd9364c21897d8b1494e3881",
+    "rune-ribbon-datefield-intent-cumulative.patch": "713385e2921257454f22c93786dec0cf34512274fff5b6ef49f2b9dbbded10f7",
 }
 MEDIA_SOURCE = Path("crates/rune-media-av/src/video/linux/ffi/element.rs")
 MEDIA_SOURCE_SHA256 = "83d01cd09e0182d3a3ffb3d38747fd8023076e5146b072b04db54440904fccaf"
@@ -92,11 +93,15 @@ def resolved_media(metadata, upstream):
 
 def prepare_upstream(upstream, source):
     """Populate one caller-owned, empty directory from the fixed revision and patchset."""
+    upstream=date_cache.ordinary_path(upstream,missing_leaf=True)
     upstream.mkdir()
-    run("git", "init", "--quiet", cwd=upstream)
-    run("git", "-c", "core.autocrlf=false", "fetch", "--depth=1", source, PIN, cwd=upstream)
-    run("git", "-c", "core.autocrlf=false", "checkout", "--detach", PIN, cwd=upstream)
-    if run("git", "rev-parse", "HEAD", cwd=upstream, capture=True).strip() != PIN:
+    def git(*args, **options):
+        return run("git", "-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", *args,
+                   cwd=upstream,env=date_cache.clean_git_environment(),**options)
+    git("init", "--quiet", "--template=")
+    git("fetch", "--depth=1", "--", source, PIN)
+    git("checkout", "--detach", PIN)
+    if git("rev-parse", "HEAD", capture=True).strip() != PIN:
         raise RuntimeError("Wrong Rune source revision")
     for name, expected in PATCHES.items():
         patch = ROOT / "benchmarks" / "rune-compare" / name
@@ -104,11 +109,10 @@ def prepare_upstream(upstream, source):
             raise RuntimeError(f"Patch hash mismatch: {patch}")
         # Even with Windows core.autocrlf=true the Rust postimage must match
         # the LF bytes from the pinned upstream tree on all build hosts.
-        run("git", "-c", "core.autocrlf=false", "apply", "--check", patch, cwd=upstream)
-        run("git", "-c", "core.autocrlf=false", "apply", patch, cwd=upstream)
+        git("apply", "--check", patch)
+        git("apply", patch)
     for name in PATCHES:
-        run("git", "-c", "core.autocrlf=false", "apply", "--reverse", "--check",
-            ROOT / "benchmarks" / "rune-compare" / name, cwd=upstream)
+        git("apply", "--reverse", "--check", ROOT / "benchmarks" / "rune-compare" / name)
 
 
 def stage_bridge(work, upstream):
