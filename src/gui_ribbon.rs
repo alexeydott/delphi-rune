@@ -147,7 +147,14 @@ struct Tips {
     owner: Owner,
     scope: Scope,
     prefix: String,
+    prefix_map: Option<PrefixMap>,
     return_to: Option<String>,
+}
+impl Tips {
+    fn clear_prefix(&mut self) {
+        self.prefix.clear();
+        self.prefix_map = None;
+    }
 }
 #[derive(Default)]
 pub(super) struct Local {

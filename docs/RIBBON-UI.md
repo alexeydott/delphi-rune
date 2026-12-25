@@ -227,6 +227,13 @@ requests are limited to 1 MiB, 4096 controls and 4096 total item IDs, with a
 maximum authoring depth of 32. Unknown attributes, DTDs and invalid hierarchy
 fail without replacing the active document.
 
+While focused Ribbon tab or command KeyTips are active, a partial key sequence
+is tied to its recognized code-to-target mapping. If responsive layout or an
+owner update changes that mapping, the next continuation key clears the
+partial sequence and is consumed, rather than invoking a reassigned command
+or a standalone shortcut. Enter a fresh sequence using the current badges.
+Unchanged mappings survive redraws and resizes.
+
 For Windows embedded-Ribbon keyboard regressions, see the
 [localized key console test](../tests/RuneLocalizedPlainKeysTests.md).
 It validates translation and key-edge bookkeeping, not OS-level GUI parity.

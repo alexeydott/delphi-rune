@@ -936,3 +936,204 @@ fn svg_buttons_paint_three_faces_and_owner_clear_restores_text() {
         );
     });
 }
+
+
+// Native-focused logical retained Rune regression. No OS key ingress, native
+// owner-scoped authority or fixture command injection: use the same actual
+// focused Ribbon key route and existing FIFO callback as ordinary tests.
+const RESPONSIVE_DUPLICATE_KEYTIPS: &str = r#"<customUI><ribbon><tabs>
+<tab id="home" label="Home" keytip="H"><group id="heavy" label="Heavy" keytip="G">
+<button id="firstX" label="First target with a long caption" keytip="X" onAction="FirstX"/>
+<button id="filler1" label="Long first neutral filler caption" keytip="Y1" onAction="Filler1"/>
+<button id="filler2" label="Long second neutral filler caption" keytip="Y2" onAction="Filler2"/>
+<button id="filler3" label="Long third neutral filler caption" keytip="Y3" onAction="Filler3"/>
+<button id="filler4" label="Long fourth neutral filler caption" keytip="Y4" onAction="Filler4"/>
+<button id="filler5" label="Long fifth neutral filler caption" keytip="Y5" onAction="Filler5"/>
+</group><group id="tail" label="Tail" keytip="T">
+<button id="secondX" label="Two" keytip="X" onAction="SecondX"/>
+<button id="thirdX" label="Three" keytip="X" onAction="ThirdX"/>
+</group></tab></tabs></ribbon></customUI>"#;
+
+fn responsive_duplicate_badges(rt: &rune::Runtime<WindowState>, o: &Owner) -> Vec<(String,String)> {
+    let elems = rt.elements();
+    let mut actual=Vec::new();
+    for id in ["firstX","secondX","thirdX","suffixOnly"] {
+        let key=o.key("command",id);
+        let mut owners=elems.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key.as_str()));
+        let Some(owner)=owners.next() else {continue};
+        assert!(owners.next().is_none(),"not a unique current command {id}");
+        let children=elems.iter().filter(|e| !e.exiting && e.path.strip_prefix(owner.path.as_str()).is_some_and(|s|s.starts_with('/')));
+        let mut badges=children.filter_map(|e| {
+            let t=e.text.as_deref()?;
+            // ElementInfo uses actual current retained XYWH. Require the
+            // complete text layout rect, not merely a nonzero clipped sliver.
+            // This is geometric visibility, not compositor pixel/OS proof.
+            let full_rect=e.rect[2]>0.&&e.rect[3]>0.
+                &&e.rect.iter().chain(e.visible.iter()).all(|v|v.is_finite())
+                &&e.rect.iter().zip(e.visible.iter()).all(|(r,v)|(*r-*v).abs()<=0.01);
+            (matches!(t,"X1"|"X2"|"X3"|"1")&&!e.text_cut&&full_rect).then_some(t)
+        });
+        if let Some(t)=badges.next() {
+            assert!(badges.next().is_none(),"not a unique actual visible badge for {id}");
+            actual.push((id.to_owned(),t.to_owned()));
+        }
+    }
+    actual
+}
+
+fn responsive_duplicate_actions(events:&Events)->Vec<String>{
+    events.borrow().iter().filter(|e|e.0=="ribbon_action").map(|e|e.1["id"].as_str().expect("actual owner action ID").to_owned()).collect()
+}
+
+fn responsive_duplicate_tab_focus(rt:&rune::Runtime<WindowState>,o:&Owner){
+    assert_eq!(rt.core().focused_key(),Some(o.key("tab","home")),"actual focused Home tab prerequisite");
+}
+
+fn responsive_duplicate_arm(rt:&mut rune::Runtime<WindowState>,o:&Owner){
+    assert!(rt.state.ribbon_ui.tips.is_none(),"fresh ordinary KeyTips arm");
+    key(rt,Key::Function(10));
+    key(rt,Key::Text("h".into()));
+    assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix.is_empty()));
+    responsive_duplicate_tab_focus(rt,o);
+}
+
+fn responsive_duplicate_narrow(rt:&mut rune::Runtime<WindowState>,o:&Owner){
+    // Existing anchored test_app_xml projects 671 DIP Ribbon at 700 DIP
+    // client width. A 180 DIP client should project 151 DIP Ribbon, enough
+    // for one collapsed 53pt heavy group and two short commands in tail.
+    // Actual visible stable keys, not this sizing estimate, prove the change.
+    rt.set_viewport((180.,400.),1.);
+    frames(rt);
+    let elems=rt.elements();
+    let present=|id:&str|elems.iter().any(|e|!e.exiting&&e.key.as_deref()==Some(o.key("command",id).as_str()));
+    assert!(present("heavy")&&!present("firstX")&&present("secondX")&&present("thirdX"),
+        "responsive candidate did not remove first command while retaining both tail commands");
+    assert!(elems.iter().any(|e|!e.exiting&&e.key.as_deref()==Some(o.key("mounted-body","").as_str())),"body remained mounted");
+}
+
+#[test]
+fn actual_focused_duplicate_keytips_fresh_and_unchanged_mapping_repaint(){
+    test_app_xml(675.,132.,RESPONSIVE_DUPLICATE_KEYTIPS,|rt,_,o,events|{
+        responsive_duplicate_arm(rt,o);
+        let wide=responsive_duplicate_badges(rt,o);
+        assert_eq!(wide,[("firstX".to_owned(),"X1".to_owned()),("secondX".to_owned(),"X2".to_owned()),("thirdX".to_owned(),"X3".to_owned())]);
+        key(rt,Key::Text("x".into()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.prefix=="X"));
+        assert!(responsive_duplicate_actions(events).is_empty());
+        // Intentional true fresh retained painter build unchanged mapping,
+        // rather than treating Runtime::frame's animation bool as Drawn.
+        let count=rt.paint_count();
+        rt.core_mut().invalidate_rendered_text();
+        rt.frame(0.);
+        assert!(rt.paint_count()>count&&rt.core().last_frame_paint_passes()>0);
+        assert_eq!(responsive_duplicate_badges(rt,o),wide);
+        responsive_duplicate_tab_focus(rt,o);
+        // The view really resizes but all recognized codes/targets remain
+        // identical. Geometry-only retirement would break this sequence.
+        rt.set_viewport((720.,400.),1.);
+        frames(rt);
+        assert_eq!(rt.state.geometry.viewport_width(),Some(720.));
+        assert_eq!(responsive_duplicate_badges(rt,o),wide);
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.prefix=="X"&&t.prefix_map.is_some()));
+        key(rt,Key::Text("1".into()));
+        assert_eq!(responsive_duplicate_actions(events),["firstX"]);
+        assert!(rt.state.ribbon_ui.tips.is_none());
+        responsive_duplicate_narrow(rt,o);
+        responsive_duplicate_arm(rt,o);
+        let narrow=responsive_duplicate_badges(rt,o);
+        assert_eq!(narrow,[("secondX".to_owned(),"X1".to_owned()),("thirdX".to_owned(),"X2".to_owned())]);
+        key(rt,Key::Text("x".into()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert_eq!(responsive_duplicate_actions(events),["firstX"]);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix=="X"));
+        key(rt,Key::Text("1".into()));
+        assert_eq!(responsive_duplicate_actions(events),["firstX","secondX"]);
+    });
+}
+
+#[test]
+fn actual_focused_keytip_prefix_cannot_retarget_after_responsive_group_collapse(){
+    test_app_xml(675.,132.,RESPONSIVE_DUPLICATE_KEYTIPS,|rt,_,o,events|{
+        responsive_duplicate_arm(rt,o);
+        let old=responsive_duplicate_badges(rt,o);
+        assert_eq!(old,[("firstX".to_owned(),"X1".to_owned()),("secondX".to_owned(),"X2".to_owned()),("thirdX".to_owned(),"X3".to_owned())]);
+        key(rt,Key::Text("x".into()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix=="X"));
+        assert!(responsive_duplicate_actions(events).is_empty());
+        responsive_duplicate_narrow(rt,o);
+        let now=responsive_duplicate_badges(rt,o);
+        let prefix=rt.state.ribbon_ui.tips.as_ref().map(|t|t.prefix.clone());
+        let focus=rt.core().focused_key();
+        eprintln!("actual responsive duplicate mnemonic old={old:?}, now={now:?}, prefix={prefix:?}, focus={focus:?}");
+        // Reproduce the exact live reflow witness, not a mode/focus-loss
+        // shortcut. The stale pending X has the old map until its continuation.
+        assert_eq!(prefix.as_deref(),Some("X"));
+        assert_eq!(now,[("secondX".to_owned(),"X1".to_owned()),("thirdX".to_owned(),"X2".to_owned())]);
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix_map.is_some()));
+        key(rt,Key::Text("1".into()));
+        let actual=responsive_duplicate_actions(events);
+        eprintln!("actual actions from stale suffix: {actual:?}");
+        assert!(actual.is_empty(),"stale X1 acquired new authority: old={old:?} now={now:?} prefix={prefix:?} actions={actual:?}");
+        // Intentional prefix retirement, not a focus theft or whole-mode
+        // dismissal. The complete fresh declaration is now available.
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix.is_empty()&&t.prefix_map.is_none()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert_eq!(responsive_duplicate_badges(rt,o),now);
+        key(rt,Key::Text("x".into()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.prefix=="X"&&t.prefix_map.is_some()));
+        assert!(responsive_duplicate_actions(events).is_empty());
+        key(rt,Key::Text("1".into()));
+        assert_eq!(responsive_duplicate_actions(events),["secondX"]);
+        assert!(rt.state.ribbon_ui.tips.is_none());
+    });
+}
+
+// An authored single-key suffix is deliberately available in the new view.
+// Rejecting a stale X1 must consume the 1 rather than clear-and-replay it.
+#[test]
+fn actual_focused_stale_prefix_consumes_a_valid_bare_suffix_after_owner_patch(){
+    let xml=r#"<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H"><group id="g" label="Commands">
+        <button id="firstX" label="First" keytip="X1" onAction="First"/>
+        <button id="secondX" label="Second" keytip="X2" onAction="Second"/>
+        <button id="suffixOnly" label="One" keytip="1" onAction="One"/>
+        </group></tab></tabs></ribbon></customUI>"#;
+    test_app_xml(675.,132.,xml,|rt,host,o,events|{
+        responsive_duplicate_arm(rt,o);
+        assert_eq!(responsive_duplicate_badges(rt,o),[("firstX".to_owned(),"X1".to_owned()),("secondX".to_owned(),"X2".to_owned()),("suffixOnly".to_owned(),"1".to_owned())]);
+        key(rt,Key::Text("x".into()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.prefix=="X"&&t.prefix_map.is_some()));
+        host.change(|s|s.patch_ribbon("MainRibbon",r#"{"controls":[{"id":"firstX","keytip":"Y1"},{"id":"secondX","keytip":"X1"}]}"#).map(|_|())).unwrap();
+        rt.update_if(|s,_|s.refresh());
+        frames(rt);
+        responsive_duplicate_tab_focus(rt,o);
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.prefix=="X"));
+        assert_eq!(responsive_duplicate_badges(rt,o),[("secondX".to_owned(),"X1".to_owned())]);
+        key(rt,Key::Text("1".into()));
+        assert!(responsive_duplicate_actions(events).is_empty(),"stale suffix must neither retarget nor execute the valid fresh bare 1");
+        assert!(rt.state.ribbon_ui.tips.as_ref().is_some_and(|t|t.scope==Scope::Commands&&t.prefix.is_empty()&&t.prefix_map.is_none()));
+        responsive_duplicate_tab_focus(rt,o);
+        assert_eq!(responsive_duplicate_badges(rt,o),[("secondX".to_owned(),"X1".to_owned()),("suffixOnly".to_owned(),"1".to_owned())]);
+        key(rt,Key::Text("1".into()));
+        assert_eq!(responsive_duplicate_actions(events),["suffixOnly"]);
+    });
+}
+
+#[test]
+fn focused_pending_keytip_map_exact_codes_stable_routes_and_scope(){
+    let h=|id:&str,tip:&str,route|Hint{id:id.into(),tip:tip.into(),route};
+    let a=h("a","X1",Route::Command);let b=h("b","X2",Route::Command);
+    let map=PrefixMap::new(Scope::Commands,&[a.clone(),b.clone()]);
+    assert!(map.matches(Scope::Commands,&[b.clone(),h("ignored","",Route::Focus),a.clone()]));
+    assert!(!map.matches(Scope::Tabs,&[a.clone(),b.clone()]));
+    assert!(!map.matches(Scope::Commands,&[h("b","X1",Route::Command),h("a","X2",Route::Command)]));
+    assert!(!map.matches(Scope::Commands,&[h("a","X1",Route::Menu),b.clone()]));
+    assert!(!map.matches(Scope::Commands,&[a.clone(),a.clone()]));
+    assert!(!map.matches(Scope::Commands,&[a.clone()]));
+    assert!(!map.matches(Scope::Commands,&[a,b,h("c","Y",Route::Focus)]));
+}

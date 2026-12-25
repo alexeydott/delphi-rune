@@ -10,7 +10,7 @@ pub(super) enum Route {
     Focus,
     Menu,
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Hint {
     pub(super) id: String,
     pub(super) tip: String,
@@ -48,6 +48,29 @@ pub(super) fn disambiguate(h: &mut [Hint]) {
                 break;
             }
         }
+    }
+}
+// The same disambiguated declaration supplies painted badges and input.
+// A pending multi-key sequence owns its exact recognized code -> stable ID
+// and route mapping in this scope, not the next responsive view's suffixes.
+// Canonical ordering ignores irrelevant iteration order and empty codes.
+#[derive(Clone)]
+pub(super) struct PrefixMap {
+    scope: Scope,
+    hints: Vec<Hint>,
+}
+impl PrefixMap {
+    fn ordered(h: &[Hint]) -> Vec<&Hint> {
+        let mut hints: Vec<_> = h.iter().filter(|x| !x.tip.is_empty()).collect();
+        hints.sort_by(|a,b| a.tip.cmp(&b.tip).then(a.id.cmp(&b.id))
+            .then((a.route as u8).cmp(&(b.route as u8))));
+        hints
+    }
+    pub(super) fn new(scope: Scope, h: &[Hint]) -> Self {
+        Self { scope, hints: Self::ordered(h).into_iter().cloned().collect() }
+    }
+    pub(super) fn matches(&self, scope: Scope, h: &[Hint]) -> bool {
+        self.scope == scope && self.hints.iter().eq(Self::ordered(h))
     }
 }
 pub(super) enum Hit {
@@ -107,7 +130,7 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
                     } else {
                         Scope::Tabs
                     };
-                    t.prefix.clear();
+                    t.clear_prefix();
                 }
                 focus_tab(tx, o, &h.id);
             }
@@ -148,6 +171,7 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
 fn try_tip(
     s: &mut WindowState,
     o: &Owner,
+    hint_scope: Scope,
     h: &[Hint],
     ev: &KeyEvent,
     tx: &mut Tx,
@@ -165,7 +189,7 @@ fn try_tip(
     }
     if ev.key == Key::Escape {
         if !t.prefix.is_empty() {
-            t.prefix.clear();
+            t.clear_prefix();
         } else if t.scope == Scope::Commands {
             t.scope = Scope::Tabs;
         } else {
@@ -173,8 +197,22 @@ fn try_tip(
         }
         return true;
     }
+    // A current owner and focus may survive a responsive collapse or owner
+    // patch while disambiguation changes. Consume the next continuation on
+    // that stale mapping exactly once; it must not be tried as a fresh code
+    // or passed through to ordinary Enter/text handling. Unrelated modifier,
+    // Tab/Escape and navigation routes retain their existing priority.
+    if !t.prefix.is_empty()
+        && matches!(ev.key, Key::Text(_) | Key::Enter | Key::Backspace)
+        && (hint_scope != t.scope || !t.prefix_map.as_ref()
+            .is_some_and(|plan| plan.matches(hint_scope,h)))
+    {
+        t.clear_prefix();
+        return true;
+    }
     if ev.key == Key::Backspace && !t.prefix.is_empty() {
         t.prefix.pop();
+        if t.prefix.is_empty() {t.clear_prefix();}
         return true;
     }
     match resolve(h, &t.prefix, ev) {
@@ -183,12 +221,22 @@ fn try_tip(
             true
         }
         Hit::Prefix(p) => {
-            t.prefix = p;
+            // The Alt text menubar route historically resolves tab codes.
+            // Do not start a partial tab code while command badges are shown;
+            // existing complete tab navigation still follows its old route.
+            if hint_scope != t.scope {
+                t.clear_prefix();
+            } else {
+                if t.prefix.is_empty() {
+                    t.prefix_map = Some(PrefixMap::new(hint_scope,h));
+                }
+                t.prefix = p;
+            }
             true
         }
         Hit::No => {
             if let Key::Text(_) = ev.key {
-                t.prefix.clear();
+                t.clear_prefix();
                 return true;
             }
             false
@@ -318,6 +366,7 @@ pub(super) fn bind_keys(
                     owner: owner.clone(),
                     scope: Scope::Tabs,
                     prefix: String::new(),
+                    prefix_map: None,
                     return_to: tx.focused().map(str::to_owned),
                 });
             }
@@ -343,18 +392,19 @@ pub(super) fn bind_keys(
                 tx.scroll_into_view(key);
             }
             if matches!(ev.key, Key::Text(_)) {
-                let _ = try_tip(s, &owner, &tabs, ev, tx, body_present);
+                let _ = try_tip(s, &owner, Scope::Tabs, &tabs, ev, tx, body_present);
             }
             true
         })
         .on_key_preview(move |s: &mut WindowState, ev: &KeyEvent, tx: &mut Tx| {
             if let Some(t) = s.ribbon_ui.tips.as_ref().filter(|t| t.owner.same(&o)) {
-                let h = if t.scope == Scope::Tabs {
+                let scope = t.scope;
+                let h = if scope == Scope::Tabs {
                     &tabs2[..]
                 } else {
                     &commands[..]
                 };
-                if try_tip(s, &o, h, ev, tx, body_present) {
+                if try_tip(s, &o, scope, h, ev, tx, body_present) {
                     return true;
                 }
             }
