@@ -143,6 +143,124 @@ Zero rows may retain the column definitions; a snapshot with no columns
 must also have no rows. Use a bounded explicit subset for larger data
 sources; this controller does not fetch missing pages.
 
+## Large sources: explicit owner pages and independent column settings
+
+This is an application pattern with the existing APIs, not a new bridge
+operation or a virtual scrollbar. An owner can display a genuinely bounded
+page (for example, at most **512** records per page) in a finite table, with
+ordinary Previous/Next or page controls outside its scrolling body. The
+application supplies the detached slice, total ordered record count and page
+position. Rune renders and navigates the loaded records only. Here 512 is a
+conservative application page policy, not a change to the SDK's 4096-row,
+64-column or encoded-byte limits. Smaller pages may be needed to fit the
+complete text/artwork budget; do not truncate a row, column catalog or
+authoritative criterion just to fit. Decline an unrepresentable page or ask
+the owner for a different explicit view.
+
+Retain the following owner state separately from the finite view:
+
+- A genuine current source/query incarnation, exact data and order revision,
+  layout/schema revision, and permission incarnation. The source/query
+  identity is not the displayed table Version.
+- Total ordered record count (UInt64), zero-based offset, exact requested
+  count and the stable row IDs in owner-provided order. Check offset <= total
+  before subtraction; the last page is the actual remainder. Never use a
+  visual row index, caption, native pointer or an offset as the record key.
+- Global selected row/cell identity in the owner, even when it is outside
+  the loaded page. The finite view's selected row/active cell may be empty
+  while this stable owner selection is retained. Explicitly clear according
+  to the application's policy if the owner reports that the selected key
+  was removed or is no longer permitted; do not infer removal from page
+  absence.
+- Exact current table Version and, for owner-cell mode, DataEpoch and
+  SourceEpoch from ReadState. The body lease also carries the current
+  owner page/request identity; a new permission incarnation or a stale
+  query/order/layout/body version cannot authorize the old request.
+
+Use [the source-owned column companion](OWNER-HEADER.md) in a dedicated
+independent header document. Its TRuneHeaderSnapshot describes the complete
+owner-authorized catalog (including hidden columns), committed visible order,
+full priority sort vector and filter criteria. SourceTotal is the actual
+ordered/filtered source count, not Length of the current body rows. A page-only
+navigation may change the body Version/DataEpoch and page identity without
+changing the same committed header snapshot. The body has at most 64 visible
+columns in their owner order. A single table sort indicator is only metadata
+for a supported visible source sort; do not substitute it for the complete
+multi-column/hidden-column sort vector retained by the header. No body
+columns means no body rows, even if SourceTotal is positive; keep the capable
+header catalog independently available to restore visible columns. With
+visible columns and total zero, the body is a truthful empty page.
+
+### Owner publication and navigation
+
+1. Capture an explicit owner Previous/Next page command from the supported
+   local control route and queue it on the owner UI thread. The capture
+   copies the exact current owner/query/page/permission lease; it is not a
+   fabricated cell proposal, click or native Drawn event. Revalidate the
+   exact lease outside the callback and spend this page request once. Stale,
+   duplicate or canceled requests never fetch/publish a different page.
+2. Disarm the affected body (InputAllowed := False, InvalidateReceipts) and
+   settle exact existing source work before replacing it. The owner reads
+   a detached exact bounded slice against its actual current order. Verify
+   row/cell keys, membership, page count including a partial final page,
+   full visible column order and the permitted byte budget. No implicit
+   cursor selection, source mutation or native event replay.
+3. Publish the complete candidate at the current version using
+   TRuneTableController.ReplaceAt or, for a Win64 read-only owner-cell body,
+   TRuneTableCellController.ReplaceAt / ReplacePresentedAt with a verified
+   SourceEpoch and exact nullable TRuneTableActiveCell. The body snapshot
+   includes only loaded stable keys. For a row view choose
+   TRuneTableSelection.Select(GlobalKey) only when RowIndex(GlobalKey) >= 0,
+   otherwise Clear. For a cell view choose TRuneTableActiveCell.Select only
+   when both row and column are present, otherwise None. The owner retains
+   its independent global identity. These are presentation selections, not
+   source operations. Read back the committed Version/DataEpoch and exact
+   page; only after the actual new native eligibility/Drawn proof re-enable
+   body input. Old receipts cannot be refreshed by changing their version.
+4. For a genuine source-changing header command, the header provider's
+   CanApply and SettleAndDisarm reattest the actual source and independently
+   disarm every affected body. Apply once, report known source commit
+   immediately, then reread committed full header state and exact new
+   source order/page. Retire the old query/page lease, not merely its
+   displayed revision. Publish the actual source and body result (or
+   explicitly retire/mark unavailable the body where coverage is absent).
+   Publish may not invent a successful body, query result or current native
+   receipt. The header may represent a genuinely known committed owner
+   state with no eligible body if the owner explicitly settles or retires
+   that unavailable body; if actual source truth or retirement is uncertain,
+   fail closed rather than accepting another action. A failed projection
+   after source commit never retries Apply.
+
+The ordinary bounded owner table/cell controller already supplies the exact
+version CAS, local/native receipt checks and complete snapshot validation.
+The application's lease and global selection are not a new SDK authority or
+data-fetch callback. For a distinct read-only bounded scrolling cache see
+[owner windows](OWNER-WINDOW.md); that API does not grant body business
+selection, filtering or sort actions. Do not equate this explicit page
+profile with continuous virtual scrolling, arbitrary native grids or paging
+of an unverified source.
+
+### Value choices are a separate bound
+
+TRuneHeaderOptionPage.Total and Offset describe the owner's actual typed
+choice universe for the requested search. Page length is bounded to 512;
+Complete is true only for the actual whole unsearched universe. CommittedKeys
+is the complete **global** committed checked-key set (at most 4096), not the
+checked subset of the currently displayed option page. The aggregate typed
+criterion operand bound is also 4096. A large distinct option universe can
+be paged while the global checked set fits; a global set or criterion
+exceeding the bound must not be truncated or advertised as complete. If the
+owner has a genuinely supported detached opaque criterion token, represent
+it under its explicit typed policy; otherwise mark this choice action
+unavailable and preserve actual source filter summary/known state. Do not
+send a misleading empty or first-4096 set as the complete committed state.
+
+The portable pure fixture
+[OwnerExplicitPageModel.dpr](../tests/acceptance/OwnerExplicitPageModel.dpr)
+exercises the composition using the existing typed model functions. It is
+a synthetic owner-side model and serializer check, not a native Drawn,
+source callback, database, physical navigation or virtual provider test.
+
 The low-level owner patch wire is canonical named JSON records only.
 The top-level patch and its snapshot, column, row, sort, selection-key and
 expected-version records use JSON objects, never positional arrays. Collection

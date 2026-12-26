@@ -152,8 +152,11 @@ Build the complete owner-authorized column catalog with stable typed
 identities, capabilities, visibility and order; captions are for display.
 The owner's committed snapshot and source stamp are the authority. A filter
 draft, value choice delta, sort vector, visibility change, preset or requested
-width is not applied by Rune. The owner admits, settles, applies and
-publishes the actual source result, or rejects/retires it.
+width is not applied by Rune. For a large source the separate header catalog
+and committed settings can describe the whole source independently of the
+loaded finite body page; see the
+[explicit owner-page pattern](OWNER-TABLE.md#large-sources-explicit-owner-pages-and-independent-column-settings).
+The owner admits, settles, applies and publishes the actual source result, or rejects/retires it.
 
 The collapsed tree reads no detached option page. The expanded view may
 request current typed values from the owner. Preserve unsubmitted explicit
