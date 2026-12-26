@@ -103,7 +103,7 @@ fn face(m: &Model, c: &Control, t: Tier, d: Deck, metrics: &wrap::Metrics) -> Fa
     if collections::is_kind(c.kind) {
         return if (c.size == "large" || matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v| v.inline)) && t == Tier::Full && d.rows >= 2 { Face::Large } else { Face::Normal };
     }
-    if c.kind.is_editor() || matches!(
+    if c.kind==Kind::SearchBox || c.kind.is_editor() || matches!(
         c.kind,
         Kind::Label | Kind::Slider | Kind::Progress | Kind::Hyperlink
     ) {
@@ -148,6 +148,11 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face, metrics: &wrap::Me
     };
     if collections::is_kind(c.kind) {
         return if matches!(c.kind,Kind::ColorPalette|Kind::Gallery) && c.collection.as_ref().is_some_and(|v|v.inline) && face == Face::Large { 168. } else { (text_width(title(c)) + if c.kind == Kind::ColorPalette {46.} else {30.}).clamp(54., pick(166., 130., 88.)) };
+    }
+    if let Some(spec)=&c.search_box{
+        let field=f32::from(spec.width);let glyphs=super::searches::glyph_width(spec);
+        let label=if c.label.is_empty(){0.}else{(text_width(&c.label)+7.).min(102.)};
+        return pick(field+label,field.min(126.).max(48.)+label.min(76.),field.min(88.).max(48.)+label.min(50.))+glyphs;
     }
     if c.kind==Kind::DateField {
         let field=f32::from(c.width.unwrap_or(188)).max(160.);

@@ -37,6 +37,10 @@ type
     procedure HandleError(Sender: TObject; const AMessage: string);
     procedure CNKeyDown(var M: TWMKeyDown); message CN_KEYDOWN;
   protected
+    /// <summary>Enable actual closed-popup draw observations for this specialized presenter.</summary>
+    procedure WatchClosedPopupDraws(Value: Boolean);
+    /// <summary>Compare live closed geometry to the original adapter's latest drawn popup state.</summary>
+    function MatchesClosedPopupDraw(const Live: TRuneEmbedPopupSnapshotV1): Boolean;
     /// <summary>Field-only terminal input fence for specialized native presenters during component retirement.</summary>
     /// <remarks>Not a temporary enabled state. A retired control cannot attach again. Owner GUI thread only.</remarks>
     procedure RetireNativeInput;
@@ -70,7 +74,7 @@ type
     /// and leave the control unbound. The first visible nonzero surface opens lazily; rendering errors go to OnSurfaceError. There is no silent fallback to a top-level Rune window.</remarks>
     procedure AttachHost(AHost: PRuneHost);
     /// <summary>Terminate the embedded session. If the backend reports busy, retry later outside the callback.</summary>
-    procedure Close;
+    procedure Close; virtual;
     /// <summary>Toolkit-neutral spelling of Close: detach the borrowed host and terminate its session.</summary>
     procedure DetachHost;
     /// <summary>Recreate the VCL HWND while preserving the attached Rune runtime and its document.</summary>
@@ -141,6 +145,16 @@ end;
 
 function TRuneVclHost.CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;
 begin Result:=TRuneEmbeddedWin.Create(AHost) end;
+
+procedure TRuneVclHost.WatchClosedPopupDraws(Value: Boolean);
+begin
+  if FWin <> nil then FWin.WatchClosedPopupDraws(Value);
+end;
+
+function TRuneVclHost.MatchesClosedPopupDraw(const Live: TRuneEmbedPopupSnapshotV1): Boolean;
+begin
+  Result := (FWin <> nil) and FWin.MatchesClosedPopupDraw(Live);
+end;
 
 procedure TRuneVclHost.RequestNativeSourceSettled;
 begin if FWin<>nil then FWin.RequestSourceNativeSettled end;

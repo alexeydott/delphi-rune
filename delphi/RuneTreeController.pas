@@ -19,6 +19,7 @@ type
     Retired:TRuneTreePageRetirements;
     ErrorClass:string;
   end;
+  /// <summary>Exact native read outcome; a state is usable only on accepted readback. Includes prior page retirement diagnostics.</summary>
   TRuneTreeReadResult=record
     Outcome:TRuneTreeRegistryResult;
     NativeStatus:Integer;
@@ -26,6 +27,7 @@ type
     Retired:TRuneTreePageRetirements;
     ErrorClass:string;
   end;
+  /// <summary>Outcome of binding an exact asynchronous page job; only a bound result authorizes starting the job.</summary>
   TRuneTreeBindResult=record
     Outcome:TRuneTreeWorkBindResult;
     Retired:TRuneTreePageRetirements;
@@ -50,8 +52,11 @@ type
   protected
     procedure Notification(AComponent:TComponent;Operation:TOperation);override;
   public
+    /// <summary>Create an ownerless scope on the owner UI thread and register the exact current document tree node.</summary>
     constructor Create(Doc:TRuneHostController;const NodeName:string);reintroduce;
+    /// <summary>Retire the exact current document attachment and reject destruction during an outstanding owner turn.</summary>
     procedure BeforeDestruction;override;
+    /// <summary>Release the retired scope and its weak document notification; collect terminal retirements before freeing the controller.</summary>
     destructor Destroy;override;
     /// <summary>Fresh passive source publication; cannot adopt an already-installed owner model.</summary>
     /// <remarks>The bounded size probe and one known-no-effect retry are owned by this controller.
@@ -67,6 +72,7 @@ type
     function BindPageWork(const Receipt:TRuneTreePageReceipt;const Work:IRuneTreePageCancellation):TRuneTreeBindResult;
     /// <summary>Explicitly retire this exact scope; never adopt or replay old work.</summary>
     procedure Detach;
+    /// <summary>Exact document node name supplied when this controller was created.</summary>
     property NodeName:string read FName;
   end;
 

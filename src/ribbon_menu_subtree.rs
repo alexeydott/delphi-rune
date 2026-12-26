@@ -150,6 +150,7 @@ fn metadata_bytes(c: &RibbonControl) -> usize {
         + maybe(&c.get_pressed)
         + maybe(&c.tooltip)
         + icon_meta
+        + c.search_box.as_ref().map_or(0, SearchBox::text_bytes)
 }
 
 fn collect_retained_ids(m: &RibbonModel, old: &BTreeSet<String>) -> (HashSet<String>, usize) {
@@ -467,6 +468,10 @@ impl ManagedDoc {
         checked(profile!=Profile::PersistentChecked || new_decl.is_empty(), INVALID_SCHEMA)?;
         let mut assets = IconAssets::default();
         for c in self.model.controls.values() {
+            if let Some(search)=&c.search_box {
+                search.seed_assets(&mut assets);
+                if !old.contains(&c.id) { search.keep_assets(&mut assets)?; }
+            }
             for icon in c.icon.iter().chain(
                 c.collection
                     .iter()
@@ -509,7 +514,7 @@ impl ManagedDoc {
             .model
             .controls
             .values()
-            .map(|c| c.text.as_ref().map_or(0, String::len))
+            .map(|c| c.dynamic_text_bytes())
             .sum();
         checked(text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         Arc::make_mut(&mut next.model).text_bytes = text_bytes;

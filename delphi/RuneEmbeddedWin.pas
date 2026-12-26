@@ -47,6 +47,9 @@ type
     FThread: DWORD;
     FWidth, FHeight, FDpi: Cardinal;
     FFrameCalls, FDrawnFrames, FDrawnSessionId: UInt64;
+    FObserveClosedPopupDraws: Boolean;
+    FClosedPopupDraw: UInt64;
+    FClosedPopupGeometry: TRuneEmbedPopupSnapshotV1;
     FDrawnGeneration: Cardinal;
     FTimerArmed: Boolean;
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
@@ -82,6 +85,7 @@ type
     procedure ReleaseExactOwnedCapture(Child:HWND;SessionId:UInt64;Generation:Cardinal;Serial,Ingress:UInt64);
     procedure InvalidateNativeInput(RevokeMask: Boolean);
     procedure ObserveNativeGeometry;
+    procedure RecordClosedPopupDraw;
     procedure RecordEditorDrawn(BeforeEpoch:UInt64);
     function GetNativeInputEpoch: UInt64;
     function SameRibbonMaskBinding(const Mask: TRuneAppliedRibbonMask): Boolean;
@@ -118,6 +122,11 @@ type
     /// <summary>Specialized presenter post-only signal after native stack unwind. Ordinary adapters do nothing.</summary>
     procedure DoSourceNativeSettled;virtual;
   public
+    /// <summary>Opt into sampling closed popup geometry on actual managed presenter draws.</summary>
+    /// <remarks>Owner thread only. This changes local observation fields and performs no rendering.</remarks>
+    procedure WatchClosedPopupDraws(Value: Boolean);
+    /// <summary>True if this exact closed geometry was observed immediately after the latest actual Drawn.</summary>
+    function MatchesClosedPopupDraw(const Live: TRuneEmbedPopupSnapshotV1): Boolean;
     /// <summary>Request one specialized source cleanup wake after the current native stack exits, without entering Rust.</summary>
     procedure RequestSourceNativeSettled;
     /// <summary>SDK-only full rectangular owner editor input witness, enabled before binding.</summary>
@@ -1141,6 +1150,46 @@ begin
   end
 end;
 
+procedure TRuneEmbeddedWin.WatchClosedPopupDraws(Value: Boolean);
+begin
+  CheckThread;
+  if Value = FObserveClosedPopupDraws then Exit;
+  FObserveClosedPopupDraws := Value;
+  FClosedPopupDraw := 0;
+end;
+
+procedure TRuneEmbeddedWin.RecordClosedPopupDraw;
+var Captured: TRuneEmbedPopupSnapshotV1;
+begin
+  FClosedPopupDraw := 0;
+  if not FObserveClosedPopupDraws then Exit;
+  // Frame returned DREW, and no window message or owner callback intervened.
+  // Popup status is live. Capture it here before later input can change the logical plan.
+  try
+    Captured := FSession.ReadPopupGeometry;
+  except
+    on E: ERuneBridgeError do
+      if (E.Status = RUNE_STALE) or (E.Status = RUNE_BUSY) or (E.Status = RUNE_UNSUPPORTED) then Exit
+      else raise;
+  end;
+  if (Captured.Status <> RUNE_EMBED_POPUP_CLOSED) or (Captured.Popup <> 0) or
+    (Captured.RectCount <> 0) or (Captured.Frame = 0) or
+    (Captured.Session <> FDrawnSessionId) or (Captured.Generation <> FDrawnGeneration) then Exit;
+  FClosedPopupGeometry := Captured;
+  FClosedPopupDraw := FDrawnFrames;
+end;
+
+function TRuneEmbeddedWin.MatchesClosedPopupDraw(const Live: TRuneEmbedPopupSnapshotV1): Boolean;
+begin
+  CheckThread;
+  Result := (FClosedPopupDraw <> 0) and (FClosedPopupDraw = FDrawnFrames) and
+    (Live.Status = RUNE_EMBED_POPUP_CLOSED) and (Live.Popup = 0) and (Live.RectCount = 0) and
+    (Live.Session = FClosedPopupGeometry.Session) and (Live.Generation = FClosedPopupGeometry.Generation) and
+    (Live.Viewport = FClosedPopupGeometry.Viewport) and (Live.Frame = FClosedPopupGeometry.Frame) and
+    (Live.WidthPx = FClosedPopupGeometry.WidthPx) and (Live.HeightPx = FClosedPopupGeometry.HeightPx) and
+    (Live.Scale = FClosedPopupGeometry.Scale);
+end;
+
 procedure TRuneEmbeddedWin.QueueFrameReady;
 begin
   if Assigned(FOnFrameReady) and not FFramePosted and FBound and FVisible
@@ -1181,6 +1230,7 @@ begin
       Inc(FDrawnFrames);
       FDrawnSessionId := FSession.SessionId;
       FDrawnGeneration := FSession.Generation;
+      if FObserveClosedPopupDraws then RecordClosedPopupDraw;
       RecordEditorDrawn(EditorEpoch);
     end;
   finally

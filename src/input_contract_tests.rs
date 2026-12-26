@@ -180,7 +180,7 @@ fn edit_max_length_utf16_checks_exact_owner_writes_and_direct_user_calls_atomica
     let mut too_long=limited.clone();
     too_long["text"]=json!("xyz");
     assert_eq!(h.load(&scene(too_long)),OUT_OF_RANGE);
-    for f in [json!({"name":"Bad","kind":"edit","max_length":-1}),json!({"name":"Bad","kind":"edit","max_length":2147483648u64}),json!({"name":"Bad","kind":"edit","multiline":true,"max_length":2}),json!({"name":"Bad","kind":"button","max_length":2})] {
+    for f in [json!({"name":"Bad","kind":"edit","max_length":-1}),json!({"name":"Bad","kind":"edit","max_length":2147483648u64}),json!({"name":"Bad","kind":"button","max_length":2})] {
         assert_eq!(h.load(&scene(f)),INVALID_SCHEMA);
     }
     assert_eq!(h.read("E"),accepted);
@@ -269,4 +269,88 @@ fn dynamic_combo_owner_snapshot_is_atomic_quiet_and_invalidates_old_gestures() {
     let node=last.tree.children.iter().find(|n| n.name=="Combo").unwrap();
     assert!(matches!(node.input.as_ref(),Some(crate::extended_inputs::Input::Combo{options,selected}) if options.is_empty() && selected.is_none()));
     assert_eq!(ctx.events.borrow().len(),1);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn multiline_max_length_utf16_preserves_raw_line_endings_and_atomic_owner_updates() {
+    let _guard = crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    extern "C" fn count(user: *mut std::ffi::c_void, _: *const c_char, _: *const c_char, _: *const c_char) {
+        let calls = unsafe { &*user.cast::<Cell<u32>>() };
+        calls.set(calls.get() + 1);
+    }
+    let mut calls = Cell::new(0u32);
+    let h = Host(rune_host_create(Some(count), (&mut calls as *mut Cell<u32>).cast()));
+    assert!(!h.0.is_null());
+    let scene = |field: Value| json!({"name":"F","kind":"form","children":[field]}).to_string();
+    let field = json!({"name":"Memo","kind":"edit","multiline":true,
+                       "max_length":4,"text":"a\n\u{1f600}"});
+    assert_eq!(h.load(&scene(field.clone())), OK);
+    let scope = unsafe { &*h.0 }.open_gui().unwrap();
+    let gui = scope.client();
+    let stamp = || gui.snapshot(None).unwrap().unwrap().stamp;
+    let edit = |text: &str, caret| unsafe {
+        rune_bridge_edit_input(h.0, c("Memo").as_ptr(), c(text).as_ptr(), caret)
+    };
+    let push = |text: &str| unsafe {
+        rune_bridge_push_text(h.0, c("Memo").as_ptr(), c(text).as_ptr())
+    };
+
+    let initial = h.read("Memo");
+    assert_eq!(initial["text"], "a\n\u{1f600}");
+    assert_eq!(initial["caret"], 3); // scalars, not the four UTF-16 units
+    let s = stamp();
+    // LF takes one unit; the exact same string with CRLF takes two.
+    for result in [
+        edit("a\r\n\u{1f600}", 4),
+        push("a\r\n\u{1f600}"),
+        h.patch("Memo", &json!({"rev":initial["rev"],"text":"a\r\n\u{1f600}","force":true})),
+    ] {
+        assert_eq!(result, OUT_OF_RANGE);
+    }
+    let mut long_initial = field.clone();
+    long_initial["text"] = json!("a\r\n\u{1f600}");
+    assert_eq!(h.load(&scene(long_initial)), OUT_OF_RANGE);
+    assert_eq!(h.read("Memo"), initial);
+    assert_eq!(stamp(), s);
+    assert_eq!(calls.get(), 0);
+
+    // Legal owner updates are quiet; neither line-ending form is normalized.
+    assert_eq!(push("a\r\nb"), OK);
+    let owner = h.read("Memo");
+    assert_eq!(owner["text"], "a\r\nb");
+    assert_eq!(h.patch("Memo", &json!({"rev":owner["rev"],"text":"ab\n","caret":3})), OK);
+    assert_eq!(h.read("Memo")["text"], "ab\n");
+    assert_eq!(calls.get(), 0);
+    assert_eq!(edit("\u{1f600}\r\n", 3), OK);
+    let accepted = h.read("Memo");
+    assert_eq!(accepted["text"], "\u{1f600}\r\n");
+    assert_eq!(accepted["caret"], 3);
+    assert_eq!(calls.get(), 1);
+    let accepted_stamp = stamp();
+    assert_eq!(h.patch("Memo", &json!({"rev":0,"text":"stale"})), STALE);
+    assert_eq!(h.read("Memo"), accepted);
+    assert_eq!(stamp(), accepted_stamp);
+    assert_eq!(calls.get(), 1);
+
+    for flag in ["read_only", "enabled"] {
+        let mut unavailable = field.clone();
+        unavailable[flag] = json!(flag == "read_only");
+        assert_eq!(h.load(&scene(unavailable)), OK);
+        let before = h.read("Memo");
+        let before_stamp = stamp();
+        assert_eq!(edit("ok\n", 3), UNKNOWN_CONTROL);
+        assert_eq!(h.read("Memo"), before);
+        assert_eq!(stamp(), before_stamp);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(push("ok\r\n"), OK); // owners can update non-interactive fields quietly
+        assert_eq!(h.read("Memo")["text"], "ok\r\n");
+        assert_eq!(calls.get(), 1);
+    }
+    let mut unlimited = field;
+    unlimited["max_length"] = json!(0);
+    assert_eq!(h.load(&scene(unlimited)), OK);
+    assert_eq!(push("long\r\n\u{1f600} text"), OK);
+    assert_eq!(h.read("Memo")["text"], "long\r\n\u{1f600} text");
+    assert_eq!(calls.get(), 1);
 }

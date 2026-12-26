@@ -110,7 +110,7 @@ pub(super) fn memo(
         return rune::el();
     };
     let name = n.name.clone();
-    TextArea::new(&f.editor)
+    let mut input = TextArea::new(&f.editor)
         .label(n.input_label.clone().unwrap_or_else(|| n.name.clone()))
         .width(Some(layout_w.max(1.0)))
         .rows(((layout_h / 18.).round() as usize).clamp(2, 128))
@@ -119,8 +119,11 @@ pub(super) fn memo(
         .return_inserts_newline(true)
         .read_only(!enabled || n.read_only)
         .disabled(!enabled)
-        .on_edit_opt(move |s: &mut WindowState| s.fields.get_mut(&name).map(|w| &mut w.editor))
-        .build(s.theme.kit())
+        .on_edit_opt(move |s: &mut WindowState| s.fields.get_mut(&name).map(|w| &mut w.editor));
+    if n.max_length > 0 {
+        input = input.input_budget(rune::InputBudget::utf16_user(n.max_length as usize));
+    }
+    input.build(s.theme.kit())
 }
 pub(super) fn build(
     s: &WindowState,

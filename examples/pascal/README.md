@@ -4,6 +4,12 @@ Start with the [controller counter](RuneControllerDemo/RuneControllerDemo.dpr) t
 
 For a stateful screen, start with the [MVVM draft editor](RuneMvvmExample/README.md). The same model, edit, checkbox, status and guarded Apply command run on Delphi/Win64 and FPC/Linux; `--selftest` exercises the native document without opening a window.
 
+For finite owner tables with independently typed column settings, see the
+[Win64 VCL column companion](RuneHeaderCompanionExample/README.md). Its pure
+mode checks model and local pane contracts without loading the bridge;
+physical compact expansion and collapse require separate actual native
+verification.
+
 ## Forms and native controls
 
 | Task | Windows (Delphi) | Linux (Free Pascal) |

@@ -28,6 +28,9 @@ pub(crate) use values::Values;
 mod editors;
 pub(crate) use editors::RibbonEdit;
 pub(crate) use editors::FontCatalog;
+#[path = "ribbon_search_box.rs"]
+mod search_box;
+pub(crate) use search_box::{SearchBox, SearchGlyph, SearchValueState, SearchLocalIntent, SearchSubmitTrigger};
 #[path = "ribbon_compound.rs"]
 mod compound;
 pub(crate) use compound::{Collection, CollectionEntry, CompoundChoice, CompoundPhase};
@@ -69,6 +72,7 @@ pub(crate) enum RibbonKind {
     Progress,
     Hyperlink,
     EditBox,
+    SearchBox,
     ComboBox,
     SpinBox,
     FontComboBox,
@@ -94,6 +98,7 @@ impl RibbonKind {
             "progress" => Progress,
             "hyperlink" => Hyperlink,
             "editBox" => EditBox,
+            "searchBox" => SearchBox,
             "comboBox" => ComboBox,
             "spinBox" => SpinBox,
             "fontComboBox" => FontComboBox,
@@ -114,7 +119,7 @@ impl RibbonKind {
             Gallery => matches!(other, Button | ToggleButton | Menu | Separator | MenuSeparator | Hyperlink),
             Group => matches!(
                 other,
-                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | ComboBox | SpinBox | FontComboBox | DateField | ColorPalette | Gallery | UndoList
+                Button | ToggleButton | DropDown | Menu | SplitButton | Separator | Label | Slider | Progress | Hyperlink | EditBox | SearchBox | ComboBox | SpinBox | FontComboBox | DateField | ColorPalette | Gallery | UndoList
             ),
             Menu => matches!(
                 other,
@@ -170,6 +175,8 @@ impl LargeLabelLayout {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct RibbonControl {
     pub(crate) collection: Option<Collection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) search_box: Option<SearchBox>,
     pub(crate) accent: Option<String>,
     pub(crate) recent: bool,
     pub(crate) recent_width: u16,
@@ -347,6 +354,7 @@ fn only_child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Result<Node<'a, 'i>, Co
 }
 
 fn allowed_attr(kind: RibbonKind, a: &str) -> bool {
+    if kind == RibbonKind::SearchBox { return search_box::SearchBox::allowed_attr(a); }
     if chrome::surface_attrs(kind, a) { return true; }
     use RibbonKind::*;
     match a {
@@ -475,8 +483,11 @@ impl Builder<'_> {
         };
         let (accent, recent, recent_width, recent_label) = chrome::page_meta(kind,node)?;
         let collection = Collection::from_xml(self,kind,node,recent)?;
+        let search_box = if kind == RibbonKind::SearchBox {
+            Some(SearchBox::from_xml(node,self.namespace,&mut self.assets)?)
+        } else { None };
         let mut c = RibbonControl {
-            accent, recent, recent_width, recent_label, collection,
+            accent, recent, recent_width, recent_label, collection, search_box,
             id: id.clone(),
             kind,
             parent: parent.map(str::to_owned),
@@ -508,6 +519,9 @@ impl Builder<'_> {
             values: Values::from_xml(kind, node)?,
         };
         for child in node.children().filter(Node::is_element) {
+            // The strict SearchBox parser consumed exactly its two internal glyphs.
+            // They are not generic Ribbon controls or public action IDs.
+            if kind == RibbonKind::SearchBox { continue; }
             if (kind.is_compound() || (kind == RibbonKind::Page && recent))
                 && matches!(child.tag_name().name(), "item"|"itemGroup") { continue; }
             if matches!(kind, RibbonKind::DropDown | RibbonKind::ComboBox) && child.tag_name().name() == "item" {
@@ -578,6 +592,8 @@ struct Patch {
 struct ControlPatch {
     #[serde(default, deserialize_with = "present")]
     collection: Option<compound::CollectionPatch>,
+    #[serde(default, deserialize_with = "present")]
+    search_box: Option<search_box::SearchBoxPatch>,
     #[serde(default, deserialize_with = "present")]
     accent: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
@@ -659,6 +675,9 @@ impl ControlPatch {
             INVALID_SCHEMA,
         )?;
         c.values.apply(c.kind, &self)?;
+        if let Some(v) = self.search_box {
+            c.search_box = Some(c.search_box.as_ref().ok_or(INVALID_SCHEMA)?.apply_owner_patch(v, assets)?);
+        }
         if let Some(v) = self.accent {
             checked(c.kind == RibbonKind::ContextGroup, INVALID_SCHEMA)?;
             c.accent = v.as_deref().map(compound::rgb).transpose()?;
@@ -671,7 +690,7 @@ impl ControlPatch {
             c.enabled = v;
         }
         if let Some(v) = self.label {
-            checked(text_ok(&v, MAX_LABEL), INVALID_SCHEMA)?;
+            checked(text_ok(&v, MAX_LABEL) && (c.search_box.is_none() || !v.trim().is_empty()), INVALID_SCHEMA)?;
             if c.inferred_keytip {
                 c.keytip = infer_keytip(&v);
             }
@@ -769,6 +788,12 @@ impl ControlPatch {
     }
 }
 
+impl RibbonControl {
+    fn dynamic_text_bytes(&self) -> usize {
+        self.text.as_ref().map_or(0, String::len) + self.search_box.as_ref().map_or(0, SearchBox::text_bytes)
+    }
+}
+
 impl RibbonModel {
     pub(crate) fn parse(xml: &str) -> Result<Self, Code> {
         Self::parse_with_fonts(xml, crate::fonts::ribbon_families)
@@ -814,7 +839,7 @@ impl RibbonModel {
             let c = Arc::make_mut(ctl);
             c.finish_editor_patch(&fonts, false, false, false, false, true)?;
         }
-        let text_bytes = b.controls.values().map(|c| c.text.as_ref().map_or(0, String::len)).sum();
+        let text_bytes = b.controls.values().map(|c| c.dynamic_text_bytes()).sum();
         checked(text_bytes <= MAX_XML_BYTES, OUT_OF_RANGE)?;
         let mut result = Self {
             fonts, text_bytes, generation: 0, revision: 1, active_tab: None,
@@ -882,7 +907,7 @@ impl RibbonModel {
         let mut assets = IconAssets::default();
         // Pre-account only unaffected icons. Swapping icons and clearing one to make
         // room for another must be atomic, independent of the order of the batch.
-        if p.controls.iter().any(|p|p.changes_icon() || p.collection.as_ref().is_some_and(|v|v.replaces_entries())) {
+        if p.controls.iter().any(|p|p.changes_icon() || p.search_box.is_some() || p.collection.as_ref().is_some_and(|v|v.replaces_entries())) {
             let updates:BTreeMap<_,_> = p.controls.iter().map(|p|(p.id.as_str(),p)).collect();
             for c in self.controls.values() {
                 let p=updates.get(c.id.as_str());
@@ -891,6 +916,12 @@ impl RibbonModel {
                     if !p.is_some_and(|p| p.changes_icon()) {
                         assets.keep(i)?;
                     }
+                }
+                if let Some(search) = &c.search_box {
+                    search.seed_assets(&mut assets);
+                    // A SearchBox patch revalidates both glyphs itself, exactly once.
+                    // Pre-account only retained untouched references here.
+                    if !p.is_some_and(|p|p.search_box.is_some()) { search.keep_assets(&mut assets)?; }
                 }
                 if let Some(v) = &c.collection {
                     let replaced = p.is_some_and(|p| p.collection.as_ref().is_some_and(|v| v.replaces_entries()));
@@ -917,7 +948,7 @@ impl RibbonModel {
             let parent_kind = c.parent.as_deref().and_then(|id| self.controls.get(id)).map(|p|p.kind);
             c.toggle_presentation.validate(&c, parent_kind)?;
             if **before != c {
-                next.text_bytes = next.text_bytes - before.text.as_ref().map_or(0, String::len) + c.text.as_ref().map_or(0, String::len);
+                next.text_bytes = next.text_bytes - before.dynamic_text_bytes() + c.dynamic_text_bytes();
                 Arc::make_mut(&mut next.controls).insert(id, Arc::new(c));
                 changed_items |= items;
                 changed = true;
@@ -1296,6 +1327,10 @@ mod tests {
         assert!(p.controls["b"].keytip.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "ribbon_search_integration_tests.rs"]
+mod search_integration_tests;
 
 #[cfg(test)]
 #[path = "ribbon_surface_tests.rs"]

@@ -77,6 +77,9 @@ pascal-unit	delphi/RuneTableCellController.pas
 pascal-unit	delphi/RuneTableCellModel.pas
 pascal-unit	delphi/RuneTableCellPresentation.pas
 pascal-unit	delphi/RuneTableController.pas
+pascal-unit	delphi/RuneTableHeaderCompanion.pas
+pascal-unit	delphi/RuneTableHeaderController.pas
+pascal-unit	delphi/RuneTableHeaderModel.pas
 pascal-unit	delphi/RuneTableModel.pas
 pascal-unit	delphi/RuneTheme.pas
 pascal-unit	delphi/RuneTreeController.pas
@@ -126,6 +129,8 @@ pascal-unit	examples/pascal/RuneGuiDemo/RuneInputGallery.pas
 pascal-unit	examples/pascal/RuneGuiDemo/RuneObservatory.pas
 pascal-unit	examples/pascal/RuneGuiDemo/RuneObservatoryChecks.pas
 pascal-unit	examples/pascal/RuneGuiDemo/RuneOverlayDemo.pas
+pascal-project	examples/pascal/RuneHeaderCompanionExample/RuneHeaderCompanionExample.dpr
+pascal-unit	examples/pascal/RuneHeaderCompanionExample/RuneHeaderModelFixtureTests.pas
 pascal-unit	examples/pascal/RuneHeadlessDemo/RuneDemoScenario.pas
 pascal-project	examples/pascal/RuneHeadlessDemo/RuneHeadlessDemo.dpr
 pascal-project	examples/pascal/RuneHybridFmx/RuneHybridFmx.dpr
@@ -266,6 +271,7 @@ rust	src/gui_ribbon_menu_guard_tests.rs
 rust	src/gui_ribbon_owner.rs
 rust	src/gui_ribbon_owner_switch.rs
 rust	src/gui_ribbon_owner_tests.rs
+rust	src/gui_ribbon_search.rs
 rust	src/gui_ribbon_tests.rs
 rust	src/gui_ribbon_theme_tests.rs
 rust	src/gui_ribbon_utilities.rs
@@ -335,6 +341,9 @@ rust	src/ribbon_menu_root_switch.rs
 rust	src/ribbon_menu_owner_tests.rs
 rust	src/ribbon_menu_subtree.rs
 rust	src/ribbon_menu_subtree_tests.rs
+rust	src/ribbon_search_box.rs
+rust	src/ribbon_search_box_tests.rs
+rust	src/ribbon_search_integration_tests.rs
 rust	src/ribbon_source_host.rs
 rust	src/ribbon_source_host_tests.rs
 rust	src/ribbon_source_wire.rs
@@ -376,6 +385,7 @@ pascal-project	tests/acceptance/RuneFpcFloatEnvTests.lpr
 pascal-project	tests/acceptance/RuneFpcMinimalClient.dpr
 pascal-unit	tests/acceptance/RuneGridEditFixture.pas
 pascal-project	tests/acceptance/RuneGuiBlueprintProbe.dpr
+pascal-project	tests/acceptance/RuneHeaderPaneTests.dpr
 pascal-project	tests/acceptance/RuneHybridLclInput.lpr
 pascal-project	tests/acceptance/RuneHybridLclVisibility.lpr
 pascal-project	tests/acceptance/RuneManagedMenuWireTests.dpr
@@ -393,6 +403,8 @@ pascal-project	tests/acceptance/RuneProjectionTests.dpr
 pascal-unit	tests/acceptance/RuneReadOnlyFixture.pas
 pascal-project	tests/acceptance/RuneRibbonDateWireTests.dpr
 pascal-unit	tests/acceptance/RuneRibbonFmxFixture.pas
+pascal-project	tests/acceptance/RuneRibbonSearchAcknowledgmentTests.dpr
+pascal-project	tests/acceptance/RuneRibbonSearchProtocolTests.dpr
 pascal-project	tests/acceptance/RuneRibbonSourceApiProbe.dpr
 pascal-project	tests/acceptance/RuneRibbonSurfaceTests.dpr
 pascal-project	tests/acceptance/RuneRibbonUtilitiesTests.dpr
@@ -403,6 +415,7 @@ pascal-project	tests/acceptance/RuneRichInteractionProbe.dpr
 pascal-project	tests/acceptance/RuneRobustnessTests.dpr
 pascal-project	tests/acceptance/RuneSdkIdentityInputs.dpr
 pascal-project	tests/acceptance/RuneTableCellModelTests.dpr
+pascal-project	tests/acceptance/RuneTableHeaderModelTests.dpr
 pascal-project	tests/acceptance/RuneTreeControllerTests.dpr
 pascal-project	tests/acceptance/RuneTreeModelTests.dpr
 pascal-project	tests/acceptance/RuneTreePageScopeTests.dpr

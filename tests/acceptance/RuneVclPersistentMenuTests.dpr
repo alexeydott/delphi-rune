@@ -6,7 +6,7 @@ program RuneVclPersistentMenuTests;
 {$IFDEF RUNE_PROJECT_MANIFEST}{$R *.res}{$ENDIF}
 
 uses Winapi.Windows, Winapi.Messages, System.Classes, System.SysUtils, System.Types,
-  Vcl.Forms, Vcl.Controls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.StdCtrls,
+  Vcl.Forms, Vcl.AppEvnts, Vcl.Controls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.StdCtrls,
   RuneBridge, RuneRibbon, RuneHostController, RuneVclRibbonOverlay,
   RuneManagedMenus, RuneVclManagedMenus
 {$IFDEF AUTOPILOT}, Autopilot.Bridge.Vcl{$ENDIF};
@@ -50,9 +50,12 @@ type
     FOverlay: TRuneVclRibbonOverlay;
     FProvider: TFixtureProvider;
     FBinding: TRuneVclManagedMenuBinding;
+    FCloseEvents: TApplicationEvents;
     FTimer: TTimer;
     FChecks: Integer;
     procedure Check(Condition: Boolean; const Text: string);
+    procedure RequestClose(Sender: TObject; var CanClose: Boolean);
+    procedure CloseWhenReady(Sender: TObject; var Done: Boolean);
     procedure ShowForm(Sender: TObject);
     procedure Timer(Sender: TObject);
     procedure Pump;
@@ -222,6 +225,7 @@ begin
   FTimer.Interval:=250;
   FTimer.OnTimer:=Timer;
   FOldMessage:=Application.OnMessage; Application.OnMessage:=ObserveMessage;
+  OnCloseQuery := RequestClose;
   OnShow:=ShowForm;
 end;
 
@@ -233,6 +237,22 @@ begin
   FreeAndNil(FController);
   FreeAndNil(FProvider);
   inherited;
+end;
+
+procedure TFixture.RequestClose(Sender: TObject; var CanClose: Boolean);
+begin
+  if not CanClose or (FBinding = nil) or FBinding.ReleaseReady then Exit;
+  CanClose := False;
+  FBinding.BeginRelease;
+  if FCloseEvents = nil then FCloseEvents := TApplicationEvents.Create(Self);
+  FCloseEvents.OnIdle := CloseWhenReady;
+end;
+
+procedure TFixture.CloseWhenReady(Sender: TObject; var Done: Boolean);
+begin
+  if (FBinding <> nil) and not FBinding.ReleaseReady then Exit;
+  FCloseEvents.OnIdle := nil;
+  Close;
 end;
 
 procedure TFixture.ShowForm(Sender: TObject);
@@ -539,13 +559,19 @@ begin
 end;
 
 procedure TFixture.Timer(Sender: TObject);
-var CursorBefore: TPoint; HaveCursor: Boolean;
+var CursorBefore: TPoint; HaveCursor: Boolean; Stop: UInt64;
 begin
   FTimer.Enabled:=False;
   HaveCursor:=GetCursorPos(CursorBefore);
   try
     Check(GetForegroundWindow=Handle,'Owned fixture not foreground at start'); RememberInput;
     RunChecks;
+    FBinding.BeginRelease;
+    Stop := GetTickCount64 + 5000;
+    repeat
+      Pump;
+    until FBinding.ReleaseReady or (GetTickCount64 >= Stop);
+    Check(FBinding.ReleaseReady, 'Original persistent presenter did not complete its release');
     Writeln('PASS persistent actual checks=',FChecks,' requested=',FProvider.Requests,
       ' opened=',FProvider.Opens,' closed=',FProvider.PresentedCloses,' actions=',FProvider.Actions,
       ' legacy=',FProvider.LegacyActions,' commits=',FProvider.Commits,' native=',FNativeClicks);

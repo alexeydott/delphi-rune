@@ -50,6 +50,8 @@ mod widgets;
 mod edit_widgets;
 #[path="gui_ribbon_date.rs"]
 pub(super) mod dates;
+#[path="gui_ribbon_search.rs"]
+pub(super) mod searches;
 #[cfg(test)]
 #[path = "gui_ribbon_edit_widget_tests.rs"]
 mod edit_widget_tests;
@@ -163,6 +165,7 @@ pub(super) struct Local {
     utilities: utilities::Local,
     editors: edit_widgets::Editors,
     dates: dates::Local,
+    searches: searches::Local,
     wrap_cache: std::cell::RefCell<wrap::Cache>,
     collections: collections::Local,
     draft: Option<widgets::Draft>,
@@ -176,6 +179,7 @@ impl Local {
         if !keep_tabs { self.chrome.retire(owner); }
         self.editors.retire(owner);
         self.dates.retire(owner);
+        self.searches.retire(owner);
         self.collections.retire(owner);
         if self
             .tips
@@ -299,6 +303,7 @@ fn toggle_menu(s: &mut WindowState, o: &Owner, id: &str) {
     });
     s.ribbon_ui.tips = None;
     dates::sync(s);
+    searches::sync(s);
 }
 
 fn title(c: &Control) -> &str {
@@ -689,6 +694,11 @@ impl Paint<'_> {
             return collections::trigger(self, c, w, h, face, en, layers);
         }
         if c.kind==Kind::DateField { return dates::element(self,c,w,h,None,layers); }
+        if c.kind==Kind::SearchBox {
+            let mut field=searches::element(self,c,w,h,None);
+            if let Some(code)=self.badges.get(c.id.as_str()){field=field.child(tip_badge(code,w,t).inert().a11y_hidden());}
+            return field;
+        }
         if c.kind.is_editor() {
             return edit_widgets::element(self, c, w, h, None, layers);
         }

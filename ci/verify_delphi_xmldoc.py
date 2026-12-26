@@ -40,6 +40,9 @@ SOURCE_SYNONYMS = {
     "RuneControllerVcl": (("TRuneVclControllerError", "TRuneBindingError"),),
     "RuneManagedMenus": (("TRuneManagedMenuDeclarations", "array of TRuneManagedMenuDeclaration"),
                          ("TRuneManagedCheckedRows", "array of TRuneManagedCheckedRow")),
+    "RuneTreeModel": (("TRuneTreeVersion", "TRuneTableVersion"),
+                      ("TRuneTreeKey", "TRuneTableKey"),
+                      ("TRuneTreeSelection", "TRuneTableSelection")),
 }
 INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")

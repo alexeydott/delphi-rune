@@ -1,5 +1,7 @@
 # Ribbon UI: Office Ribbon XML import and Delphi ownership
 
+For a retained source-owned Ribbon search, see the [SearchBox contract and typed Delphi integration](RIBBON-SEARCH-PASCAL.md). It is distinct from ordinary Ribbon editBox and does not submit on draft, Clear or blur.
+
 The ribbon is a real Rune component rendered inside the same retained authored
 control tree. It is not a Windows-only native control, Office automation, an
 embedded browser or a second window. The supported RibbonX subset is explicitly
@@ -503,6 +505,80 @@ Retain the provider for pending cleanup; do not recycle a provider token for a
 different source. Reimport requires registration at the new exact native
 generation and revision. The first managed-menu protocol supports one
 explicitly registered ordinary menu mount per host.
+
+### Retiring a managed VCL presenter
+
+Call `Binding.BeginRelease` on the owner thread while the original provider,
+controller, visible slot and presenter can still serve their existing window.
+The call disables input immediately, including when requested during provider validation. The application continues its normal
+message loop. An open popup uses the normal frame path for dismissal and a later actual draw
+to confirm closure. An already-closed current draw can be reused after checking
+the same session, geometry and applied window region. The managed adapter
+samples closed geometry at the return of a native draw and compares the later
+frame notification with it. Input or a resize between those two points can
+invalidate the sample. The dispatcher
+settles the original accepted requests in native close order. This includes a
+request whose `Opened` was never acknowledged. Its provider receives
+`Closed` with `Presented = False`. Retirement declines incoming `Requested`,
+`Opened` and `Action` tickets before provider validation. An earlier entitled
+`Closed` retains its original native reason and commit authorization. A new
+root-switch source transaction cannot begin during retirement.
+
+Keep the original references until `Binding.ReleaseReady` returns true on a
+later owner turn. The owning form can defer its initial close request, then
+resume that request when ready. It can then free the binding and presenter,
+change the slot's parent, or install a successor. A recreated HWND in the
+original attachment requires a fresh closed frame for the new generation.
+A stalled or hidden presenter may have to be restored to a drawable state.
+Avoid blocking the GUI thread while waiting.
+
+Direct `Free` is supported for an unused binding with an empty queue and for a
+settled binding with an empty queue and a proven current closed presentation.
+A pending offer, outstanding close or ongoing release raises
+`ERuneBridgeBusyError` before destruction of the binding, presenter or native
+surface. Keep the reference when handling this error. Delphi's `FreeAndNil`
+clears its variable before it calls the destructor. Use it after successful
+preparation. Closing an enclosing form or changing its parent requires the
+same ordering. An application must retain its original provider to receive its
+close events. If the provider itself is destroyed, no substitute receives its
+events. In that case readiness reports detachment without provider delivery.
+Leave the binding's installed wake and presentation handlers in place until it
+is ready. The published `Surface`, `Session`, and managed dispatcher are borrowed.
+Direct dispatcher `Free` or `Retire` and controller close/destruction also veto
+an installed transport, pending native offer or original claimed close credits
+before altering the original live host. A detached transport has its exact
+completed release proof; only the original controller can attest that its native
+host has actually been destroyed. An unexpectedly missing dispatcher/controller
+while its watched provider survives is not successful release. Actual weak
+removal of the original provider is distinct from that loss, and permits final
+cleanup without inventing a replacement or replaying an event. Readiness denotes
+transport settlement, not that an application's own business callback succeeded:
+an original provider may decline or raise, and the application must preserve its
+existing uncertain-source/failure policy before exposing native values.
+Use the owning presenter's release protocol for lifecycle changes.
+
+A manual full-window native transport (not `BindRuneVclManagedMenus`) owns the
+same ordering. Before detach, retain its original receiver and exact session,
+check `NoPendingOffer` and zero `OutstandingCloses`, and fence new source
+work using `BeginTerminalDrain` with its existing presentation method and
+exact original scope. Disarm input while the surface is still drawable. A
+served menu requires a genuine current **closed Drawn** and live window geometry
+after settlement, not merely a negative open witness or an idle queue. The
+unused no-pending/no-credit transport needs no invented Drawn. Recheck the
+same scope/credits/pending before paired `ReleaseTransport`; only then may
+the application detach the native slot or close its controller. A later
+reattachment starts a new transport and exact current declaration registration;
+keep input disarmed until a new actual Drawn. A canceled or incomplete owner
+close is not permission to resume the old retiring transport. An unsuccessful,
+unexpected endpoint removal is not a completed native close even with zero
+recorded credits; only the admitted successful guarded native close, or actual
+original provider removal, can resolve that terminal endpoint disposition.
+The masked presenter observes the original guard receiver independently of the
+component owner's sibling notification list. Actual ownership removal of either
+endpoint retires only its exact installed guard and frame method, and fences the
+former still-live presenter against further input; it does not synthesize a
+successful native close. A subsequently detached original provider cannot leave
+a method pointing at the freed binding even if the old presenter survives.
 
 A raw owner uses the five `rune_bridge_ribbon_menu_*_v1` functions. The
 `ribbon_menu_wake` event is only a post/wake signal. Read the bounded inert

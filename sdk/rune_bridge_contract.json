@@ -2328,7 +2328,8 @@
           "selection"
         ],
         "event": "ribbon_source_offer with exact source_receipt kind5; source candidate from actual native kind9 only, current retained focused witness and exact one-use common source actor. Presented is observational, no authority. Exact publication or known no-effect/indeterminate; unknown retires, owes exact Finish, no replay."
-      }
+      },
+      "max_length_utf16": "Stock edit (single-line and multiline memo): max_length is an optional UTF-16 code-unit budget (0 means no authored limit, positive <= 2147483647); direct owner/programmatic edit calls exceeding it fail atomically with OUT_OF_RANGE. Local retained typing/paste/IME observes the same budget without partial graphemes. Existing caret/revision units unchanged."
     },
     "animation": {
       "op": {
@@ -2389,6 +2390,7 @@
         "progress",
         "hyperlink",
         "editBox",
+        "searchBox",
         "comboBox",
         "spinBox",
         "fontComboBox",
@@ -2413,7 +2415,9 @@
         "ribbon_change",
         "ribbon_preview",
         "ribbon_navigation",
-        "ribbon_menu_wake"
+        "ribbon_menu_wake",
+        "ribbon_search_draft",
+        "ribbon_search_clear"
       ],
       "editor": "Draft+IME local. Valid close/Enter commits once; cancel/stale/unchanged does not commit. Editable text may clear selected item identity. Spin uses strict signed i32 decimal.",
       "collections": "Stable IDs; previews/cancels not commits. Gallery entries are real assets. Undo selects ordered prefix, owner applies document changes. Automatic/no-color/explicit white are distinct.",
@@ -2614,8 +2618,178 @@
         },
         "claim_fields": "Ops 1..5: receipt receiver/serial nonzero; all native/strip fields zero; permission 1 only for authorized Consume, 0 declines; Reserve/Posted only exact synchronous native source callback; Consume/Finish outside callback. Stale exact work retires; alien receipt cannot spend another. Executing owes exact Finish, no source replay. Other kinds define protocol slots, not proof of support by every wrapper.",
         "mask_fields": "Ops 6/7: kind, permission, receiver, serial, reserved zero. Native session/binding/viewport/frame nonzero; binding u32-representable. Popup zero valid for genuine contracted strip. Strip half-open physical nonnegative rectangle, right/bottom <= signed i32 max. Only actual applied native region and exact old revoke; no presentation or business authority from asserted foreign values.",
-        "event": "ribbon_source_offer is reserved transport, never ordinary action or user fallback. Date proposal phase request includes date_value,date_intent,candidate_differs,previous_date_value and exact source_receipt {receiver,serial,kind}; native-local ribbon_change commit is separate. Owner transport reserves synchronously, posts then acknowledges, revalidates actual native/source state, consumes once, executes at most once and finishes exact receipt. Editor draft uses the same reserved transport with generation,revision,occurrence,before,before_selection,text,selection and exact source_receipt; no stock edit mutation or fallback.",
+        "event": "ribbon_source_offer is reserved transport, never ordinary action or user fallback. Date proposal phase request includes date_value,date_intent,candidate_differs,previous_date_value and exact source_receipt {receiver,serial,kind}; native-local ribbon_change commit is separate. Owner transport reserves synchronously, posts then acknowledges, revalidates actual native/source state, consumes once, executes at most once and finishes exact receipt. Editor draft uses the same reserved transport with generation,revision,occurrence,before,before_selection,text,selection and exact source_receipt; no stock edit mutation or fallback. SearchBox Submit uses the already defined kind search_submit (2); request carries exact typed current/previous text and value_state, trigger, candidate_differs, and the same source_receipt. Local Search draft/clear never create a source receipt.",
         "editor_draft_consume": "Kind 5 uses the actual embedded Session current focused FullChild editor witness, not the generic source consume path. All other exact receipt operations use the existing actor and owed Finish. No caller-supplied native session or geometry can authorize editor source work."
+      },
+      "search_box": {
+        "xml_attributes": [
+          "id",
+          "label",
+          "tag",
+          "tooltip",
+          "visible",
+          "enabled",
+          "getLabel",
+          "getVisible",
+          "getEnabled",
+          "keytip",
+          "presentation",
+          "width",
+          "maxLength",
+          "text",
+          "valueState",
+          "shiftEnter",
+          "clearVisibility",
+          "inputMode",
+          "digitLimit",
+          "onDraft",
+          "onSubmit",
+          "onClear"
+        ],
+        "presentation": [
+          "composite",
+          "editorOnly"
+        ],
+        "value_states": [
+          "text",
+          "null",
+          "unset"
+        ],
+        "clear_visibility": [
+          "nonEmpty",
+          "asciiTrimmedNonEmpty",
+          "unicodeTrimmedNonEmpty"
+        ],
+        "input_policy": {
+          "plain": "default",
+          "asciiDigits": "explicit ASCII digits with digitLimit bounded 1..maxLength; partial and empty draft valid"
+        },
+        "state_field": "search_box",
+        "state_fields": [
+          "presentation",
+          "text",
+          "value_state",
+          "width",
+          "max_length",
+          "shift_enter",
+          "clear_visibility",
+          "input_policy",
+          "on_draft",
+          "on_submit",
+          "on_clear",
+          "submit",
+          "clear"
+        ],
+        "patch_fields": [
+          "text",
+          "value_state",
+          "width",
+          "max_length",
+          "submit",
+          "clear"
+        ],
+        "glyph": {
+          "roles": [
+            "submit",
+            "clear"
+          ],
+          "xml_attributes": [
+            "role",
+            "label",
+            "tooltip",
+            "width",
+            "imageFont",
+            "imageGlyph",
+            "imageSvg",
+            "imagePng"
+          ],
+          "state_fields": [
+            "label",
+            "tooltip",
+            "width",
+            "icon"
+          ],
+          "patch_fields": [
+            "label",
+            "tooltip",
+            "width",
+            "icon"
+          ],
+          "width_dips": {
+            "min": 16,
+            "max": 64,
+            "default": 22
+          }
+        },
+        "bounds": {
+          "field_width_dips": {
+            "min": 24,
+            "max": 2048,
+            "default": 120
+          },
+          "text_scalars": {
+            "min_limit": 1,
+            "max_limit": 4096,
+            "default_limit": 256
+          },
+          "text_utf8_bytes": "at most four times the authored scalar limit"
+        },
+        "schema": "SearchBox requires exact explicit ID, meaningful label, draft and submit routes; composite requires exactly one real authored glyph of each role and onClear. EditorOnly forbids glyphs, onClear and clearVisibility. No generic onAction/onChange or separate glyph control IDs. Null and Unset require empty text; explicit empty Text is distinct. Search draft and value reject Unicode control characters and line separators. Only authorized active visible enabled source and declared ShiftEnter or composite submit glyph may request source command.",
+        "owner_patch": "Silent atomic named search_box object only; text defaults to Text if explicitly changed without value_state. Each glyph patch has named label/tooltip/width/icon; icon is a named existing IconInput object, tooltip alone may explicitly be null to clear it. Null at other patch boundaries, unknown fields and positional records reject. Callback/input/submit policy changes require new import and source route registration. No optimistic owner value on local draft/clear/submit.",
+        "local_events": {
+          "names": [
+            "ribbon_search_draft",
+            "ribbon_search_clear"
+          ],
+          "fields": [
+            "id",
+            "kind",
+            "tag",
+            "callback",
+            "generation",
+            "revision",
+            "phase",
+            "search_text",
+            "search_value_state",
+            "previous_search_text",
+            "previous_search_value_state",
+            "search_occurrence",
+            "search_local_sequence"
+          ],
+          "phase": [
+            "draft",
+            "clear"
+          ],
+          "semantics": "Actual completed retained draft Text or Clear Null. No source_receipt, search_trigger, query or generic action. Deferred owner transport revalidates current exact revision/route/prior value/native witness; stale local data is not delivered as a current source event. Adjacent unrelated model revision may retain only local presentation data for the exact unchanged source and ancestor identities/current owner scope; new occurrence and actual fresh Drawn required, no local callback replay."
+        },
+        "submit": {
+          "event": "ribbon_source_offer",
+          "kind": "search_submit",
+          "claim_kind": 2,
+          "phase": "request",
+          "triggers": [
+            "enter",
+            "shift_enter",
+            "glyph"
+          ],
+          "fields": [
+            "id",
+            "kind",
+            "tag",
+            "callback",
+            "generation",
+            "revision",
+            "phase",
+            "search_text",
+            "search_value_state",
+            "search_trigger",
+            "candidate_differs",
+            "previous_search_text",
+            "previous_search_value_state",
+            "source_receipt"
+          ],
+          "semantics": "Exact genuine current native input proof; unchanged or empty explicit Submit is meaningful. No submit on blur/draft/clear or untagged input. Use existing exact reserve/posted/consume/cancel/finish lifetime; owner action at most once, post-action typed readback only. Never replay uncertain source."
+        }
       }
     },
     "control": {

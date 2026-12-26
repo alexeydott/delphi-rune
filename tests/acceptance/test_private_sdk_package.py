@@ -103,6 +103,20 @@ class ArchiveTests(unittest.TestCase):
         guide = (ROOT / "docs/MVVM.md").read_text(encoding="utf-8")
         self.assertIn("(../" + starter + "README.md)", guide)
 
+    def test_owner_header_companion_uses_bundled_typed_sources_and_starter(self):
+        starter = "examples/pascal/RuneHeaderCompanionExample/"
+        expected = {starter + f for f in ("RuneHeaderCompanionExample.dpr",
+                    "RuneHeaderCompanionExample.dproj", "RuneHeaderModelFixtureTests.pas", "README.md")}
+        self.assertTrue(expected <= sdk.P_EXAMPLES)
+        self.assertTrue({"RuneTableHeaderModel", "RuneTableHeaderController",
+                         "RuneTableHeaderCompanion"} <= sdk.PORTABLE)
+        self.assertIn("OWNER-HEADER", sdk.GUIDES)
+        guide = (ROOT / "docs/OWNER-HEADER.md").read_text(encoding="utf-8")
+        self.assertIn("(../" + starter + "README.md)", guide)
+        self.assertIn("not physical expansion/collapse", guide)
+        for name in expected:
+            self.assertTrue((ROOT / name).is_file(), name)
+
     def test_embedded_first_use_links_point_to_bundled_starters(self):
         # A first-use embedded guide must lead to the actual SDK examples rather
         # than only to an absent, separately distributed, extended demo.

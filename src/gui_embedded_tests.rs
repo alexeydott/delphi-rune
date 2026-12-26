@@ -607,3 +607,238 @@ fn native_paired_owner_editor_interception_never_creates_false_press_or_steals_o
     assert_eq!(keys.offer(proof,text,false,false),Err(STALE));
     assert_eq!(rt.state.downs,1);assert_eq!(rt.state.ups.len(),1);
 }
+
+
+/// Real retained Rune UI + exact internal synthetic V2 source scope, no OS
+/// native child/HRGN, no physical input, no real business or private data.
+#[test]
+fn actual_search_retained_draft_clear_blur_and_distinct_native_submit_offers(){
+    use crate::host::{RibbonSourceNative,RibbonSourceApplied,RibbonSourceReceipt,RibbonSourceKind,RibbonSourceOp,WINDOW_TEST_LOCK};
+    use crate::gui::{source_input as source,ribbon::searches};
+    use crate::{UiNode,ribbon::{RibbonModel,SearchValueState},OK};
+    use rune::{Env,Key,KeyEvent,Mods};
+    use std::{cell::{Cell,RefCell},ffi::{CStr,CString}};
+    #[derive(Default)]
+    struct Sink{host:Cell<*const RuneHost>,receipt:Cell<Option<RibbonSourceReceipt>>,events:RefCell<Vec<(String,serde_json::Value)>>,codes:RefCell<Vec<Result<(),Code>>>}
+    extern "C" fn record(u:*mut c_void,_:*const c_char,kind:*const c_char,payload:*const c_char){
+        let sink=unsafe{&*u.cast::<Sink>()};let kind=unsafe{CStr::from_ptr(kind)}.to_string_lossy().into_owned();
+        let Ok(v)=serde_json::from_slice::<serde_json::Value>(unsafe{CStr::from_ptr(payload)}.to_bytes())else{return;};
+        if kind=="ribbon_source_offer"{
+            let r=&v["source_receipt"];let (Some(receiver),Some(serial))=(r["receiver"].as_u64(),r["serial"].as_u64())else{return;};
+            if r["kind"]!="search_submit"{return;}
+            let receipt=RibbonSourceReceipt{receiver,serial,kind:RibbonSourceKind::SearchSubmit};sink.receipt.set(Some(receipt));
+            let h=unsafe{&*sink.host.get()};sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Reserve,false));
+            sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Posted,false));
+        }
+        sink.events.borrow_mut().push((kind,v));
+    }
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());let sink=Sink::default();
+    let mut h=Box::new(RuneHost::start(Some(record),(&sink as *const Sink as *mut Sink).cast()).unwrap());sink.host.set(&*h);
+    let mut raster=Vec::new();{let mut e=png::Encoder::new(&mut raster,1,1);e.set_color(png::ColorType::Rgba);e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&[30,120,210,255]).unwrap();}
+    let hex=raster.iter().map(|v|format!("{v:02x}")).collect::<String>();
+    let xml=format!(r#"<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H"><group id="g" label="Search">
+        <searchBox id="q" label="Search" keytip="Q" width="150" text="seed" shiftEnter="true" onDraft="Draft" onClear="Clear" onSubmit="Submit">
+        <glyph role="submit" label="Find" imagePng="{hex}"/><glyph role="clear" label="Clear" imagePng="{hex}"/></searchBox>
+        <button id="other" label="Other" onAction="Other"/></group></tab></tabs></ribbon></customUI>"#);
+    let mut tree:UiNode=serde_json::from_str(r#"{"kind":"form","name":"RuneRibbonOverlayRoot","w":780,"h":142,"fmx_layout":true,"children":[{"kind":"ribbon","name":"Ribbon","align":"top","x":0,"y":0,"w":780,"h":142}]}"#).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();let model=RibbonModel::parse(&xml).unwrap();
+    h.change(move|s|{s.replace_tree(tree);s.install_ribbon("Ribbon",model)}).unwrap();let scope=h.open_embedded_gui().unwrap();let client=scope.client();
+    let state=WindowState::from_snapshot(client.clone(),client.snapshot(None).unwrap().unwrap(),None);
+    let mut app=rune::AppSpec::without_init("Search exact retained test",(780.,600.),view::view);app.setup=Some(setup);app.poll=Some(poll);
+    let mut rt=app.with_state(state).headless_runtime((780.,600.),Env::new(true,1.));rt.set_modifier_keys(true);rt.core_mut().set_tab_visits_controls(true);rt.core_mut().set_preserve_host_focus(true);
+    let mut overlay=popup::PopupOverlay::new(709,1,(780,600),1.);overlay.set_enabled(&mut rt,true);
+    let mut tag=input::native_tag_floor();let mut native=RibbonSourceNative{receiver:client.owner_menu_gui_id().unwrap(),session:709,binding:1,viewport:overlay.source_viewport().unwrap(),activation:2,arrival:0};
+    client.ribbon_source_native(Some(native),tag,None).unwrap();rt.state.ribbon_source_input.native(Some(native));
+    fn frame(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay){
+        for _ in 0..4{
+            // Runtime::frame returns animation continuation, NOT Drawn.
+            // Pinned headless RuntimeCore reports actual completed full
+            // paint passes plus monotonically advanced drawn geometry and
+            // instance paint-count stamps. A stationary real paint counts;
+            // animation or an unchanged/idle frame alone never does.
+            let before=rt.core().semantic_view().drawn_gen();
+            let before_instances=rt.core().instances_digest_key();
+            let animating=rt.frame(0.016);
+            let after=rt.core().semantic_view().drawn_gen();
+            let after_instances=rt.core().instances_digest_key();
+            let passes=rt.core().last_frame_paint_passes();
+            let drew=passes>0&&after>before&&after_instances.1>before_instances.1;
+            if drew||animating{eprintln!("SEARCH-DIAG actual headless paint={} animating={} passes={} drawn={}->{} instance_paint={}->{}",drew,animating,passes,before,after,before_instances.1,after_instances.1);}
+            overlay.after_frame(rt,drew);
+            if drew{if let Some(native)=rt.state.ribbon_source_input.current(){let geometry=overlay.source_geometry(rt,true);source::after_drawn(rt,native,geometry,true);}}
+        }
+    }
+    fn click(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,key:&str){
+        let e=rt.elements().into_iter().find(|e|!e.exiting&&e.key.as_deref()==Some(key)).expect("actual retained hit target");
+        let(x,y)=(e.rect[0]+e.rect[2]/2.,e.rect[1]+e.rect[3]/2.);rt.pointer_move(x,y);rt.pointer_down(x,y);rt.pointer_up(x,y);frame(rt,overlay);
+    }
+    fn replace(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,text:&str){
+        rt.key(KeyEvent{key:Key::Text("a".into()),mods:Mods{cmd:true,ctrl:true,..Default::default()}});
+        rt.key(KeyEvent{key:Key::Text(text.into()),mods:Mods::default()});frame(rt,overlay);
+    }
+    fn edge(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,native:&mut RibbonSourceNative,tag:&mut u64,text:&str,flags:u32,down:bool){
+        let kind=if down{7}else{8};*tag=tag.checked_add(1).unwrap();
+        let next=RibbonSourceNative{arrival:if source::meaningful(kind,text){*tag}else{native.arrival},..*native};
+        rt.state.client.ribbon_source_native(Some(next),*tag,Some(*native)).unwrap();rt.state.ribbon_source_input.native(Some(next));*native=next;
+        let _scope=rune_host::input::time::owner_scope(Some(*tag));source::input(rt,*tag,kind,[0.,0.],3,0,false,flags,text);
+        source::search_test_diagnostic(rt,if down{"captured-down-before-dispatch"}else{"captured-up-before-dispatch"});
+        let _=input::calendar_test_key(rt,text,flags,down);
+        source::search_test_diagnostic(rt,if down{"after-dispatch-down"}else{"after-dispatch-up"});
+        frame(rt,overlay);
+    }
+    frame(&mut rt,&mut overlay);let (field,submit,clear,raw,state)=searches::test_state(&rt.state,"q").unwrap();
+    assert_eq!((raw,state),("seed".into(),SearchValueState::Text));
+    assert!(rt.elements().iter().any(|e|!e.exiting&&e.key.as_deref()==Some(field.as_str())&&e.role=="textbox"));
+    for k in [&submit,&clear]{assert!(rt.elements().iter().any(|e|!e.exiting&&e.key.as_deref()==Some(k.as_str())&&e.role=="button"));}
+    click(&mut rt,&mut overlay,&field);sink.events.borrow_mut().clear();
+    replace(&mut rt,&mut overlay,"typed");replace(&mut rt,&mut overlay,"seed");
+    let events=sink.events.borrow();assert_eq!(events.len(),2);assert_eq!(events[0].0,"ribbon_search_draft");assert_eq!(events[0].1["search_text"],"typed");
+    assert_eq!(events[1].0,"ribbon_search_draft");assert_eq!(events[1].1["search_text"],"seed");drop(events);
+    // Actual retained blur: no submission, no source receipt or duplicate draft.
+    rt.update(|_,tx|tx.blur());frame(&mut rt,&mut overlay);assert_eq!(sink.events.borrow().len(),2);
+    // Untagged headless submit click cannot create a source receipt.
+    click(&mut rt,&mut overlay,&submit);assert_eq!(sink.events.borrow().len(),2);
+    click(&mut rt,&mut overlay,&clear);let events=sink.events.borrow();assert_eq!(events.len(),3);assert_eq!(events[2].0,"ribbon_search_clear");
+    assert_eq!(events[2].1["search_value_state"],"null");assert!(events[2].1.get("source_receipt").is_none());drop(events);
+    let(_,_,clear_after,raw,state)=searches::test_state(&rt.state,"q").unwrap();assert_eq!((raw,state),(String::new(),SearchValueState::Null));
+    assert!(!rt.elements().iter().any(|e|!e.exiting&&e.key.as_deref()==Some(clear_after.as_str())));
+    // Both plain Enter and opted-in Shift+Enter use actual captured actions.
+    // Declaration's Shift=true is permission, not the actual pressed modifier.
+    // Source model remains unchanged until the neutral owner publishes.
+    // Real background roles are distinct even for an empty/Null field in
+    // each pinned theme; authority still comes only from the actual Drawn.
+    for p in [&crate::theme::DARK,&crate::theme::LIGHT]{assert_ne!(p.panel,p.field);}
+    let mut masked_floor=0;
+    for (want,flags,focus_submit) in [("enter",0,false),("shift_enter",1,false),("glyph",0,true)]{
+        let(field,submit,_,_,_)=searches::test_state(&rt.state,"q").unwrap();
+        let focus=if focus_submit{submit}else{field};rt.update(|_,tx|tx.focus(focus.clone(),true));frame(&mut rt,&mut overlay);
+        eprintln!("SEARCH-DIAG case={} flags={} focus={:?} masked_floor={}",want,flags,focus,masked_floor);
+        source::search_test_diagnostic(&rt,"after-focus-before-current-geometry-ack");
+        // No simulated input or collector injection. A pending-masked frame
+        // remains nonauthoritative until the ordinary production setup/waker
+        // and actual frame(true) collector observes the newly enabled face.
+        let mut current=None;
+        for _ in 0..64 {
+            current=source::search_test_current_hit(&rt,&focus,focus_submit,masked_floor);
+            if current.is_some(){break;}
+            frame(&mut rt,&mut overlay);
+        }
+        source::search_test_diagnostic(&rt,"bounded-current-hit-before-geometry-ack");
+        assert!(current.is_some(),"fresh unmasked actual Drawn required before {want}, floor={masked_floor}");
+        assert_eq!(rt.presented_focus_key(),Some(focus.as_str()));
+        let geo=overlay.source_geometry(&rt,true).expect("actual closed source collector");
+        h.ribbon_source_applied_ack(RibbonSourceApplied{fence:geo.fence,strip:[0,0,780,142]},false,None).unwrap().result.unwrap();
+        sink.receipt.set(None);let before=sink.events.borrow().len();edge(&mut rt,&mut overlay,&mut native,&mut tag,"Enter",flags,true);
+        edge(&mut rt,&mut overlay,&mut native,&mut tag,"Enter",flags,false);
+        let r=sink.receipt.get().unwrap_or_else(||panic!("one matching search source offer: case={want} before={before} after={}",sink.events.borrow().len()));let events=sink.events.borrow();assert_eq!(events.len(),before+1);
+        let offer=events.last().unwrap().1.clone();assert_eq!(offer["search_trigger"],want);assert_eq!(offer["search_text"],"");assert_eq!(offer["search_value_state"],"null");
+        drop(events);
+        let actual_masked=source::search_test_masked_frame(&rt.state).expect("actual pending Drawn has no interactive Search proof");
+        assert_eq!(h.ribbon_source_claim_event(r,RibbonSourceOp::Consume,true),Ok(()));
+        // One neutral authoritative model readback only; no query executed.
+        let patch=CString::new(serde_json::json!({"generation":offer["generation"],"revision":offer["revision"],"controls":[{"id":"q","search_box":{"text":"","value_state":"null"}}]}).to_string()).unwrap();
+        assert_eq!(unsafe{crate::rune_bridge_ribbon_patch_v1(&mut*h,c"Ribbon".as_ptr(),patch.as_ptr())},OK);
+        masked_floor=source::search_test_drawn_floor(&rt.state);
+        assert_eq!(actual_masked,masked_floor);
+        assert_eq!(h.ribbon_source_claim_event(r,RibbonSourceOp::Finish,false),Ok(()));
+        // Terminal receipt alone does not change any actual collector; the
+        // exact masked frame remains inert before the next genuine draw.
+        assert_eq!(source::search_test_masked_frame(&rt.state),Some(masked_floor));
+        assert!(source::search_test_current_hit(&rt,&focus,focus_submit,masked_floor).is_none());
+        frame(&mut rt,&mut overlay);
+        assert_eq!(sink.events.borrow().len(),before+1);
+    }
+    assert_eq!(*sink.codes.borrow(),vec![Ok(());6]);let _=client.ribbon_source_retire_native_exact(native,tag);
+}
+
+#[test]
+fn actual_search_local_draft_survives_unrelated_patch_but_retires_changed_source(){
+    use crate::host::{RibbonSourceNative,WINDOW_TEST_LOCK};
+    use crate::gui::{source_input as source,ribbon::searches};
+    use crate::{UiNode,ribbon::{RibbonModel,SearchValueState},OK};
+    use rune::{Env,Key,KeyEvent,Mods};
+    use std::{cell::RefCell,ffi::{CStr,CString}};
+    #[derive(Default)]struct Sink{events:RefCell<Vec<(String,serde_json::Value)>>}
+    extern "C" fn record(u:*mut c_void,_:*const c_char,k:*const c_char,p:*const c_char){
+        let sink=unsafe{&*u.cast::<Sink>()};
+        let kind=unsafe{CStr::from_ptr(k)}.to_string_lossy().into_owned();
+        if let Ok(v)=serde_json::from_slice(unsafe{CStr::from_ptr(p)}.to_bytes()){sink.events.borrow_mut().push((kind,v));}
+    }
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let sink=Sink::default();let mut h=Box::new(RuneHost::start(Some(record),(&sink as *const Sink as *mut Sink).cast()).unwrap());
+    let xml=|seed:&str,route:&str|format!(r#"<customUI><ribbon><tabs><tab id="home" label="Home"><group id="g" label="Search">
+        <searchBox id="q" label="Search" width="150" presentation="editorOnly" text="{seed}" onDraft="Draft" onSubmit="{route}"/>
+        <button id="other" label="Other" onAction="Other"/></group></tab></tabs></ribbon></customUI>"#);
+    let mut tree:UiNode=serde_json::from_str(r#"{"kind":"form","name":"RuneRibbonOverlayRoot","w":780,"h":142,"fmx_layout":true,"children":[{"kind":"ribbon","name":"Ribbon","align":"top","x":0,"y":0,"w":780,"h":142}]}"#).unwrap();
+    tree.prepare(&mut Default::default()).unwrap();let model=RibbonModel::parse(&xml("seed","Submit")).unwrap();
+    h.change(move|s|{s.replace_tree(tree);s.install_ribbon("Ribbon",model)}).unwrap();
+    let scope=h.open_embedded_gui().unwrap();let client=scope.client();
+    let state=WindowState::from_snapshot(client.clone(),client.snapshot(None).unwrap().unwrap(),None);
+    let mut app=rune::AppSpec::without_init("Search draft revision",(780.,600.),view::view);app.setup=Some(setup);app.poll=Some(poll);
+    let mut rt=app.with_state(state).headless_runtime((780.,600.),Env::new(true,1.));rt.set_modifier_keys(true);
+    rt.core_mut().set_tab_visits_controls(true);rt.core_mut().set_preserve_host_focus(true);
+    let mut overlay=popup::PopupOverlay::new(711,1,(780,600),1.);overlay.set_enabled(&mut rt,true);
+    let tag=input::native_tag_floor();let native=RibbonSourceNative{receiver:client.owner_menu_gui_id().unwrap(),session:711,binding:1,viewport:overlay.source_viewport().unwrap(),activation:2,arrival:0};
+    client.ribbon_source_native(Some(native),tag,None).unwrap();rt.state.ribbon_source_input.native(Some(native));
+    fn frame(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay){
+        for _ in 0..8{
+            let b=rt.core().semantic_view().drawn_gen();let ib=rt.core().instances_digest_key();
+            let _=rt.frame(0.016);let a=rt.core().semantic_view().drawn_gen();let ia=rt.core().instances_digest_key();
+            let drew=rt.core().last_frame_paint_passes()>0&&a>b&&ia.1>ib.1;
+            overlay.after_frame(rt,drew);
+            if drew{if let Some(n)=rt.state.ribbon_source_input.current(){let g=overlay.source_geometry(rt,true);source::after_drawn(rt,n,g,true);}}
+        }
+    }
+    fn type_text(rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,text:&str){
+        let(field,_,_,_,_)=searches::test_state(&rt.state,"q").unwrap();
+        let e=rt.elements().into_iter().find(|e|!e.exiting&&e.key.as_deref()==Some(field.as_str())).unwrap();
+        let(x,y)=(e.rect[0]+e.rect[2]/2.,e.rect[1]+e.rect[3]/2.);rt.pointer_move(x,y);rt.pointer_down(x,y);rt.pointer_up(x,y);frame(rt,overlay);
+        assert!(source::search_test_current_hit(rt,&field,false,0).is_some(),"genuine current Search field Drawn");
+        rt.key(KeyEvent{key:Key::Text("a".into()),mods:Mods{cmd:true,ctrl:true,..Default::default()}});
+        rt.key(KeyEvent{key:Key::Text(text.into()),mods:Mods::default()});frame(rt,overlay);
+    }
+    fn model_patch(h:&mut RuneHost,p:&str){
+        let p=CString::new(p).unwrap();
+        assert_eq!(unsafe{crate::rune_bridge_ribbon_patch_v1(h,c"Ribbon".as_ptr(),p.as_ptr())},OK);
+    }
+    fn patch(h:&mut RuneHost,rt:&mut rune::Runtime<WindowState>,overlay:&mut popup::PopupOverlay,p:&str){model_patch(h,p);frame(rt,overlay);}
+
+    fn raw(rt:&rune::Runtime<WindowState>)->String{searches::test_state(&rt.state,"q").unwrap().3}
+    frame(&mut rt,&mut overlay);assert_eq!(raw(&rt),"seed");
+    type_text(&mut rt,&mut overlay,"typed");assert_eq!(raw(&rt),"typed");
+    let old_field=searches::test_state(&rt.state,"q").unwrap().0;
+    let old_floor=source::search_test_drawn_floor(&rt.state);
+    let old=sink.events.borrow().len();assert_eq!(old,1);assert_eq!(sink.events.borrow()[0].0,"ribbon_search_draft");
+    patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"other","label":"Updated"}]}"#);
+    assert_eq!(raw(&rt),"typed","an unrelated committed revision must not reset actual local input");
+    assert_ne!(searches::test_state(&rt.state,"q").unwrap().0,old_field,"new occurrence, not reused old native authority");
+    assert!(source::search_test_drawn_floor(&rt.state)>old_floor,"genuine full new frame");
+    assert!(source::search_test_current_hit(&rt,&old_field,false,old_floor).is_none());
+    assert_eq!(sink.events.borrow().len(),old,"no synthetic local callback on carrying presentation");
+    type_text(&mut rt,&mut overlay,"typed again");assert_eq!(raw(&rt),"typed again");assert_eq!(sink.events.borrow().len(),old+1);
+    assert!(sink.events.borrow()[old].1["revision"].as_u64().unwrap()>sink.events.borrow()[0].1["revision"].as_u64().unwrap());
+    patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"q","search_box":{"text":"owner","value_state":"text"}}]}"#);
+    assert_eq!(raw(&rt),"owner","explicit owner value always retires local draft");
+    type_text(&mut rt,&mut overlay,"own hide");patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"q","visible":false}]}"#);
+    assert!(searches::test_state(&rt.state,"q").is_none());
+    patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"q","visible":true}]}"#);assert_eq!(raw(&rt),"owner");
+    type_text(&mut rt,&mut overlay,"ancestor hide");patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"g","visible":false}]}"#);
+    assert!(searches::test_state(&rt.state,"q").is_none());
+    patch(&mut h,&mut rt,&mut overlay,r#"{"controls":[{"id":"g","visible":true}]}"#);assert_eq!(raw(&rt),"owner");
+    type_text(&mut rt,&mut overlay,"missed revisions");
+    model_patch(&mut h,r#"{"controls":[{"id":"other","label":"A"}]}"#);
+    model_patch(&mut h,r#"{"controls":[{"id":"other","label":"B"}]}"#);
+    frame(&mut rt,&mut overlay);assert_eq!(raw(&rt),"owner","unobserved revision is not attested unchanged");
+    type_text(&mut rt,&mut overlay,"visibility ABA");
+    model_patch(&mut h,r#"{"controls":[{"id":"q","visible":false}]}"#);
+    model_patch(&mut h,r#"{"controls":[{"id":"q","visible":true}]}"#);
+    frame(&mut rt,&mut overlay);assert_eq!(raw(&rt),"owner");
+    type_text(&mut rt,&mut overlay,"old route");let new=CString::new(xml("new","NewSubmit")).unwrap();
+    assert_eq!(unsafe{crate::rune_bridge_ribbon_load_v1(&mut*h,c"Ribbon".as_ptr(),new.as_ptr())},OK);
+    frame(&mut rt,&mut overlay);assert_eq!(raw(&rt),"new");
+    assert_eq!(searches::test_state(&rt.state,"q").unwrap().4,SearchValueState::Text);
+    assert_eq!(sink.events.borrow().iter().map(|(k,_)|k.as_str()).collect::<Vec<_>>(),vec!["ribbon_search_draft";7]);
+    assert!(sink.events.borrow().iter().all(|(_,v)|v.get("source_receipt").is_none()));
+    let _=client.ribbon_source_retire_native_exact(native,tag);
+}

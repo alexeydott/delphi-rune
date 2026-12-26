@@ -14,6 +14,8 @@ install.
 
 For a distinct read-only, cell-addressed interaction mode on a trusted Win64 VCL binding, see [owner-controlled cell tables](OWNER-CELL.md). The ordinary owner-table API below retains its existing row, sort and edit proposal semantics.
 
+For separate, owner-authoritative column settings and an optional collapsed toolbar alongside a finite body, see the [source-owned column companion](OWNER-HEADER.md). It does not change the existing table body proposal protocol.
+
 ## Minimal Delphi / Free Pascal example
 
 [Run the catalog sample](../examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr).

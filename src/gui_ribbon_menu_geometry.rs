@@ -83,7 +83,7 @@ fn supported(m: &Model, c: &Control, depth: usize) -> bool {
         | Kind::Hyperlink
         | Kind::Label
         | Kind::Separator
-        | Kind::MenuSeparator | Kind::DateField => true,
+        | Kind::MenuSeparator | Kind::DateField | Kind::SearchBox => true,
         _ => false,
     }
 }

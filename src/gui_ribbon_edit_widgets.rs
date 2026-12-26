@@ -383,14 +383,14 @@ impl Editors {
     }
 }
 pub(super) fn has_composition(s: &WindowState) -> bool {
-    s.ribbon_ui.editors.slots.values().any(|d| {
+    super::searches::has_composition(s)||s.ribbon_ui.editors.slots.values().any(|d| {
         d.a.model(s).is_some()
             && (d.edit.is_composing() || d.combo.is_open() && d.combo.search().is_composing())
     })
 }
 pub(super) fn is_editor_focus(s: &WindowState, tx: &Tx) -> bool {
     tx.focused().is_some_and(|k| {
-        super::dates::owns_focus(s,k)||s.ribbon_ui.editors.slots.values().any(|d| {
+        super::dates::owns_focus(s,k)||super::searches::owns_focus(s,k)||s.ribbon_ui.editors.slots.values().any(|d| {
             d.a.model(s).is_some()
                 && (d.a.owns_focus(k) || d.combo.is_open() && k.split('/').any(|p| p == "search"))
         })

@@ -81,23 +81,34 @@ type
       out Group:TRuneOwnerEditorGroup):TRuneOwnerEditorOutcome;virtual;abstract;
   end;
   // Full-host native witness is a distinct record, NEVER a fake applied mask.
+  /// <summary>Exact full-host native editor witness; not a fabricated applied ribbon mask or independent source receipt.</summary>
   TRuneOwnerEditorNativeWitness=record
     Child,Root:NativeUInt;
     SessionId,InputEpoch,Drawn:UInt64;
     Binding,Dpi,Width,Height:Cardinal;
   end;
 
+/// <summary>Decode and validate one bounded native editor offer, including its UTF-16 selections and exact receipt identity.</summary>
 function ReadRuneOwnerEditorOffer(const Id,Payload:string):TRuneOwnerEditorOffer;
+/// <summary>Decode the bounded owner-editor model and optional independent focused presentation without granting input authority.</summary>
 function ReadRuneOwnerEditorSnapshot(const Payload:string):TRuneOwnerEditorSnapshot;
+/// <summary>Validate and encode the complete two-field owner cohort, using the stricter initial-install profile when requested.</summary>
 function RuneOwnerEditorGroupJson(const Group:TRuneOwnerEditorGroup;Initial:Boolean):string;
+/// <summary>Build the explicit owner-editor model read request; zero omits the expected document epoch.</summary>
 function RuneOwnerEditorGetJson(const Id:string;Epoch:UInt64):string;
+/// <summary>Build an initial install request for the exact document epoch and named owner field.</summary>
 function RuneOwnerEditorInstallJson(const Id:string;Epoch:UInt64;const Group:TRuneOwnerEditorGroup):string;
+/// <summary>Encode the exact receipt reply for applied, independently known-no-effect or indeterminate owner outcomes.</summary>
 function RuneOwnerEditorReplyJson(const Offer:TRuneOwnerEditorOffer;Outcome:TRuneOwnerEditorOutcome;
   const Group:TRuneOwnerEditorGroup):string;
+/// <summary>Compare the current authoritative group and first editable field with the expected offer; this model check is not native authorization.</summary>
 function RuneOwnerEditorExactOffer(const Current:TRuneOwnerEditorSnapshot;const Offer:TRuneOwnerEditorOffer):Boolean;
 // Exact matched raw import only. No fake or injectable transport.
+/// <summary>Read and validate the exact matched owner-editor model through the raw bridge, with bounded two-step UTF-8 readback.</summary>
 function RuneOwnerEditorGet(Host:PRuneHost;const Id:string;Epoch:UInt64):TRuneOwnerEditorSnapshot;
+/// <summary>Install the exact initial owner-editor cohort through the matched bridge at the specified document epoch.</summary>
 procedure RuneOwnerEditorInstallAt(Host:PRuneHost;const Id:string;Epoch:UInt64;const Group:TRuneOwnerEditorGroup);
+/// <summary>Reply once to the exact owner-editor receipt through the matched bridge; the caller must own the dispatcher phase.</summary>
 procedure RuneOwnerEditorReply(Host:PRuneHost;const Offer:TRuneOwnerEditorOffer;Outcome:TRuneOwnerEditorOutcome;
   const Group:TRuneOwnerEditorGroup);
 

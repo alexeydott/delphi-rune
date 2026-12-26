@@ -182,7 +182,7 @@ fn same_session(before: Option<&Rc<()>>, now: Option<&Popup>) -> bool {
 // capture-phase KeyTips also see native fields. In mixed levels use one
 // focus-aware route; pure command menus retain their standard behavior.
 fn contains_editor(m: &Model, c: &Control) -> bool {
-    visible(m, &c.children).any(|n| n.kind.is_editor())
+    visible(m, &c.children).any(|n| n.kind.is_editor()||n.kind==Kind::SearchBox)
 }
 fn item(
     p: &Paint<'_>,
@@ -259,6 +259,13 @@ fn item(
                 row = row.child(tip_badge(code, w, p.palette));
             }
             MenuEntry::Custom(row)
+        }
+        Kind::SearchBox => {
+            let spec=c.search_box.as_ref().expect("validated search metadata");
+            let w=(f32::from(spec.width)+super::searches::glyph_width(spec)).min((p.window_width-20.).max(1.));
+            let mut field=super::searches::element(p,c,w,26.,Some(gate.clone()));
+            if !code.is_empty()&&p.s.ribbon_ui.popup.as_ref().is_some_and(|v|gate.at(v)&&v.keytips){field=field.child(tip_badge(code,w,p.palette).inert().a11y_hidden());}
+            MenuEntry::Custom(field)
         }
         Kind::DateField => {
             let w=f32::from(c.width.unwrap_or(188)).max(160.).min((p.window_width-20.).max(1.));
@@ -452,6 +459,7 @@ pub(super) fn trigger(
                 if let Some(b)=&g.managed {super::owner_menu::dismiss(s,b);}
                 else{g.dismiss(&mut s.ribbon_ui);}
                 super::dates::sync(s);
+                super::searches::sync(s);
             }
         });
     let mut input_layers = Vec::new();
@@ -570,7 +578,7 @@ fn level_hints(m: &Model, c: &Control, state:Option<&WindowState>) -> Vec<Hint> 
                         Kind::Menu | Kind::DropDown | Kind::Group | Kind::SplitButton
                     ) {
                         Route::Menu
-                    } else if child.kind == Kind::Slider || child.kind.is_editor() {
+                    } else if child.kind == Kind::Slider || child.kind.is_editor() || child.kind==Kind::SearchBox {
                         Route::Focus
                     } else {
                         Route::Command
@@ -617,7 +625,9 @@ fn mixed_tab(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mu
     let mut keys = Vec::new();
     let mut at = None;
     for c in visible(doc, &parent.children).filter(|c| c.enabled) {
-        let part = if c.kind.is_editor() {
+        let part = if c.kind==Kind::SearchBox {
+            "command"
+        } else if c.kind.is_editor() {
             if !edit_widgets::focusable(c) {
                 continue;
             }
@@ -636,8 +646,11 @@ fn mixed_tab(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mu
         let key = if c.kind==Kind::DateField {
             let Some(key)=super::dates::focus_key(s,o,&c.id,Some(gate))else{continue};
             key
+        }else if c.kind==Kind::SearchBox{
+            let Some(key)=super::searches::focus_key(s,o,&c.id,Some(gate))else{continue};key
         }else{o.key(part,&c.id)};
-        if key==focused||(c.kind==Kind::DateField&&super::dates::owns_field_focus(s,o,&c.id,Some(gate),focused)) {
+        if key==focused||(c.kind==Kind::DateField&&super::dates::owns_field_focus(s,o,&c.id,Some(gate),focused))||
+            (c.kind==Kind::SearchBox&&super::searches::owns_field_focus(s,o,&c.id,Some(gate),focused)) {
             at = Some(keys.len())
         }
         keys.push((c.id.clone(), key));
@@ -751,6 +764,8 @@ fn menu_tip(s: &mut WindowState, o: &Owner, gate: &Gate, ev: &KeyEvent, tx: &mut
                 }
                 let key = if o.doc(s).and_then(|m|m.controls.get(&id)).is_some_and(|c|c.kind==Kind::DateField){
                     let Some(key)=super::dates::focus_key(s,o,&id,Some(gate))else{return true};key
+                }else if o.doc(s).and_then(|m|m.controls.get(&id)).is_some_and(|c|c.kind==Kind::SearchBox){
+                    let Some(key)=super::searches::focus_key(s,o,&id,Some(gate))else{return true};key
                 }else{o.key("command",&id)};
                 tx.focus(key.clone(), true);
                 tx.scroll_into_view(key);

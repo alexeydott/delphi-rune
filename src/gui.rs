@@ -250,6 +250,7 @@ impl WindowState {
         documents::sync(self, reset);
         studio::sync(self, reset);
         ribbon::dates::sync(self);
+        ribbon::searches::sync(self);
     }
 
     fn refresh(&mut self) -> bool {
@@ -432,6 +433,7 @@ fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
     }) || changed;
     state.animations.tick(std::time::Instant::now(), tx);
     ribbon::dates::sync(state);
+    ribbon::searches::sync(state);
     let changed = advanced::tick(state, tx) || changed;
     let changed = state.documents.visibility(tx.window_visible()) || changed;
     let changed = studio::tick(state, tx) || changed;

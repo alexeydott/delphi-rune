@@ -343,7 +343,7 @@ impl UiNode {
         is_root: bool,
     ) -> Result<(), Code> {
         if (self.max_length != 0
-            && (self.kind != "edit" || self.multiline || self.max_length > i32::MAX as u32))
+            && (self.kind != "edit" || self.max_length > i32::MAX as u32))
             || self.password
             || (self.button_feedback.is_some() && self.kind != "button")
             || self.name.trim().is_empty()

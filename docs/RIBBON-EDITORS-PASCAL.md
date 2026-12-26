@@ -1,5 +1,7 @@
 # Using Ribbon editors from Delphi and Free Pascal
 
+For a retained source-owned Ribbon search, see the [SearchBox contract and typed Delphi integration](RIBBON-SEARCH-PASCAL.md). It is distinct from ordinary Ribbon editBox and does not submit on draft, Clear or blur.
+
 Use `RuneBridge`, `RuneRibbon` and `RuneErrors`. The same controller works with the Win64 DLL and Linux shared library. These controls extend the existing Ribbon XML/patch/snapshot ABI: there are no new imports. All these editor kinds are present in the paired private SDK library. Check the result of each import for invalid documents or data.
 
 ## Read and write committed values

@@ -878,6 +878,19 @@ A tree can hold at most 8,388,608 decoded image pixels across all image controls
 
 `rune_bridge_patch_visibility` accepts an array such as `[{"name":"AtlasPage","visible":false},{"name":"ControlsPage","visible":true}]`. It checks every name before applying up to 32,768 unique flags as one transaction, without callbacks or resetting the tree. Fixed snapshots keep their rendered coordinates. In an opted-in FMX window, hiding a space-reserving dock releases its space and showing it restores the live layout. A visibility patch does not change headless geometry; hidden descendants cannot receive user input but retain their data and edit revisions.
 
+A stock tree `edit`, including `"multiline":true`, may specify
+`max_length` from 0 (no limit) to 2,147,483,647. The limit is measured
+in UTF-16 code units, not UTF-8 bytes or Unicode scalar caret offsets.
+Non-BMP characters use two units. LF is one unit; CRLF is two, with no
+implicit line-ending conversion on owner writes. The retained multiline
+editor inserts LF on Return; typing, newline insertion, paste and IME
+commit use the user-input budget without splitting graphemes. Initial
+tree text, direct edit calls, and owner text/patch updates reject
+over-limit complete values atomically instead of silently truncating
+them. IME preedit itself is not a committed value. This is the stock
+tree edit contract, not a promise of a multiline MVVM binding or an
+automatic line-ending adapter for a legacy native control.
+
 See `RuneBridge.pas` for the ABI and status constants. In particular,
 `0` means applied, `1` means no callback was registered, and `2` means a
 stale edit was ignored; negative values are failures.

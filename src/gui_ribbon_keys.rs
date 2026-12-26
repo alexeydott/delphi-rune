@@ -143,6 +143,8 @@ fn follow(s: &mut WindowState, o: &Owner, h: &Hint, tx: &mut Tx, body_present: b
             exit_tips(s, tx);
             let key=if o.doc(s).and_then(|m|m.controls.get(&h.id)).is_some_and(|c|c.kind==Kind::DateField){
                 let Some(key)=super::dates::focus_key(s,o,&h.id,None)else{return};key
+            }else if o.doc(s).and_then(|m|m.controls.get(&h.id)).is_some_and(|c|c.kind==Kind::SearchBox){
+                let Some(key)=super::searches::focus_key(s,o,&h.id,None)else{return};key
             }else{o.key("command",&h.id)};
             tx.focus(key.clone(), true);
             tx.scroll_into_view(key);
@@ -276,6 +278,7 @@ pub(super) fn group_hints_for(
             k if collections::is_kind(k) && collections::presentable(m, cmd) => {
                 p.push(hint(cmd, Route::Menu))
             }
+            Kind::SearchBox => p.push(hint(cmd, Route::Focus)),
             k if k.is_editor() && edit_widgets::focusable(cmd) => p.push(hint(cmd, Route::Focus)),
             Kind::Menu | Kind::DropDown if has_entries(cmd) => p.push(hint(cmd, Route::Menu)),
             Kind::SplitButton => {

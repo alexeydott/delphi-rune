@@ -9,10 +9,13 @@ interface
 uses System.Classes,System.SysUtils,RuneBridge,RuneErrors,RuneHostController,RuneControllerQueue,
   RuneOwnerWindowModel,RuneOwnerWindowScope,RuneTableModel,RuneTableCellPresentation;
 type
+  /// <summary>Owner-thread source provider for detached bounded read-only window pages; the controller owns native claims and publication.</summary>
   TRuneOwnerWindowProvider=class abstract(TComponent)
   private FActive:Boolean;FOwnerThread:NativeUInt;
   public
+    /// <summary>Capture the creating thread before constructing the component.</summary>
     constructor Create(AOwner:TComponent);override;
+    /// <summary>Reject foreign-thread or active-provider disposal before component destruction.</summary>
     procedure BeforeDestruction;override;
     /// <summary>Pure permission for the exact current source/order/content/layout and requested range.</summary>
     /// <remarks>Use stable source state; no cursor movement, query, business action, mutation or message pump.</remarks>
@@ -22,7 +25,9 @@ type
     function ReadPage(const Receipt:TRuneWindowReceipt;const Current:TRuneWindowState;
       out Data:TRuneTableSnapshot;out Presentation:TRuneTableCellPresentation):Boolean;virtual;abstract;
   end;
+  /// <summary>Outcome of one deferred window turn, including busy, declined, published, retired or unresolved cleanup.</summary>
   TRuneOwnerWindowDrain=(rwIdle,rwBusy,rwDeclined,rwPublished,rwRetired,rwCleanupOwed);
+  /// <summary>Exact registered owner-window controller for the supported Delphi Windows FullChild profile; not a portable native activation.</summary>
   TRuneOwnerWindowController=class sealed(TRuneOwnerWindowScope)
   private
     FDoc:TRuneHostController;FProvider:TRuneOwnerWindowProvider;FNode:string;FGeneration:UInt64;
@@ -53,8 +58,11 @@ type
     class function StageNew(Doc:TRuneHostController;const Node:string;Provider:TRuneOwnerWindowProvider;
       const InitialPage:TRuneTableSnapshot;const Order:TRuneWindowOrder;const Range:TRuneWindowRange;
       const Anchor:TRuneWindowAnchor):TRuneOwnerWindowController;static;
+    /// <summary>Register the provider on an existing exact unattached staged document; remains disarmed until explicit permission.</summary>
     constructor Create(Doc:TRuneHostController;const Node:string;Provider:TRuneOwnerWindowProvider);reintroduce;
+    /// <summary>Reject destruction while the controller turn or exact finish debt is outstanding.</summary>
     procedure BeforeDestruction;override;
+    /// <summary>Cancel the owned deferred delivery, remove the exact window registration and release weak notifications.</summary>
     destructor Destroy;override;
     /// <summary>Explicit provider permission. False irrevocably revokes captured old permission.</summary>
     /// <remarks>Re-enabling permits only fresh work; it cannot revive a prior offer.</remarks>
@@ -66,13 +74,18 @@ type
     function DrainOne:TRuneOwnerWindowDrain;
     /// <summary>Settle only the exact owed cleanup, without repeating a detached source read.</summary>
     function RetryCleanup:Boolean;
+    /// <summary>Whether the controller is processing a deferred or cleanup turn.</summary>
     property Active:Boolean read FBusy;
+    /// <summary>Whether this exact controller has retired and cannot accept another source read.</summary>
     property Retired:Boolean read FRetired;
+    /// <summary>Whether a native finish for the exact consumed window receipt is still owed.</summary>
     property HasFinishDebt:Boolean read FHasDebt;
+    /// <summary>Whether the current controller recorded acceptance of the last window publication; not an input receipt.</summary>
     property LastPublicationAccepted:Boolean read FLastPublicationAccepted;
 {$IFDEF RUNE_OWNER_WINDOW_FIXTURE}
     // Local pure permission/disarm test only. No claim, source read, raw
     // publication, native input or authority can be minted by this helper.
+    /// <summary>Fixture-only pure reattestation of current permission and read state; never claims, reads a page or publishes.</summary>
     function FixturePureReattestation(const Receipt:TRuneWindowReceipt;const Current:TRuneWindowState):Boolean;
 {$ENDIF}
   end;

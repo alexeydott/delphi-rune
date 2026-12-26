@@ -8,12 +8,15 @@ interface
 uses {$IFDEF FPC}Classes,SysUtils,SyncObjs,{$ELSE}System.Classes,System.SysUtils,System.SyncObjs,{$ENDIF}
   RuneBridge,RuneErrors,RuneOwnerWindowModel;
 type
+  /// <summary>Internal raw transport phase for claim, begin, publish, finish, decline or end.</summary>
   TRuneWindowRawKind=(rwrkClaim,rwrkBegin,rwrkPublish,rwrkFinish,rwrkDecline,rwrkEnd);
   // One opaque internal transport permit, never a public source receipt.
+  /// <summary>Opaque single-use transport permit for one exact registered scope and receipt; never a public source-action receipt.</summary>
   TRuneWindowRawPermit=record
   private FScopeIdentity,FRegistration,FGeneration,FSerial:UInt64;FKind:TRuneWindowRawKind;FReceipt:TRuneWindowReceipt;
   end;
   // One exact registered weak host scope. No worker actor/callback/queue.
+  /// <summary>Weak host-registration scope for exact raw window transport; owns no source provider queue or worker actor.</summary>
   TRuneOwnerWindowScope=class(TComponent)
   private
     FThread:NativeUInt;FScopeIdentity,FRegistration,FGeneration,FSerial:UInt64;
@@ -25,12 +28,17 @@ type
     procedure BeginPureProvider;
     procedure EndPureProvider;
   public
+    /// <summary>Capture the creator thread and allocate a nonrecycled process-local scope identity.</summary>
     constructor Create(AOwner:TComponent);override;
+    /// <summary>Reject disposal during a pure provider turn or while an exact raw permit is outstanding.</summary>
     procedure BeforeDestruction;override;
+    /// <summary>Bind one nonzero registration and generation exactly once for this scope.</summary>
     procedure BindWindowRegistration(Registration,Generation:UInt64);
+    /// <summary>Retire only the matching registration and generation; reject an active provider or pending raw permit.</summary>
     procedure RetireWindowRegistration(Registration,Generation:UInt64);
     // Host only: same current exact opaque receipt+operation, consumed once
     // before any raw/FFI call. Provider receives no permit during callbacks.
+    /// <summary>Host-only single-use consumption of the exact pending permit before raw transport; never available during provider callbacks.</summary>
     function ConsumeRawCall(Registration,Generation:UInt64;Kind:TRuneWindowRawKind;const Receipt:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
   end;
 /// <summary>Actual provider stacks block attachment teardown; unresolved raw read debt alone does not.</summary>

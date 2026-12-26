@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{B5C0F05F-6B37-45A4-80C3-FC19A5976A53}</ProjectGuid>
+    <ProjectVersion>20.5</ProjectVersion><FrameworkType>None</FrameworkType><MainSource>RuneTableHeaderModelTests.dpr</MainSource>
+    <ProjectName>RuneTableHeaderModelTests</ProjectName><AppType>Console</AppType><Config>Release</Config><Platform>Win64</Platform>
+    <DCC_Namespace>System;Winapi;System.Win;Data;Xml;Vcl;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_UnitSearchPath>..\..\delphi;..\..\examples\pascal\RuneHeaderCompanionExample;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <RuneTableHeaderModelTestsOut Condition="'$(RuneTableHeaderModelTestsOut)'==''">..\..\.tmp\owner-header-tests\RuneTableHeaderModelTests-win64</RuneTableHeaderModelTestsOut>
+    <DCC_ExeOutput>$(RuneTableHeaderModelTestsOut)</DCC_ExeOutput><DCC_DcuOutput>$(RuneTableHeaderModelTestsOut)\dcu</DCC_DcuOutput>
+    <BRCC_OutputDir>$(DCC_DcuOutput)\</BRCC_OutputDir><DCC_Define>RUNE_PROJECT_MANIFEST;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>0</DCC_DebugInformation><DCC_RemoteDebug>false</DCC_RemoteDebug><DCC_Optimize>true</DCC_Optimize>
+    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File><AppEnableRuntimeThemes>true</AppEnableRuntimeThemes><AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
+  </PropertyGroup>
+  <ItemGroup><DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile></ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets"/>
+</Project>

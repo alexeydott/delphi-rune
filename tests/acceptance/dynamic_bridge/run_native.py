@@ -261,6 +261,33 @@ def suite():
         ensure(v.get('accepted')=='2' and v.get('rejected')==str(count),v)
         return {'real_shape_mutations_rejected':count,'real_and_explicit_null_accepted':2}
     test('strict Ribbon snapshots use the actual serialized schema, not older defaults',snapshot_shapes)
+
+    def read_only_combo():
+        xml = base / 'combo-readback.xml'
+        xml.write_text(
+            '<customUI><ribbon><tabs><tab id="home" label="Home"><group id="g" label="Group">'
+            '<comboBox id="empty" editable="false"><item id="e" label="E"/></comboBox>'
+            '<comboBox id="chosen" editable="false" selectedId="c"><item id="c" label="Choice"/></comboBox>'
+            '<comboBox id="typed" editable="true" text="Free"><item id="t" label="T"/></comboBox>'
+            '</group></tab></tabs></ribbon></customUI>', encoding='utf-8')
+        capture = invoke('snapshot-capture', good, xml)
+        snapshot = json.loads(bytes.fromhex(capture['snapshot']).decode('utf-8'))
+        rows = snapshot['controls']
+        for name, expected in [('empty', (False, None, '')), ('chosen', (False, 0, 'Choice')),
+                               ('typed', (True, None, 'Free'))]:
+            actual = rows[name]
+            ensure((actual['editable'], actual['selected_index'], actual['text']) == expected, name)
+        # The genuine snapshot has three valid controls. Change this one field on a separate wire row.
+        valid = json.dumps(snapshot, ensure_ascii=True, separators=(',', ':'))
+        rows['empty']['text'] = 'unlisted'
+        invalid = json.dumps(snapshot, ensure_ascii=True, separators=(',', ':'))
+        row_file = base / 'combo-readback.tsv'
+        row_file.write_text('-\t' + valid + '\nread-only combo text\t' + invalid + '\n', encoding='ascii')
+        counters = invoke('snapshot-shapes', fixtures['snapshot-readback'], row_file)
+        ensure(counters.get('accepted') == '1' and counters.get('rejected') == '1', counters)
+        return {'valid_snapshots': 1, 'invalid_snapshots': 1}
+
+    test('read-only ComboBox rejects nonempty text without a selection', read_only_combo)
     for name in ('layout','ribbon','theme'):
         def current(name=name,static=False):
             v=invoke(name+'-current',*(() if static else (good,)),app=base/'static'/exe if static else None)

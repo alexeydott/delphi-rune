@@ -190,6 +190,7 @@ type
       procedure ReleaseRetiredProjection(Strict: Boolean);
       function GetAttached: Boolean;
       function ManagedMenuCallbackBlocked: Boolean;
+    function ManagedMenuHostClosed: Boolean;
     protected
       /// <summary>Remove routes targeting destroyed components; non-component method targets must unregister before destruction.</summary>
       procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -260,8 +261,10 @@ type
       function ManagedMenus(const NodeName: string; Provider: TRuneManagedMenuProvider): TRuneManagedMenus;
       /// <summary>Rearm the exact managed transport when a queued delivery finds a nested native callback.</summary>
       procedure DeferManagedMenuWake(Dispatcher: TRuneManagedMenus);
-      /// <summary>Bind one source-owned Ribbon mount and typed provider for this live controller.</summary>
+      /// <summary>Bind one source-owned Ribbon mount and typed Date/Search provider for this live controller.</summary>
+      /// <remarks>Register the exact native generation and source on the returned dispatcher. Local Search draft/Clear is deferred presentation only; explicit Submit uses the existing native source receipt. Do not free the borrowed controller-owned dispatcher.</remarks>
       function RibbonSources(const NodeName:string;Provider:TRuneRibbonSourceProvider):TRuneRibbonSources;
+      /// <summary>Check the exact already attached owner-editor host on its creator thread; no input or business action.</summary>
       function OwnerEditorHostMatches(Host:PRuneHost):Boolean;
       /// <summary>Internal registration for the existing source dispatcher and exact editor provider.</summary>
       function OwnerEditorSources(const NodeName:string;Provider:TRuneOwnerEditorProvider):TRuneRibbonSources;
@@ -597,6 +600,12 @@ begin
   Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0) or TreePageBusy
 end;
 
+function TRuneHostController.ManagedMenuHostClosed:Boolean;
+begin
+  OwnerOnly('managed menu host terminal state');
+  Result:=FHost=nil
+end;
+
 function TRuneHostController.RibbonSourceClaimBlocked:Boolean;
 begin
   OwnerOnly('Ribbon source claim state');
@@ -837,9 +846,11 @@ end;
 
 procedure TRuneHostController.ClearHost;
 begin
+  if FManagedMenus<>nil then FManagedMenus.CheckCanRetire;
   ReleaseRetiredProjection(True); // at most one retired receiver; never dismantle another generation while it vetoes
   if FHost <> nil then
   begin
+    if FManagedMenus<>nil then FManagedMenus.CheckCanRetire;
     CheckRune('destroy host', rune_host_destroy(FHost)); // BUSY preserves the handle, callbacks, Ribbon wrappers and error transport
     FHost := nil;
     FHasTree := False;
@@ -871,6 +882,7 @@ begin
   if FOwnerThread <> 0 then
   begin
     Lifecycle('destroy controller');
+    if FManagedMenus<>nil then FManagedMenus.CheckCanRetire;
     if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('destroy controller','defer until claimed owner cell source returns');
     if FTicket <> 0 then
     begin
@@ -908,6 +920,7 @@ begin
   if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('close controller','defer until claimed owner cell source returns');
   if FTicket <> 0 then
     Busy('close controller', 'a toolkit surface still borrows this host');
+  if FManagedMenus<>nil then FManagedMenus.CheckCanRetire;
 end;
 
 procedure TRuneHostController.Close;
@@ -1356,6 +1369,10 @@ begin
        IsCurrentOwnerWindowEvent(Event)and Assigned(FWindowReadCapture)then FWindowReadCapture(Self,Event);
     Exit
   end;
+  if(Event.Kind='ribbon_search_draft')or(Event.Kind='ribbon_search_clear')then begin
+    if(FRibbonSources<>nil)and(Event.ControlId=FRibbonSources.Mount)then FRibbonSources.CaptureSearchLocal(Event.Kind,Event.Payload);
+    Exit // never generic action/change or projection fallback
+  end;
   if Event.Kind='ribbon_source_offer' then
   begin
     if (FRibbonSources<>nil) and (Event.ControlId=FRibbonSources.Mount) then
@@ -1729,7 +1746,7 @@ begin
   Lifecycle('create managed menu dispatcher');
   WireName(NodeName);
   if FManagedMenus=nil then
-    FManagedMenus:=TRuneManagedMenus.Create(Self,FHost,NodeName,Provider,ManagedMenuCallbackBlocked)
+    FManagedMenus:=TRuneManagedMenus.Create(Self,FHost,NodeName,Provider,ManagedMenuCallbackBlocked,ManagedMenuHostClosed)
   else if (FManagedMenus.Mount<>NodeName) or (FManagedMenus.Provider<>Provider) then
     raise ERuneProtocolError.Create('One managed menu mount and provider per live controller; close the host before changing either');
   Result:=FManagedMenus;

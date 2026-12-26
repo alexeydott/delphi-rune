@@ -37,6 +37,41 @@ type
     Generation, Revision: UInt64;
   end;
 
+  /// <summary>Distinct owner search text state. Empty text is not Null or Unset.</summary>
+  TRuneRibbonSearchValueKind = (rsvText,rsvNull,rsvUnset);
+  /// <summary>Typed exact single-line owner value; explicit empty Text, Null and Unset remain distinct.</summary>
+  TRuneRibbonSearchValue = record
+    /// <summary>Exact Text, Null, or Unset state, including explicit empty Text.</summary>
+    Kind:TRuneRibbonSearchValueKind;
+    /// <summary>Exact single-line Unicode text; empty for Null and Unset.</summary>
+    Text:string;
+    /// <summary>Validate the explicit state, Unicode single-line text and bounded scalar form without changing it.</summary>
+    procedure Validate;
+    /// <summary>Construct and validate one typed owner value without invoking a source command.</summary>
+    class function Make(AKind:TRuneRibbonSearchValueKind;const AText:string):TRuneRibbonSearchValue;static;
+  end;
+  /// <summary>Explicit native Search submit trigger: Enter, configured Shift+Enter, or authored submit glyph.</summary>
+  TRuneRibbonSearchTrigger = (rstEnter,rstShiftEnter,rstGlyph);
+  /// <summary>Local presentation-only draft or Clear event, never a Search submit or receipt.</summary>
+  TRuneRibbonSearchLocalKind = (rslDraft,rslClear);
+  /// <summary>Current authoritative search model metadata, not the retained edit draft.</summary>
+  TRuneRibbonSearchState = record
+    /// <summary>Current authoritative value, not the live retained draft.</summary>
+    Value:TRuneRibbonSearchValue;
+    /// <summary>Exact authored local draft, explicit submit, and composite-only Clear routes.</summary>
+    OnDraft,OnSubmit,OnClear:string;
+    /// <summary>Whether the field has two authored glyphs and accepts Shift+Enter submission.</summary>
+    Composite,ShiftEnter:Boolean;
+    /// <summary>Logical field width and exact maximum Unicode scalar count.</summary>
+    Width,MaxLength:Integer;
+  end;
+  /// <summary>Owner search readback replaces value and explicit state atomically.</summary>
+  TRuneRibbonSearchDelta = record
+    /// <summary>New authoritative typed value to publish at the expected model version.</summary>
+    Value:TRuneRibbonSearchValue;
+    /// <summary>Create a typed authoritative Search value/state replacement for a checked model update.</summary>
+    class function SetValue(const AValue:TRuneRibbonSearchValue):TRuneRibbonSearchDelta;static;
+  end;
   /// <summary>Editor specialization. Other Ribbon controls use rekNone.</summary>
   TRuneRibbonEditorKind = (rekNone, rekEdit, rekCombo, rekSpin, rekFont, rekDate);
   /// <summary>Where Rune found a family, or rfsUnavailable for an absent selection.</summary>
@@ -112,6 +147,10 @@ type
     /// <summary>Only a DateField has authoritative civil-date state. Empty is explicit null.</summary>
     HasDate: Boolean;
     DateState: TRuneRibbonDateState;
+    /// <summary>Source-owned search composite or editor-only field, never a legacy edit.</summary>
+    HasSearch:Boolean;
+    /// <summary>Committed source model metadata only; never the live retained editor draft.</summary>
+    SearchState:TRuneRibbonSearchState;
     /// <summary>Width in device-independent units and maximum permitted Unicode scalar count. Has flags distinguish absent properties.</summary>
     Width, MaxLength: Integer;
     HasWidth, HasMaxLength: Boolean;
@@ -238,7 +277,7 @@ type
 
   /// <summary>State fields that a Delphi provider wants to replace together.</summary>
   TRuneRibbonField = (rrLabel, rrTag, rrKeytip, rrImage, rrEnabled, rrVisible, rrPressed, rrItems, rrSelection, rrIcon, rrSize, rrMin, rrMax, rrStep, rrValue, rrIndeterminate, rrZoomButtons, rrHref,
-    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent, rrLargeLabelLayout, rrTogglePresentation, rrDate);
+    rrTooltip, rrText, rrMaxLength, rrWidth, rrEditable, rrCollection, rrAccent, rrLargeLabelLayout, rrTogglePresentation, rrDate, rrSearch);
   /// <summary>Explicit field mask: false, an empty item list and clearing selection are distinct from omission.</summary>
   TRuneRibbonFields = set of TRuneRibbonField;
 
@@ -264,6 +303,8 @@ type
     TogglePresentation: TRuneRibbonTogglePresentation;
     /// <summary>Set rrDate to submit the selected date fields in the same checked Ribbon transaction.</summary>
     DateDelta: TRuneRibbonDateDelta;
+    /// <summary>Set rrSearch to publish typed authoritative search text/state.</summary>
+    SearchDelta:TRuneRibbonSearchDelta;
     Visible, Enabled, Pressed: Boolean;
     Items: TRuneRibbonItems;
     /// <summary>Control-local collection changes, submitted only when rrCollection is selected.</summary>
@@ -344,6 +385,8 @@ type
     function ReadControl(const Id: string): TRuneRibbonControl;
     /// <summary>Read the authoritative DateField state; other controls are rejected.</summary>
     function ReadDate(const Id: string): TRuneRibbonDateState;
+    /// <summary>Read current authoritative search value and callback metadata.</summary>
+    function ReadSearch(const Id:string):TRuneRibbonSearchState;
     /// <summary>Apply a schema-checked atomic JSON batch; top-level generation and revision optionally guard it.</summary>
     procedure ApplyJson(const Patch: string);
     /// <summary>Activate a visible tab without simulating a click or emitting a user event.</summary>
@@ -1124,6 +1167,55 @@ begin
   end;
 end;
 
+procedure TRuneRibbonSearchValue.Validate;
+var I,N,U:Integer;
+begin
+  if not(Kind in [rsvText,rsvNull,rsvUnset])then InvalidJson('unknown search value state');
+  if (Kind<>rsvText) and(Text<>'') then InvalidJson('nontext search state');
+  if Length(Text)>8192 then InvalidJson('search text length');
+  I:=1;N:=0;
+  while I<=Length(Text) do begin
+    U:=Ord(Text[I]);Inc(I);Inc(N);
+    if(U<$20)or((U>=$7F)and(U<=$9F))or(U=$2028)or(U=$2029)then InvalidJson('search single-line text');
+    if(U>=$D800)and(U<=$DBFF)then begin
+      if(I>Length(Text))or(Ord(Text[I])<$DC00)or(Ord(Text[I])>$DFFF)then InvalidJson('search Unicode');Inc(I)
+    end else if(U>=$DC00)and(U<=$DFFF)then InvalidJson('search Unicode');
+    if N>4096 then InvalidJson('search scalar budget')
+  end
+end;
+class function TRuneRibbonSearchValue.Make(AKind:TRuneRibbonSearchValueKind;const AText:string):TRuneRibbonSearchValue;
+begin Result.Kind:=AKind;Result.Text:=AText;Result.Validate end;
+class function TRuneRibbonSearchDelta.SetValue(const AValue:TRuneRibbonSearchValue):TRuneRibbonSearchDelta;
+begin AValue.Validate;Result.Value:=AValue end;
+function DecodeSearchValueKind(const S:string):TRuneRibbonSearchValueKind;
+begin
+  if S='text' then Result:=rsvText else if S='null' then Result:=rsvNull else if S='unset' then Result:=rsvUnset
+  else begin Result:=rsvText;InvalidJson('search value state') end
+end;
+function SearchValueKindName(K:TRuneRibbonSearchValueKind):string;
+begin case K of rsvText:Result:='text';rsvNull:Result:='null';rsvUnset:Result:='unset';else Result:='';InvalidJson('search value state') end end;
+function DecodeRibbonSearchState(N:TNode):TRuneRibbonSearchState;
+var V:TNode;Mode:string;
+begin
+  Result:=Default(TRuneRibbonSearchState);
+  if not(N is TJSONObject) then InvalidJson('search state');
+  Mode:=SnapshotStr(N,'presentation');
+  if (Mode<>'composite') and(Mode<>'editorOnly') then InvalidJson('search presentation');
+  Result.Composite:=Mode='composite';Result.ShiftEnter:=Bool(N,'shift_enter');
+  Result.Value:=TRuneRibbonSearchValue.Make(DecodeSearchValueKind(SnapshotStr(N,'value_state')),SnapshotStr(N,'text'));
+  Result.OnDraft:=SnapshotStr(N,'on_draft');Result.OnSubmit:=SnapshotStr(N,'on_submit');
+  V:=Field(N,'on_clear');if V<>nil then Result.OnClear:=StrNode(V,'on_clear',False);
+  if (Result.OnDraft='')or(Result.OnSubmit='')or(Result.Composite<>(Result.OnClear<>'')) then InvalidJson('search callback');
+  if not SignedNumber(N,'width',Result.Width,True)or not SignedNumber(N,'max_length',Result.MaxLength,True)or
+    (Result.Width<24)or(Result.Width>2048)or(Result.MaxLength<1)or(Result.MaxLength>4096) then InvalidJson('search size');
+  if Result.Composite then begin
+    V:=Field(N,'submit');if not(V is TJSONObject) then InvalidJson('search submit glyph');
+    V:=Field(N,'clear');if not(V is TJSONObject) then InvalidJson('search clear glyph')
+  end else if (Field(N,'submit')<>nil)or(Field(N,'clear')<>nil) then InvalidJson('editor-only search glyph')
+end;
+function RibbonSearchDeltaJson(const D:TRuneRibbonSearchDelta):string;
+begin D.Value.Validate;Result:='{"text":'+Quoted(D.Value.Text)+',"value_state":'+Quoted(SearchValueKindName(D.Value.Kind))+'}' end;
+
 function DecodeRibbonDateState(N:TNode):TRuneRibbonDateState;
   function Civil(const Key:string):TRuneCivil;
   var V:TNode;
@@ -1170,6 +1262,10 @@ begin
     Result.DateState:=DecodeRibbonDateState(A)
   end
   else if A<>nil then InvalidJson('unexpected date state');
+  A:=Field(N,'search_box');Result.HasSearch:=Result.Kind='searchBox';
+  if Result.HasSearch then begin
+    if IsNull(A) then InvalidJson('search state');Result.SearchState:=DecodeRibbonSearchState(A)
+  end else if A<>nil then InvalidJson('unexpected search state');
   Result.HasText := not IsNull(SnapshotField(N, 'text'));
   Result.Text := SnapshotStr(N, 'text', True);
   Result.HasWidth := SignedNumber(N, 'width', Result.Width, True);
@@ -1284,6 +1380,9 @@ begin
   end;
   if Result.SelectedIndex >= Length(Result.Items) then
     InvalidJson('selected_index');
+  if (Editor = rekCombo) and not Result.Editable and (Result.SelectedIndex < 0) and
+    (Result.Text <> '') then
+    InvalidJson('read-only combo text');
   Result.Callbacks.OnChange := SnapshotStr(N, 'on_change', True);
   Result.Callbacks.GetText := SnapshotStr(N, 'get_text', True);
   if Result.HasDate then Result.Callbacks.GetDateValue:=Result.DateState.Getter;
@@ -1368,6 +1467,10 @@ begin
   Result:=C.DateState
 end;
 
+function TRuneRibbon.ReadSearch(const Id:string):TRuneRibbonSearchState;
+var C:TRuneRibbonControl;
+begin C:=ReadControl(Id);if not C.HasSearch then InvalidJson('current SearchBox required');Result:=C.SearchState end;
+
 function DeltaJson(const Id: string; const D: TRuneRibbonDelta): string;
 var
   I: Integer;
@@ -1409,6 +1512,8 @@ begin
       Add('collection', SurfaceCollectionJson(D.Collection));
     if rrDate in D.Fields then
       Add('date', RuneRibbonDateDeltaJson(D.DateDelta));
+    if rrSearch in D.Fields then
+      Add('search_box',RibbonSearchDeltaJson(D.SearchDelta));
     if rrAccent in D.Fields then
       Add('accent', SurfaceColorJson(D.Accent));
     if rrSize in D.Fields then

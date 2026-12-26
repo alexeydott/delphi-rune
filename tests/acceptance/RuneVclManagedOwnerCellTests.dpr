@@ -47,7 +47,10 @@ type
   private FFocusHook:TNotifyEvent;
   protected
     procedure WMSetFocus(var Message:TWMSetFocus);message WM_SETFOCUS;
-  public property FocusHook:TNotifyEvent read FFocusHook write FFocusHook;
+  public
+    property FocusHook:TNotifyEvent read FFocusHook write FFocusHook;
+    procedure ObserveClosedMenuDraws;
+    function ExactClosedMenuDraw(const S:TRuneEmbedPopupSnapshotV1):Boolean;
   end;
 
   TFixture = class(TForm)
@@ -68,10 +71,19 @@ type
     FMenus:TRuneManagedMenus;
     FMenuProvider:TMenuProvider;
     FMenuWake,FGeometryEnabled:Boolean;
+    FMenuRetiring,FMenuReleased,FMenuReleaseFrameRequested,FMenuClosePending,FMenuRearmPending,FMenuVirginRelease:Boolean;
+    FMenuReleaseSession,FMenuReleaseAttachment:UInt64;
+    FMenuReleaseGeneration:Cardinal;
+    FMenuReleaseWnd:HWND;
     FRunTimer:TTimer;
     FChecks:Integer;
     FLastInput:DWORD;
     procedure MenuWake(Sender:TObject);
+    procedure StartManualMenuTransport;
+    function CurrentClosedMenuFrame(RequireDraw:Boolean=True):Boolean;
+    function ExactMenuReleaseScope:Boolean;
+    function ReleaseSettledMenuTransport:Boolean;
+    procedure MenuCloseVote(Sender:TObject;var CanClose:Boolean);
     function MenuPresented(const Offer:TRuneManagedMenuOffer):Boolean;
     procedure RunTimer(Sender:TObject);
     procedure RunCross;
@@ -130,6 +142,7 @@ type
     property DiagnosticError:string read FLastError;
   public
     constructor Create(AOwner:TComponent);override;
+    procedure BeforeDestruction;override;
     destructor Destroy;override;
   end;
 
@@ -267,6 +280,10 @@ begin
   inherited;
   if Assigned(FFocusHook) then FFocusHook(Self)
 end;
+procedure TStrictFixtureSlot.ObserveClosedMenuDraws;
+begin WatchClosedPopupDraws(True) end;
+function TStrictFixtureSlot.ExactClosedMenuDraw(const S:TRuneEmbedPopupSnapshotV1):Boolean;
+begin Result:=MatchesClosedPopupDraw(S)end;
 
 function TFixture.Px(Dips:Integer):Integer;
 var Dpi:Cardinal;
@@ -297,7 +314,7 @@ begin
   FMenuProvider:=TMenuProvider.Create(Self);FMenuProvider.Doc:=FDoc;
   FDoc.Ribbon('Ribbon').OnAction:=FMenuProvider.LegacyAction;
   FMenus:=FDoc.ManagedMenus('Ribbon',FMenuProvider);
-  FMenus.OnWake:=MenuWake;FMenus.PresentationCheck:=MenuPresented;
+  StartManualMenuTransport;
   SetLength(D,1);D[0].Id:='rootmenu';D[0].Provider:=77;D[0].Profile:=rmpPersistentChecked;
   S:=FDoc.Ribbon('Ribbon').ReadState;FMenus.RegisterAt(S.Generation,S.Revision,D);
   FProvider:=TProvider.Create(Self);FProvider.Doc:=FDoc;FProvider.SourceEpoch:=1;
@@ -310,17 +327,28 @@ begin
   FDoc.RegisterHandler('stock','press',StockEvent);
   FDoc.OnControlEvent:=Fallback;
   FBinding:=BindRuneVcl(FDoc,FSlot);
+  FSlot.ObserveClosedMenuDraws;
   AttachTrace;
+  OnCloseQuery:=MenuCloseVote;
   FDrainAllowed:=True;FTimer:=TTimer.Create(Self);FTimer.Interval:=15;FTimer.OnTimer:=Drain;FTimer.Enabled:=True;
   FRunTimer:=TTimer.Create(Self);FRunTimer.Interval:=500;FRunTimer.OnTimer:=RunTimer;
   FRunTimer.Enabled:=FindCmdLineSwitch('self-test');
+end;
+
+procedure TFixture.BeforeDestruction;
+begin
+  // Veto before inherited destruction while the original native slot and
+  // transport are still owned. Never clear callbacks after a detached actor.
+  if not ReleaseSettledMenuTransport then
+    raise ERuneBridgeBusyError.CreateStatus('release manual managed fixture',RUNE_BUSY);
+  inherited;
 end;
 
 destructor TFixture.Destroy;
 begin
   if FTimer<>nil then FTimer.Enabled:=False;
   if FRunTimer<>nil then FRunTimer.Enabled:=False;
-  if FMenus<>nil then begin FMenus.OnWake:=nil;FMenus.PresentationCheck:=nil end;
+  // Exact paired terminal transport was released before destruction.
   SetStealCapture(False);
   DetachTrace;
   if FCells<>nil then FCells.Detach;
@@ -355,7 +383,24 @@ begin
   if FCells.Active or FDoc.CallbackActive or FSlot.CallbackActive or not FDrainAllowed then Exit;
   if not FGeometryEnabled and (FSlot.Session<>nil) and FSlot.HasDrawnCurrentSurface then
   begin
+    FSlot.ObserveClosedMenuDraws;
     FSlot.Session.EnablePopupGeometry(True);FGeometryEnabled:=True;FSlot.RequestFrame
+  end;
+  if FMenuRetiring then
+  begin
+    if not FMenuReleased and FMenuWake and not FMenus.Active then
+      FMenuWake:=FMenus.DrainOne<>rmdIdle;
+    if FMenuClosePending and ReleaseSettledMenuTransport then
+    begin
+      FMenuClosePending:=False;
+      PostMessage(Handle,WM_CLOSE,0,0); // one later ordinary vote after exact settlement
+    end;
+    Exit
+  end;
+  if FMenuRearmPending then
+  begin
+    if not CurrentClosedMenuFrame then Exit;
+    FMenuRearmPending:=False;FSlot.Enabled:=True
   end;
   if FMenuWake and not FMenus.Active then
   begin
@@ -431,12 +476,22 @@ begin
   FCells.SelectAt(S.Stamp.Version,A)
 end;
 procedure TFixture.SetRebind(Value:Boolean);
+var S:TRuneRibbonSnapshot;D:TRuneManagedMenuDeclarations;
 begin
   if not Value then Exit;
+  if not ReleaseSettledMenuTransport then
+    raise ERuneBridgeBusyError.CreateStatus('rebind manual managed fixture',RUNE_BUSY);
   FCells.InvalidateReceipts;
   DetachTrace;
   FBinding.Close;FreeAndNil(FBinding);
-  FBinding:=BindRuneVcl(FDoc,FSlot);AttachTrace;Inc(FRebinds)
+  FBinding:=BindRuneVcl(FDoc,FSlot);AttachTrace;Inc(FRebinds);
+  FSlot.ObserveClosedMenuDraws;
+  FGeometryEnabled:=False;
+  StartManualMenuTransport;
+  S:=FDoc.Ribbon('Ribbon').ReadState;
+  SetLength(D,1);D[0].Id:='rootmenu';D[0].Provider:=77;D[0].Profile:=rmpPersistentChecked;
+  FMenus.RegisterAt(S.Generation,S.Revision,D);
+  FMenuRearmPending:=True // actual new closed Drawn, then normal input rearm
 end;
 function TFixture.GetBinding:string;
 begin
@@ -452,7 +507,7 @@ begin
 end;
 
 function TFixture.GetReady:Boolean;
-begin Result:=(FSlot<>nil) and FSlot.HasDrawnCurrentSurface and (FErrors=0) end;
+begin Result:=(FSlot<>nil) and FSlot.Enabled and not FMenuRearmPending and FSlot.HasDrawnCurrentSurface and (FErrors=0) end;
 function TFixture.GetCounters:string;
 begin
   Result:=Format('queued=%d rejected=%d delivered=%d accepts=%d select=%d press=%d double=%d enter=%d copy=%d stock=%d native=%d fallback=%d errors=%d last=%s action=%s',
@@ -470,6 +525,100 @@ function TFixture.GetMode:Integer;
 begin Result:=FProvider.Mode end;
 procedure TFixture.SetMode(Value:Integer);
 begin if (Value<0) or (Value>6) then raise Exception.Create('Invalid fixture mode');FProvider.Mode:=Value end;
+
+procedure TFixture.StartManualMenuTransport;
+begin
+  FMenus.StartTransport;
+  FMenuRetiring:=False;FMenuReleased:=False;FMenuReleaseFrameRequested:=False;FMenuVirginRelease:=False;
+  FMenuReleaseSession:=0;FMenuReleaseAttachment:=0;FMenuReleaseGeneration:=0;FMenuReleaseWnd:=0;
+  FMenuWake:=False;
+  FMenus.OnWake:=MenuWake;FMenus.PresentationCheck:=MenuPresented
+end;
+
+function TFixture.CurrentClosedMenuFrame(RequireDraw:Boolean):Boolean;
+var S:TRuneEmbedPopupSnapshotV1;R:TRect;Dpi:Cardinal;
+begin
+  Result:=False;
+  if (FSlot=nil)or(FSlot.Session=nil)or not FSlot.HandleAllocated or
+    not FSlot.Showing or not FSlot.HasDrawnCurrentSurface or FSlot.CallbackActive or
+    (FDoc=nil)or FDoc.CallbackActive or RuneHostCallbackActive or
+    not IsWindowVisible(FSlot.Handle)or (GetAncestor(FSlot.Handle,GA_ROOT)<>Handle)or
+    not Winapi.Windows.GetClientRect(FSlot.Handle,R)then Exit;
+  Dpi:=GetDpiForWindow(FSlot.Handle);
+  if (Dpi=0)or(GetDpiForWindow(Handle)<>Dpi)or(R.Left<>0)or(R.Top<>0)or
+    (R.Right<=0)or(R.Bottom<=0)then Exit;
+  S:=FSlot.Session.ReadPopupGeometry;
+  // This fixture is the actual full rectangular Rune host, not a masked
+  // Ribbon strip. Require the closed geometry observed on its actual DREW.
+  Result:=(S.Status=RUNE_EMBED_POPUP_CLOSED)and(S.Popup=0)and(S.RectCount=0)and
+    (S.Session=FSlot.Session.SessionId)and(S.Generation=FSlot.Session.Generation)and
+    (S.Viewport<>0)and(S.Frame<>0)and(S.WidthPx=Cardinal(R.Right))and
+    (S.HeightPx=Cardinal(R.Bottom))and(Abs(S.Scale-Dpi/96.0)<=0.0001)and
+    (not RequireDraw or FSlot.ExactClosedMenuDraw(S))
+end;
+
+function TFixture.ExactMenuReleaseScope:Boolean;
+begin
+  Result:=FMenuRetiring and not FMenuReleased and(FDoc<>nil)and FDoc.Attached and
+    (FMenus<>nil)and(FMenuProvider<>nil)and(FMenus.Provider=FMenuProvider)and
+    (FSlot<>nil)and(FSlot.Session<>nil)and FSlot.HandleAllocated and
+    (FSlot.Handle=FMenuReleaseWnd)and(FSlot.Session.SessionId=FMenuReleaseSession)and
+    (FSlot.Session.Generation=FMenuReleaseGeneration)and
+    (FSlot.AttachmentSerial=FMenuReleaseAttachment)
+end;
+
+function TFixture.ReleaseSettledMenuTransport:Boolean;
+begin
+  Result:=False;
+  if (FMenus=nil)or FMenuReleased then Exit(True);
+  if (FDoc=nil)or(FMenuProvider=nil)or(FMenus.Provider<>FMenuProvider)or
+    FMenus.Active or FDoc.CallbackActive or(FMenus.OutstandingCloses<>0)or
+    not FMenus.NoPendingOffer then Exit;
+  if not FMenuRetiring then
+  begin
+    FMenuVirginRelease:=not FMenus.HasServedRequest;
+    if (FSlot=nil)or(FSlot.Session=nil)then
+    begin
+      // A virgin unbound fixture never had a drawable or earned close.
+      if not FMenuVirginRelease then Exit;
+      FMenuRetiring:=True;
+      FMenus.BeginTerminalDrain(MenuPresented,nil)
+    end
+    else
+    begin
+      // A logical Closed can start disarming, never authorize detachment.
+      // The later exact at-DREW comparison remains mandatory.
+      if not FMenuVirginRelease and not CurrentClosedMenuFrame(False)then Exit;
+      FMenuReleaseWnd:=FSlot.Handle;FMenuReleaseSession:=FSlot.Session.SessionId;
+      FMenuReleaseGeneration:=FSlot.Session.Generation;FMenuReleaseAttachment:=FSlot.AttachmentSerial;
+      FMenuRetiring:=True;
+      FMenus.BeginTerminalDrain(MenuPresented,ExactMenuReleaseScope);
+      FSlot.Enabled:=False // no new input; full surface stays drawable
+    end
+  end;
+  if FMenuReleaseSession<>0 then
+  begin
+    if not ExactMenuReleaseScope or FSlot.Enabled then Exit;
+    if not FMenuVirginRelease and not CurrentClosedMenuFrame then
+    begin
+      if not FMenuReleaseFrameRequested then
+      begin FMenuReleaseFrameRequested:=True;FSlot.RequestFrame end;
+      Exit
+    end
+  end;
+  if (FMenus.OutstandingCloses<>0)or not FMenus.NoPendingOffer or
+    (FMenuVirginRelease and FMenus.HasServedRequest)then Exit;
+  FMenus.ReleaseTransport(MenuWake,MenuPresented);
+  Result:=not Assigned(FMenus.OnWake)and not Assigned(FMenus.PresentationCheck);
+  if Result then begin FMenuReleased:=True;FMenuWake:=False end
+end;
+
+procedure TFixture.MenuCloseVote(Sender:TObject;var CanClose:Boolean);
+begin
+  if not CanClose then Exit;
+  CanClose:=ReleaseSettledMenuTransport;
+  if not CanClose and FMenuRetiring then FMenuClosePending:=True
+end;
 
 procedure TFixture.MenuWake(Sender:TObject);
 begin
@@ -607,7 +756,7 @@ begin
 end;
 
 procedure TFixture.RunCross;
-var Stop,FirstTick:UInt64; BeforeRaw:Integer;S:TRuneEmbedPopupSnapshotV1;
+var Stop,FirstTick:UInt64; BeforeRaw:Integer;S:TRuneEmbedPopupSnapshotV1;Ready:Boolean;
 begin
   Stop:=GetTickCount64+5000;
   repeat Pump until (GetReady and FGeometryEnabled) or (GetTickCount64>=Stop);
@@ -648,7 +797,20 @@ begin
   KeyTap(VK_ESCAPE);WaitMenuClosed(2);
   Check((FMenuProvider.Commits=1) and (FMenuProvider.Legacy=0),'Managed commit/legacy parity mismatch');
   Check((FProvider.Presses=3) and (FProvider.Doubles=1) and (FStock=0) and (FFallback=0),'No cross-route replay');
-  Witness('checked-closed')
+  Witness('checked-closed');
+  // Existing real served-menu sequence must release while its exact native
+  // session still exists, not by dropping callbacks after detaching the slot.
+  Stop:=GetTickCount64+5000;
+  repeat
+    Ready:=ReleaseSettledMenuTransport;
+    if not Ready then Pump
+  until Ready or(GetTickCount64>=Stop);
+  Check(Ready and FMenuReleased and(FSlot.Session<>nil)and not FSlot.Enabled and
+    (FMenus.OutstandingCloses=0)and not Assigned(FMenus.OnWake)and not Assigned(FMenus.PresentationCheck),
+    'Actual paired manual terminal release before native detach');
+  FMenus.CheckCanRetire;
+  Check((FMenuProvider.Requests=2)and(FMenuProvider.Opens=2)and(FMenuProvider.Closes=2)and
+    (FMenuProvider.Actions=1)and(FMenuProvider.Commits=1),'Manual release must not replay provider actions or closes')
 end;
 
 procedure TFixture.RunTimer(Sender:TObject);

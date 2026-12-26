@@ -140,7 +140,10 @@ begin
     end;
     Check(Raised,'retired callback guard refuses registration before native FFI');
   finally
-    M.Free; Plain.Free; Other.Free; Shared.Free; Guard.Free; Provider.Free;
+    // The inert host sentinel must still never reach FFI, even if an earlier
+    // check failed. True provider removal permits dispatcher abandonment.
+    Provider.Free;Provider:=nil;
+    M.Free; Plain.Free; Other.Free; Shared.Free; Guard.Free;
   end;
 end;
 

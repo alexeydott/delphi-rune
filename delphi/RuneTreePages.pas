@@ -23,6 +23,7 @@ type
   /// A failed release is reported separately, never implicitly retried.</remarks>
   IRuneTreePageCancellation = interface
     ['{5BF679CE-32C5-4ECA-9DB2-272687F80218}']
+    /// <summary>Request cancellation of the supplied exact detached page job once, without replaying source work or reentering the registry.</summary>
     procedure Cancel(const Receipt: TRuneTreePageReceipt);
   end;
 
@@ -38,6 +39,7 @@ type
     /// <summary>Copied release exception class, independent of cancellation status.</summary>
     ReleaseErrorClass: string;
   end;
+  /// <summary>Ordered detached retirement reports for exact prior page receipts, including cancellation and release failures.</summary>
   TRuneTreePageRetirements = array of TRuneTreePageRetirement;
 
   /// <summary>Registry result following an actual accepted native publication.</summary>
@@ -51,6 +53,7 @@ type
   private
     FRegistry, FSerial: UInt64;
   end;
+  /// <summary>Kind of exact native tree publication: fresh install, full replacement or completion of an issued page.</summary>
   TRuneTreePublicationKind = (rtpkInstall, rtpkReplace, rtpkComplete);
   /// <summary>Classify native return before decoding; unknown effect is never a reason to retry.</summary>
   TRuneTreeNativePublication = (rtnKnownNoEffect, rtnAccepted, rtnAcceptedOutputLost, rtnUnknown);

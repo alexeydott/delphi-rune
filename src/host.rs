@@ -805,6 +805,21 @@ impl GuiClient {
         })
     }
 
+    // Presentation-only search draft/clear. Never emits a source offer or a
+    // generic action/change. Exact actual retained occurrence validates the
+    // completed draft transition before this current-revision FIFO turn.
+    pub(crate) fn ribbon_search_local(&self,stamp:ViewStamp,target:&str,generation:u64,revision:u64,id:&str,
+        occurrence:u64,sequence:u64,intent:crate::ribbon::SearchLocalIntent)->Result<u64,Code>{
+        if occurrence==0||sequence==0{return Err(BAD_ARGUMENT);}
+        let id=id.to_owned();let kind=match &intent{crate::ribbon::SearchLocalIntent::Draft(_)=>"ribbon_search_draft",
+            crate::ribbon::SearchLocalIntent::Clear{..}=>"ribbon_search_clear"};
+        self.ribbon_gesture(stamp,target,generation,revision,Some(id.clone()),move|old|
+            Ok(old.search_local_offer(&id,intent)?.map(|mut event|{
+                event["search_occurrence"]=serde_json::json!(occurrence);event["search_local_sequence"]=serde_json::json!(sequence);
+                (None,kind,event)
+            })))
+    }
+
     // A genuine date gesture can be an explicit source commit without changing its
     // displayed civil value. Legacy text/spin editor duplicate behavior is untouched.
     pub(crate) fn ribbon_date(
@@ -857,6 +872,7 @@ impl GuiClient {
                 if old.generation != generation || old.revision != revision { return Err(STALE); }
                 if let Some(id)=route.as_deref(){s.owner_menu_legacy_allowed(&worker_target,id)?;}
                 let Some((new, kind, event)) = action(&old)? else { return Ok(((old.revision, None), false)); };
+                if matches!(kind,"ribbon_search_draft"|"ribbon_search_clear")&&s.ribbon_source.pending(){return Err(crate::BUSY);}
                 let payload = serde_json::to_string(&event).map_err(|_| HOST_ERROR)?;
                 let changed = new.is_some();
                 let committed = new.as_ref().map_or(old.revision, |v| v.revision);

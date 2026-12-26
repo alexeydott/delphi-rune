@@ -169,30 +169,61 @@ type
     FMount: string;
     FProvider: TRuneManagedMenuProvider;
     FThread: NativeUInt;
-    FActive: Boolean;
-    FCallbackCheck: TRuneMenuCallbackCheck;
+    FActive, FReleaseWake, FReleaseWitness: Boolean;
+    FRetiring, FServed, FPostAtIdle: Boolean;
+    FTransportReleased, FReleaseProven: Boolean;
+    FRetirementScope: TRuneMenuCallbackCheck;
+    // Native admission allows at most 32 credited requests. These identities only guard teardown.
+    FCredits: array[0..31] of record
+      GuiScope, Epoch, Request, Provider: UInt64;
+    end;
+    FCreditCount: Integer;
+    FCallbackCheck, FHostClosed: TRuneMenuCallbackCheck;
     FPresentationCheck: TRuneMenuPresentationCheck;
     FPresentationReceiver, FWakeReceiver, FCallbackReceiver: TComponent;
     FOnWake: TNotifyEvent;
+    function TransportCurrent: Boolean;
+    function CreditIndex(const O: TRuneManagedMenuOffer): Integer;
+    procedure ForgetCredit(const O: TRuneManagedMenuOffer);
+    procedure DeclineOffer(const O: TRuneManagedMenuOffer);
+    function FinishOffer(const O: TRuneManagedMenuOffer; Success: Boolean): Integer;
     procedure OwnerOnly;
+    procedure CompleteTransportRelease;
     function ReadOffer(out Offer: TRuneManagedMenuOffer): Boolean;
     procedure SetPresentationCheck(const Value: TRuneMenuPresentationCheck);
     procedure SetOnWake(const Value: TNotifyEvent);
-    procedure Decline(Ticket: UInt64);
+    function Decline(Ticket: UInt64): Boolean;
+    function CheckOpenedPresentation(const Offer: TRuneManagedMenuOffer): Boolean;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     /// <summary>Internal controller constructor. The borrowed host outlives this dispatcher.</summary>
     constructor Create(AOwner: TComponent; AHost: PRuneHost; const AMount: string;
-      AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck); reintroduce;
-    /// <summary>Prevent destruction while a claimed owner callback is executing.</summary>
+      AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck;
+      AHostClosed: TRuneMenuCallbackCheck = nil); reintroduce;
+    /// <summary>Prevent destruction before the exact installed transport and original close credits retire.</summary>
     procedure BeforeDestruction; override;
+    /// <summary>Veto live managed teardown while an original transport, close credit or native offer remains.</summary>
+    /// <remarks>Call on the owner thread before native host destruction. Genuine weak provider removal is distinct from a lost dispatcher.</remarks>
+    procedure CheckCanRetire;
     /// <summary>Release only borrowed references. Never destroys the host or invokes source handlers.</summary>
     destructor Destroy; override;
     /// <summary>Atomically opt the supplied empty menus into owner-managed dispatch at the exact native revision.</summary>
     procedure RegisterAt(Generation, Revision: UInt64; const Declarations: TRuneManagedMenuDeclarations);
     /// <summary>Schedule an owner turn through the installed transport. The transport must only post.</summary>
     procedure Wake;
+    /// <summary>Start one new toolkit transport after the previous transport and its credits have retired.</summary>
+    procedure StartTransport;
+    /// <summary>Allow only settlement of previously claimed requests on the exact installed witness.</summary>
+    procedure BeginTerminalDrain(const Witness: TRuneMenuPresentationCheck; const Scope: TRuneMenuCallbackCheck);
+    /// <summary>Inspect the next native offer without claiming it or entering the provider.</summary>
+    function NoPendingOffer: Boolean;
+    /// <summary>Number of claimed requests whose original terminal cleanup is still outstanding.</summary>
+    property OutstandingCloses: Integer read FCreditCount;
+    /// <summary>True after a request was claimed during this transport lifetime.</summary>
+    property HasServedRequest: Boolean read FServed;
+    /// <summary>Detach only matching toolkit callbacks once the current owner turn returns.</summary>
+    procedure ReleaseTransport(const WakeHandler: TNotifyEvent; const Witness: TRuneMenuPresentationCheck);
     /// <summary>Read, validate, claim, deliver and finish at most one exact offer; call outside all native callbacks.</summary>
     /// <remarks>Busy or awaiting a real applied presentation does not discard the offer; the toolkit must
     /// rearm on a later safe turn or applied frame. Declined/stale work never calls the business provider.</remarks>
@@ -442,7 +473,8 @@ begin
 end;
 
 constructor TRuneManagedMenus.Create(AOwner: TComponent; AHost: PRuneHost; const AMount: string;
-  AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck);
+  AProvider: TRuneManagedMenuProvider; ACallbackCheck: TRuneMenuCallbackCheck;
+  AHostClosed: TRuneMenuCallbackCheck);
 var O: TObject;
 begin
   inherited Create(AOwner);
@@ -453,12 +485,15 @@ begin
   O:=TObject(TMethod(ACallbackCheck).Data);
   if not(O is TComponent) or (csDestroying in TComponent(O).ComponentState) then
     raise ERuneProtocolError.Create('Callback guard must belong to a live component');
+  if Assigned(AHostClosed) and (TMethod(AHostClosed).Data<>Pointer(O)) then
+    raise ERuneProtocolError.Create('Host terminal check must belong to the original callback receiver');
   FCallbackReceiver:=TComponent(O);
   FCallbackReceiver.FreeNotification(Self);
   FHost := AHost;
   FMount := AMount;
   FProvider := AProvider;
   FCallbackCheck := ACallbackCheck;
+  FHostClosed := AHostClosed;
   FProvider.FreeNotification(Self);
 end;
 
@@ -468,10 +503,32 @@ begin
     raise ERuneBridgeThreadError.CreateStatus('managed menu', RUNE_WRONG_THREAD);
 end;
 
-procedure TRuneManagedMenus.BeforeDestruction;
+procedure TRuneManagedMenus.CheckCanRetire;
 begin
   OwnerOnly;
   if FActive then raise ERuneBridgeBusyError.CreateStatus('managed menu destruction',RUNE_BUSY);
+  // A recursively marked component is not proof that the original provider
+  // was removed. Only its actual weak opRemove clears FProvider and credits.
+  if FProvider=nil then Exit;
+  if (FCreditCount<>0) or Assigned(FOnWake) or Assigned(FPresentationCheck) or
+    FReleaseWake or FReleaseWitness or FPostAtIdle then
+    raise ERuneBridgeBusyError.CreateStatus('retire managed menu',RUNE_BUSY,
+      'Release the original managed transport and close obligations first');
+  if FHost=nil then Exit;
+  // The exact matched toolkit transport already settled before detaching its
+  // drawable scope. Native Next after that detach may be STALE by design.
+  if FTransportReleased then Exit;
+  // Only the original controller's own terminal handle witness may identify
+  // a destroyed host. Never read an already freed borrowed native handle.
+  if Assigned(FHostClosed) and FHostClosed() then Exit;
+  if not NoPendingOffer then
+    raise ERuneBridgeBusyError.CreateStatus('retire managed menu',RUNE_BUSY,
+      'Settle the original pending native menu offer first');
+end;
+
+procedure TRuneManagedMenus.BeforeDestruction;
+begin
+  CheckCanRetire;
   inherited;
 end;
 
@@ -491,6 +548,7 @@ begin
   FWakeReceiver := nil;
   FCallbackReceiver := nil;
   FCallbackCheck := nil;
+  FHostClosed := nil;
   FPresentationCheck := nil;
   FOnWake := nil;
   inherited;
@@ -500,11 +558,16 @@ procedure TRuneManagedMenus.Notification(AComponent: TComponent; Operation: TOpe
 begin
   inherited;
   if Operation<>opRemove then Exit;
-  if AComponent=FProvider then FProvider:=nil;
+  if AComponent=FProvider then
+  begin
+    FProvider:=nil;
+    FCreditCount:=0; // the original receiver is gone; never redirect its cleanup
+  end;
   if AComponent=FPresentationReceiver then
   begin
     FPresentationReceiver:=nil;
     FPresentationCheck:=nil;
+    FRetirementScope:=nil;
   end;
   if AComponent=FWakeReceiver then
   begin
@@ -515,6 +578,7 @@ begin
   begin
     FCallbackReceiver:=nil;
     FCallbackCheck:=nil;
+    FHostClosed:=nil;
   end;
 end;
 
@@ -531,10 +595,14 @@ begin
       raise ERuneProtocolError.Create('Presentation witness must belong to a live component');
     Receiver := TComponent(O);
   end;
+  if FRetiring and Assigned(Value) then
+    raise ERuneBridgeBusyError.CreateStatus('replace retiring presentation witness', RUNE_BUSY);
+  if not Assigned(Value) then FRetirementScope := nil;
   Previous:=FPresentationReceiver;
   FPresentationReceiver:=Receiver;
   if (Receiver<>nil) and (Receiver<>Previous) then Receiver.FreeNotification(Self);
   FPresentationCheck:=Value;
+  if Assigned(Value) then FTransportReleased:=False;
   // TComponent deduplicates notifications. Keep the single weak watch while
   // any other role still references that same component.
   if (Previous<>nil) and (Previous<>Receiver) and (Previous<>FProvider) and
@@ -561,6 +629,7 @@ begin
   FWakeReceiver:=Receiver;
   if (Receiver<>nil) and (Receiver<>Previous) then Receiver.FreeNotification(Self);
   FOnWake:=Value;
+  if Assigned(Value) then FTransportReleased:=False;
   if (Previous<>nil) and (Previous<>Receiver) and (Previous<>FProvider) and
     (Previous<>FPresentationReceiver) and (Previous<>FCallbackReceiver) then Previous.RemoveFreeNotification(Self);
 end;
@@ -570,11 +639,130 @@ var M,U: UTF8String;
 begin
   OwnerOnly;
   if not Assigned(FCallbackCheck) then Invalid('retired callback guard');
-  if FActive or FCallbackCheck() then raise ERuneBridgeBusyError.CreateStatus('register managed menus',RUNE_BUSY);
+  if FRetiring or FActive or FCallbackCheck() then raise ERuneBridgeBusyError.CreateStatus('register managed menus',RUNE_BUSY);
   if (FHost=nil) or (FProvider=nil) or (Generation=0) then Invalid('live provider/generation');
   M := WireEncode(FMount);
   U := EncodeRuneManagedMenuDeclarations(Declarations);
   CheckRune('register managed menus',rune_bridge_ribbon_menu_register_v1(FHost,PAnsiChar(M),Generation,Revision,PAnsiChar(U)));
+end;
+
+procedure TRuneManagedMenus.StartTransport;
+begin
+  OwnerOnly;
+  if FActive or (FCreditCount <> 0) or Assigned(FOnWake) or Assigned(FPresentationCheck) then
+    raise ERuneBridgeBusyError.CreateStatus('start managed transport', RUNE_BUSY);
+  FRetiring := False;
+  FRetirementScope := nil;
+  FServed := False;
+  FTransportReleased:=False;
+  FReleaseProven:=False;
+end;
+
+procedure TRuneManagedMenus.BeginTerminalDrain(const Witness: TRuneMenuPresentationCheck;
+  const Scope: TRuneMenuCallbackCheck);
+begin
+  OwnerOnly;
+  if not Assigned(Witness) or (TMethod(Witness).Code <> TMethod(FPresentationCheck).Code) or
+    (TMethod(Witness).Data <> TMethod(FPresentationCheck).Data) then
+    raise ERuneProtocolError.Create('Managed retirement requires its original presentation transport');
+  if Assigned(Scope) and (TMethod(Scope).Data <> TMethod(Witness).Data) then
+    raise ERuneProtocolError.Create('Managed retirement scope must belong to its presentation receiver');
+  FRetiring := True;
+  FRetirementScope := Scope;
+  if FActive then FPostAtIdle := True;
+end;
+
+function TRuneManagedMenus.NoPendingOffer: Boolean;
+var O: TRuneManagedMenuOffer;
+begin
+  OwnerOnly;
+  Result := False;
+  if FActive or (FCreditCount <> 0) or (FHost = nil) or not Assigned(FCallbackCheck) then Exit;
+  if FCallbackCheck() then Exit;
+  try
+    Result := not ReadOffer(O);
+  except
+    on E: ERuneBridgeError do
+      if E.Status = RUNE_BUSY then Exit
+      else if (E.Status = RUNE_STALE) or (E.Status = RUNE_BAD_TARGET) then Result := not FServed
+      else raise;
+  end;
+end;
+
+function TRuneManagedMenus.TransportCurrent: Boolean;
+begin
+  Result := not FRetiring or (Assigned(FRetirementScope) and FRetirementScope());
+end;
+
+function TRuneManagedMenus.CreditIndex(const O: TRuneManagedMenuOffer): Integer;
+var I: Integer;
+begin
+  for I := 0 to FCreditCount - 1 do
+    if (FCredits[I].GuiScope = O.GuiScope) and (FCredits[I].Epoch = O.Epoch) and
+      (FCredits[I].Request = O.Request) and (FCredits[I].Provider = O.Provider) then Exit(I);
+  Result := -1;
+end;
+
+procedure TRuneManagedMenus.ForgetCredit(const O: TRuneManagedMenuOffer);
+var I: Integer;
+begin
+  if O.Kind <> rmmClosed then Exit;
+  I := CreditIndex(O);
+  if I < 0 then Exit;
+  Dec(FCreditCount);
+  FCredits[I] := FCredits[FCreditCount];
+end;
+
+procedure TRuneManagedMenus.DeclineOffer(const O: TRuneManagedMenuOffer);
+begin
+  if TransportCurrent and Decline(O.Ticket) then ForgetCredit(O);
+end;
+
+function TRuneManagedMenus.FinishOffer(const O: TRuneManagedMenuOffer; Success: Boolean): Integer;
+begin
+  Result := rune_bridge_ribbon_menu_finish_v1(FHost, O.Ticket, Ord(Success));
+  if Result = RUNE_OK then ForgetCredit(O);
+end;
+
+procedure TRuneManagedMenus.CompleteTransportRelease;
+begin
+  if FReleaseWake then
+  begin
+    FReleaseWake := False;
+    SetOnWake(nil);
+  end;
+  if FReleaseWitness then
+  begin
+    FReleaseWitness := False;
+    SetPresentationCheck(nil);
+  end;
+  if FReleaseProven then
+  begin
+    FReleaseProven:=False;
+    FTransportReleased:=FRetiring and (FCreditCount=0) and
+      not Assigned(FOnWake) and not Assigned(FPresentationCheck);
+  end;
+end;
+
+procedure TRuneManagedMenus.ReleaseTransport(const WakeHandler: TNotifyEvent;
+  const Witness: TRuneMenuPresentationCheck);
+var ExactWake,ExactWitness:Boolean;
+begin
+  OwnerOnly;
+  ExactWake:=Assigned(WakeHandler) and (TMethod(WakeHandler).Code = TMethod(FOnWake).Code) and
+    (TMethod(WakeHandler).Data = TMethod(FOnWake).Data);
+  ExactWitness:=Assigned(Witness) and (TMethod(Witness).Code = TMethod(FPresentationCheck).Code) and
+    (TMethod(Witness).Data = TMethod(FPresentationCheck).Data);
+  if (FProvider<>nil) and (ExactWake or ExactWitness) and (FCreditCount<>0) then
+    raise ERuneBridgeBusyError.CreateStatus('release managed transport',RUNE_BUSY);
+  if ExactWake then FReleaseWake:=True;
+  if ExactWitness then FReleaseWitness:=True;
+  // Only the paired original binding's terminal release is reusable after
+  // native scope detach. An individual weak callback disappearance is not.
+  if ExactWake and ExactWitness and FRetiring and (FCreditCount=0) then
+    FReleaseProven:=True;
+  // Replacements cannot be installed during an active turn. Weak destruction can only clear a role.
+  if not FActive then CompleteTransportRelease;
 end;
 
 procedure TRuneManagedMenus.Wake;
@@ -582,17 +770,25 @@ var Signal: TNotifyEvent;
 begin
   OwnerOnly;
   if (FHost=nil) or not Assigned(FCallbackCheck) then Exit;
+  if FRetiring and FActive then
+  begin
+    FPostAtIdle := True;
+    Exit;
+  end;
   Signal := FOnWake;
   if Assigned(Signal) then Signal(Self);
 end;
 
 function TRuneManagedMenus.ReadOffer(out Offer: TRuneManagedMenuOffer): Boolean;
-var U,Roundtrip: UTF8String; N: Cardinal; S: string;
+var U,Roundtrip: UTF8String; N: Cardinal; S: string; Code: Integer;
 begin
   Offer := Default(TRuneManagedMenuOffer);
   SetLength(U,MaxOfferBytes);
   N:=0;
-  CheckRune('read managed menu offer',rune_bridge_ribbon_menu_next_v1(FHost,PAnsiChar(U),MaxOfferBytes,@N));
+  Code := rune_bridge_ribbon_menu_next_v1(FHost,PAnsiChar(U),MaxOfferBytes,@N);
+  // Binding a provider precedes RegisterAt. A virgin presenter can have no native menu actor yet.
+  if FRetiring and not FServed and (FCreditCount = 0) and (Code = RUNE_BAD_TARGET) then Exit(False);
+  CheckRune('read managed menu offer',Code);
   if N=0 then Exit(False);
   if (N<2) or (N>MaxOfferBytes) or (U[N]<>#0) then Invalid('offer buffer');
   SetLength(U,N-1);
@@ -608,10 +804,25 @@ begin
   Result:=True;
 end;
 
-procedure TRuneManagedMenus.Decline(Ticket: UInt64);
+function TRuneManagedMenus.CheckOpenedPresentation(const Offer: TRuneManagedMenuOffer): Boolean;
+begin
+  try
+    Result := FPresentationCheck(Offer);
+  except
+    // This ticket is still unclaimed. Preserve the original witness error.
+    try
+      DeclineOffer(Offer);
+    except
+    end;
+    raise;
+  end;
+end;
+
+function TRuneManagedMenus.Decline(Ticket: UInt64): Boolean;
 var Code: Integer;
 begin
   Code:=rune_bridge_ribbon_menu_claim_v1(FHost,Ticket,0);
+  Result := Code = RUNE_OK;
   if Code<>RUNE_STALE then CheckRune('decline managed menu',Code);
 end;
 
@@ -687,59 +898,84 @@ begin
   if FActive or FCallbackCheck() then Exit(rmdBusy);
   FActive:=True;
   try
+    if not TransportCurrent then Exit(rmdIdle);
     if not ReadOffer(O) then Exit(rmdIdle);
     Result:=rmdProcessed;
     P:=FProvider;
-    if (O.Mount<>FMount) or (P=nil) then
+    if (O.Mount<>FMount) or (P=nil) or
+      (FRetiring and ((O.Kind<>rmmClosed) or (CreditIndex(O)<0))) then
     begin
-      Decline(O.Ticket);
+      DeclineOffer(O);
       Exit;
     end;
     if O.Kind=rmmOpened then
     begin
       if not Assigned(FPresentationCheck) then
       begin
-        Decline(O.Ticket);
+        DeclineOffer(O);
         Exit;
       end;
-      if not FPresentationCheck(O) then Exit(rmdAwaitingPresentation);
+      if not CheckOpenedPresentation(O) then Exit(rmdAwaitingPresentation);
     end;
     if (FProvider<>P) or (csDestroying in P.ComponentState) then
     begin
-      Decline(O.Ticket);
+      DeclineOffer(O);
       Exit;
     end;
     try
       Success:=P.AcceptOffer(O);
     except
-      try Decline(O.Ticket) except end;
+      try DeclineOffer(O) except end;
       raise; // do not repeat a failed owner validation when the same offer is read again
     end;
+    if not TransportCurrent then Exit(rmdAwaitingPresentation);
     if not Success or (FProvider<>P) then
     begin
-      Decline(O.Ticket);
+      DeclineOffer(O);
       Exit;
     end;
     // The provider validation may have pumped the toolkit. Recheck the exact
     // physical witness immediately before the claim; never mint current tokens.
     if O.Kind=rmmOpened then
-      if not Assigned(FPresentationCheck) or not FPresentationCheck(O) or
+      if not Assigned(FPresentationCheck) or not CheckOpenedPresentation(O) or
         not Assigned(FPresentationCheck) then Exit(rmdAwaitingPresentation);
     // The second toolkit attestation is also foreign owner code. Never claim
     // a ticket if it retired the original weak provider meanwhile.
     if not Assigned(FCallbackCheck) then Exit(rmdIdle);
     if (FProvider<>P) or (csDestroying in P.ComponentState) then
     begin
-      Decline(O.Ticket);
+      DeclineOffer(O);
       Exit;
+    end;
+    if not TransportCurrent then
+      Exit(rmdAwaitingPresentation); // do not spend an owed close on a changed owner
+    if FRetiring and ((O.Kind <> rmmClosed) or (CreditIndex(O) < 0)) then
+    begin
+      DeclineOffer(O);
+      Exit;
+    end;
+    if (O.Kind = rmmRequested) and
+      ((FCreditCount = Length(FCredits)) or (CreditIndex(O) >= 0)) then
+    begin
+      DeclineOffer(O);
+      Invalid('managed close credit admission');
     end;
     Code:=rune_bridge_ribbon_menu_claim_v1(FHost,O.Ticket,1);
     if Code=RUNE_STALE then Exit;
     CheckRune('claim managed menu',Code);
+    if O.Kind = rmmRequested then
+    begin
+      FCredits[FCreditCount].GuiScope := O.GuiScope;
+      FCredits[FCreditCount].Epoch := O.Epoch;
+      FCredits[FCreditCount].Request := O.Request;
+      FCredits[FCreditCount].Provider := O.Provider;
+      Inc(FCreditCount);
+      FServed := True;
+    end;
     Success:=False; MarkerCode:=RUNE_OK; O.RootSwitchSourceExecution:=False;
     try
       if O.Kind=rmmOpened then O.Presented:=True;
-      if (O.Kind=rmmClosed) and (O.Reason=rmcReplaced) and (FProvider=P) then
+      if not FRetiring and (O.Kind=rmmClosed) and (O.Reason=rmcReplaced) and (FProvider=P) then
       begin
         // Exact claimed source execution marker immediately before the original
         // owner callback; no pump and no source invocation from Rust. A marker
@@ -778,27 +1014,35 @@ begin
       end;
     except
       try
-        rune_bridge_ribbon_menu_finish_v1(FHost,O.Ticket,0);
+        FinishOffer(O, False);
       except
         // Preserve the original provider exception. The native ticket cannot
         // be replayed; the owner may diagnose a separate transport failure.
       end;
       raise;
     end;
-    Code:=rune_bridge_ribbon_menu_finish_v1(FHost,O.Ticket,Ord(Success));
+    Code:=FinishOffer(O, Success);
     if Code<>RUNE_STALE then CheckRune('finish managed menu',Code);
     if (MarkerCode<>RUNE_OK) and (MarkerCode<>RUNE_NO_CALLBACK) and (MarkerCode<>RUNE_STALE) then
       CheckRune('root switch source execution marker',MarkerCode);
   finally
     FActive:=False;
+    CompleteTransportRelease;
+    if FPostAtIdle then
+    begin
+      FPostAtIdle := False;
+      if ExceptObject = nil then Wake
+      else
+        try Wake except end; // preserve the original provider or witness exception
+    end;
   end;
 end;
 
 procedure TRuneManagedMenus.Retire;
 begin
-  OwnerOnly;
-  if FActive then raise ERuneBridgeBusyError.CreateStatus('retire managed menu',RUNE_BUSY);
+  CheckCanRetire;
   FHost:=nil;
+  FRetirementScope:=nil;
   FOnWake:=nil;
   FPresentationCheck:=nil;
 end;

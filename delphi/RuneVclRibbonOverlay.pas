@@ -11,6 +11,8 @@ uses
   RuneVclPopupRegion;
 
 type
+  /// <summary>Owner-thread preflight before the original managed presenter session can close.</summary>
+  TRuneVclMenuReleaseCheck = function: Boolean of object;
   /// <summary>Opt-in bounded Win64 Ribbon island with real menu rectangles over native siblings.</summary>
   /// <remarks>Use an empty, full-width top-aligned native layout slot. The presenter owns a
   /// separate borderless sibling HWND, one existing controller binding and its window mask.
@@ -40,6 +42,18 @@ type
     FOnFallback: TNotifyEvent;
     FOnFrameSettled: TNotifyEvent;
     FOnSourceWorkSettled:TNotifyEvent;
+    FMenuGuardOwner, FMenuGuardWatch: TComponent;
+    FMenuFrameSettled: TNotifyEvent;
+    FMenuGuard: TRuneVclMenuReleaseCheck;
+    FMenuDisarming, FMenuSurfaceClosed, FMenuCloseAdmitted: Boolean;
+    FAfterMenuSurfaceClose: TThreadMethod;
+    FClosedMenuFrame: TRuneEmbedPopupSnapshotV1;
+    FClosedMenuAttachment, FClosedMenuDraw, FMenuDismissDraw: UInt64;
+    function GetManagedMenuTopologyCurrent: Boolean;
+    function SameMenuGuard(const Check: TRuneVclMenuReleaseCheck): Boolean;
+    procedure ClearMenuGuardFields;
+    procedure ForgetRemovedMenuReceiver(Receiver:TComponent);
+    procedure RememberClosedMenuFrame(const Snapshot: TRuneEmbedPopupSnapshotV1; Draw: UInt64);
     procedure ClearWitness;
     procedure RetireAppliedSourceMask;
     procedure AdvanceSourceAuthority;
@@ -53,6 +67,7 @@ type
     procedure SurfaceClose(Sender: TObject);
     procedure Fail(const Text: string);
     function ResourcesCurrent: Boolean;
+    procedure RetirePresentation;
     procedure RetireResource(AComponent: TComponent);
     procedure PostRetirement;
     procedure ConcealRetiredSurface;
@@ -72,6 +87,21 @@ type
       AController: TRuneHostController; AStripHeightDips: Cardinal; AInputAllowed: Boolean = True); reintroduce;
     /// <summary>Refuse synchronous destruction during an overlay, native or controller callback.</summary>
     procedure BeforeDestruction; override;
+    /// <summary>Install or remove the exact weak guard for the managed menu transport.</summary>
+    procedure InstallMenuReleaseGuard(const Check: TRuneVclMenuReleaseCheck;
+      const AfterSurfaceClose: TThreadMethod; const FrameSettled:TNotifyEvent=nil);
+    /// <summary>Remove only the guard installed by this exact transport receiver and method.</summary>
+    procedure RemoveMenuReleaseGuard(const Check: TRuneVclMenuReleaseCheck);
+    /// <summary>Forget only the exact removed managed transport during its actual weak endpoint notification.</summary>
+    /// <remarks>Field-only hook revocation and existing local terminal input fence. Never invokes provider code or a synchronous native callback.</remarks>
+    procedure ForgetRemovedMenuTransport(const Check:TRuneVclMenuReleaseCheck;
+      const FrameSettled:TNotifyEvent);
+    /// <summary>Revoke input and request real Drawn settlement for this exact presenter.</summary>
+    procedure BeginMenuDisarm(const Check: TRuneVclMenuReleaseCheck);
+    /// <summary>Validate a closed popup observed by FrameReady against the current session and bounds.</summary>
+    function HasCurrentClosedMenuFrame: Boolean;
+    /// <summary>True while the original presentation owns its live slot and controller lease.</summary>
+    property ManagedMenuTopologyCurrent: Boolean read GetManagedMenuTopologyCurrent;
     /// <summary>Conceal and release the masked surface and its lease before the borrowed controller.</summary>
     destructor Destroy; override;
     /// <summary>Conceal the stale HWND mask before an owner-controlled layout or DPI transition.</summary>
@@ -161,6 +191,20 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   end;
 
+  // Ownerless so RTL same-owner notification elision can never erase this
+  // independent actual-destruction watch. The overlay owns its disposal
+  // explicitly; this observer never frees itself inside Notification.
+  TMenuReceiverLifetimeWatch=class(TComponent)
+  private
+    FOverlay:TRuneVclRibbonOverlay;
+    FReceiver:TComponent;
+  protected
+    procedure Notification(AComponent:TComponent;Operation:TOperation);override;
+  public
+    constructor CreateFor(AOverlay:TRuneVclRibbonOverlay;AReceiver:TComponent);
+    destructor Destroy;override;
+  end;
+
   TMaskedRuneVclHost = class(TRuneVclHost)
   protected
     function LocalizesPlainTextKeys:Boolean; override;
@@ -176,6 +220,7 @@ type
     procedure RevokeSourceMask(const Mask: TRuneAppliedRibbonMask);
     function SourceNativeInputEpoch:UInt64;
     function CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;override;
+    procedure Close; override;
     procedure RequestSourceSettled;
     procedure PostSourceSettled;
     destructor Destroy; override;
@@ -190,6 +235,32 @@ type
     constructor Create(AHost:PRuneHost;Presenter:TMaskedRuneVclHost);
   end;
 
+constructor TMenuReceiverLifetimeWatch.CreateFor(AOverlay:TRuneVclRibbonOverlay;AReceiver:TComponent);
+begin
+  inherited Create(nil);
+  FOverlay:=AOverlay;FReceiver:=AReceiver;
+  FOverlay.FreeNotification(Self);
+  FReceiver.FreeNotification(Self)
+end;
+destructor TMenuReceiverLifetimeWatch.Destroy;
+begin
+  if FReceiver<>nil then FReceiver.RemoveFreeNotification(Self);
+  if FOverlay<>nil then FOverlay.RemoveFreeNotification(Self);
+  FReceiver:=nil;FOverlay:=nil;
+  inherited
+end;
+procedure TMenuReceiverLifetimeWatch.Notification(AComponent:TComponent;Operation:TOperation);
+begin
+  inherited;
+  if Operation<>opRemove then Exit;
+  if AComponent=FOverlay then FOverlay:=nil
+  else if AComponent=FReceiver then
+  begin
+    FReceiver:=nil;
+    if FOverlay<>nil then FOverlay.ForgetRemovedMenuReceiver(AComponent);
+  end
+end;
+
 constructor TMaskedRuneEmbeddedWin.Create(AHost:PRuneHost;Presenter:TMaskedRuneVclHost);
 begin inherited Create(AHost);FPresenter:=Presenter end;
 
@@ -198,6 +269,27 @@ begin if FPresenter<>nil then FPresenter.PostSourceSettled end;
 
 function TMaskedRuneVclHost.CreateNativeAdapter(AHost:PRuneHost):TRuneEmbeddedWin;
 begin Result:=TMaskedRuneEmbeddedWin.Create(AHost,Self) end;
+
+procedure TMaskedRuneVclHost.Close;
+var Presenter: TRuneVclRibbonOverlay;
+begin
+  Presenter := nil;
+  if (Owner is TRuneVclRibbonOverlay) and (Session <> nil) then
+    Presenter := TRuneVclRibbonOverlay(Owner);
+  if (Presenter = nil) or Presenter.FClosing or not Assigned(Presenter.FMenuGuard) then
+  begin
+    inherited Close;
+    Exit;
+  end;
+  if Presenter.CallbackActive or not Presenter.FMenuGuard() then
+    raise ERuneBridgeBusyError.CreateStatus('release managed Ribbon surface', RUNE_BUSY,
+      'Call the managed binding BeginRelease and wait for ReleaseReady before closing its surface');
+  inherited Close;
+  // The exact session is now detached. The binding only retires fields and posts its cleanup.
+  Presenter.FMenuSurfaceClosed := True;
+  Presenter.RetirePresentation;
+  if Assigned(Presenter.FAfterMenuSurfaceClose) then Presenter.FAfterMenuSurfaceClose();
+end;
 
 procedure TMaskedRuneVclHost.RequestSourceSettled;
 begin RequestNativeSourceSettled end;
@@ -391,10 +483,148 @@ begin
     ((FController <> nil) and FController.CallbackActive);
 end;
 
+function TRuneVclRibbonOverlay.GetManagedMenuTopologyCurrent: Boolean;
+begin
+  Result := not FMenuSurfaceClosed and ResourcesCurrent and (FBinding <> nil) and FBinding.Active;
+end;
+
+function TRuneVclRibbonOverlay.SameMenuGuard(const Check: TRuneVclMenuReleaseCheck): Boolean;
+begin
+  Result := Assigned(Check) and (TMethod(Check).Code = TMethod(FMenuGuard).Code) and
+    (TMethod(Check).Data = TMethod(FMenuGuard).Data);
+end;
+
+procedure TRuneVclRibbonOverlay.InstallMenuReleaseGuard(const Check: TRuneVclMenuReleaseCheck;
+      const AfterSurfaceClose: TThreadMethod;const FrameSettled:TNotifyEvent);
+var Receiver: TObject;
+begin
+  if Assigned(FMenuGuard) or not Assigned(Check) or not Assigned(AfterSurfaceClose) or FMenuSurfaceClosed then
+    raise ERuneProtocolError.Create('Managed presenter release guard unavailable');
+  Receiver := TObject(TMethod(Check).Data);
+  if not (Receiver is TComponent) or (TMethod(AfterSurfaceClose).Data <> Pointer(Receiver)) or
+    (Assigned(FrameSettled)and(TMethod(FrameSettled).Data<>Pointer(Receiver)))or
+    (csDestroying in TComponent(Receiver).ComponentState) then
+    raise ERuneProtocolError.Create('Managed presenter release guard requires a live component');
+  // Any old observer is no longer a live guard. Never rely on the owner's
+  // component notification list, since renderer and transport may share it.
+  FreeAndNil(FMenuGuardWatch);
+  FMenuGuardWatch:=TMenuReceiverLifetimeWatch.CreateFor(Self,TComponent(Receiver));
+  FMenuGuardOwner := TComponent(Receiver);
+  FMenuGuardOwner.FreeNotification(Self);
+  FMenuGuard := Check;
+  FAfterMenuSurfaceClose := AfterSurfaceClose;
+  FMenuFrameSettled:=FrameSettled;
+  FMenuDisarming := False;
+  FMenuDismissDraw := 0;
+  TMaskedRuneVclHost(FSurface).WatchClosedPopupDraws(True);
+  FSurface.RequestFrame;
+end;
+
+procedure TRuneVclRibbonOverlay.ClearMenuGuardFields;
+begin
+  // A replacement callback, even on the same component, is not ours.
+  if Assigned(FMenuFrameSettled) and
+    (TMethod(FOnFrameSettled).Code=TMethod(FMenuFrameSettled).Code)and
+    (TMethod(FOnFrameSettled).Data=TMethod(FMenuFrameSettled).Data)then
+    FOnFrameSettled:=nil;
+  FMenuFrameSettled:=nil;
+  FMenuGuard:=nil;FAfterMenuSurfaceClose:=nil;FMenuGuardOwner:=nil
+end;
+
+procedure TRuneVclRibbonOverlay.ForgetRemovedMenuReceiver(Receiver:TComponent);
+begin
+  if (Receiver=nil)or(Receiver<>FMenuGuardOwner)then Exit;
+  ClearMenuGuardFields;
+  // No weak watch is destroyed while its own notification is on the stack.
+  // This also fences the old still-live surface against interim native input.
+  RetirePresentation
+end;
+
+procedure TRuneVclRibbonOverlay.ForgetRemovedMenuTransport(const Check:TRuneVclMenuReleaseCheck;
+  const FrameSettled:TNotifyEvent);
+begin
+  if not SameMenuGuard(Check)or
+    (TMethod(FrameSettled).Code<>TMethod(FMenuFrameSettled).Code)or
+    (TMethod(FrameSettled).Data<>TMethod(FMenuFrameSettled).Data)then Exit;
+  ForgetRemovedMenuReceiver(FMenuGuardOwner)
+end;
+
+procedure TRuneVclRibbonOverlay.RemoveMenuReleaseGuard(const Check: TRuneVclMenuReleaseCheck);
+var Receiver:TComponent;
+begin
+  if not SameMenuGuard(Check) then Exit;
+  Receiver:=FMenuGuardOwner;
+  ClearMenuGuardFields;
+  if Receiver<>nil then Receiver.RemoveFreeNotification(Self);
+  FreeAndNil(FMenuGuardWatch);
+end;
+
+procedure TRuneVclRibbonOverlay.BeginMenuDisarm(const Check: TRuneVclMenuReleaseCheck);
+begin
+  if not SameMenuGuard(Check) then
+    raise ERuneProtocolError.Create('Managed retirement requires its original presenter');
+  if not FMenuDisarming then
+  begin
+    FMenuDisarming := True;
+    if (FWitness.Popup <> 0) or ((FRegion <> nil) and FRegion.PopupOpen) then
+    begin
+      FClosedMenuAttachment := 0;
+      if FSurface <> nil then FMenuDismissDraw := FSurface.DrawnFrames;
+    end;
+    FDisarmPending := True;
+  end;
+  SetInputAllowed(False);
+  if FSurface <> nil then FSurface.RequestFrame;
+end;
+
+procedure TRuneVclRibbonOverlay.RememberClosedMenuFrame(const Snapshot: TRuneEmbedPopupSnapshotV1; Draw: UInt64);
+begin
+  if (Draw = 0) or (Draw <= FMenuDismissDraw) or (Draw <> FSurface.DrawnFrames) or
+    not TMaskedRuneVclHost(FSurface).MatchesClosedPopupDraw(Snapshot) or
+    (Snapshot.Status <> RUNE_EMBED_POPUP_CLOSED) or (Snapshot.Popup <> 0) or
+    (Snapshot.RectCount <> 0) then Exit;
+  FClosedMenuDraw := Draw;
+  FClosedMenuFrame := Snapshot;
+  FClosedMenuAttachment := FSurface.AttachmentSerial;
+end;
+
+function TRuneVclRibbonOverlay.HasCurrentClosedMenuFrame: Boolean;
+var S: TRuneEmbeddedSession; Now: TRuneEmbedPopupSnapshotV1; E: TRuneVclPopupExtent;
+begin
+  Result := False;
+  if FClosing or FFailed or FBusy or RuneHostCallbackActive or (FClosedMenuAttachment = 0) or
+    not ResourcesCurrent or FSurface.CallbackActive or not FSurface.HasDrawnCurrentSurface or
+    (FClosedMenuAttachment <> FSurface.AttachmentSerial) or
+    (FClosedMenuDraw <> FSurface.DrawnFrames) or FDisarmPending or
+    not FRegion.IsCurrent or FRegion.PopupOpen or not FRegion.ReadExtent(E) then Exit;
+  S := FSurface.Session;
+  if (S = nil) or (S.SessionId <> FClosedMenuFrame.Session) or
+    (S.Generation <> FClosedMenuFrame.Generation) then Exit;
+  try
+    Now := S.ReadPopupGeometry;
+  except
+    on X: ERuneBridgeError do
+      if (X.Status = RUNE_STALE) or (X.Status = RUNE_BUSY) then Exit else raise;
+  end;
+  Result := (Now.Status = RUNE_EMBED_POPUP_CLOSED) and (Now.Popup = 0) and (Now.RectCount = 0) and
+    (Now.Session = FClosedMenuFrame.Session) and (Now.Generation = FClosedMenuFrame.Generation) and
+    (Now.Viewport = FClosedMenuFrame.Viewport) and (Now.Frame = FClosedMenuFrame.Frame) and
+    (Now.WidthPx = Cardinal(E.Width)) and (Now.HeightPx = Cardinal(E.Height)) and
+    (Abs(Now.Scale - E.Dpi / 96.0) <= 0.0001);
+end;
+
 procedure TRuneVclRibbonOverlay.BeforeDestruction;
 begin
+  FMenuCloseAdmitted:=False;
   if CallbackActive then
     raise ERunePopupRegionError.Create('Defer Ribbon overlay destruction until the current callback returns');
+  if Assigned(FMenuGuard) then
+  begin
+    if not FMenuGuard() then
+      raise ERuneBridgeBusyError.CreateStatus('release Ribbon presenter', RUNE_BUSY,
+        'Call the managed binding BeginRelease and wait for ReleaseReady before Free');
+    FMenuCloseAdmitted:=True;
+  end;
   inherited;
 end;
 
@@ -412,6 +642,12 @@ begin
   FreeAndNil(FBinding);
   FreeAndNil(FRegion);
   FreeAndNil(FSurface);
+  // Binding/region/surface teardown actually returned after the exact guard
+  // accepted. This is not an arbitrary weak endpoint removal or concealment.
+  if FMenuCloseAdmitted and Assigned(FAfterMenuSurfaceClose) then
+    FAfterMenuSurfaceClose();
+  ClearMenuGuardFields;
+  FreeAndNil(FMenuGuardWatch);
   if FSlot <> nil then FSlot.RemoveFreeNotification(Self);
   if FClient <> nil then FClient.RemoveFreeNotification(Self);
   if FController <> nil then FController.RemoveFreeNotification(Self);
@@ -420,6 +656,8 @@ end;
 
 procedure TRuneVclRibbonOverlay.Notification(AComponent: TComponent; Operation: TOperation);
 begin
+  if (Operation=opRemove)and(AComponent=FMenuGuardOwner)then
+    ForgetRemovedMenuReceiver(AComponent);
   if Operation = opRemove then RetireResource(AComponent);
   inherited;
 end;
@@ -446,7 +684,13 @@ begin
   end
   else if AComponent = FRegion then FRegion := nil
   else Removed := False;
-  if not Removed or FClosing then Exit;
+  if Removed then RetirePresentation;
+end;
+
+procedure TRuneVclRibbonOverlay.RetirePresentation;
+begin
+  if FClosing or FResourcesRetired then Exit;
+  FClosedMenuAttachment := 0;
   FResourcesRetired := True;
   RetireAppliedSourceMask;
   FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
@@ -725,6 +969,8 @@ end;
 
 procedure TRuneVclRibbonOverlay.SetInputAllowed(Value: Boolean);
 begin
+  if Value and FMenuDisarming then
+    raise ERuneBridgeBusyError.CreateStatus('enable retiring Ribbon presenter', RUNE_BUSY);
   if FClosing or FFailed or (Value = FInputAllowed) then Exit;
   FInputAllowed := Value;
   if not Value then RetireAppliedSourceMask;
@@ -886,6 +1132,7 @@ end;
 
 procedure TRuneVclRibbonOverlay.HandleDestroying;
 begin
+  FClosedMenuAttachment := 0;
   RetireAppliedSourceMask;
   if not FClosing and (FSurface <> nil) and
     not (csDestroying in FSurface.ComponentState) then FSurface.Enabled := False;
@@ -903,6 +1150,7 @@ var
   Snapshot: TRuneEmbedPopupSnapshotV1;
   Rects: TArray<TRect>;
   I: Integer;
+  Draw: UInt64;
 begin
   if FClosing or FFailed or FBusy or not ResourcesCurrent or (Sender <> FSurface) then Exit;
   FBusy := True;
@@ -918,6 +1166,9 @@ begin
         if not ApplyStrip(False) then FRegion.Conceal;
         Exit;
       end;
+      // FrameReady also follows idle native frame calls. Only a real DREW advances this counter.
+      Draw := FSurface.DrawnFrames;
+      if FClosedMenuDraw <> Draw then FClosedMenuAttachment := 0;
       if (FModeSession <> S.SessionId) or (FModeGeneration <> S.Generation) then
       begin
         S.EnablePopupGeometry(True);
@@ -925,6 +1176,8 @@ begin
         FModeGeneration := S.Generation;
       end;
       Snapshot := S.ReadPopupGeometry;
+      if (Snapshot.Status <> RUNE_EMBED_POPUP_CLOSED) or (Snapshot.Popup <> 0) then
+        FClosedMenuAttachment := 0;
       if Snapshot.Status = RUNE_EMBED_POPUP_UNSUPPORTED then
       begin
         Fail('This Ribbon popup requires a different presentation mode');
@@ -966,6 +1219,7 @@ begin
         if Snapshot.Popup <> 0 then
         begin
           FDisarmPending := True;
+          FMenuDismissDraw := FSurface.DrawnFrames;
           try
             S.DismissPopup(Snapshot);
           except
@@ -976,6 +1230,7 @@ begin
           Exit;
         end;
         FDisarmPending := False;
+        RememberClosedMenuFrame(Snapshot, Draw);
         if not FInputAllowed then Exit;
       end;
       SetLength(Rects, Snapshot.RectCount);
@@ -1013,6 +1268,7 @@ begin
         FObservedOutsideFence:=Default(TRuneEmbedPopupSnapshotV1);
       RecordAppliedSourceMask(Snapshot,Strip,E.Window);
       FWitness := Snapshot;
+      RememberClosedMenuFrame(Snapshot, Draw);
       FSurface.Enabled := True;
     except
       on E: Exception do Fail(E.Message);

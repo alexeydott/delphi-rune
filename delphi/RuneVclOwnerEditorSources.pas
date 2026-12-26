@@ -8,6 +8,7 @@ uses System.Classes,System.SysUtils,Vcl.Forms,RuneBridge,RuneErrors,RuneEmbedded
   RuneEmbeddedVcl,RuneOwnerEditors,RuneRibbonSources,RuneHostController,RuneControllerQueue;
 
 type
+  /// <summary>Forward declaration of the exact ordinary VCL owner-editor source binding.</summary>
   TRuneVclOwnerEditorBinding=class;
   /// <summary>Rectangular Win64 VCL child for the exact ordinary focused editor path.</summary>
   /// <remarks>No popup mask or extra input handler.</remarks>
@@ -44,8 +45,11 @@ type
     /// <summary>Register an exact current typed provider after the normal BindRuneVcl lease.</summary>
     constructor Create(Controller:TRuneHostController;Surface:TRuneVclOwnerEditorHost;
       const Target:string;Provider:TRuneOwnerEditorProvider);reintroduce;
+    /// <summary>Reject foreign-thread or in-flight dispatcher, controller or native callback disposal.</summary>
     procedure BeforeDestruction;override;
+    /// <summary>Retire the owned transport, cancel deferred delivery and release exact weak registration references.</summary>
     destructor Destroy;override;
+    /// <summary>Current shared owner-source dispatcher for this binding; borrowed, not a separate actor or caller-owned queue.</summary>
     property Sources:TRuneRibbonSources read FSources;
   end;
 

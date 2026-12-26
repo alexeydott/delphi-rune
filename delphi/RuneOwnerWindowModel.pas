@@ -8,20 +8,26 @@ interface
 uses {$IFDEF FPC}SysUtils,Math,{$ELSE}System.SysUtils,System.Math,{$ENDIF}
   RuneBridge,RuneErrors,RuneBindingJson,RuneWireUtf8,RuneTableModel,RuneTableCellModel,RuneTableCellPresentation;
 type
+  /// <summary>Window coordinate mode: pixel geometry or local intrinsic ordinal position.</summary>
   TRuneWindowMode=(rwmPixel,rwmIntrinsicOrdinal);
   /// <summary>Explicit uniform pixel, complete measured pixel or local intrinsic ordinal extent profile.</summary>
   TRuneWindowProfile=(rwpUniform,rwpMeasured,rwpIntrinsicOrdinal);
+  /// <summary>Owner source, order, content and extent epochs for the exact window state.</summary>
   TRuneWindowStamp=record
     SourceEpoch,OrderEpoch,ContentRevision,ExtentEpoch:UInt64;
+    /// <summary>Compare every owner window epoch for exact equality.</summary>
     function Matches(const B:TRuneWindowStamp):Boolean;
   end;
+  /// <summary>Exact table version and data epoch of the currently published page.</summary>
   TRuneWindowVersion=record
     Version:TRuneTableVersion;DataEpoch:UInt64;
+    /// <summary>Compare the full table version and data epoch.</summary>
     function Matches(const B:TRuneWindowVersion):Boolean;
   end;
   /// <summary>Zero-based absolute source range and bounded loaded record count.</summary>
   TRuneWindowRange=record
     Start:UInt64;Count:Cardinal;
+    /// <summary>Compare the zero-based range start and loaded count.</summary>
     function Matches(const B:TRuneWindowRange):Boolean;
   end;
   /// <summary>Exact source cell/absolute occurrence, including a valid anchor outside the loaded page.</summary>
@@ -32,11 +38,16 @@ type
   TRuneWindowReceipt=record
     Serial:UInt64;Mode:TRuneWindowMode;Order:TRuneWindowStamp;Page:TRuneWindowVersion;Range:TRuneWindowRange;
     SessionId,Attachment,Activation,ViewportEpoch,InputEpoch,FocusEpoch,Frame:UInt64;
+    /// <summary>Check bounded nonzero receipt identity, version and required native scope fields; not a native claim.</summary>
     function Valid:Boolean;
+    /// <summary>Require two valid receipts with every source, page, range and native scope field equal.</summary>
     function Matches(const B:TRuneWindowReceipt):Boolean;
   end;
+  /// <summary>Run of consecutive source rows with a common measured height in owner extent units.</summary>
   TRuneWindowHeightRun=record Count,HeightUnits:Cardinal end;
+  /// <summary>Supported intrinsic row font profile, including an explicit named Rune fallback.</summary>
   TRuneWindowFont=(rwfRuneSans,rwfRuneMono,rwfNamedRuneFallback);
+  /// <summary>Explicit intrinsic row text style used when measuring the owner-supplied layout.</summary>
   TRuneWindowStyle=record Size:Single;Bold,Italic,Wrap:Boolean;Family:TRuneWindowFont;Name:string end;
   /// <summary>Source-owned order, total count, capacity, column identity and explicit extent/layout attestation.</summary>
   TRuneWindowOrder=record
@@ -51,21 +62,34 @@ type
     Total:UInt64;Capacity:Cardinal;Profile:TRuneWindowProfile;LayoutEpoch:UInt64;
     Cells:TRuneTableCellState;
   end;
+/// <summary>Decode and validate the exact bounded native window receipt.</summary>
 function ReadRuneWindowReceipt(const Json:string):TRuneWindowReceipt;
+/// <summary>Decode the canonical detached page, source order, range, anchor and extent state.</summary>
 function ReadRuneWindowState(const Json:string):TRuneWindowState;
+/// <summary>Build the named owner-window read request without a source action.</summary>
 function RuneWindowGetJson(const Name:string):string;
+/// <summary>Encode the exact initial page version, source order, loaded range and anchor for window installation.</summary>
 function RuneWindowInstallJson(const Name:string;const Expected:TRuneWindowVersion;const Order:TRuneWindowOrder;const Range:TRuneWindowRange;const Anchor:TRuneWindowAnchor):string;
+/// <summary>Encode all fields of a validated exact native owner-window receipt.</summary>
 function RuneWindowReceiptJson(const R:TRuneWindowReceipt):string;
+/// <summary>Build a claim request for the specified named native window receipt; serialization does not claim it.</summary>
 function RuneWindowClaimJson(const Name:string;const R:TRuneWindowReceipt):string;
+/// <summary>Build a decline request for the exact named native window receipt.</summary>
 function RuneWindowDeclineJson(const Name:string;const R:TRuneWindowReceipt):string;
+/// <summary>Build the finish-without-publication request for the exact native receipt.</summary>
 function RuneWindowFinishJson(const Name:string;const R:TRuneWindowReceipt):string;
 // Only after the host's exact local receipt match. Local alien preflight
 // returns BAD_ARGUMENT, not raw STALE (known absent exact actor debt).
+/// <summary>Recognize OK or STALE as settled only after the host has matched the exact owed receipt; alien preflight is not STALE.</summary>
 function RuneWindowExactFinishSettled(Code:Integer):Boolean;
+/// <summary>Build an exact-version request to retire the current owner window before source mutation.</summary>
 function RuneWindowRetireJson(const Name:string;const Expected:TRuneWindowVersion):string;
+/// <summary>Encode the receipt-bound detached plain-text page; reject incompatible row counts or unsupported presentation.</summary>
 function RuneWindowPublishJson(const Name:string;const R:TRuneWindowReceipt;const Data:TRuneTableSnapshot;const Presentation:TRuneTableCellPresentation):string;
 // Matched owner-data transport only. No alternate or legacy fallback.
+/// <summary>Send the bounded mutation JSON through the matched owner-window raw bridge and return the actual status code.</summary>
 function RuneWindowMutation(Host:PRuneHost;const Json:string):Integer;
+/// <summary>Read and validate the exact named owner window through bounded two-step matched bridge readback.</summary>
 function RuneWindowRead(Host:PRuneHost;const Name:string):TRuneWindowState;
 implementation
 const MaxWire=16*1024*1024;

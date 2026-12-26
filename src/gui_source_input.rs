@@ -347,6 +347,7 @@ pub(super) fn after_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSource
     // the actual popup/mask geometry is pending, invalid, or unavailable.
     if mask_required!=geometry.is_some(){invalidate_drawn(rt,native);return;}
     super::ribbon::dates::sync_mounts(&mut rt.state);
+    super::ribbon::searches::sync_mounts(&mut rt.state);
     if mask_required{rt.state.ribbon_source_input.set_mounts(RibbonSourceKind::EditorDraft,Vec::new());}
     else{sync_owner_editor_mounts(&mut rt.state);}
     let Some(frame)=rt.state.ribbon_source_input.frame.checked_add(1)else{invalidate_drawn(rt,native);return};
@@ -428,7 +429,14 @@ pub(super) fn after_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSource
             }
         }
     }
-    if rt.state.client.ribbon_source_presented(native,frame,exposures.into_values().collect(),geometry,continuation).is_err(){
+    #[cfg(test)]
+    let search_test=rt.state.ribbon_source_input.declarations.iter().flatten().any(|m|m.anchors.iter().any(|a|a.action.kind()==RibbonSourceKind::SearchSubmit));
+    #[cfg(test)]
+    if search_test {eprintln!("SEARCH-DIAG Drawn frame={} hits={:?} exposure_count={} mask={}",frame,hits.values().filter(|h|h.action.kind()==RibbonSourceKind::SearchSubmit).map(|h|(&h.key,&h.action,h.rect)).collect::<Vec<_>>(),exposures.len(),mask_required);}
+    let presented=rt.state.client.ribbon_source_presented(native,frame,exposures.into_values().collect(),geometry,continuation);
+    #[cfg(test)]
+    if search_test {eprintln!("SEARCH-DIAG worker presented status={:?}",presented.as_ref().map(|_|()));}
+    if presented.is_err(){
         invalidate_drawn(rt,native);return;
     }
     let u=&mut rt.state.ribbon_source_input;
@@ -470,8 +478,15 @@ pub(super) fn input(rt:&mut rune::Runtime<WindowState>,tag:u64,kind:u32,p:[f32;2
     let hit=if matches!(kind,1|2|3){hit_at(rt,&d,p)}else{None};
     let focused=if kind==7||kind==9&&origin==4{rt.presented_focus_key().and_then(|key|d.hits.get(key)).cloned()}else{None};
     let needs_mask=match kind{2|3=>hit.is_some(),7=>focused.is_some(),_=>false}&&d.mask_required;
+    #[cfg(test)]
+    let search_edge=kind==7&&text=="Enter"&&rt.state.ribbon_source_input.declarations.iter().flatten().any(|m|m.anchors.iter().any(|a|a.action.kind()==RibbonSourceKind::SearchSubmit));
+    #[cfg(test)]
+    if search_edge {eprintln!("SEARCH-DIAG native input tag={} mods={} origin={} focus={:?} hit={:?} mask={} drawn={} arrival={}",tag,mods,origin,rt.presented_focus_key(),focused.as_ref().map(|h|(&h.key,&h.action)),needs_mask,d.frame,native.arrival);}
     let applied=if needs_mask{
-        let Ok(Some(ack))=rt.state.client.ribbon_source_applied_for_input(native)else{
+        let ack=rt.state.client.ribbon_source_applied_for_input(native);
+        #[cfg(test)]
+        if search_edge {eprintln!("SEARCH-DIAG mask ack status={:?}",ack.as_ref().map(|v|v.is_some()));}
+        let Ok(Some(ack))=ack else{
             rt.state.ribbon_source_input.held=None;return;
         };
         Some(ack)
@@ -592,7 +607,36 @@ pub(super) fn take_date_calendar(s:&mut WindowState,key:&str,portal:u64,occurren
     let proof=take(s,occurrence,if today{Action::DateToday}else{Action::DateDay(value)},|actual|actual==expected)?;
     (proof.exposure.portal==portal).then_some(proof)
 }
+#[cfg(test)]
+pub(super) fn search_test_drawn_floor(s:&WindowState)->u64{s.ribbon_source_input.frame}
+#[cfg(test)]
+pub(super) fn search_test_masked_frame(s:&WindowState)->Option<u64>{
+    let u=&s.ribbon_source_input;let d=u.drawn.as_ref()?;let n=u.current()?;
+    (d.frame==u.frame&&same_native_geometry(d.native,n)&&d.mask_required&&
+        d.hits.values().all(|h|h.action.kind()!=RibbonSourceKind::SearchSubmit)&&
+        u.captured.iter().all(|c|c.action.kind()!=RibbonSourceKind::SearchSubmit)).then_some(d.frame)
+}
+#[cfg(test)]
+pub(super) fn search_test_current_hit(rt:&rune::Runtime<WindowState>,key:&str,glyph:bool,floor:u64)->Option<u64>{
+    let s=&rt.state;let u=&s.ribbon_source_input;
+    if s.snapshot.ribbon_source_pending||s.snapshot.ribbon_source_terminal.is_some()||u.faulted()||
+       rt.presented_focus_key()!=Some(key){return None;}
+    let native=u.current()?;let d=u.drawn.as_ref().filter(|d|d.frame>floor&&same_native_geometry(d.native,native))?;
+    let h=d.hits.get(key)?;
+    let compatible=if glyph{h.action==Action::SearchGlyph}else{matches!(h.action,Action::SearchEnter{..})};
+    (compatible&&h.exposure.frame==d.frame&&h.exposure.interactive&&h.key==key).then_some(d.frame)
+}
+#[cfg(test)]
+pub(super) fn search_test_diagnostic(rt:&rune::Runtime<WindowState>,stage:&str){
+    let u=&rt.state.ribbon_source_input;
+    eprintln!("SEARCH-DIAG {} focus={:?} native={:?} local_frame={} faulted={} current_drawn={:?} captured={:?} declarations={}",stage,rt.presented_focus_key(),u.current().map(|n|(n.session,n.binding,n.viewport,n.activation,n.arrival)),u.frame,u.faulted(),u.drawn.as_ref().map(|d|(d.frame,d.hits.values().filter(|h|h.action.kind()==RibbonSourceKind::SearchSubmit).map(|h|(&h.key,&h.action,h.rect)).collect::<Vec<_>>())),u.captured.iter().map(|c|(&c.key,&c.action,c.proof.input_tag,c.proof.exposure.occurrence,c.proof.exposure.frame)).collect::<Vec<_>>(),u.declarations.iter().flatten().filter(|m|m.anchors.iter().any(|a|a.action.kind()==RibbonSourceKind::SearchSubmit)).count());
+}
 pub(super) fn take_search(s:&mut WindowState,key:&str,occurrence:u64,glyph:bool,shift:bool)->Option<RibbonSourceInputProof>{
+    #[cfg(test)]
+    {
+        let u=&s.ribbon_source_input;
+        eprintln!("SEARCH-DIAG take key={:?} occurrence={} glyph={} shift={} owner_tag={:?} drawn_frame={:?} captured={:?}",key,occurrence,glyph,shift,rune_host::input::time::owner_tag(),u.drawn.as_ref().map(|d|d.frame),u.captured.iter().map(|c|(&c.key,&c.action,c.proof.input_tag,c.proof.exposure.occurrence,c.proof.exposure.frame)).collect::<Vec<_>>());
+    }
     take(s,occurrence,if glyph{Action::SearchGlyph}else{Action::SearchEnter{shift}},|actual|actual==key)
 }
 

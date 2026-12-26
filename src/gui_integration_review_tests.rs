@@ -853,3 +853,88 @@ fn stock_button_face_real_icon_caption_focus_and_disabled_art() {
         ("Action".to_owned(),"press".to_owned()),("Only".to_owned(),"press".to_owned())]);
     }
 }
+
+#[test]
+fn multiline_max_length_utf16_governs_retained_return_paste_selection_and_ime() {
+    use super::basic_tests::{form, frames, key, with, Rt};
+    fn focus(rt: &mut Rt, name: &str) {
+        let mut found = rt.elements().into_iter().filter(|e|
+            !e.exiting && e.role == "textbox" && e.label.as_deref() == Some(name));
+        let [x, y, w, h] = found.next().expect("actual retained memo textbox").rect;
+        assert!(found.next().is_none());
+        assert!(w > 0. && h > 0.);
+        rt.pointer_down(x + w / 2., y + h / 2.);
+        rt.pointer_up(x + w / 2., y + h / 2.);
+        frames(rt);
+    }
+    let field = |name: &str, y, limit, read_only, enabled, text: &str| json!({
+        "name":name,"kind":"edit","multiline":true,"x":8,"y":y,"w":230,"h":72,
+        "max_length":limit,"read_only":read_only,"enabled":enabled,"text":text
+    });
+    with(form(vec![
+        field("Memo", 0, 5, false, true, ""),
+        field("ReadOnly", 78, 5, true, true, "fixed"),
+        field("Disabled", 156, 5, false, false, "fixed"),
+        field("Unlimited", 234, 0, false, true, ""),
+    ]), |rt, host, ev| {
+        rt.window_focus(true);
+        focus(rt, "Memo");
+        assert!(rt.state.fields["Memo"].editor.focused);
+        key(rt, rune::Key::Text("x".into()));
+        key(rt, rune::Key::Enter); // actual multiline Return inserts LF, not a submit
+        assert_eq!(rt.state.fields["Memo"].editor.text, "x\n");
+        rt.paste("\u{1f600}e\u{301}");
+        frames(rt);
+        assert_eq!(rt.state.fields["Memo"].editor.text, "x\n\u{1f600}");
+        key(rt, rune::Key::Enter);
+        assert_eq!(rt.state.fields["Memo"].editor.text, "x\n\u{1f600}\n");
+        let count = ev.borrow().len();
+        rt.key(rune::KeyEvent { key: rune::Key::Enter, mods: Default::default() });
+        // No transient out-of-budget edit even before polling the host.
+        assert_eq!(rt.state.fields["Memo"].editor.text, "x\n\u{1f600}\n");
+        key(rt, rune::Key::Text("z".into()));
+        assert_eq!(rt.state.fields["Memo"].editor.text, "x\n\u{1f600}\n");
+        assert_eq!(ev.borrow().len(), count);
+
+        rt.key(rune::KeyEvent { key: rune::Key::Text("a".into()), mods: rune::Mods {
+            ctrl: true, cmd: true, ..Default::default()
+        }});
+        rt.paste("ab\nc"); // a replacement is budgeted against the selected old text
+        frames(rt);
+        assert_eq!(rt.state.fields["Memo"].editor.text, "ab\nc");
+        let count = ev.borrow().len();
+        // The remaining unit cannot accept half a combining grapheme.
+        rt.ime(rune::Ime::Preedit("e\u{301}".into(), None, vec![]));
+        frames(rt);
+        assert_eq!(ev.borrow().len(), count);
+        rt.ime(rune::Ime::Commit("e\u{301}".into()));
+        frames(rt);
+        assert_eq!(rt.state.fields["Memo"].editor.text, "ab\nc");
+        assert_eq!(ev.borrow().len(), count);
+        rt.ime(rune::Ime::Commit("\u{5b57}z".into()));
+        frames(rt);
+        assert_eq!(rt.state.fields["Memo"].editor.text, "ab\nc\u{5b57}");
+        assert_eq!(ev.borrow().len(), count + 1);
+        let committed = host.run(|s| Ok(s.node("Memo", false)?.edit_state().unwrap().text.clone())).unwrap();
+        assert_eq!(committed, "ab\nc\u{5b57}");
+        assert!(ev.borrow().iter().all(|(id, kind, _)| id == "Memo" && kind == "change"));
+
+        // Owner patch remains quiet; actual readonly/disabled controls reject user ingress.
+        let count = ev.borrow().len();
+        host.change(|s| s.node("ReadOnly", false)?.set_text("a\r\nb".into())).unwrap();
+        frames(rt);
+        focus(rt, "ReadOnly");
+        rt.ime(rune::Ime::Commit("x".into()));
+        key(rt, rune::Key::Enter);
+        assert_eq!(rt.state.fields["ReadOnly"].editor.text, "a\r\nb");
+        focus(rt, "Disabled");
+        assert!(!rt.state.fields["Disabled"].editor.focused);
+        assert_eq!(rt.state.fields["Disabled"].editor.text, "fixed");
+        assert_eq!(ev.borrow().len(), count);
+        focus(rt, "Unlimited");
+        assert!(rt.state.fields["Unlimited"].editor.focused);
+        rt.paste("long\n\u{1f600} text");
+        frames(rt);
+        assert_eq!(rt.state.fields["Unlimited"].editor.text, "long\n\u{1f600} text");
+    });
+}

@@ -42,6 +42,10 @@ P_EXAMPLES = {
     "examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dpr",
     "examples/pascal/RuneOwnerTableExample/RuneOwnerTableExample.dproj",
     "examples/pascal/RuneOwnerTableExample/README.md",
+    "examples/pascal/RuneHeaderCompanionExample/RuneHeaderCompanionExample.dpr",
+    "examples/pascal/RuneHeaderCompanionExample/RuneHeaderCompanionExample.dproj",
+    "examples/pascal/RuneHeaderCompanionExample/RuneHeaderModelFixtureTests.pas",
+    "examples/pascal/RuneHeaderCompanionExample/README.md",
     "examples/pascal/RuneProjectionLcl/README.md",
     "examples/pascal/RuneProjectionVcl/README.md",
     "examples/pascal/RuneControllerLclExample/README.md",
@@ -66,14 +70,14 @@ CONTRACT = "sdk/rune_bridge_contract.json"
 PORTABLE = set("""RuneBridge RuneControls RuneErrors RuneFpcFloatEnv RuneIdentity RuneMfcDigest
 RuneMfcRibbonAssets RuneMfcRibbonFiles RuneMfcRibbonImport RuneMfcRibbonOutput RuneMfcXml
 RuneRibbon RuneRichControls RuneTheme RuneWireUtf8 RuneEmbedded RuneProjection RuneProjectionAdapters RuneProjectionFamilies RuneProjectionStandard RuneProjectionSync RuneHostController RuneApplication RuneViewModel RuneBindingJson RuneBindings RuneRibbonCommandBindings RuneTableModel RuneTableController RuneTableCellModel RuneTableCellController RuneTableCellPresentation RuneButtonFaces RuneManagedMenus
-RuneRibbonDates RuneRibbonSources RuneOwnerEditors RuneOwnerWindowModel RuneOwnerWindowScope RuneTreeController RuneTreeModel RuneTreePageScope RuneTreePages""".split())
+RuneRibbonDates RuneRibbonSources RuneOwnerEditors RuneOwnerWindowModel RuneOwnerWindowScope RuneTreeController RuneTreeModel RuneTreePageScope RuneTreePages RuneTableHeaderModel RuneTableHeaderController RuneTableHeaderCompanion""".split())
 FMX = set("""FmxToRuneJson RuneControlsFmx RuneDataNavigation RuneEventDispatch RuneEventGraphics
 RuneInputs RuneOverlayControls RuneRibbonFmx RuneEmbeddedFmx RuneControllerFmx""".split())
 WINDOWS = {"RuneEmbeddedWin", "RuneEmbeddedVcl", "VclToRuneJson", "RuneControllerQueue", "RuneControllerBinding", "RuneControllerVcl", "RuneVclPopupRegion", "RuneVclRibbonOverlay", "RuneVclManagedMenus", "RuneProjectionStandardVcl", "RuneVclRibbonSources", "RuneOwnerWindowController", "RuneVclOwnerEditorSources"}
 LCL = {"RuneEmbeddedLcl", "LclToRuneJson", "RuneControllerLcl", "RuneLclDispatchQueue", "RuneProjectionStandardLcl"}
 GUIDES = """PRIVATE-SDK CONTROLS-PASCAL CONTROLS-RICH-PASCAL CONTROLS-WAVE4 CONTROLS-WAVE5
-RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES
-RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE OWNER-CELL OWNER-WINDOW OWNER-TREE OWNER-EDITOR""".split()
+RIBBON-COMMANDS-PASCAL RIBBON-EDITORS-PASCAL RIBBON-EDITORS RIBBON-MFC-RESOURCES RIBBON-SURFACES RIBBON-SEARCH-PASCAL
+RIBBON-UI THEMES EMBEDDED-CONTROLS EMBEDDED-POPUPS PROJECTION HOST-CONTROLLER VCL-MIGRATION MVVM OWNER-TABLE OWNER-CELL OWNER-WINDOW OWNER-TREE OWNER-EDITOR OWNER-HEADER""".split()
 WIN = "bin/win64/rune_bridge.dll"
 ELF = "bin/linux-x64/librune_bridge.so"
 FORMATS = {"win64":WIN,"linux-x64":ELF}

@@ -11,6 +11,7 @@ uses
   RuneErrors,RuneTreePages;
 
 type
+  /// <summary>Native tree transport operation associated with a one-use internal permit: read or publication patch.</summary>
   TRuneTreeRawKind=(rtrkGet,rtrkPatch);
   /// <summary>Exact one-use internal transport permit. Not a source-action receipt.</summary>
   TRuneTreeRawPermit=record
@@ -45,8 +46,11 @@ type
     procedure DiscardRawCall(const Permit:TRuneTreeRawPermit);
     property PageRegistry:TRuneTreePageRegistry read FRegistry;
   public
+    /// <summary>Create an ownerless page scope and registry bound to the creating UI thread.</summary>
     constructor Create;reintroduce;
+    /// <summary>Reject destruction while an owner operation, document attachment or incomplete retirement remains live.</summary>
     procedure BeforeDestruction;override;
+    /// <summary>Destroy the retired page registry after owner-thread destruction checks have succeeded.</summary>
     destructor Destroy;override;
     /// <summary>Internal document registration, once per ownerless scope.</summary>
     procedure BindNativeAttachment(Attachment:UInt64);
@@ -58,8 +62,11 @@ type
     function ConsumeRawCall(Attachment:UInt64;Kind:TRuneTreeRawKind;const Permit:TRuneTreeRawPermit):Boolean;
     /// <summary>Take the exact lifecycle cancellation report once, including failures.</summary>
     function TakeRetiredPages:TRuneTreePageRetirements;
+    /// <summary>Current exact native document attachment, or zero before binding or after retirement.</summary>
     property Attachment:UInt64 read FAttachment;
+    /// <summary>True during an owner operation or registry callback settlement; do not enter another owner turn.</summary>
     property Busy:Boolean read GetBusy;
+    /// <summary>True while exact attachment retirement itself remains incomplete; distinct from a completed cancellation report.</summary>
     property HasRetirementDebt:Boolean read GetRetirementDebt;
   end;
 
