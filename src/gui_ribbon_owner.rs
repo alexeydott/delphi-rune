@@ -242,11 +242,38 @@ fn visible_element(rt: &rune::Runtime<WindowState>, e: &rune::ElementInfo) -> bo
                 .is_some_and(|(r, opacity)| r == e.rect && opacity > 0. && e.layer_opacity > 0.)
         })
 }
-/// Only call after actual successful Drawn, never layout-only/failed acquire.
-/// A fresh worker proof and the real presented element keys/rectangles must agree.
+/// Count only the full retained enumeration shared by geometry and managed
+/// presentation; the existing independent downstream collectors are unchanged.
+pub(in crate::gui) fn read_drawn_elements(rt: &rune::Runtime<WindowState>) -> Vec<rune::ElementInfo> {
+    #[cfg(test)]
+    DRAWN_ELEMENT_READS.with(|n| n.set(n.get()+1));
+    rt.elements()
+}
+#[cfg(test)]
+thread_local!{static DRAWN_ELEMENT_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};}
+#[cfg(test)]
+pub(in crate::gui) fn count_drawn_element_reads<T>(f:impl FnOnce()->T)->(T,usize) {
+    DRAWN_ELEMENT_READS.with(|n|n.set(0));
+    let value=f();
+    (value,DRAWN_ELEMENT_READS.with(|n|n.get()))
+}
+
+#[cfg(test)]
 pub(in crate::gui) fn after_drawn(
     rt: &mut rune::Runtime<WindowState>,
     native: Option<crate::host::NativeMenuFence>,
+) {
+    after_drawn_with_elements(rt,native,None)
+}
+
+/// Only call after actual successful Drawn, never layout-only/failed acquire.
+/// A fresh worker proof and the real presented element keys/rectangles must agree.
+/// The optional elements can only come from the synchronous native geometry
+/// collection in PopupOverlay::after_drawn_and_managed before any callback.
+pub(in crate::gui) fn after_drawn_with_elements(
+    rt: &mut rune::Runtime<WindowState>,
+    native: Option<crate::host::NativeMenuFence>,
+    current: Option<&[rune::ElementInfo]>,
 ) {
     let Some(v) = rt.state.snapshot.owner_menu.clone() else {
         rt.state.owner_menu_ui.retire();
@@ -262,7 +289,11 @@ pub(in crate::gui) fn after_drawn(
     };
     rt.state.owner_menu_ui.frame = frame;
     let o = Owner::new(&v.target, rt.state.snapshot.stamp, &v.model);
-    let elems = rt.elements();
+    let owned;
+    let elems = match current {
+        Some(current) => current,
+        None => { owned=read_drawn_elements(rt); &owned }
+    };
     let mut hits = BTreeMap::new();
     for c in v.model.controls.values().filter(|c| v.managed_root(&c.id)) {
         let key = o.key("command", &c.id);

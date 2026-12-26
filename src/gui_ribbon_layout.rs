@@ -14,6 +14,11 @@ pub(super) const LEFT: f32 = 5.;
 pub(super) const TOP: f32 = 4.;
 const ROW_GAP: f32 = 1.;
 const COL_GAP: f32 = 3.;
+// An eligible date-only compact column uses the same exact full authored
+// segmented field, with a separately clipped caption row above it.
+pub(super) const DATE_COMPACT_CAPTION_H:f32=16.;
+pub(super) const DATE_COMPACT_FIELD_H:f32=22.;
+pub(super) const DATE_COMPACT_ROW_H:f32=DATE_COMPACT_CAPTION_H+DATE_COMPACT_FIELD_H;
 
 #[derive(Clone, Copy)]
 pub(super) struct Deck {
@@ -69,6 +74,23 @@ fn text_width(s: &str) -> f32 {
             _ => 7.3,
         })
         .sum()
+}
+// A DateField's authored width includes its calendar button, never its
+// caption. Responsive packing collapses the group instead of stealing
+// either the caption budget or the segmented field's input room.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DateWidths {
+    pub(super) caption: f32,
+    pub(super) field: f32,
+}
+impl DateWidths {
+    pub(super) fn total(self) -> f32 { self.caption + self.field }
+}
+pub(super) fn date_widths(c: &Control) -> DateWidths {
+    DateWidths {
+        caption: if c.label.is_empty() { 0. } else { (text_width(&c.label) + 7.).min(102.) },
+        field: f32::from(c.width.unwrap_or(188)).max(160.),
+    }
 }
 pub(super) fn tab_width(c: &Control) -> f32 {
     (text_width(title(c)) + 28.).clamp(48., 245.)
@@ -155,11 +177,7 @@ fn command_width(m: &Model, c: &Control, t: Tier, face: Face, metrics: &wrap::Me
         return pick(field+label,field.min(126.).max(48.)+label.min(76.),field.min(88.).max(48.)+label.min(50.))+glyphs;
     }
     if c.kind==Kind::DateField {
-        let field=f32::from(c.width.unwrap_or(188)).max(160.);
-        let label=if c.label.is_empty(){0.}else{(text_width(&c.label)+7.).min(102.)};
-        // Unlike text editors, do not shrink the actual segmented field below
-        // its input minimum. Existing group planner collapses before clipping.
-        return pick(field+label,field.min(188.).max(160.)+label.min(76.),160.+label.min(50.));
+        return date_widths(c).total();
     }
     if c.kind.is_editor() {
         let field = f32::from(c.width.unwrap_or(120));
@@ -239,6 +257,45 @@ pub(super) struct Slot<'a> {
     pub(super) w: f32,
     pub(super) h: f32,
     pub(super) face: Face,
+    pub(super) compact_date: bool,
+}
+
+// Do not alter mixed command columns or invent additional editor rows.
+// A one/two-field date-only group can stack only if the *actual* measured
+// deck has room for every caption, full field and the vertical gap.
+fn compact_dates<'a>(m:&'a Model,g:&'a Control,d:Deck)->Option<(&'a Control,Option<&'a Control>)>{
+    let mut visible=visible(m,&g.children);
+    let first=visible.next()?;
+    let eligible=|c:&Control|c.kind==Kind::DateField&&!c.label.is_empty();
+    if !eligible(first){return None}
+    let second=visible.next();
+    if second.is_some_and(|c|!eligible(c))||visible.next().is_some(){return None}
+    let n=if second.is_some(){2.}else{1.};
+    (d.height>=n*DATE_COMPACT_ROW_H+(n-1.)*ROW_GAP).then_some((first,second))
+}
+fn pack_compact_dates<'a>(m:&'a Model,g:&'a Control,d:Deck,mut emit:impl FnMut(Slot<'a>))->Option<f32>{
+    let (first,second)=compact_dates(m,g,d)?;
+    let mut widest=0f32;
+    for (row,c) in [Some(first),second].into_iter().flatten().enumerate(){
+        let w=date_widths(c).field;
+        widest=widest.max(w);
+        emit(Slot{c,x:LEFT,y:TOP+row as f32*(DATE_COMPACT_ROW_H+ROW_GAP),
+            w,h:DATE_COMPACT_ROW_H,face:Face::Normal,compact_date:true});
+    }
+    Some((widest+2.*LEFT+1.).max((text_width(&g.label)+12.).min(135.)))
+}
+// Compact dates are a dedicated full-neighbor rescue, never a side effect
+// of the ordinary planner's existing Compact/Icons tiers.
+pub(super) fn pack_for_view<'a>(
+    m:&'a Model,g:&'a Control,t:Tier,d:Deck,metrics:&wrap::Metrics,
+    compact_date_rescue:bool,emit:impl FnMut(Slot<'a>),
+)->f32{
+    if compact_date_rescue&&t==Tier::Compact{
+        // The immutable model/deck already proved this exact packing in
+        // layout_for_view. If unavailable, emit no clipped live field.
+        return pack_compact_dates(m,g,d,emit).unwrap_or(0.);
+    }
+    pack(m,g,t,d,metrics,emit)
 }
 pub(super) fn pack<'a>(
     m: &'a Model,
@@ -271,6 +328,7 @@ pub(super) fn pack<'a>(
             w: cw,
             h: if whole { d.height } else { d.row },
             face: f,
+            compact_date:false,
         });
         if whole {
             x += cw + COL_GAP;
@@ -347,5 +405,35 @@ pub(super) fn layout<'a>(
     groups
 }
 pub(super) fn extent(groups: &[(&Control, Tier, f32)]) -> f32 {
-    (groups.iter().map(|g| g.2 + GROUP_GAP).sum::<f32>() - GROUP_GAP).max(0.)
+    extent_with_gap(groups,GROUP_GAP)
+}
+pub(super) fn extent_with_gap(groups:&[(&Control,Tier,f32)],gap:f32)->f32{
+    (groups.iter().map(|g|g.2+gap).sum::<f32>()-gap).max(0.)
+}
+// Before sacrificing a complete date group or compressing unrelated
+// labels, try *only* compact stacked date-only columns, with all other
+// groups still at Full tier and unchanged interior hit/clip gutters.
+// A smaller positive inter-group gap is the last density lever here.
+// If the measured full tab still cannot fit, use the ordinary planner.
+pub(super) fn layout_for_view<'a>(
+    m:&'a Model,tab:&'a Control,w:f32,d:Deck,metrics:&wrap::Metrics,
+)->(Vec<(&'a Control,Tier,f32)>,f32,bool){
+    if d.rows>0&&w>=96.&&visible(m,&tab.children).any(|g|compact_dates(m,g,d).is_some()){ 
+        let mut groups=visible(m,&tab.children)
+            .map(|g|(g,Tier::Full,pack(m,g,Tier::Full,d,metrics,|_|{}))).collect::<Vec<_>>();
+        if extent(&groups)>w{
+            let mut changed=false;
+            for (g,t,span) in &mut groups{
+                if let Some(compact)=pack_compact_dates(m,g,d,|_|{}){
+                    if compact<*span{*span=compact;*t=Tier::Compact;changed=true;}
+                }
+            }
+            if changed{
+                for gap in [GROUP_GAP,3.,2.,1.]{
+                    if extent_with_gap(&groups,gap)<=w{return (groups,gap,true)}
+                }
+            }
+        }
+    }
+    (layout(m,tab,w,d,metrics),GROUP_GAP,false)
 }

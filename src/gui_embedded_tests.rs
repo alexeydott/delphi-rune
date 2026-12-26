@@ -842,3 +842,208 @@ fn actual_search_local_draft_survives_unrelated_patch_but_retires_changed_source
     assert!(sink.events.borrow().iter().all(|(_,v)|v.get("source_receipt").is_none()));
     let _=client.ribbon_source_retire_native_exact(native,tag);
 }
+
+/// Actual complete mixed mounted Ribbon, real retained DateField/Search controls.
+/// Native scope, tags and applied-mask ACK use the existing *test-only* ingress;
+/// no Win32 input, OS HRGN or foreign business source is claimed.
+#[test]
+fn actual_mixed_date_and_search_pending_masks_only_its_owner_and_retires_real_drift(){
+    use crate::host::{RibbonSourceNative,RibbonSourceApplied,RibbonSourceReceipt,RibbonSourceKind,RibbonSourceOp,WINDOW_TEST_LOCK};
+    use crate::gui::{source_input as source,ribbon::{dates,searches}};
+    use crate::{UiNode,ribbon::RibbonModel,OK};
+    use rune::{Env,El,Cx,Key,KeyEvent,Mods};
+    use std::{cell::{Cell,RefCell},ffi::{CStr,CString}};
+    #[derive(Default)]
+    struct Sink{host:Cell<*const RuneHost>,offers:RefCell<Vec<(RibbonSourceReceipt,serde_json::Value)>>,
+        codes:RefCell<Vec<Result<(),Code>>>,local:Cell<usize>}
+    extern "C" fn record(u:*mut c_void,_:*const c_char,kind:*const c_char,payload:*const c_char){
+        let sink=unsafe{&*u.cast::<Sink>()};
+        let kind=unsafe{CStr::from_ptr(kind)}.to_bytes();
+        if kind!=b"ribbon_source_offer"{
+            if kind==b"ribbon_search_draft"||kind==b"ribbon_search_clear"{sink.local.set(sink.local.get()+1);}
+            return;
+        }
+        let Ok(v)=serde_json::from_slice::<serde_json::Value>(unsafe{CStr::from_ptr(payload)}.to_bytes())else{return};
+        let r=&v["source_receipt"];
+        let (Some(receiver),Some(serial))=(r["receiver"].as_u64(),r["serial"].as_u64())else{return;};
+        let kind=match r["kind"].as_str(){Some("date")=>RibbonSourceKind::Date,Some("search_submit")=>RibbonSourceKind::SearchSubmit,_=>return};
+        let receipt=RibbonSourceReceipt{receiver,serial,kind};
+        sink.offers.borrow_mut().push((receipt,v));
+        let h=unsafe{&*sink.host.get()};
+        sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Reserve,false));
+        sink.codes.borrow_mut().push(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Posted,false));
+    }
+    // A test-only actual foreign layout displacement in the view tree, not an
+    // injected exposure, owner model patch, or replacement viewport. All other
+    // stock real UI construction and common collector remain unchanged.
+    thread_local!{static FOREIGN_SHIFT:RefCell<Option<String>>=const{RefCell::new(None)};}
+    fn shift(e:&mut El,key:&str)->usize{
+        let mut count=0;
+        if e.key_ref()==Some(key){
+            *e=std::mem::replace(e,rune::el()).offset(8.,0.).offset_motion(rune::Spring::NONE);
+            count+=1;
+        }
+        for c in &mut e.children{count+=shift(c,key);}
+        count
+    }
+    fn paint(s:&WindowState,cx:&mut Cx<WindowState>)->El{
+        let mut root=view::view(s,cx);
+        FOREIGN_SHIFT.with(|k|if let Some(k)=k.borrow().as_deref(){assert_eq!(shift(&mut root,k),1,"exact real foreign composite");});
+        root
+    }
+    struct ResetShift;
+    impl Drop for ResetShift{fn drop(&mut self){FOREIGN_SHIFT.with(|k|*k.borrow_mut()=None);}}
+    // Actual full paint result, not Runtime::frame's animation continuation.
+    fn frame(rt:&mut rune::Runtime<WindowState>,g:&mut popup::PopupOverlay,force:bool)->bool{
+        if force{rt.invalidate();}
+        let before=rt.core().semantic_view().drawn_gen();let digest=rt.core().instances_digest_key();
+        rt.frame(0.016);
+        let drew=rt.core().last_frame_paint_passes()>0&&rt.core().semantic_view().drawn_gen()>before&&rt.core().instances_digest_key().1>digest.1;
+        g.after_frame(rt,drew);
+        if drew{
+            let n=rt.state.ribbon_source_input.current().expect("same actual neutral native scope");
+            let geometry=g.source_geometry(rt,true).expect("exact current closed geometry");
+            source::after_drawn(rt,n,Some(geometry),true);
+        }
+        drew
+    }
+    fn fresh(rt:&mut rune::Runtime<WindowState>,g:&mut popup::PopupOverlay){
+        for _ in 0..16{if frame(rt,g,true){return;}}
+        panic!("no actual full paint");
+    }
+    fn edge(rt:&mut rune::Runtime<WindowState>,g:&mut popup::PopupOverlay,n:&mut RibbonSourceNative,tag:&mut u64,text:&str,down:bool,draw:bool){
+        let kind=if down{7}else{8};
+        if source::meaningful(kind,text){rt.update(|s,tx|{dates::remember_native_focus(s,tx);tx.live_only();});}
+        *tag=tag.checked_add(1).unwrap();
+        let next=RibbonSourceNative{arrival:if source::meaningful(kind,text){*tag}else{n.arrival},..*n};
+        rt.state.client.ribbon_source_native(Some(next),*tag,Some(*n)).unwrap();
+        rt.state.ribbon_source_input.native(Some(next));*n=next;
+        let _scope=rune_host::input::time::owner_scope(Some(*tag));
+        source::input(rt,*tag,kind,[0.,0.],3,0,false,0,text);
+        let _=input::calendar_test_key(rt,text,0,down);
+        if draw{fresh(rt,g);}
+    }
+    fn inspect(rt:&rune::Runtime<WindowState>,key:&str,role:&str)->(String,[f32;4],bool){
+        let elements=rt.elements();
+        let mut matches=elements.iter().filter(|e|!e.exiting&&e.key.as_deref()==Some(key));
+        let e=matches.next().expect("real current keyed source element");assert!(matches.next().is_none());
+        assert_eq!(e.role,role);assert!(e.visible[2]>0.&&e.visible[3]>0.);
+        assert!(rt.presented(key).is_some_and(|(r,o)|r==e.rect&&o>0.));
+        (e.path.clone(),e.visible,!e.disabled&&!e.inert)
+    }
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut raster=Vec::new();{let mut e=png::Encoder::new(&mut raster,1,1);e.set_color(png::ColorType::Rgba);e.set_depth(png::BitDepth::Eight);e.write_header().unwrap().write_image_data(&[30,120,210,255]).unwrap();}
+    let hex=raster.iter().map(|v|format!("{v:02x}")).collect::<String>();
+    let xml=format!(r#"<customUI><ribbon><tabs><tab id="home" label="Home" keytip="H">
+        <group id="period" label="Period"><dateField id="first" label="From" width="188" keytip="D" dateLocale="en-GB" dateValue="2024-03-10" allowEmpty="true" sourceOwned="true" onChange="SetFirst"/>
+        <dateField id="second" label="To" width="188" keytip="E" dateLocale="en-GB" dateValue="2024-03-12" allowEmpty="true" sourceOwned="true" onChange="SetSecond"/></group>
+        <group id="find" label="Search"><searchBox id="q" label="Search" keytip="Q" width="188" valueState="text" text="seed" maxLength="16" onDraft="Draft" onClear="Clear" onSubmit="Submit"><glyph role="submit" label="Find" imagePng="{hex}"/><glyph role="clear" label="Clear" imagePng="{hex}"/></searchBox></group>
+        </tab></tabs></ribbon></customUI>"#);
+    // Two genuine posted/settled directions, one genuine unrelated Drawn
+    // geometry change, one new meaningful input/foreign capture exclusion.
+    for mode in 0..4{
+        let _reset=ResetShift;let sink=Sink::default();
+        let mut h=Box::new(RuneHost::start(Some(record),(&sink as *const Sink as *mut Sink).cast()).unwrap());sink.host.set(&*h);
+        let mut tree:UiNode=serde_json::from_str(r#"{"kind":"form","name":"Neutral","w":960,"h":440,"fmx_layout":true,"children":[{"kind":"ribbon","name":"Ribbon","align":"top","x":0,"y":0,"w":960,"h":142}]}"#).unwrap();
+        tree.prepare(&mut Default::default()).unwrap();let model=RibbonModel::parse(&xml).unwrap();
+        h.change(move|s|{s.replace_tree(tree);s.install_ribbon("Ribbon",model)}).unwrap();
+        let window=h.open_embedded_gui().unwrap();let client=window.client();
+        let state=WindowState::from_snapshot(client.clone(),client.snapshot(None).unwrap().unwrap(),None);
+        let mut app=rune::AppSpec::without_init("Mixed source fixture",(960.,440.),paint);app.setup=Some(setup);app.poll=Some(poll);
+        let mut rt=app.with_state(state).headless_runtime((960.,440.),Env::new(true,1.5));
+        rt.set_modifier_keys(true);rt.core_mut().set_tab_visits_controls(true);rt.core_mut().set_preserve_host_focus(true);
+        let mut g=popup::PopupOverlay::new(899,1,(1440,660),1.5);g.set_enabled(&mut rt,true);
+        let mut tag=input::native_tag_floor();
+        let mut native=RibbonSourceNative{receiver:client.owner_menu_gui_id().unwrap(),session:899,binding:1,viewport:g.source_viewport().unwrap(),activation:2,arrival:0};
+        client.ribbon_source_native(Some(native),tag,None).unwrap();rt.state.ribbon_source_input.native(Some(native));
+        for _ in 0..4{frame(&mut rt,&mut g,false);}
+        fresh(&mut rt,&mut g);
+        let first=dates::calendar_test_state(&rt.state,"first").0;
+        let second=dates::calendar_test_state(&rt.state,"second").0;
+        let (search,glyph,_,raw,_)=searches::test_state(&rt.state,"q").unwrap();
+        assert_eq!(raw,"seed");
+        let search_base=format!("{}-host",search.strip_suffix("-text").unwrap());
+        let target=if mode==1{&search}else{&first};
+        rt.update(|_,tx|{tx.focus(target.clone(),true);});fresh(&mut rt,&mut g);
+        assert_eq!(rt.presented_focus_key(),Some(target.as_str()));
+        if mode!=1{
+            edge(&mut rt,&mut g,&mut native,&mut tag,"ArrowUp",true,true);
+            edge(&mut rt,&mut g,&mut native,&mut tag,"ArrowUp",false,true);
+            assert_eq!(dates::calendar_test_state(&rt.state,"first").2.as_deref(),Some("2024-03-11"));
+        }
+        let before=[inspect(&rt,&first,"spinbutton"),inspect(&rt,&second,"spinbutton"),inspect(&rt,&search,"textbox"),inspect(&rt,&glyph,"button")];
+        assert!(before.iter().all(|x|x.2),"all genuine mounted sibling anchors initially interactive");
+        let geo=g.source_geometry(&rt,true).unwrap();
+        h.ribbon_source_applied_ack(RibbonSourceApplied{fence:geo.fence,strip:[0,0,1440,213]},false,None).unwrap().result.unwrap();
+        let version=h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.revision)).unwrap();
+        edge(&mut rt,&mut g,&mut native,&mut tag,"Enter",true,true);
+        // Matching release can never be a new meaningful owner action.
+        edge(&mut rt,&mut g,&mut native,&mut tag,"Enter",false,true);
+        let (receipt,offer)=sink.offers.borrow().first().expect("one actual mixed offer").clone();
+        assert_eq!(receipt.receiver,native.receiver);
+        assert_eq!(receipt.kind,if mode==1{RibbonSourceKind::SearchSubmit}else{RibbonSourceKind::Date});
+        assert_eq!(*sink.codes.borrow(),vec![Ok(()),Ok(())]);
+        if mode==1{assert_eq!(offer["search_text"],"seed");}else{assert_eq!(offer["date_intent"],"typed");assert_eq!(offer["date_value"],"2024-03-11");assert_eq!(offer["previous_date_value"],"2024-03-10");}
+        assert_eq!(sink.offers.borrow().len(),1);
+        let check_pending=|rt:&rune::Runtime<WindowState>|{
+            // Observe the actual drawable interactivity independently from
+            // worker permission. Foreign exposures must remain identical.
+            for (i,(key,role)) in [(&first,"spinbutton"),(&second,"spinbutton"),(&search,"textbox"),(&glyph,"button")].into_iter().enumerate(){
+                let after=inspect(rt,key,role);
+                assert_eq!((&after.0,after.1),(&before[i].0,before[i].1));
+                assert_eq!(after.2,!(if mode==1{i>=2}else{i==0}),"only exact owning occurrence masked, sibling {i}");
+            }
+            let current=client.snapshot(None).unwrap().unwrap();
+            assert!(current.ribbon_source_pending&&current.ribbon_source_terminal.is_none(),"actual receipt must survive a mixed pending Drawn");
+        };
+        check_pending(&rt);
+        fresh(&mut rt,&mut g);check_pending(&rt);
+        assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.revision)).unwrap(),version);
+        if mode==0||mode==1{
+            // Untagged/ordinary local foreign edit is not admitted while the
+            // exact source receipt is pending; no fake native arrival.
+            let other=if mode==1{&second}else{&search};
+            rt.update(|_,tx|{tx.focus(other.clone(),true);});fresh(&mut rt,&mut g);
+            if mode==1{rt.key(KeyEvent{key:Key::Up,mods:Mods::default()});}
+            else{rt.key(KeyEvent{key:Key::Text("x".into()),mods:Mods::default()});}
+            fresh(&mut rt,&mut g);check_pending(&rt);
+            assert_eq!(dates::calendar_test_state(&rt.state,"second").2.as_deref(),Some("2024-03-12"));
+            assert_eq!(searches::test_state(&rt.state,"q").unwrap().3,"seed");
+            assert_eq!(sink.local.get(),0);assert_eq!(sink.offers.borrow().len(),1);
+            assert_eq!(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Consume,true),Ok(()));
+            assert_ne!(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Consume,true),Ok(()));
+            let controls=if mode==1{serde_json::json!([{"id":"q","search_box":{"text":"accepted","value_state":"text"}}])}
+                else{serde_json::json!([{"id":"first","date":{"value":"2024-03-11"}}])};
+            let patch=CString::new(serde_json::json!({"generation":offer["generation"],"revision":offer["revision"],"controls":controls}).to_string()).unwrap();
+            assert_eq!(unsafe{crate::rune_bridge_ribbon_patch_v1(&mut*h,c"Ribbon".as_ptr(),patch.as_ptr())},OK);
+            assert_eq!(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Finish,false),Ok(()));
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.revision)).unwrap(),version+1);
+            for _ in 0..4{frame(&mut rt,&mut g,false);}
+        }else if mode==2{
+            // Actual foreign retained geometry moves with the same source and
+            // native identity; exact own-pending allowance must still deny.
+            FOREIGN_SHIFT.with(|k|*k.borrow_mut()=Some(search_base.clone()));
+            fresh(&mut rt,&mut g);
+            let moved=inspect(&rt,&search,"textbox");
+            assert_eq!(moved.0,before[2].0);assert_ne!(moved.1,before[2].1);
+            let now=client.snapshot(None).unwrap().unwrap();
+            assert!(now.ribbon_source_terminal.as_ref().is_some_and(|t|t.receipt==receipt));
+            assert_eq!(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Consume,true),Err(STALE));
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.revision)).unwrap(),version);
+        }else{
+            // Real later meaningful foreign edge retires the original exact
+            // pending receipt; stale snapshot cannot capture a new offer on it.
+            rt.update(|_,tx|{tx.focus(search.clone(),true);});fresh(&mut rt,&mut g);check_pending(&rt);
+            let old=native.arrival;
+            edge(&mut rt,&mut g,&mut native,&mut tag,"Enter",true,false);
+            assert!(native.arrival>old);assert!(source::test_no_capture(&rt.state));
+            let now=client.snapshot(None).unwrap().unwrap();
+            assert!(now.ribbon_source_terminal.as_ref().is_some_and(|t|t.receipt==receipt));
+            assert_eq!(h.ribbon_source_claim_event(receipt,RibbonSourceOp::Consume,true),Err(STALE));
+            edge(&mut rt,&mut g,&mut native,&mut tag,"Enter",false,true);
+            assert_eq!(h.run(|s|Ok(s.ribbon_model("Ribbon",true)?.revision)).unwrap(),version);
+        }
+        assert_eq!(sink.local.get(),0);assert_eq!(sink.offers.borrow().len(),1);
+        let _=client.ribbon_source_retire_native_exact(native,tag);
+    }
+}

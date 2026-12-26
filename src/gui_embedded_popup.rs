@@ -86,6 +86,7 @@ fn collect(
     plan: &MenuPlan,
     pixels: (u32, u32),
     scale: f32,
+    drawn_elements: &mut Option<Vec<rune::ElementInfo>>,
 ) -> Option<Vec<PhysicalRect>> {
     let MenuPlan::Open { keys, .. } = plan else {
         return None;
@@ -96,7 +97,8 @@ fn collect(
     if !compatible_viewport(rt, pixels, scale) {
         return None;
     }
-    let elements = rt.elements();
+    let elements = drawn_elements.get_or_insert_with(||
+        super::super::ribbon::owner_menu::read_drawn_elements(rt));
     let mut rects = Vec::with_capacity(keys.len());
     for surface in keys {
         let key=&surface.key;
@@ -291,24 +293,51 @@ impl PopupOverlay {
         self.invalidate();
     }
 
-    /// Call after every actual draw, including immediate keyboard resolution
-    /// in the embedded input path. A false draw must never validate geometry.
+    /// Geometry-only tests keep the original false-draw guard.
+    #[cfg(test)]
     pub fn after_frame(&mut self, rt: &rune::Runtime<WindowState>, drew: bool) {
+        drop(self.collect_frame(rt, drew));
+    }
+
+    /// Called only after one actual completed Drawn. The optional elements
+    /// belong to this invocation, never to cached geometry or another frame.
+    /// Before managed proof runs, both geometry collection and snapshot are
+    /// read-only in the Runtime. No worker call, owner callback, update,
+    /// layout or frame can intervene. The vector is dropped here and never
+    /// reused by the independent source/mask/input collectors.
+    pub fn after_drawn_and_managed(
+        &mut self, rt: &mut rune::Runtime<WindowState>, live: bool,
+    ) -> Snapshot {
+        let elements = self.collect_frame(rt, true);
+        let snap = self.snapshot(rt, live);
+        let native = (snap.status == Status::Presented).then(||crate::host::NativeMenuFence{
+            session:snap.fence.session,binding:snap.fence.binding,
+            viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup,
+        });
+        super::super::ribbon::owner_menu::after_drawn_with_elements(rt,native,elements.as_deref());
+        snap
+    }
+
+    fn collect_frame(
+        &mut self, rt: &rune::Runtime<WindowState>, drew: bool,
+    ) -> Option<Vec<rune::ElementInfo>> {
         if !self.enabled || !self.valid || !drew {
-            return;
+            return None;
         }
         let Some(next) = self.frame.checked_add(1) else {
             self.valid = false;
             self.cached = None;
-            return;
+            return None;
         };
         self.frame = next;
         let plan = inspect_plan(&rt.state);
         if self.observed_outside.as_ref().is_some_and(|(f,_)|
             plan.token()!=0 && plan.token()!=f.popup){self.observed_outside=None;}
-        let next=collect(rt,&plan,self.pixels,self.scale).map(|rects|(plan,rects));
+        let mut drawn_elements=None;
+        let next=collect(rt,&plan,self.pixels,self.scale,&mut drawn_elements).map(|rects|(plan,rects));
         if self.cached!=next||next.is_none(){self.compatible_since_frame=self.frame;}
         self.cached=next;
+        drawn_elements
     }
     pub fn snapshot(&self, rt: &rune::Runtime<WindowState>, live: bool) -> Snapshot {
         let plan = if self.enabled && live && self.valid {

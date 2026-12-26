@@ -367,11 +367,7 @@ fn managed_checked_geometry(
         for _ in 0..6 {
             rt.frame(0.016);
             if rt.core().last_frame_paint_passes()>0{
-                g.after_frame(rt,true);
-                let s=g.snapshot(rt,true);
-                let native=(s.status==Status::Presented).then(||crate::host::NativeMenuFence{
-                    session:s.fence.session,binding:s.fence.binding,viewport:s.fence.viewport,frame:s.fence.frame,popup:s.fence.popup});
-                crate::gui::ribbon::owner_menu::after_drawn(rt,native);
+                g.after_drawn_and_managed(rt,true);
             }
         }
     }
@@ -507,5 +503,47 @@ fn expired_actual_focus_ingress_never_mints_a_new_late_deactivation_candidate(){
         assert!(!g.dismiss_observed(rt,true,f,CloseReason::OwnerDeactivated));
         let o=h.menu_next().unwrap().unwrap();assert_eq!(o["commit"],false);assert_eq!(o["reason"],"deactivated");
         let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());h.menu_finish(t,true).unwrap();
+    });
+}
+
+
+#[test]
+fn actual_managed_popup_shares_one_enumeration_only_within_the_same_drawn() {
+    use crate::gui::ribbon::owner_menu::count_drawn_element_reads;
+    use crate::ribbon::owner_menu::actor::CloseReason;
+    managed_checked_geometry(|rt,h,g,old,_|{
+        // The accepted source selection has not yet been drawn. No old full
+        // element vector can be retained, even though the old close witness
+        // is still legitimately available for close-only settlement.
+        assert_eq!(g.snapshot(rt,true).status,Status::Pending);
+        assert!(g.source_geometry(rt,true).is_none());
+        let ((),reads)=count_drawn_element_reads(||g.after_frame(rt,false));
+        assert_eq!(reads,0);
+        assert_eq!(g.frame,old.frame);
+
+        let mut next=||{
+            rt.invalidate();rt.frame(0.016);
+            assert!(rt.core().last_frame_paint_passes()>0);
+            let (snap,reads)=count_drawn_element_reads(||g.after_drawn_and_managed(rt,true));
+            assert_eq!(reads,1, "geometry and managed proof use one actual full element read");
+            assert_eq!(snap.status,Status::Presented);
+            assert!(!snap.rects.is_empty());
+            assert_eq!(g.snapshot(rt,true),snap);
+            snap
+        };
+        let first=next();
+        assert!(first.fence.frame>old.frame);
+        let later=next();
+        assert!(later.fence.frame>first.fence.frame);
+        assert_eq!(later.rects,first.rects);
+        drop(next);
+        // The exact later frame remains a real independently acknowledged
+        // managed-menu close; no extra source offer/leaf or replay.
+        assert!(g.dismiss_observed(rt,true,later.fence,CloseReason::OutsideObserved));
+        let o=h.menu_next().unwrap().unwrap();
+        assert_eq!(o["kind"],"closed");assert_eq!(o["source_revision"],2);
+        assert_eq!(o["commit"],true);assert_eq!(o["checked_state"][0]["pressed"],true);
+        let t=o["ticket"].as_u64().unwrap();assert!(h.menu_claim(t,true).unwrap());
+        h.menu_finish(t,true).unwrap();assert!(h.menu_next().unwrap().is_none());
     });
 }

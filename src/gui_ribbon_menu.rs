@@ -268,9 +268,22 @@ fn item(
             MenuEntry::Custom(field)
         }
         Kind::DateField => {
-            let w=f32::from(c.width.unwrap_or(188)).max(160.).min((p.window_width-20.).max(1.));
-            let mut field=super::dates::element(p,c,w,26.,Some(gate.clone()),input_layers);
-            if !code.is_empty()&&p.s.ribbon_ui.popup.as_ref().is_some_and(|v|gate.at(v)&&v.keytips){
+            let sizes=layout::date_widths(c);
+            // The standard menu's rows are inside actual padding, border and
+            // scroll-bar chrome; the anchored portal retains 8pt on each side.
+            let available=(p.window_width-16.-date_menu_chrome(p)).max(0.);
+            let available_h=(p.window_height-16.-date_menu_chrome(p)).max(0.);
+            let (mut field,w,active)=if sizes.total()<=available&&26.<=available_h{
+                (super::dates::element(p,c,sizes.total(),26.,Some(gate.clone()),input_layers),sizes.total(),true)
+            }else if sizes.caption>0.&&sizes.field.max(sizes.caption)<=available&&
+                26.+super::dates::STACKED_CAPTION_HEIGHT<=available_h{
+                let w=sizes.field.max(sizes.caption);
+                (super::dates::element_stacked(p,c,w,26.,gate.clone(),input_layers),w,true)
+            }else{
+                let w=sizes.total().min(available);
+                (super::dates::unavailable(p,c,w,26.),w,false)
+            };
+            if active&&!code.is_empty()&&p.s.ribbon_ui.popup.as_ref().is_some_and(|v|gate.at(v)&&v.keytips){
                 field=field.child(tip_badge(code,w,p.palette).inert().a11y_hidden());
             }
             MenuEntry::Custom(field)
@@ -415,6 +428,25 @@ fn entries(p: &Paint<'_>, c: &Control, gate: &Gate, input_layers: &mut Vec<El>) 
         })
         .collect()
 }
+// Pinned standard Menu uses these actual Kit metrics for surface border
+// and inner row list padding. Reserve the current style's vertical strip even
+// if it is overlay-only or presently unnecessary; it may become visible.
+fn date_menu_chrome(p:&Paint<'_>)->f32{
+    let k=p.s.theme.kit();
+    let mm=k.metrics.menu.unwrap_or_else(||rune_kit_core::MenuMetrics::kit(k));
+    2.*(mm.standard_padding.max(0.)+mm.standard_inner_border.max(0.))+
+        rune_kit_core::ScrollBarStyle::from_kit(k).strip()
+}
+fn menu_max_width(p:&Paint<'_>,c:&Control,resizable:bool)->f32{
+    let date=visible(p.m,&c.children).filter(|c|c.kind==Kind::DateField)
+        .map(|c|layout::date_widths(c).total()).reduce(f32::max);
+    if let Some(w)=date{
+        let cap=(p.window_width-16.).max(1.);
+        return if resizable{cap}else{(w+date_menu_chrome(p)).max(310.).min(cap)};
+    }
+    let cap=(p.window_width-12.).max(1.);
+    if resizable{cap}else{310.0_f32.min(cap)}
+}
 pub(super) fn trigger(
     p: &Paint<'_>,
     c: &Control,
@@ -441,13 +473,16 @@ pub(super) fn trigger(
     let menu_key = owner.key("popup", &id);
     let on_toggle = owner.clone();
     let on_close = gate.clone();
+    let resizable=before.and_then(|pop|p.m.controls.get(pop.path.last().unwrap_or(&pop.id)))
+        .and_then(|c|c.collection.as_ref()).is_some_and(|v|v.menu_resize=="both");
+    let max_width=menu_max_width(p,c,resizable);
     let mut menu = Menu::new(&menu_key)
         .trigger(button)
         .open(gate.is_some())
         .standard()
         .focus_return(owner.key("command", &id))
-        .min_width(125.0_f32.min((p.window_width - 12.).max(1.)))
-        .max_width(if before.and_then(|pop|p.m.controls.get(pop.path.last().unwrap_or(&pop.id))).and_then(|c|c.collection.as_ref()).is_some_and(|v|v.menu_resize=="both"){(p.window_width-12.).max(1.)}else{310.0_f32.min((p.window_width - 12.).max(1.))})
+        .min_width(125.0_f32.min(max_width))
+        .max_width(max_width)
         .on_toggle(move |s: &mut WindowState| {
             if same_session(was.as_ref(), s.ribbon_ui.popup.as_ref()) {
                 toggle_menu(s, &on_toggle, &id);

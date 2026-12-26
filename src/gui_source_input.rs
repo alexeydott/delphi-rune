@@ -468,10 +468,20 @@ fn same_hit(a:&Hit,b:&Hit)->bool{
 pub(super) fn meaningful(kind:u32,text:&str)->bool{
     matches!(kind,2|5|6|9|10|11)||kind==7&&!matches!(text,"Shift"|"Control"|"Alt"|"Meta"|"CapsLock"|"NumLock"|"ScrollLock")
 }
+/// Truthful sibling visual exposures remain stable while an exact receipt
+/// is pending. They cannot mint a new captured action until settlement.
+/// The actual native arrival update runs first and still retires an older
+/// unconsumed receipt on every newer meaningful edge.
+fn deny_pending_capture(s:&mut WindowState)->bool{
+    if !s.snapshot.ribbon_source_pending&&s.snapshot.ribbon_source_terminal.is_none(){return false;}
+    s.ribbon_source_input.held=None;
+    s.ribbon_source_input.captured.clear();
+    true
+}
 /// Called by actual V2 dispatch after worker's trusted native arrival update,
 /// immediately before handing the native event to the runtime.
 pub(super) fn input(rt:&mut rune::Runtime<WindowState>,tag:u64,kind:u32,p:[f32;2],origin:u32,button:u32,captured:bool,mods:u32,text:&str){
-    if rt.state.ribbon_source_input.faulted(){return;}
+    if rt.state.ribbon_source_input.faulted()||deny_pending_capture(&mut rt.state){return;}
     let Some(d)=rt.state.ribbon_source_input.drawn.clone()else{return};
     let Some(native)=rt.state.ribbon_source_input.current()else{return};
     if !same_native_geometry(d.native,native){return}
@@ -537,6 +547,7 @@ pub(super) fn input(rt:&mut rune::Runtime<WindowState>,tag:u64,kind:u32,p:[f32;2
     }
 }
 fn take(s:&mut WindowState,occurrence:u64,action:Action,key_matches:impl FnOnce(&str)->bool)->Option<RibbonSourceInputProof>{
+    if deny_pending_capture(s){return None;}
     let tag=rune_host::input::time::owner_tag()?;
     let u=&mut s.ribbon_source_input;
     let i=u.captured.iter().position(|c|c.proof.input_tag==tag)?;
@@ -606,6 +617,10 @@ pub(super) fn take_date_calendar(s:&mut WindowState,key:&str,portal:u64,occurren
     let expected=if today{format!("{key}-today")}else{format!("{key}-day-{value}")};
     let proof=take(s,occurrence,if today{Action::DateToday}else{Action::DateDay(value)},|actual|actual==expected)?;
     (proof.exposure.portal==portal).then_some(proof)
+}
+#[cfg(test)]
+pub(super) fn test_no_capture(s:&WindowState)->bool{
+    s.ribbon_source_input.held.is_none()&&s.ribbon_source_input.captured.is_empty()
 }
 #[cfg(test)]
 pub(super) fn search_test_drawn_floor(s:&WindowState)->u64{s.ribbon_source_input.frame}

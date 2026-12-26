@@ -291,16 +291,16 @@ pub(super) fn element(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:Option<menu::Gate
     let address=addr(&p.o,c,gate);let slot=p.s.ribbon_ui.searches.slots.get(&address.slot).filter(|d|d.a.same_scope(&address));
     let raw=slot.map_or(spec.text.as_str(),|d|d.raw.as_str());let initial=TextEdit::new(raw);let edit=slot.map_or(&initial,|d|&d.edit);
     let total=glyph_width(spec);let field_w=(w-total).max(0.).min(f32::from(spec.width));let label_w=(w-total-field_w).max(0.);
-    let en=p.enabled&&p.m.can_activate(&c.id)&&field_w>=24.&&slot.is_some_and(|d|d.pending.is_none())&&!p.s.snapshot.ribbon_source_pending;
+    // Visual/exposure masking belongs only to this actual pending occurrence.
+    // A sibling source receipt may block new business globally, but must not
+    // replace an unrelated actual interactive anchor in the pending proof.
+    // All Search edits, local events and submits still require Address::writable.
+    let en=p.enabled&&p.m.can_activate(&c.id)&&field_w>=24.&&slot.is_some_and(|d|d.pending.is_none());
     let t=p.palette;
-    // Pending source ownership already makes this exact Search face inert.
-    // Give the editor a genuine masked appearance as well. In particular an
-    // empty/Null field still changes paint when the exact receipt is retired
-    // and the current occurrence becomes writable. The next actual Drawn
-    // can then collect its fresh source hit; a semantic-only enabled change
-    // must not leave the previous masked frame indefinitely. No global
-    // repaint, timer, fake hit, or authority change.
-    let masked=p.s.snapshot.ribbon_source_pending||slot.is_some_and(|d|d.pending.is_some());
+    // Mask only this receipt's own face. A genuine masked appearance still
+    // changes paint for an empty/Null field, so retirement can collect its
+    // fresh actual unmasked hit without any global repaint or state fiction.
+    let masked=slot.is_some_and(|d|d.pending.is_some());
     let field_fill=Color::srgb(if masked{t.panel}else{t.field});
     let field_ink=if masked{Color::srgb(t.muted)}else{p.normal_ink};
     let mut field=text_input(edit,TextStyle::new(13.,400.)).size(field_w,h).single_line().px(5.).align_y(Align::Center)

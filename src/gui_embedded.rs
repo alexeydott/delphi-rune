@@ -177,11 +177,11 @@ impl Session{
             self.ui.runtime_mut().state.ribbon_source_input.quarantine_local();
         }
         let f=self.ui.frame();
-        self.popup_overlay.after_frame(self.ui.runtime(),f.drew);
         if f.drew{
-            let snap=self.popup_overlay.snapshot(self.ui.runtime(),self.live());
-            let native=(snap.status==popup::Status::Presented).then(||crate::host::NativeMenuFence{session:snap.fence.session,binding:snap.fence.binding,viewport:snap.fence.viewport,frame:snap.fence.frame,popup:snap.fence.popup});
-            super::ribbon::owner_menu::after_drawn(self.ui.runtime_mut(),native);
+            let live=self.live();
+            let snap=self.popup_overlay.after_drawn_and_managed(self.ui.runtime_mut(),live);
+            // The geometry/managed read is local to the just completed Drawn.
+            // Source collection below still independently reads current state.
             if let Some(source)=self.ui.runtime().state.ribbon_source_input.current(){
                 let geometry=self.popup_overlay.source_geometry(self.ui.runtime(),self.live());
                 let mask_required=self.popup_overlay.is_enabled();

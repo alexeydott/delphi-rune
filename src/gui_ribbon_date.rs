@@ -77,7 +77,9 @@ impl Address {
     }
     fn live(&self,s:&WindowState)->bool{self.model(s).is_some()&&self.get(s).is_some_and(|d|d.mounted)}
     fn writable(&self,s:&WindowState)->bool{
-        self.model(s).is_some_and(|v|!v.read_only&&(!v.source_owned||self.gate.is_some()||s.ribbon_ui.popup.is_none()))&&self.get(s).is_some_and(|d|d.mounted&&d.pending.is_none())
+        self.model(s).is_some_and(|v|!v.read_only&&(!v.source_owned||
+            !s.snapshot.ribbon_source_pending&&s.snapshot.ribbon_source_terminal.is_none()&&
+            (self.gate.is_some()||s.ribbon_ui.popup.is_none())))&&self.get(s).is_some_and(|d|d.mounted&&d.pending.is_none())
     }
     fn reject(&self,s:&mut WindowState){
         if let Some(d)=s.ribbon_ui.dates.slots.get_mut(&self.slot).filter(|d|d.a.token==self.token&&d.pending.is_none()){
@@ -441,21 +443,56 @@ pub(super) fn owns_field_focus(s:&WindowState,o:&Owner,id:&str,gate:Option<&menu
     let a=address(o,c,gate.cloned());
     s.ribbon_ui.dates.slots.get(&a.slot).is_some_and(|d|d.a.same_scope(&a)&&d.a.live(s)&&owns_key(d,key))
 }
+const BUTTON_WIDTH:f32=26.;
+pub(super) const STACKED_CAPTION_HEIGHT:f32=22.;
+
+// No active child, occurrence marker, or picker when the actual surface
+// cannot contain the authored field and its independent caption.
+pub(super) fn unavailable(p:&Paint<'_>,c:&Control,w:f32,h:f32)->El{
+    el().size(w.max(0.),h.max(0.)).clip_rounded(0.).inert().disabled(true)
+        .label(title(c)).help("Widen the window to edit the date")
+        .child(text(format!("{}: widen window",title(c))).font(rune::TextStyle::new(12.,400.))
+            .color(p.normal_ink).truncate().inert().a11y_hidden())
+}
 pub(super) fn element(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:Option<menu::Gate>,layers:&mut Vec<El>)->El{
-    let Some(spec)=c.date.as_ref()else{return el().size(w,h)};
+    element_layout(p,c,w,h,None,gate,layers)
+}
+pub(super) fn element_stacked(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:menu::Gate,layers:&mut Vec<El>)->El{
+    element_layout(p,c,w,h,Some(STACKED_CAPTION_HEIGHT),Some(gate),layers)
+}
+pub(super) fn element_compact(p:&Paint<'_>,c:&Control,w:f32,h:f32,layers:&mut Vec<El>)->El{
+    if h!=layout::DATE_COMPACT_ROW_H||c.label.is_empty(){
+        return unavailable(p,c,w,h);
+    }
+    element_layout(p,c,w,layout::DATE_COMPACT_FIELD_H,Some(layout::DATE_COMPACT_CAPTION_H),None,layers)
+}
+fn element_layout(p:&Paint<'_>,c:&Control,w:f32,h:f32,stacked_caption:Option<f32>,gate:Option<menu::Gate>,layers:&mut Vec<El>)->El{
+    let widths=layout::date_widths(c);
+    let stacked=stacked_caption.is_some();
+    let required=if stacked { widths.field.max(widths.caption) } else { widths.total() };
+    let caption_h=if widths.caption>0. {stacked_caption.unwrap_or(0.)}else{0.};
+    let total_h=h+caption_h;
+    if !w.is_finite()||w<required||!h.is_finite()||h<=0.{
+        return unavailable(p,c,w,total_h);
+    }
+    let field_x=if stacked{0.}else{widths.caption};
+    let field_w=widths.field-BUTTON_WIDTH;
+    let Some(spec)=c.date.as_ref()else{return el().size(w,total_h)};
+    let caption=|root:El|if widths.caption>0.{
+        root.child(text(&c.label).font(rune::TextStyle::new(12.,400.)).color(p.normal_ink)
+            .truncate().align(rune::Align::Start).align_y(rune::Align::Center)
+            .absolute(0.,0.).size(widths.caption,if stacked{caption_h}else{h}).inert().a11y_hidden())
+    }else{root};
     let a=address(&p.o,c,gate);
     let slot=p.s.ribbon_ui.dates.slots.get(&a.slot).filter(|d|d.a.same_scope(&a));
     let snapshot;
     let state=if let Some(d)=slot{&d.field}else{snapshot=DateFieldState::new(parse(spec.value.as_deref()));&snapshot};
-    let logical_width=f32::from(c.width.unwrap_or(188)).max(160.).min(w);
-    let label_w=(w-logical_width).max(0.);
-    let field_w=(logical_width-26.).max(0.);
     let exact_labels=labels(spec);
     let fixed=if spec.source_owned{
         slot.and_then(|d|d.geometry.get(p.s.theme.kit(),&exact_labels,spec.locale.as_deref()))
             .filter(|plan|plan.required<=field_w)
     }else{None};
-    let enabled=p.enabled&&p.m.can_activate(&c.id)&&logical_width>=160.&&(!spec.source_owned||fixed.is_some());
+    let enabled=p.enabled&&p.m.can_activate(&c.id)&&widths.field>=160.&&(!spec.source_owned||fixed.is_some());
     let can_popup=enabled&&!spec.read_only&&p.window_width>=252.&&p.window_height>=250.&&!super::owner_menu::popup_open_blocked(p.s);
     let mut field=DateField::new(state).label(title(c)).height(h).width(Some(field_w))
         .leading_icon(false).show_picker(false).whole_selection(true)
@@ -468,7 +505,8 @@ pub(super) fn element(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:Option<menu::Gate
     if let Some(slot)=slot{
         let a=slot.a.clone();let getter=a.clone();let observer=a.clone();let keys=a.clone();
         field=field.key(a.key()).on_edit_opt(move|s:&mut WindowState|{
-            if !getter.live(s){return None}
+            if !getter.live(s)||getter.model(s).is_some_and(|v|v.source_owned&&
+                (s.snapshot.ribbon_source_pending||s.snapshot.ribbon_source_terminal.is_some())){return None}
             s.ribbon_ui.dates.slots.get_mut(&getter.slot).filter(|d|d.a.token==getter.token&&d.pending.is_none()).map(|d|&mut d.field)
         }).on_gesture(move|s:&mut WindowState,g,tx|observer.signal(s,g,tx))
         .on_focus_change({let a=a.clone();move|s:&mut WindowState,gain,tx|{if gain{a.remember_focus(s,tx);}}})
@@ -490,12 +528,11 @@ pub(super) fn element(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:Option<menu::Gate
         let button=IconButton::new(&rune_kit_core::glyphs::CALENDAR).variant(IconButtonVariant::Ghost)
             .label("Choose date").disabled(!can_popup||slot.pending.is_some())
             .on_press(move|s:&mut WindowState,tx:&mut Tx|{if can_popup{open_calendar(&click,s,tx)}}).build(p.s.theme.kit())
-            .key(key.clone()).size(26.,h).has_popup(rune::HasPopup::Dialog).press_on_return()
+            .key(key.clone()).size(BUTTON_WIDTH,h).has_popup(rune::HasPopup::Dialog).press_on_return()
             .expanded(p.s.ribbon_ui.dates.calendar.as_ref().is_some_and(|v|v.a.field.token==a.token));
-        let mut root=el().key(a.host_key()).test_id(crate::gui::source_input::marker(a.token)).size(w,h);
-        if label_w>0.&&!c.label.is_empty(){root=root.child(text(&c.label).font(rune::TextStyle::new(12.,400.)).color(p.normal_ink).truncate().align(rune::Align::Start).align_y(rune::Align::Center).absolute(0.,0.).size(label_w,h).inert().a11y_hidden());}
-        let result=root.child(field.build(p.s.theme.kit(),layers).absolute(label_w,0.))
-            .child(button.absolute(label_w+field_w,0.))
+        let root=caption(el().key(a.host_key()).test_id(crate::gui::source_input::marker(a.token)).size(w,total_h));
+        let result=root.child(field.build(p.s.theme.kit(),layers).absolute(field_x,caption_h))
+            .child(button.absolute(field_x+field_w,caption_h))
             .on_focus_within_change({let address=a.clone();move|s:&mut WindowState,within,tx|{
                 if !within&&address.live(s)&&!address.in_composite(s,tx){
                     address.discard(s);
@@ -525,7 +562,7 @@ pub(super) fn element(p:&Paint<'_>,c:&Control,w:f32,h:f32,gate:Option<menu::Gate
     }
     // A passive model snapshot when there is no eligible live occurrence.
     // No fake/scratch mutable DateField binding, no owner callback.
-    el().size(w,h).child(field.disabled(true).build(p.s.theme.kit(),layers).absolute(0.,0.))
+    caption(el().size(w,total_h)).child(field.disabled(true).build(p.s.theme.kit(),layers).absolute(field_x,caption_h))
 }
 fn calendar(p:&Paint<'_>,spec:&RibbonDate,cal:&Calendar,layers:&mut Vec<El>){
     let a=cal.a.clone();let get=a.clone();let select=a.clone();let escape=a.clone();

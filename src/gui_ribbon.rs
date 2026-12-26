@@ -880,12 +880,14 @@ pub(super) fn control(
         |tab| s.ribbon_ui.wrap_cache.borrow_mut().prepare(m, tab, s.geometry.viewport_scale().unwrap_or(1.)),
     );
     let mut deck = Deck::from_body(body_h);
-    let mut groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck, &metrics));
-    if extent(&groups) > w {
+    let (mut groups,mut group_gap,mut date_rescue)=tab.map_or_else(||(Vec::new(),GROUP_GAP,false),
+        |t|layout_for_view(m,t,w,deck,&metrics));
+    if extent_with_gap(&groups,group_gap)>w {
         deck = Deck::from_body((body_h - strip).max(0.));
-        groups = tab.map_or_else(Vec::new, |t| layout(m, t, w, deck, &metrics));
+        (groups,group_gap,date_rescue)=tab.map_or_else(||(Vec::new(),GROUP_GAP,false),
+            |t|layout_for_view(m,t,w,deck,&metrics));
     }
-    let body_span = extent(&groups);
+    let body_span=extent_with_gap(&groups,group_gap);
     let body_hit = (body_h - if body_span > w { strip } else { 0. }).max(0.);
     let body_present = body_hit >= 26. && has_header;
     let mut tab_hints = tab_iter()
@@ -1061,11 +1063,11 @@ pub(super) fn control(
                     .role("group")
                     .label(title(g));
                 // Consume exactly the measured plan, including separators and partially filled columns.
-                pack(m, g, tier, deck, &metrics, |slot| {
-                    group.push_child(
-                        p.cmd(slot.c, slot.w, slot.h, slot.face, layers)
-                            .absolute(slot.x, slot.y),
-                    );
+                pack_for_view(m,g,tier,deck,&metrics,date_rescue,|slot| {
+                    let child=if slot.compact_date{
+                        dates::element_compact(&p,slot.c,slot.w,slot.h,layers)
+                    }else{p.cmd(slot.c,slot.w,slot.h,slot.face,layers)};
+                    group.push_child(child.absolute(slot.x,slot.y));
                 });
                 let caption_h = (gh - cap_y).clamp(0., CAPTION);
                 group = group.child(
@@ -1086,7 +1088,7 @@ pub(super) fn control(
                     .size(1., (gh - TOP - 7.).max(0.))
                     .fill(Color::srgb(t.edge)),
             );
-            gx += gw + GROUP_GAP;
+            gx += gw + group_gap;
         }
         let body_owner = o.clone();
         frame = frame.child(
