@@ -287,3 +287,7 @@ already accepted by Rune stays active. Another replacement cannot accumulate a
 second retired component. If the veto first happened during `Close`, the native
 host is already closed, but the Pascal owner is retained until teardown succeeds.
 A normal component destructor must call its inherited implementation.
+
+## Integrated owner grid (development)
+
+For paired owner-header/body transactions, independent facet/detail read tokens, posted pump and the ordered close protocol, see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md).

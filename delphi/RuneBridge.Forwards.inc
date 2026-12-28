@@ -102,6 +102,11 @@ begin
   Result := TOwnerWindowV1(RequireBridgeProc(rbOwnerWindowV1))(AHost, ARequest, ARequestLen, AOutput, ACapacity, ARequired);
 end;
 
+function rune_bridge_owner_table_header_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
+begin
+  Result := TOwnerHeaderV1(RequireBridgeProc(rbOwnerHeaderV1))(AHost, ARequest, ARequestLen, AOutput, ACapacity, ARequired);
+end;
+
 function rune_bridge_owner_editor_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl;
 begin
   Result := TOwnerEditorV1(RequireBridgeProc(rbOwnerEditorV1))(AHost, ARequest, ARequestLen, AOutput, ACapacity, ARequired);

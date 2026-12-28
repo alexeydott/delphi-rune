@@ -1,4 +1,4 @@
-// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneEmbeddedWin;
 
@@ -10,7 +10,7 @@ interface
 {$ENDIF}
 
 uses System.Classes, System.SysUtils, Winapi.Windows, Winapi.Messages,
-  RuneBridge, RuneEmbedded, RuneOwnerEditors;
+  RuneBridge, RuneEmbedded, RuneOwnerEditors, RuneNativeImeFence;
 
 type
   /// <summary>Reports a rendering/input failure on the host UI thread, after the original message returned.</summary>
@@ -55,6 +55,10 @@ type
     FBound, FClosed, FVisible, FFocused, FTracking, FFaulted, FInRust, FPosted: Boolean;
     FPublicClosePosted, FFramePosted, FFrameObserver, FNeedTheme, FThemeKnown, FDark, FPendingCancel: Boolean;
     FHigh: WideChar;
+    FB1ImeFence:TRuneB1ImeFence;
+    FB1ImeRejectedPointer:TRuneB1RejectedPointerTail;
+    FB1ImeEpoch:UInt64;
+    FB1ImeStartPending:Boolean;
     FLocalizePlainTextKeys,FPlainDeadPending,FPlainIme:Boolean;
     FLogicalKeys:array[0..255] of TLogicalKeyEdge;
     FInputRetired, FNativePrimaryHeld,FStrictOwnerCellInput,FStrictRejectedPrimary: Boolean;
@@ -69,6 +73,9 @@ type
     FModalPrimaryMask:TRuneAppliedRibbonMask;
     FCaptureSerial,FPrimaryIngress,FModalCaptureSerial,FDeferredOwnedCaptureSerial,FCaptureReleaseRetrySerial:UInt64;
     FNativeInputEpoch: UInt64;
+    FHeaderPair:TRuneHeaderFilterPairFence;
+    FHeaderOuter:UInt64;
+    FHeaderScope:TRuneHeaderFilterNativeWitness;
     FNativeObservationValid, FObservedShown, FObservedEnabled: Boolean;
     FObservedWindowRect, FObservedClientRect: TRect;
     FObservedDpi: Cardinal;
@@ -76,6 +83,20 @@ type
     FLastError: string;
     FOnError: TRuneEmbeddedWinError;
     FOnCloseRequested, FOnFrameReady: TNotifyEvent;
+    procedure CutHeaderFilterInput;
+    function B1ImeAttachment:TRuneB1ImeScope;
+    function B1ImeCurrentScope(out Scope:TRuneB1ImeScope):Boolean;
+    procedure CutB1Ime;
+    procedure RetireB1Ime;
+    procedure ObserveB1ImeScope;
+    function StartB1Ime(ObservedTimeMs:UInt64):Boolean;
+    function B1ImeComposition(Bits:LPARAM;ObservedTimeMs:UInt64):Boolean;
+    function EndB1Ime(ObservedTimeMs:UInt64):Boolean;
+    function SuppressB1ImeChar(Msg:UINT;W:WPARAM;ObservedTimeMs:UInt64):Boolean;
+    function GetCallbackActive:Boolean;
+    function BeginHeaderFilterMessage(Msg:UINT;W:WPARAM;L:LPARAM):UInt64;
+    procedure EndHeaderFilterMessage(Ticket:UInt64;Msg:UINT);
+    function HeaderScopeCurrent:Boolean;
     function ModalPrimaryValid(Child:HWND;SessionId:UInt64;Generation:Cardinal;
       InputEpoch,CaptureSerial,Ingress:UInt64;ExpectedCapture:HWND;const Mask:TRuneAppliedRibbonMask):Boolean;
     procedure RejectModalPrimary(Child:HWND;SessionId:UInt64;Generation:Cardinal;
@@ -131,7 +152,9 @@ type
     procedure RequestSourceNativeSettled;
     /// <summary>SDK-only full rectangular owner editor input witness, enabled before binding.</summary>
     procedure EnableEditorSourceTracking;
+    /// <summary>SDK-only capture of the exact currently observed owner-editor native witness.</summary>
     function CaptureEditorSource(out W:TRuneOwnerEditorNativeWitness):Boolean;
+    /// <summary>Verify whether a previously captured owner-editor native witness remains exactly current.</summary>
     function EditorSourceCurrent(const W:TRuneOwnerEditorNativeWitness):Boolean;
     /// <summary>Retains but does not own the existing Rune bridge host. The GPU surface is created only for a visible, nonzero child.</summary>
     constructor Create(AHost: PRuneHost);
@@ -171,6 +194,10 @@ type
     property Child: HWND read FChild;
     /// <summary>Strict native capture gate for an explicitly opted-in owner-cell host. Set before binding.</summary>
     property StrictOwnerCellInput:Boolean read FStrictOwnerCellInput write SetStrictOwnerCellInput;
+    /// <summary>Exact negative witness only during the original actual raw Up callback.</summary>
+    function CaptureHeaderFilterNative(out W:TRuneHeaderFilterNativeWitness):Boolean;
+    /// <summary>Exact post-outer current native witness; does not consume a claim.</summary>
+    function HeaderFilterNativeCurrent(const W:TRuneHeaderFilterNativeWitness):Boolean;
     /// <summary>Opt in to actual layout-aware physically paired printable Win32 keys before binding a Ribbon presenter.</summary>
     /// <remarks>Modified physical shortcuts, named navigation, and framework text/IME commits retain their distinct routes.</remarks>
     property LocalizePlainTextKeys:Boolean read FLocalizePlainTextKeys write SetLocalizePlainTextKeys;
@@ -189,7 +216,7 @@ type
     property HasDrawnCurrentSurface: Boolean read GetHasDrawnCurrentSurface;
     /// <summary>True while an embedded native call or frame observer is on the owner-thread stack.</summary>
     /// <remarks>Defer close, unbind and HWND destruction; read only on that owner thread.</remarks>
-    property CallbackActive: Boolean read FInRust;
+    property CallbackActive: Boolean read GetCallbackActive;
     /// <summary>Nonreused local native input incarnation, revoked synchronously even when native dispatch is busy.</summary>
     /// <remarks>Zero is terminal exhaustion. A compatible draw or the normal release after a completed primary Up does not increment it.</remarks>
     property NativeInputEpoch: UInt64 read GetNativeInputEpoch;
@@ -327,6 +354,37 @@ begin
   Result:=KeyName(K)<>''
 end;
 
+function B1ImeOrdinaryKeyBoundary(K:Word):Boolean;
+begin
+  // An actual new ordinary Down after End must not inherit a previous
+  // result tail (including printable OEM and Unicode packet input).
+  case K of
+    0,VK_SHIFT,VK_LSHIFT,VK_RSHIFT,VK_CONTROL,VK_LCONTROL,VK_RCONTROL,
+    VK_MENU,VK_LMENU,VK_RMENU,VK_LWIN,VK_RWIN,VK_CAPITAL,VK_NUMLOCK,VK_SCROLL,
+    VK_PROCESSKEY:Exit(False);
+  end;
+  Result:=True
+end;
+
+function B1ImePointerButton(Msg:UINT;W:WPARAM):TRuneB1PointerButton;
+begin
+  case Msg of
+    WM_LBUTTONDOWN,WM_LBUTTONDBLCLK,WM_LBUTTONUP:Result:=ribPrimary;
+    WM_RBUTTONDOWN,WM_RBUTTONDBLCLK,WM_RBUTTONUP:Result:=ribSecondary;
+    WM_MBUTTONDOWN,WM_MBUTTONDBLCLK,WM_MBUTTONUP:Result:=ribMiddle;
+    WM_XBUTTONDOWN,WM_XBUTTONDBLCLK,WM_XBUTTONUP:
+      case HIWORD(W) of
+        1:Result:=ribX1; // Win32 XBUTTON1 high-word identity
+        2:Result:=ribX2; // Win32 XBUTTON2 high-word identity
+      else Result:=ribNone end;
+  else Result:=ribNone end
+end;
+
+function B1ImePointerUp(Msg:UINT):Boolean;
+begin
+  Result:=(Msg=WM_LBUTTONUP) or (Msg=WM_RBUTTONUP) or (Msg=WM_MBUTTONUP) or (Msg=WM_XBUTTONUP)
+end;
+
 // ToUnicodeEx flag 4 is the no-keyboard-state-change option starting
 // Windows 10 build 14393. Never call an older mutating translation API.
 function NoStateTranslationAvailable:Boolean;
@@ -403,11 +461,13 @@ begin
     raise EArgumentNilException.Create('AHost');
   FHost := AHost;
   FThread := GetCurrentThreadId;
-  FNativeInputEpoch:=1;FCaptureSerial:=1;FPrimaryIngress:=1;
+  FNativeInputEpoch:=1;FCaptureSerial:=1;FPrimaryIngress:=1;FHeaderPair.Initialize;
+  FB1ImeEpoch:=1;
 end;
 
 procedure TRuneEmbeddedWin.BeforeDestruction;
 begin
+  if FHeaderOuter<>0 then begin CutHeaderFilterInput;raise ERuneError.Create('Defer native adapter destruction until the original primary outer returns') end;
   if (FThread <> 0) and not FClosed then
     Close;
   inherited;
@@ -556,9 +616,9 @@ begin
   CheckThread;
   if FChild = 0 then
     Exit;
-  if FInRust then
-    raise ERuneError.Create('Defer native HWND destruction until the current embedded event returns');
-  ClearLogicalKeys;
+  if FInRust or(FHeaderOuter<>0)then
+  begin CutHeaderFilterInput;raise ERuneError.Create('Defer native HWND destruction until the current embedded event returns') end;
+  CutHeaderFilterInput;ClearLogicalKeys;
   InvalidateNativeInput(False); // exact native unbind owns worker retirement
   StopTimer;
   if FBound then
@@ -580,6 +640,7 @@ begin
   FHeight := 0;
   FDpi := 0;
   FHigh := #0;
+  FB1ImeFence.Clear;FB1ImeRejectedPointer.Clear;FB1ImeStartPending:=False;
   FVisible := False;
   FFocused := False;
   FTracking := False;
@@ -712,6 +773,7 @@ end;
 procedure TRuneEmbeddedWin.Close;
 begin
   CheckThread;
+  if FHeaderOuter<>0 then begin CutHeaderFilterInput;raise ERuneError.Create('Defer native adapter close until the original primary outer returns') end;
   if FClosed then
     Exit;
   Unbind;
@@ -730,6 +792,8 @@ end;
 procedure TRuneEmbeddedWin.InvalidateNativeInput(RevokeMask:Boolean);
 var Old:TRuneAppliedRibbonMask;
 begin
+  CutB1Ime;
+  CutHeaderFilterInput;
   if not(FRibbonMaskTracking or FEditorSourceTracking)then Exit;
   if FEditorSourceTracking then FEditorDrawn:=Default(TRuneOwnerEditorNativeWitness);
   // Pure owner-local retirement before the deferred V2 focus/capture/layout
@@ -749,6 +813,7 @@ end;
 procedure TRuneEmbeddedWin.ObserveNativeGeometry;
 var ClientRect,WindowRect:TRect;Dpi:Cardinal;Shown,Enabled:Boolean;H:HWND;
 begin
+  ObserveB1ImeScope;
   if not(FRibbonMaskTracking or FEditorSourceTracking)or(FChild=0)then Exit;
   if not GetClientRect(FChild,ClientRect) or not GetWindowRect(FChild,WindowRect) then
   begin
@@ -937,7 +1002,7 @@ end;
 
 procedure TRuneEmbeddedWin.RetireInput;
 begin
-  FInputRetired := True;
+  CutHeaderFilterInput;FInputRetired := True;
   ClearLogicalKeys;
   InvalidateNativeInput(True);
   FHigh := #0;
@@ -1092,6 +1157,8 @@ end;
 procedure TRuneEmbeddedWin.CancelInput;
 var ObservedTimeMs: UInt64;
 begin
+  CutB1Ime;
+  CutHeaderFilterInput;
   ObservedTimeMs := GetTickCount64;
   ClearLogicalKeys;
   FNativePrimaryHeld := False;
@@ -1281,6 +1348,7 @@ end;
 
 procedure TRuneEmbeddedWin.Fault(const AMessage: string);
 begin
+  CutHeaderFilterInput;
   if FFaulted then
     Exit;
   ClearLogicalKeys;
@@ -1291,6 +1359,158 @@ begin
   StopTimer;
   if FChild <> 0 then
     PostMessage(FChild, MsgFault, 0, 0);
+end;
+
+function TRuneEmbeddedWin.B1ImeAttachment:TRuneB1ImeScope;
+begin
+  Result:=Default(TRuneB1ImeScope);
+  if not FStrictOwnerCellInput or not FBound or (FSession=nil) or (FChild=0) then Exit;
+  Result.Child:=NativeUInt(FChild);Result.Session:=FSession.SessionId;
+  Result.Generation:=FSession.Generation;Result.Epoch:=FB1ImeEpoch
+end;
+
+function TRuneEmbeddedWin.B1ImeCurrentScope(out Scope:TRuneB1ImeScope):Boolean;
+var ClientRect,WindowRect:TRect;
+begin
+  Scope:=B1ImeAttachment;Result:=False;
+  if (Scope.Epoch=0) or (Scope.Session=0) or FPendingCancel or not Interactive or
+    (GetFocus<>FChild) or (FRoot=0) or (GetForegroundWindow<>FRoot) or
+    not GetClientRect(FChild,ClientRect) or not GetWindowRect(FChild,WindowRect) then Exit;
+  Scope.Dpi:=GetDpiForWindow(FChild);Scope.Left:=WindowRect.Left;Scope.Top:=WindowRect.Top;
+  Scope.Right:=WindowRect.Right;Scope.Bottom:=WindowRect.Bottom;
+  Scope.ClientWidth:=ClientRect.Right-ClientRect.Left;Scope.ClientHeight:=ClientRect.Bottom-ClientRect.Top;
+  Result:=Scope.Valid
+end;
+
+procedure TRuneEmbeddedWin.CutB1Ime;
+begin
+  if not FStrictOwnerCellInput then Exit;
+  FB1ImeFence.Abandon;
+  if FB1ImeEpoch<>0 then
+    if FB1ImeEpoch=High(UInt64) then FB1ImeEpoch:=0 else Inc(FB1ImeEpoch)
+end;
+
+procedure TRuneEmbeddedWin.RetireB1Ime;
+begin
+  CutB1Ime;FHigh:=#0;
+  // Field-only retirement: existing deferred native cancellation owns
+  // the worker's old composition and cannot execute a source effect.
+  if FBound then begin FPendingCancel:=True;QueueSync end
+end;
+
+procedure TRuneEmbeddedWin.ObserveB1ImeScope;
+var Scope:TRuneB1ImeScope;
+begin
+  if FB1ImeStartPending then begin RetireB1Ime;Exit end;
+  if not FB1ImeFence.HasContext then Exit;
+  if not B1ImeCurrentScope(Scope) or not FB1ImeFence.ContextMatches(Scope) then
+    if FB1ImeFence.HasActive then RetireB1Ime else CutB1Ime
+end;
+
+function TRuneEmbeddedWin.StartB1Ime(ObservedTimeMs:UInt64):Boolean;
+var Scope,Actual:TRuneB1ImeScope;Admission:TRuneNativeInputAdmission;
+begin
+  Result:=False;if not FStrictOwnerCellInput then Exit;
+  CutB1Ime;FB1ImeFence.Clear;
+  if not B1ImeCurrentScope(Scope) then Exit;
+  FB1ImeStartPending:=True;
+  try
+    Result:=FSession.NativeIMEStart(FSession.CaptureNativeInput(ObservedTimeMs),Admission)
+  finally
+    FB1ImeStartPending:=False
+  end;
+  // False is ordinary/unowned START. Only a positive scoped native ACK
+  // creates local ownership, and reentrant focus/geometry/input cuts win.
+  if Admission=niaB1 then begin
+    if not Result or not B1ImeCurrentScope(Actual) or not Scope.Matches(Actual) or not FB1ImeFence.StartAck(Scope) then
+      begin FB1ImeFence.RejectAckedStart(Scope);RetireB1Ime end
+    else FHigh:=#0;
+    Result:=True
+  end else if Result or FPendingCancel or FInputRetired then
+    Result:=True // consumed stale original START, not an ACK and no ownership
+end;
+
+function TRuneEmbeddedWin.B1ImeComposition(Bits:LPARAM;ObservedTimeMs:UInt64):Boolean;
+var Scope,Actual:TRuneB1ImeScope;Ctx:HIMC;S:UnicodeString;N:Integer;Admission:TRuneNativeInputAdmission;
+  function ReadExactText(Kind:Cardinal;out Value:UnicodeString):Boolean;
+  var Bytes,Got:Longint;
+  begin
+    Value:='';Result:=False;Bytes:=ImmGetCompositionStringW(Ctx,Kind,nil,0);
+    if (Bytes<0) or Odd(Bytes) or (Bytes div SizeOf(WideChar)>RuneB1ImeMaxUnits) then Exit;
+    if Bytes=0 then Exit(True);
+    SetLength(Value,Bytes div SizeOf(WideChar));
+    Got:=ImmGetCompositionStringW(Ctx,Kind,PWideChar(Value),Bytes);
+    Result:=(Got=Bytes) and RuneB1ImeTextValid(Value)
+  end;
+  function SameScope:Boolean;
+  begin Result:=B1ImeCurrentScope(Actual) and Scope.Matches(Actual) and FB1ImeFence.ActiveFor(Scope) end;
+begin
+  Result:=False;
+  if FB1ImeFence.CancelledFor(B1ImeAttachment) then Exit(True);
+  if not FB1ImeFence.HasActive then Exit;
+  Result:=True; // this actual composition was locally ACKed; no stock retry
+  if not B1ImeCurrentScope(Scope) or not FB1ImeFence.ActiveFor(Scope) then begin RetireB1Ime;Exit end;
+  Ctx:=ImmGetContext(HWND(Scope.Child));if Ctx=0 then begin RetireB1Ime;Exit end;
+  try
+    if (Bits and GCS_RESULTSTR)<>0 then begin
+      if not ReadExactText(GCS_RESULTSTR,S) then begin RetireB1Ime;Exit end;
+      if not FB1ImeFence.DuplicateResult(Scope,S) then begin
+        if not FB1ImeFence.BeginResult(Scope,S,ObservedTimeMs) then begin RetireB1Ime;Exit end;
+        FHigh:=#0;
+        // An empty result is not a native commit or early End. The real
+        // later End tells the worker that this segment has no result.
+        if S<>'' then begin
+          if not FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs),S,True,Admission) or
+            (Admission<>niaB1) or
+            not SameScope or not FB1ImeFence.ResultAck(Scope,S,ObservedTimeMs) then begin RetireB1Ime;Exit end
+        end
+      end
+    end;
+    // Win32 may deliver the result and a continuing preedit in the same
+    // message. Preserve that order. Only a real nonempty accepted preedit
+    // re-arms the next segment; an empty tail cannot.
+    if ((Bits and (GCS_COMPSTR or GCS_CURSORPOS))<>0) then begin
+      if not SameScope or not ReadExactText(GCS_COMPSTR,S) then begin RetireB1Ime;Exit end;
+      N:=ImmGetCompositionStringW(Ctx,GCS_CURSORPOS,nil,0);
+      if (N< -1) or (N>Length(S)) then begin RetireB1Ime;Exit end;
+      if N>=0 then begin
+        if (N>0) and (N<Length(S)) and (Ord(S[N])>=$D800) and (Ord(S[N])<=$DBFF) then Dec(N);
+        N:=Length(UTF8String(Copy(S,1,N)))
+      end;
+      if not FSession.NativeIMEPreedit(FSession.CaptureNativeInput(ObservedTimeMs),S,N,Admission) or
+        (Admission<>niaB1) or
+        not SameScope or not FB1ImeFence.PreeditAck(Scope,S) then begin RetireB1Ime;Exit end
+    end
+  finally
+    ImmReleaseContext(HWND(Scope.Child),Ctx)
+  end
+end;
+
+function TRuneEmbeddedWin.EndB1Ime(ObservedTimeMs:UInt64):Boolean;
+var Scope,Actual:TRuneB1ImeScope;Admission:TRuneNativeInputAdmission;
+begin
+  Result:=False;Scope:=B1ImeAttachment;
+  if FB1ImeFence.CancelledFor(Scope) then begin FB1ImeFence.EndCancelled(Scope);Exit(True) end;
+  if not FB1ImeFence.HasActive then Exit;
+  Result:=True;
+  if not B1ImeCurrentScope(Scope) or not FB1ImeFence.EndObserved(Scope) then begin RetireB1Ime;Exit end;
+  FHigh:=#0;
+  // One actual End (existing kind11). The Rust worker decides whether
+  // the latest segment result and key tails permit a draft, or cancel.
+  if not FSession.NativeIMEEnd(FSession.CaptureNativeInput(ObservedTimeMs),Admission) or
+    (Admission<>niaB1) then begin RetireB1Ime;Exit end;
+  if not B1ImeCurrentScope(Actual) or not Scope.Matches(Actual) then CutB1Ime
+end;
+
+function TRuneEmbeddedWin.SuppressB1ImeChar(Msg:UINT;W:WPARAM;ObservedTimeMs:UInt64):Boolean;
+var Scope:TRuneB1ImeScope;Channel:TRuneB1ImeTailChannel;
+begin
+  Result:=False;if not FB1ImeFence.HasContext then Exit;
+  if not B1ImeCurrentScope(Scope) or not FB1ImeFence.ContextMatches(Scope) then begin ObserveB1ImeScope;Exit end;
+  if W>$FFFF then Exit;
+  if Msg=WM_IME_CHAR then Channel:=ritcImeChar else Channel:=ritcChar;
+  Result:=FB1ImeFence.SuppressDuplicate(Scope,Channel,WideChar(W),ObservedTimeMs);
+  if Result then FHigh:=#0
 end;
 
 function TRuneEmbeddedWin.TextUnit(C: WideChar; ObservedTimeMs: UInt64): Boolean;
@@ -1379,7 +1599,7 @@ function TRuneEmbeddedWin.ForwardDialogKey(AVirtualKey: Word): Boolean;
 var
   Name: string;
 begin
-  CheckThread;
+  CheckThread;CutHeaderFilterInput;
   Result := False;
   if not Interactive or (GetFocus <> FChild) or FInRust then
     Exit;
@@ -1401,7 +1621,7 @@ var
   Name: string;
   Stamp: TRuneNativeInputStamp;
 begin
-  CheckThread;
+  CheckThread;CutHeaderFilterInput;
   Result := False;
   if not Interactive or (GetFocus <> FChild) then
     Exit;
@@ -1482,6 +1702,8 @@ end;
 procedure TRuneEmbeddedWin.RetireNestedMeaningfulInput;
 var Plan:TNestedInputRetirementPlan;
 begin
+  if FB1ImeStartPending or FB1ImeFence.HasActive then RetireB1Ime
+  else if FB1ImeFence.HasContext then CutB1Ime;
   Plan:=NestedInputRetirementPlan(FBound,FLocalizePlainTextKeys,FEditorSourceTracking,FRibbonMaskTracking);
   if Plan.ClearKeys then ClearLogicalKeys;
   case Plan.Route of
@@ -1609,6 +1831,101 @@ begin
   end
 end;
 
+function TRuneEmbeddedWin.GetCallbackActive:Boolean;
+begin Result:=FInRust or(FHeaderOuter<>0) end;
+
+procedure TRuneEmbeddedWin.CutHeaderFilterInput;
+begin
+  if FStrictOwnerCellInput then begin FHeaderPair.Cut;FHeaderScope:=Default(TRuneHeaderFilterNativeWitness) end
+end;
+
+function TRuneEmbeddedWin.HeaderScopeCurrent:Boolean;
+begin
+  Result:=FStrictOwnerCellInput and not FRibbonMaskTracking and
+    (FHeaderScope.Host=FHost)and(FHeaderScope.Adapter=NativeUInt(Self))and
+    SamePrimaryAttachment(HWND(FHeaderScope.Child),FHeaderScope.Session,FHeaderScope.Generation)and
+    not FInputRetired and not FFaulted and not FPendingCancel
+end;
+
+function TRuneEmbeddedWin.BeginHeaderFilterMessage(Msg:UINT;W:WPARAM;L:LPARAM):UInt64;
+begin
+  Result:=0;if not FStrictOwnerCellInput then Exit;
+  // The one expected nested own release is permitted only after the original
+  // raw Up returned handled, before the actual ReleaseCapture call completes.
+  if Msg=WM_CAPTURECHANGED then
+  begin
+    if (FHeaderOuter<>0)and FInRust and not FNativePrimaryHeld and (L=0)and
+      (GetCapture=0)and HeaderScopeCurrent and FHeaderPair.ObserveRelease then Exit;
+    CutHeaderFilterInput;Exit
+  end;
+  // Normal focus gain from this very Down before raw delivery is not loss.
+  // Any old focus-loss/cancel or later reentrant gain still cuts the pair.
+  if (Msg=WM_SETFOCUS)and(FHeaderOuter<>0)and FHeaderPair.DownOuter and FInRust and
+    HeaderScopeCurrent and(GetFocus=FChild)then Exit;
+  if (Msg=WM_LBUTTONDOWN)or(Msg=WM_LBUTTONUP)then
+  begin
+    if FInRust or(FHeaderOuter<>0)or not FBound or(FSession=nil)or FRibbonMaskTracking or
+      FInputRetired or FFaulted or FPendingCancel or not Interactive then begin CutHeaderFilterInput;Exit end;
+    if Msg=WM_LBUTTONDOWN then
+    begin
+      Result:=FHeaderPair.BeginDown;
+      if Result<>0 then
+      begin
+        FHeaderScope:=Default(TRuneHeaderFilterNativeWitness);
+        FHeaderScope.Host:=FHost;FHeaderScope.Adapter:=NativeUInt(Self);
+        FHeaderScope.Child:=NativeUInt(FChild);FHeaderScope.Session:=FSession.SessionId;
+        FHeaderScope.Generation:=FSession.Generation;FHeaderScope.Epoch:=Result
+      end
+    end
+    else if HeaderScopeCurrent and FNativePrimaryHeld and(GetCapture=FChild)then Result:=FHeaderPair.BeginUp
+    else CutHeaderFilterInput;
+    if Result<>0 then FHeaderOuter:=Result;
+    Exit
+  end;
+  if (Msg=WM_MOUSEACTIVATE)or(Msg=WM_KILLFOCUS)or(Msg=WM_SETFOCUS)or(Msg=WM_CANCELMODE)or
+    (Msg=WM_WINDOWPOSCHANGED)or(Msg=WM_SIZE)or(Msg=WM_SHOWWINDOW)or(Msg=WM_ENABLE)or
+    (Msg=WM_DPICHANGED_AFTERPARENT)or(Msg=WM_DESTROY)or(Msg=WM_INPUTLANGCHANGE)or
+    (Msg=WM_THEMECHANGED)or(Msg=WM_SETTINGCHANGE)or
+    (TargetedInputMessage(Msg)and((Msg<>WM_MOUSEMOVE)or FInRust or(FHeaderOuter<>0)))then
+    CutHeaderFilterInput
+end;
+
+procedure TRuneEmbeddedWin.EndHeaderFilterMessage(Ticket:UInt64;Msg:UINT);
+begin
+  if (Ticket=0)or(FHeaderOuter<>Ticket)then Exit;
+  // Called only after the complete child subclass wrapper (including any
+  // default processing, native notifications and LeaveNativeCall) returns.
+  // No callable user/worker/native operation follows successful Finish.
+  if FInRust or not HeaderScopeCurrent then CutHeaderFilterInput
+  else if FHeaderPair.Epoch=Ticket then
+  begin
+    if Msg=WM_LBUTTONDOWN then
+    begin if not FNativePrimaryHeld or(GetCapture<>FChild)then CutHeaderFilterInput end
+    else if (Msg<>WM_LBUTTONUP)or FNativePrimaryHeld or(GetCapture<>0)then CutHeaderFilterInput;
+    if FHeaderPair.Epoch=Ticket then FHeaderPair.Finish(Ticket)
+  end;
+  FHeaderOuter:=0
+end;
+
+function TRuneEmbeddedWin.CaptureHeaderFilterNative(out W:TRuneHeaderFilterNativeWitness):Boolean;
+begin
+  CheckThread;W:=Default(TRuneHeaderFilterNativeWitness);
+  Result:=FInRust and(FHeaderOuter<>0)and FHeaderPair.Capturable(FHeaderOuter)and
+    HeaderScopeCurrent and FNativePrimaryHeld and(GetCapture=FChild)and(GetFocus=FChild)and
+    (FDrawnSessionId=FHeaderScope.Session)and(FDrawnGeneration=FHeaderScope.Generation);
+  if Result then W:=FHeaderScope
+end;
+
+function TRuneEmbeddedWin.HeaderFilterNativeCurrent(const W:TRuneHeaderFilterNativeWitness):Boolean;
+begin
+  CheckThread;
+  Result:=(FHeaderOuter=0)and not FInRust and HeaderScopeCurrent and FHeaderPair.Current(W.Epoch)and
+    (W.Host=FHeaderScope.Host)and(W.Adapter=FHeaderScope.Adapter)and(W.Child=FHeaderScope.Child)and
+    (W.Session=FHeaderScope.Session)and(W.Generation=FHeaderScope.Generation)and
+    (W.Epoch=FHeaderScope.Epoch)and not FNativePrimaryHeld and(GetCapture=0)and(GetFocus=FChild)and
+    Interactive and GetHasDrawnCurrentSurface
+end;
+
 function TRuneEmbeddedWin.InputMessage(Msg: UINT; W: WPARAM; L: LPARAM; out AResult: LRESULT): Boolean;
 var
   X, Y, S, DX, DY: Single;
@@ -1624,9 +1941,23 @@ var
   ObservedGeneration:Cardinal;
   ObservedSession,ObservedInputEpoch,ObservedCaptureSerial,ObservedIngress:UInt64;
   Stamp: TRuneNativeInputStamp;
+  B1Pointer:TRuneB1PointerButton;
+  B1Scope,B1Actual:TRuneB1ImeScope;
+  B1BoundaryCandidate:Boolean;
+  B1Admission:TRuneNativeInputAdmission;
 begin
   AResult := 0;
   Result := False;
+  B1Pointer:=B1ImePointerButton(Msg,W);
+  if FStrictOwnerCellInput and (B1Pointer<>ribNone) then begin
+    B1Scope:=B1ImeAttachment;
+    if B1ImePointerUp(Msg) then begin
+      if FB1ImeRejectedPointer.ConsumeUp(B1Scope,B1Pointer) then begin
+        if B1Pointer in [ribX1,ribX2] then AResult:=1;
+        Exit(True)
+      end
+    end else FB1ImeRejectedPointer.ObserveDown(B1Scope,B1Pointer)
+  end;
   if FInputRetired then
   begin
     // Already targeted input is stale. Do not replay it through another
@@ -1636,11 +1967,29 @@ begin
   end;
   if FInRust then
   begin
+    if (B1Pointer<>ribNone) and not B1ImePointerUp(Msg) and
+      (FB1ImeFence.HasActive or FB1ImeStartPending) then begin
+      FB1ImeRejectedPointer.Mark(B1ImeAttachment,B1Pointer);
+      if B1Pointer in [ribX1,ribX2] then AResult:=1
+    end;
     if MeaningfulNestedInput(Msg,W) or (FLocalizePlainTextKeys and
        ((Msg=WM_KEYDOWN) or (Msg=WM_SYSKEYDOWN) or (Msg=WM_KEYUP) or (Msg=WM_SYSKEYUP) or
-        (Msg=WM_DEADCHAR) or (Msg=WM_SYSDEADCHAR))) then RetireNestedMeaningfulInput;
+        (Msg=WM_DEADCHAR) or (Msg=WM_SYSDEADCHAR))) or
+       ((FB1ImeStartPending or FB1ImeFence.HasActive) and
+        ((Msg=WM_KEYUP) or (Msg=WM_SYSKEYUP) or (Msg=WM_IME_KEYUP))) then RetireNestedMeaningfulInput;
     Exit(TargetedInputMessage(Msg))
   end;
+  if FB1ImeFence.CancelledFor(B1ImeAttachment) and
+    ((Msg=WM_IME_COMPOSITION) or (Msg=WM_IME_ENDCOMPOSITION) or (Msg=WM_IME_CHAR)) then begin
+    if Msg=WM_IME_ENDCOMPOSITION then begin
+      FB1ImeFence.EndCancelled(B1ImeAttachment);
+      if FLocalizePlainTextKeys then begin FPlainIme:=False;FPlainDeadPending:=False end;
+      FHigh:=#0
+    end;
+    Exit(True)
+  end;
+  if (Msg=WM_CHAR) and FB1ImeFence.CancelledCharFor(B1ImeAttachment) then
+    Exit(True); // exact prior ACKed attachment, ambiguous old converted char until real new input
   if not Interactive then
     Exit;
   // Stamp ingress before SetFocus, model callbacks or any synchronous draw.
@@ -1651,6 +2000,21 @@ begin
     // Do not admit a new gesture while a prior native loss is still deferred.
     QueueSync;
     Exit(TargetedInputMessage(Msg));
+  end;
+  if FB1ImeFence.HasContext and
+    ((Msg=WM_LBUTTONDOWN) or (Msg=WM_LBUTTONDBLCLK) or (Msg=WM_RBUTTONDOWN) or (Msg=WM_RBUTTONDBLCLK) or
+     (Msg=WM_MBUTTONDOWN) or (Msg=WM_MBUTTONDBLCLK) or (Msg=WM_XBUTTONDOWN) or (Msg=WM_XBUTTONDBLCLK) or
+     (Msg=WM_MOUSEWHEEL) or (Msg=WM_MOUSEHWHEEL)) then begin
+    // An actual pointer path has native focus/capture/dispatch early exits.
+    // Do not silence End of an ACKed composition and merely assume its raw
+    // cancellation. This one old composition gesture retires via the existing
+    // deferred native cancel; a fresh new gesture follows after it settles.
+    if FB1ImeFence.HasActive then begin
+      if B1Pointer<>ribNone then FB1ImeRejectedPointer.Mark(B1ImeAttachment,B1Pointer);
+      if B1Pointer in [ribX1,ribX2] then AResult:=1;
+      RetireB1Ime;Exit(True)
+    end
+    else CutB1Ime
   end;
   S := FDpi / 96;
   if S <= 0 then
@@ -1810,6 +2174,9 @@ begin
               Exit(True)
             end;
             FNativePrimaryHeld := GetCapture = FChild;
+            if (Msg=WM_LBUTTONDOWN)and not ModalCandidate and not GuardedIngress and
+              FNativePrimaryHeld and not HadCapture and(PreviousCapture=0)and HeaderScopeCurrent then
+              FHeaderPair.DownAccepted(FHeaderOuter);
             if ModalCandidate then
             begin
               FModalPrimaryHeld:=FNativePrimaryHeld;
@@ -1848,7 +2215,13 @@ begin
           HadCapture := GetCapture = FChild;
           WasCaptured := FNativePrimaryHeld and HadCapture;
           Stamp := FSession.CaptureNativeInput(ObservedTimeMs);
-          FSession.NativePointerEvent(Stamp, 3, X, Y, 0, 0, Mods, WasCaptured);
+          if WasCaptured and not ModalCandidate and not GuardedIngress and HeaderScopeCurrent then
+            FHeaderPair.RawUp(FHeaderOuter);
+          // The raw result retains its ordinary meaning. Only an actual true
+          // primary Up can continue this negative continuity record.
+          if FSession.NativePointerEvent(Stamp, 3, X, Y, 0, 0, Mods, WasCaptured) then
+            FHeaderPair.RawReturn(FHeaderOuter,True)
+          else FHeaderPair.RawReturn(FHeaderOuter,False);
           if GuardedIngress and (not SamePrimaryAttachment(ObservedChild,ObservedSession,ObservedGeneration) or
             (ObservedIngress<>FPrimaryIngress) or (ObservedCaptureSerial<>FCaptureSerial)) then Exit(True);
           FNativePrimaryHeld := False;
@@ -1858,7 +2231,11 @@ begin
             if WasCaptured or (FDeferredOwnedCaptureSerial=ObservedCaptureSerial) then
               ReleaseExactOwnedCapture(ObservedChild,ObservedSession,ObservedGeneration,ObservedCaptureSerial,ObservedIngress)
           end
-          else if HadCapture and (GetCapture=FChild) then ReleaseCapture;
+          else if HadCapture and (GetCapture=FChild) then
+          begin
+            FHeaderPair.ExpectRelease(FHeaderOuter);
+            if not ReleaseCapture then CutHeaderFilterInput
+          end;
           Result := True;
         end;
       WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
@@ -1878,17 +2255,39 @@ begin
       WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP:
         begin
           KeyDownNow:=(Msg=WM_KEYDOWN) or (Msg=WM_SYSKEYDOWN);
+          B1BoundaryCandidate:=KeyDownNow and ((NativeUInt(L) and $C0000000)=0) and
+            (LOWORD(NativeUInt(L))=1) and (((NativeUInt(L) shr 16) and $1FF)<>0) and
+            (FB1ImeFence.HasContext or FB1ImeFence.CancelledFor(B1ImeAttachment)) and
+            not FB1ImeFence.HasActive and B1ImeOrdinaryKeyBoundary(Word(W)) and B1ImeCurrentScope(B1Scope);
           KeyMods:=Mods(KeyDownNow and ((L and $40000000)<>0));
           K:=NativeMessageKeyName(Word(W),L,KeyDownNow,KeyMods,ScopedKey,PairedKey,KeyScan,KeyFamily);
           if not PairedKey and (K='') then Exit(ScopedKey);
+          B1BoundaryCandidate:=B1BoundaryCandidate and (K<>'') and
+            (not PairedKey or (KeyFamily<>rnkNoLogical));
           Stamp:=FSession.CaptureNativeInput(ObservedTimeMs);
-          if PairedKey then Result:=FSession.NativePairedKeyEvent(Stamp,KeyDownNow,K,KeyMods,Word(W),KeyScan,KeyFamily)
+          if B1BoundaryCandidate then begin
+            if PairedKey then
+              Result:=FSession.NativePairedKeyEvent(Stamp,KeyDownNow,K,KeyMods,Word(W),KeyScan,KeyFamily,B1Admission)
+            else Result:=FSession.NativeKeyEvent(Stamp,KeyDownNow,K,KeyMods,B1Admission);
+            if (B1Admission<>niaNone) and B1ImeCurrentScope(B1Actual) then
+              FB1ImeFence.ObserveOrdinaryBoundary(True,True,True,B1Scope.Matches(B1Actual))
+          end else if PairedKey then Result:=FSession.NativePairedKeyEvent(Stamp,KeyDownNow,K,KeyMods,Word(W),KeyScan,KeyFamily)
           else Result:=FSession.NativeKeyEvent(Stamp,KeyDownNow,K,KeyMods);
         end;
       WM_DEADCHAR, WM_SYSDEADCHAR:
-        if FLocalizePlainTextKeys then FPlainDeadPending:=True;
+        begin
+          if FLocalizePlainTextKeys then FPlainDeadPending:=True
+        end;
       WM_CHAR:
         begin
+          if SuppressB1ImeChar(Msg,W,ObservedTimeMs) then Exit(True);
+          if FPendingCancel or FInputRetired or FB1ImeFence.CancelledCharFor(B1ImeAttachment) or
+            FB1ImeFence.HasEndedCharFence then Exit(True);
+          if FB1ImeFence.HasActive then begin
+            // Unexpected ordinary character in an ACKed composition:
+            // cancel this ambiguous old authority, not a second source commit.
+            RetireB1Ime;Exit(True)
+          end;
           // Only the actual valid native commit (or paired low surrogate)
           // ends dead-char suppression. Mark before the existing callback.
           if FLocalizePlainTextKeys and (W>=32) and (W<=$FFFF) and
@@ -1898,37 +2297,63 @@ begin
             FPlainDeadPending:=False;
           Result:=TextUnit(WideChar(W),ObservedTimeMs);
         end;
+      WM_IME_CHAR:
+        begin
+          if SuppressB1ImeChar(Msg,W,ObservedTimeMs) then Exit(True);
+          if FPendingCancel or FInputRetired or FB1ImeFence.CancelledFor(B1ImeAttachment) or
+            FB1ImeFence.HasEndedCharFence then Exit(True);
+          if FB1ImeFence.HasActive then begin RetireB1Ime;Exit(True) end;
+          // No owned exact B1 result tail: preserve default Win32 conversion.
+          Result:=False
+        end;
       WM_UNICHAR:
         begin
+          if (W>$10FFFF) and (FB1ImeFence.HasContext or FB1ImeFence.CancelledFor(B1ImeAttachment)) then
+            Exit(True); // no truncation to a valid scalar at an owned old fence
           Code := Cardinal(W);
           if Code = $FFFF then
           begin
             AResult := 1;
             Exit(True)
           end;
+          if FB1ImeFence.HasActive then begin RetireB1Ime;Exit(True) end;
           FHigh := #0;
           if (Code < $20) or (Code = $7F) or (Code > $10FFFF) or ((Code >= $D800) and (Code <= $DFFF)) then
             Exit;
+          B1BoundaryCandidate:=FB1ImeFence.HasContext or FB1ImeFence.CancelledFor(B1ImeAttachment);
+          if B1BoundaryCandidate and not B1ImeCurrentScope(B1Scope) then begin ObserveB1ImeScope;Exit(True) end;
           if FLocalizePlainTextKeys then FPlainDeadPending:=False;
-          if Code <= $FFFF then
-            Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar(Code))
+          if Code <= $FFFF then K:=WideChar(Code)
           else
           begin
             Dec(Code, $10000);
-            Result := FSession.NativeCommitText(FSession.CaptureNativeInput(ObservedTimeMs), WideChar($D800 + (Code shr 10)) + WideChar($DC00 + (Code and $3FF)))
+            K:=WideChar($D800 + (Code shr 10)) + WideChar($DC00 + (Code and $3FF))
           end;
+          Stamp:=FSession.CaptureNativeInput(ObservedTimeMs);
+          if B1BoundaryCandidate then begin
+            Result:=FSession.NativeCommitText(Stamp,K,False,B1Admission);
+            if (B1Admission<>niaNone) and B1ImeCurrentScope(B1Actual) then
+              FB1ImeFence.ObserveOrdinaryBoundary(True,True,True,B1Scope.Matches(B1Actual))
+          end else Result:=FSession.NativeCommitText(Stamp,K);
         end;
       WM_IME_STARTCOMPOSITION:
-        if FLocalizePlainTextKeys then FPlainIme:=True;
+        begin
+          if FLocalizePlainTextKeys then FPlainIme:=True;
+          if FStrictOwnerCellInput then Result:=StartB1Ime(ObservedTimeMs)
+        end;
       WM_IME_COMPOSITION:
         begin
           if FLocalizePlainTextKeys then FPlainIme:=True;
-          Result:=ImeComposition(L,ObservedTimeMs);
+          if FB1ImeFence.HasActive or FB1ImeFence.CancelledFor(B1ImeAttachment) then
+            Result:=B1ImeComposition(L,ObservedTimeMs)
+          else Result:=ImeComposition(L,ObservedTimeMs)
         end;
       WM_IME_ENDCOMPOSITION:
         begin
           if FLocalizePlainTextKeys then begin FPlainIme:=False;FPlainDeadPending:=False end;
-          FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
+          if FB1ImeFence.HasActive or FB1ImeFence.CancelledFor(B1ImeAttachment) then
+            Result:=EndB1Ime(ObservedTimeMs)
+          else FSession.NativeFlagEvent(FSession.CaptureNativeInput(ObservedTimeMs), 11, 0);
           FHigh := #0
         end;
     end;
@@ -2037,13 +2462,21 @@ begin
       end;
     WM_THEMECHANGED, WM_SETTINGCHANGE:
       begin
+        if FB1ImeFence.HasActive then RetireB1Ime
+        else if FB1ImeFence.HasContext then CutB1Ime;
         FNeedTheme := True;
         QueueSync
       end;
     WM_INPUTLANGCHANGE:
-      InvalidateLogicalRepeat;
+      begin
+        if FB1ImeFence.HasActive then RetireB1Ime
+        else if FB1ImeFence.HasContext then CutB1Ime;
+        InvalidateLogicalRepeat
+      end;
     WM_SETFOCUS:
       begin
+        if FB1ImeFence.HasActive or FB1ImeStartPending then RetireB1Ime
+        else if FB1ImeFence.HasContext then CutB1Ime;
         ClearLogicalKeys;
         if FBound and not FInputRetired then QueueSync;
       end;
@@ -2074,6 +2507,10 @@ begin
       end;
     WM_CAPTURECHANGED:
       begin
+        if FB1ImeFence.HasActive or FB1ImeStartPending then begin
+          if FInRust or FInputRetired or FFaulted or not FBound then RetireB1Ime
+          else CutB1Ime // existing actual nonnested capture-loss kind5 below
+        end else if FB1ImeFence.HasContext then CutB1Ime;
         // Every actual own native capture transition advances its independent
         // continuous-capture serial, even when a cancel is already in flight.
         // Normal own release changes this serial, not source input authority.
@@ -2119,20 +2556,30 @@ end;
 class function TRuneEmbeddedWin.ChildProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT;
 var
   A: TRuneEmbeddedWin;
+  HeaderOuter:UInt64;
 begin
   A := TRuneEmbeddedWin(Pointer(Data));
+  HeaderOuter:=0;
   try
-    if A.ChildMessage(Msg, W, L, Result) then
-      Exit
-  except
-    on E: Exception do
-    begin
-      A.Fault(E.ClassName + ': ' + E.Message);
-      if (Msg = WM_PAINT) or TargetedInputMessage(Msg) then
-        Exit(0)
-    end
-  end;
-  Result := DefSubclassProc(Wnd, Msg, W, L);
+    try
+      HeaderOuter:=A.BeginHeaderFilterMessage(Msg,W,L);
+      if A.ChildMessage(Msg, W, L, Result) then Exit
+    except
+      on E: Exception do
+      begin
+        A.Fault(E.ClassName + ': ' + E.Message);
+        if (Msg = WM_PAINT) or TargetedInputMessage(Msg) then Exit(0)
+      end
+    end;
+    // Unsupported/unhandled primary input is negative before entering any
+    // foreign/default chain that may synchronously destroy the adapter.
+    // No access to A follows that chain when our ticket has been cut.
+    if HeaderOuter<>0 then
+    begin A.CutHeaderFilterInput;A.EndHeaderFilterMessage(HeaderOuter,Msg);HeaderOuter:=0 end;
+    Result := DefSubclassProc(Wnd, Msg, W, L);
+  finally
+    if HeaderOuter<>0 then A.EndHeaderFilterMessage(HeaderOuter,Msg)
+  end
 end;
 
 class function TRuneEmbeddedWin.RootProc(Wnd: HWND; Msg: UINT; W: WPARAM; L: LPARAM; Id: UINT_PTR; Data: DWORD_PTR): LRESULT;
@@ -2141,6 +2588,11 @@ var
 begin
   A := TRuneEmbeddedWin(Pointer(Data));
   try
+    if (Msg=WM_DESTROY)or(Msg=WM_WINDOWPOSCHANGED)or(Msg=WM_SHOWWINDOW)or(Msg=WM_SIZE)or
+      (Msg=WM_DPICHANGED)or(Msg=WM_ENABLE)or(Msg=WM_INPUTLANGCHANGE)or
+      (Msg=WM_THEMECHANGED)or(Msg=WM_SETTINGCHANGE)or
+      ((Msg=WM_ACTIVATE)and(LOWORD(W)=WA_INACTIVE))or((Msg=WM_ACTIVATEAPP)and(W=0))then
+      A.CutHeaderFilterInput;
     case Msg of
       WM_DESTROY:
         if (A.FChild <> 0) and IsChild(Wnd, A.FChild) then

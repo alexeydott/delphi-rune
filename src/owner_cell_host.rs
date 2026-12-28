@@ -54,6 +54,7 @@ impl State {
     }
     pub(crate) fn clear_owner_cells(&mut self){self.cell_windows.retire_all();self.owner_cells.retire_all();}
     fn owner_cell_read(&mut self,name:&str)->Result<((View,Arc<Spec>),bool),Code>{
+        if self.owner_headers.manages(name){return Err(crate::UNSUPPORTED)}
         if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         let mut changed=self.reconcile_cell_scope(name)?;
         if self.owner_cells.expire_pending(name,std::time::Instant::now())?{
@@ -62,6 +63,7 @@ impl State {
         let view=self.owner_cells.view(name)?;Ok(((view,self.cell_spec(name)?),changed))
     }
     pub(super) fn owner_cell_patch(&mut self,name:&str,patch:Patch)->Result<(Version,bool),Code>{
+        self.check_header_ordinary(name)?;
         if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         match patch {
             Patch::Enable{expected,source_epoch,caps,active,presentation}=>{
@@ -72,14 +74,14 @@ impl State {
                 let presentation=presentation.map(|p|Presentation::prepare(p,&prior.rows,&prior.columns,caps.press,None)).transpose()?.map(Arc::new);
                 crate::owner_cell_wire::check_readback_capacity_with(&prior,presentation.as_deref())?;
                 let mut page=Page::new(prior.rows.iter().map(|r|r.key.as_str()),prior.columns.iter().map(|c|c.key.as_str()))?;
-                if let Some(p)=&presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?;}
+                if let Some(p)=&presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?.with_header_filters(p.header_filter_actions())?;}
                 let next=Version{generation:expected.generation,revision:expected.revision.checked_add(1).ok_or(OUT_OF_RANGE)?};
                 let lease=self.desired_cell_lease(name)?;
                 let view=self.owner_cells.install_with_lease(name,next,source_epoch,page,caps,active,lease)?;
                 if presentation.is_some(){Arc::make_mut(&mut self.node(name,false)?.data_nav.as_mut().ok_or(UNKNOWN_CONTROL)?.0).owner_cell_presentation=presentation;}
                 self.publish_cell_view(name,view)?;Ok((next,true))
             }
-            Patch::ReplaceData{expected,source_epoch,snapshot}=>{
+            Patch::ReplaceData{expected,source_epoch,snapshot,caps}=>{
                 let prior=self.cell_spec(name)?;
                 if prior.owner_version!=Some(expected)||prior.owner_cell.is_none(){return Err(STALE)}
                 if snapshot.columns.iter().any(|c|c.editable){return Err(INVALID_SCHEMA)}
@@ -93,12 +95,12 @@ impl State {
                 // Full replacement: omission clears prior presentation; all art and
                 // exact source key/viewport-independent row extents validate before
                 // moving either book or model to a new source page.
-                let press=prior.owner_cell.as_ref().ok_or(STALE)?.capabilities.press;
+                let press=caps.unwrap_or(prior.owner_cell.as_ref().ok_or(STALE)?.capabilities).press;
                 candidate_spec.owner_cell_presentation=presentation.map(|p|Presentation::prepare(p,&candidate_spec.rows,&candidate_spec.columns,press,prior.owner_cell_presentation.as_deref())).transpose()?.map(Arc::new);
                 crate::owner_cell_wire::check_readback_capacity(candidate_spec)?;
                 let mut page=Page::new(candidate_spec.rows.iter().map(|r|r.key.as_str()),candidate_spec.columns.iter().map(|c|c.key.as_str()))?;
-                if let Some(p)=&candidate_spec.owner_cell_presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?;}
-                let view=self.owner_cells.replace_data(name,expected,source_epoch,page,active)?;
+                if let Some(p)=&candidate_spec.owner_cell_presentation{page=page.with_icon_actions(p.icon_actions())?.with_region_actions(p.region_actions())?.with_header_filters(p.header_filter_actions())?;}
+                let view=self.owner_cells.replace_data_with_caps(name,expected,source_epoch,page,active,caps)?;
                 debug_assert_eq!(next,view.stamp.version());
                 self.node(name,false)?.data_nav=candidate.data_nav;
                 self.publish_cell_view(name,view)?;self.invalidate_geometry();Ok((next,true))
@@ -111,6 +113,7 @@ impl State {
         }
     }
     fn owner_cell_claim(&mut self,name:&str,serial:u64,expected:Version,source:u64,thread:ThreadId)->Result<(Result<RuneTableCellClaimV1,Code>,bool),Code>{
+        self.check_header_ordinary(name)?;
         self.owner_cells.check_claim_owner(name,serial,thread)?;
         if self.cell_windows.read_busy(){return Err(crate::BUSY)}
         // First worker integration is read-cache only; existing native cell
@@ -121,7 +124,7 @@ impl State {
         if let Ok(c)=self.reconcile_cell_scope(name){changed|=c}else if let Some(view)=self.owner_cells.invalidate_live(name){if let Ok(c)=self.publish_cell_view(name,view){changed|=c}}
         let before=self.owner_cells.view(name)?;
         let result=self.owner_cells.claim(name,serial,expected,source,thread);
-        if result.is_ok(){self.cell_windows.retire_source_effect();}
+        if result.as_ref().is_ok_and(|c|c.action!=crate::owner_cell::Action::OpenHeaderFilter.code()){self.cell_windows.retire_source_effect();}
         let after=self.owner_cells.view(name)?;
         if before!=after{changed|=self.publish_cell_view(name,after)?;}
         // Exact stale consumption still publishes the retired pending token.
@@ -178,6 +181,7 @@ impl State {
             let _=self.cell_spec(name)?;
         }
         self.cell_windows.native_scope(native)?;
+        self.owner_headers.invalidate_bound_native();
         self.cell_native=Some(native);self.cell_native_floor=Some(native);
         let mut changed=false;for name in names{changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
@@ -185,28 +189,49 @@ impl State {
     pub(super) fn cell_scope_detach(&mut self,session:u64,attachment:u64)->Result<bool,Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment){return Err(STALE)}
         self.cell_windows.native_detach(session,attachment)?;
+        self.owner_headers.invalidate_bound_native();
         self.cell_native=None;let mut changed=false;for name in self.owner_cells.names(){changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
     fn cell_native_boundary(&mut self,session:u64,attachment:u64,thread:ThreadId,keep:Option<(String,u64)>)->Result<bool,Code>{
+        self.cell_native_boundary_with_header_release(session,attachment,thread,keep,None).map(|(changed,_)|changed)
+    }
+    #[cfg(any(windows,target_os="linux"))]
+    fn cell_native_boundary_with_header_release(&mut self,session:u64,attachment:u64,thread:ThreadId,keep:Option<(String,u64)>,release:Option<crate::owner_header::HeaderReleasePermit>)->Result<(bool,bool),Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment&&n.thread==thread){return Err(STALE)}
         self.cell_windows.native_boundary(session,attachment,thread);
+        // Current native lease and registered document proof are required;
+        // mismatches retire normally. Always retire ordinary cell/window
+        // pending work under its original unrelated continuation rules.
+        let current=release.as_ref().and_then(|p|self.header_live_lease(&p.scope().instance.root).ok()
+            .filter(|l|self.owner_headers.check_bound_native(p.scope(),Some(*l),self.stamp.epoch).is_ok()));
+        let (_,header_kept)=self.owner_headers.retire_native_pending_with_release(session,attachment,thread,release.as_ref(),current);
         let mut changed=false;
         for (name,view) in self.owner_cells.retire_native_pending(session,attachment,thread,keep.as_ref().map(|(n,id)|(n.as_str(),*id))){
             changed|=self.publish_cell_view(&name,view)?;
         }
+        Ok((changed,header_kept))
+    }
+    #[cfg(any(windows,target_os="linux"))]
+    fn cell_header_boundary(&mut self,session:u64,attachment:u64,thread:ThreadId)->Result<bool,Code>{
+        if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment&&n.thread==thread){return Err(STALE)}
+        let mut changed=false;
+        self.owner_headers.retire_native_pending(session,attachment,thread);
+        for (name,view) in self.owner_cells.retire_native_headers(session,attachment,thread){changed|=self.publish_cell_view(&name,view)?;}
         Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
-    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
+    fn cell_presented(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>,headers:Vec<String>)->Result<(Result<Option<(u64,String)>,Code>,bool),Code>{
+        self.check_header_ordinary(name)?;
         self.check_origin(origin,name)?;
         if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         let mut changed=self.reconcile_cell_scope(name)?;
-        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_regions(name,stamp,lease,&visible,&icons,&regions);
+        let before=self.owner_cells.view(name)?;let result=self.owner_cells.presented_with_headers(name,stamp,lease,&visible,&icons,&regions,&headers);
         let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
     }
     #[cfg(any(windows,target_os="linux"))]
     fn cell_offer(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,cell:Cell,gesture:Gesture,arrival:Option<std::time::Instant>)->Result<(Result<(u64,Option<String>),Code>,bool),Code>{
+        self.check_header_ordinary(name)?;
         self.check_origin(origin,name)?;
         if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
         if self.cell_windows.read_busy(){return Err(crate::BUSY)}
@@ -217,6 +242,17 @@ impl State {
             Some(_)=>Err(INVALID_SCHEMA),
             None=>self.owner_cells.offer(name,stamp,lease,cell,gesture),
         };
+        let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
+    }
+    #[cfg(any(windows,target_os="linux"))]
+    fn cell_offer_header_filter(&mut self,name:&str,origin:ViewStamp,stamp:Stamp,lease:NativeLease,column:String,arrived:std::time::Instant)->Result<(Result<(u64,Option<String>),Code>,bool),Code>{
+        self.check_header_ordinary(name)?;
+        self.check_origin(origin,name)?;
+        if self.cell_windows.has(name){return Err(crate::UNSUPPORTED)}
+        if self.cell_windows.read_busy(){return Err(crate::BUSY)}
+        let mut changed=self.reconcile_cell_scope(name)?;
+        let before=self.owner_cells.view(name)?;
+        let result=self.owner_cells.offer_header_filter(name,stamp,lease,column,arrived);
         let after=self.owner_cells.view(name)?;if before!=after{changed|=self.publish_cell_view(name,after)?;}Ok((result,changed))
     }
 }
@@ -235,7 +271,7 @@ impl RuneHost {
     }
     pub(crate) fn owner_cell_claim(&self,name:String,serial:u64,expected:Version,source:u64,thread:ThreadId)->Result<RuneTableCellClaimV1,Code>{self.run(move |s|s.mutate_if(false,|s|s.owner_cell_claim(&name,serial,expected,source,thread)))?}
     pub(crate) fn owner_cell_reply(&self,name:String,claim_id:u64,reply:Reply,thread:ThreadId)->Result<RuneTableCellReplyV1,Code>{self.run(move |s|s.mutate_if(false,|s|s.owner_cell_reply(&name,claim_id,reply,thread)))?}
-    pub(crate) fn cell_busy(&self)->bool{self.run(|s|Ok(s.owner_cells.has_active_claims()||s.cell_windows.read_busy())).unwrap_or(false)}
+    pub(crate) fn cell_busy(&self)->bool{self.run(|s|Ok(s.owner_cells.has_active_claims()||s.cell_windows.read_busy()||s.headers_held())).unwrap_or(false)}
 }
 #[cfg(any(windows,target_os="linux"))]
 impl super::GuiClient {
@@ -245,16 +281,30 @@ impl super::GuiClient {
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;let thread=std::thread::current().id();
         e.queue.run(move |s|s.mutate_if(false,|s|s.cell_native_boundary(session,attachment,thread,keep).map(|changed|((),changed))))
     }
+    #[cfg(windows)]
+    pub(crate) fn owner_cell_native_boundary_with_header_release(&self,session:u64,attachment:u64,keep:Option<(String,u64)>,release:Option<crate::owner_header::HeaderReleasePermit>)->Result<bool,Code>{
+        let e=self.0.upgrade().ok_or(HOST_ERROR)?;let thread=std::thread::current().id();
+        e.queue.run(move |s|s.mutate_if(false,|s|s.cell_native_boundary_with_header_release(session,attachment,thread,keep,release).map(|(changed,header_kept)|(header_kept,changed))))
+    }
+    pub(crate) fn owner_cell_header_boundary(&self,session:u64,attachment:u64)->Result<(),Code>{
+        let e=self.0.upgrade().ok_or(HOST_ERROR)?;let thread=std::thread::current().id();
+        e.queue.run(move |s|s.mutate_if(false,|s|s.cell_header_boundary(session,attachment,thread).map(|changed|((),changed))))
+    }
     pub(crate) fn owner_cell_native_detach(&self,session:u64,attachment:u64)->Result<(),Code>{let e=self.0.upgrade().ok_or(HOST_ERROR)?;e.queue.run(move |s|s.mutate_if(false,|s|s.cell_scope_detach(session,attachment).map(|changed|((),changed))))}
-    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>)->Result<(),Code>{
+    pub(crate) fn owner_cell_presented(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,visible:Vec<Cell>,icons:Vec<Cell>,regions:Vec<Cell>,headers:Vec<String>)->Result<(),Code>{
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=name.clone();
-        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible,icons,regions)))??;
+        let promoted=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_presented(&target,origin,stamp,lease,visible,icons,regions,headers)))??;
         if let Some((serial,json))=promoted{Self::emit_cell_offer(&e,name,serial,json)?;}
         Ok(())
     }
     pub(crate) fn owner_cell_offer(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,cell:Cell,gesture:Gesture,arrival:Option<std::time::Instant>)->Result<Option<u64>,Code>{
         let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=name.clone();
         let (serial,json)=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_offer(&target,origin,stamp,lease,cell,gesture,arrival)))??;
+        if let Some(json)=json{Self::emit_cell_offer(&e,name,serial,json)?;Ok(Some(serial))}else{Ok(None)}
+    }
+    pub(crate) fn owner_cell_offer_header_filter(&self,name:String,origin:ViewStamp,stamp:Stamp,lease:NativeLease,column:String,arrived:std::time::Instant)->Result<Option<u64>,Code>{
+        let e=self.0.upgrade().ok_or(HOST_ERROR)?;let target=name.clone();
+        let (serial,json)=e.queue.run(move |s|s.mutate_if(false,|s|s.cell_offer_header_filter(&target,origin,stamp,lease,column,arrived)))??;
         if let Some(json)=json{Self::emit_cell_offer(&e,name,serial,json)?;Ok(Some(serial))}else{Ok(None)}
     }
     fn emit_cell_offer(e:&super::GuiEndpoint,name:String,serial:u64,json:String)->Result<(),Code>{

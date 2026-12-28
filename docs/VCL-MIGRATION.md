@@ -153,3 +153,7 @@ If the goal is to **remove form-state coupling**, use [MVVM](MVVM.md) instead: e
 - In a mixed form, verify the original application event loop still owns the native windows and closes them safely.
 
 For reproducible checks, use [projection acceptance](../tests/acceptance/projection/vcl/README.md), [binding acceptance](../tests/acceptance/controller/README-WIN-BINDINGS.md), and the [development guide](DEVELOPMENT.md). The complete example catalog is [examples/pascal](../examples/pascal/README.md).
+
+## Integrated owner grid (development)
+
+For the opt-in native owner grid development profile (read-only body, inline filters, optional calendar, complete flat facet and passive depth-one detail), see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). Physical toolkit validation and application migration remain separate gates.

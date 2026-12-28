@@ -39,7 +39,7 @@ pub(crate) struct Snapshot {
 #[derive(Debug)]
 pub(crate) enum Patch {
     Enable{expected:Version,source_epoch:u64,caps:Capabilities,active:Option<Cell>,presentation:Option<PresentationInput>},
-    ReplaceData{expected:Version,source_epoch:u64,snapshot:Snapshot},
+    ReplaceData{expected:Version,source_epoch:u64,snapshot:Snapshot,caps:Option<Capabilities>},
     Select{expected:Version,active:Option<Cell>},
 }
 #[derive(Deserialize)]
@@ -60,10 +60,17 @@ fn version_ok(v:Version)->bool{v.generation!=0&&v.revision!=0}
 fn cell_ok(c:&Option<Cell>)->bool{c.as_ref().is_none_or(Cell::valid)}
 pub(crate) fn parse_patch(text:&str)->Result<Patch,Code>{
     let Object(w):Object<PatchWire>=serde_json::from_str(text).map_err(schema_error)?;
+    validate_patch(w)
+}
+pub(crate) fn decode_nested_patch<'de,D:Deserializer<'de>>(d:D)->Result<Patch,D::Error>{
+    let Object(w)=Object::<PatchWire>::deserialize(d)?;
+    validate_patch(w).map_err(|_|serde::de::Error::custom("invalid owner cell patch"))
+}
+fn validate_patch(w:PatchWire)->Result<Patch,Code>{
     if !version_ok(w.expected){return Err(INVALID_SCHEMA)}
     match(w.op.as_str(),w.source_epoch,w.capabilities,w.active,w.snapshot,w.presentation){
         ("enable",Some(source_epoch),Some(caps),Some(active),None,presentation) if source_epoch!=0&&cell_ok(&active)&&(!caps.double||caps.press)=>Ok(Patch::Enable{expected:w.expected,source_epoch,caps,active,presentation}),
-        ("replace_data",Some(source_epoch),None,None,Some(snapshot),None) if source_epoch!=0&&cell_ok(&snapshot.active)&&snapshot.columns.iter().all(|c|!c.editable)=>Ok(Patch::ReplaceData{expected:w.expected,source_epoch,snapshot}),
+        ("replace_data",Some(source_epoch),caps,None,Some(snapshot),None) if source_epoch!=0&&cell_ok(&snapshot.active)&&snapshot.columns.iter().all(|c|!c.editable)&&caps.is_none_or(|c|!c.double||c.press)=>Ok(Patch::ReplaceData{expected:w.expected,source_epoch,snapshot,caps}),
         ("select",None,None,Some(active),None,None) if cell_ok(&active)=>Ok(Patch::Select{expected:w.expected,active}),
         _=>Err(INVALID_SCHEMA)
     }
@@ -81,6 +88,7 @@ pub(crate) fn parse_reply(text:&str)->Result<Reply,Code>{
         ("mark_committed",None,None)=>Ok(Reply::MarkCommitted),
         ("accept_selection",Some(expected),Some(active)) if version_ok(expected)&&active.valid()=>Ok(Reply::Selection{expected,active}),
         ("command",None,None)=>Ok(Reply::Command),
+        ("header_view",None,None)=>Ok(Reply::HeaderView),
         ("reject",None,None)=>Ok(Reply::Reject),
         ("abandon",None,None)=>Ok(Reply::Abandon),
         _=>Err(INVALID_SCHEMA)
@@ -112,7 +120,8 @@ pub(crate) fn check_window_readback_capacity(spec:&Spec,presentation:Option<&Pre
     }
     let mut count=Count(0);let n=u64::MAX;
     let worst=View{stamp:Stamp{generation:n,revision:n,data_epoch:n,scope_epoch:n,geometry_epoch:n,attachment:n,focus_epoch:n,source_epoch:n},
-        active:Some(Cell{row:String::from(char::from(92)).repeat(256),column:String::from(char::from(92)).repeat(256)}),capabilities:Capabilities::default(),interactive:false,presented:false,accepted_first:Some(n),pending:Some(n),busy:false};
+        active:Some(Cell{row:String::from(char::from(92)).repeat(256),column:String::from(char::from(92)).repeat(256)}),capabilities:Capabilities::default(),interactive:false,presented:false,accepted_first:Some(n),pending:Some(n),busy:false,
+        header_filter_presented:presentation.map(|p|p.header_filter_actions().collect()).unwrap_or_default()};
     let read=Readback{view:worst,columns:&spec.columns,rows:&spec.rows,sort:(!spec.sort.is_empty()).then(||Sort{key:spec.sort.clone(),descending:spec.descending}),presentation};
     if let Some(window)=window{
         #[derive(Serialize)]
@@ -214,6 +223,8 @@ pub unsafe extern "C" fn rune_bridge_table_cell_reply_v1(host:*mut RuneHost,name
         assert!(matches!(parse_patch(good),Ok(Patch::Enable{source_epoch:u64::MAX,..})));
         for bad in [good.replace("\"active\":null", "\"active\":[\"a\",\"b\"]"),good.replace("\"revision\":1","\"revision\":1.0"),good.replace("\"active\":null","\"active\":null,\"active\":null"),good.replace("\"press\":true","\"press\":false"),good.replace("\"active\":null","\"snapshot\":null,\"active\":null")]{assert_eq!(parse_patch(&bad).err(),Some(INVALID_SCHEMA),"{bad}")}
         assert!(matches!(parse_reply(r#"{"op":"mark_committed"}"#),Ok(Reply::MarkCommitted)));
+        assert_eq!(parse_reply(r#"{"op":"header_view"}"#).unwrap(),Reply::HeaderView);
+        assert_eq!(parse_reply(r#"{"op":"header_view","active":{"row":"r","column":"c"}}"#).err(),Some(INVALID_SCHEMA));
         assert!(matches!(parse_reply(r#"{"op":"accept_selection","expected":{"generation":1,"revision":1},"active":{"row":"a","column":"b"}}"#),Ok(Reply::Selection{..})));
         for bad in [r#"["mark_committed"]"#,r#"{"op":{"reject":null}}"#,r#"{"op":"command","active":null}"#,r#"{"op":"accept_selection","expected":[1,1],"active":{"row":"a","column":"b"}}"#,r#"{"op":"accept_selection","expected":{"generation":1,"revision":1},"active":{"row":"a","column":" "}}"#]{assert_eq!(parse_reply(bad).err(),Some(INVALID_SCHEMA),"{bad}")}
     }
@@ -277,7 +288,7 @@ pub unsafe extern "C" fn rune_bridge_table_cell_reply_v1(host:*mut RuneHost,name
         let null=plain.trim_end_matches('}').to_owned()+r#", "presentation":null}"#;
         assert_eq!(parse_patch(&null).err(),Some(INVALID_SCHEMA));
         let replacement=r#"{"op":"replace_data","expected":{"generation":1,"revision":2},"source_epoch":2,"snapshot":{"columns":[],"rows":[],"sort":null,"active":null}}"#;
-        assert!(matches!(parse_patch(replacement),Ok(Patch::ReplaceData{snapshot:Snapshot{presentation:None,..},..})));
+        assert!(matches!(parse_patch(replacement),Ok(Patch::ReplaceData{snapshot:Snapshot{presentation:None,..},caps:None,..})));
         let visual=replacement.replace(r#""active":null"#,r#""active":null,"presentation":{"assets":[],"row_heights":[],"cells":[]}"#);
         assert!(matches!(parse_patch(&visual),Ok(Patch::ReplaceData{snapshot:Snapshot{presentation:Some(_),..},..})));
         assert_eq!(parse_patch(&replacement.replace(r#""active":null"#,r#""active":null,"presentation":null"#)).err(),Some(INVALID_SCHEMA));
@@ -297,6 +308,16 @@ pub unsafe extern "C" fn rune_bridge_table_cell_reply_v1(host:*mut RuneHost,name
         let p=Presentation::prepare(input,&spec.rows,&spec.columns,true,None).unwrap();
         assert_eq!(check_readback_capacity_with(&spec,Some(&p)),Err(OUT_OF_RANGE));
         assert!(check_readback_capacity(&spec).is_ok());
+    }
+
+    #[test]fn replace_optional_capability_mask_exact_shape(){
+        let base=r#"{"op":"replace_data","expected":{"generation":1,"revision":1},"source_epoch":2,"snapshot":{"columns":[],"rows":[],"sort":null,"active":null}}"#;
+        assert!(matches!(parse_patch(base),Ok(Patch::ReplaceData{caps:None,..})));
+        let valid=base.replace("\"snapshot\":","\"capabilities\":{\"press\":false,\"double\":false,\"enter\":false,\"copy\":false},\"snapshot\":");
+        assert!(matches!(parse_patch(&valid),Ok(Patch::ReplaceData{caps:Some(c),..}) if c==Capabilities::default()));
+        let null=base.replace("\"snapshot\":","\"capabilities\":null,\"snapshot\":");assert_eq!(parse_patch(&null).err(),Some(INVALID_SCHEMA));
+        let partial=base.replace("\"snapshot\":","\"capabilities\":{\"press\":false},\"snapshot\":");assert_eq!(parse_patch(&partial).err(),Some(INVALID_SCHEMA));
+        assert_eq!(parse_patch(&valid.replace("\"double\":false","\"double\":true")).err(),Some(INVALID_SCHEMA));
     }
 
 }

@@ -277,6 +277,7 @@ def source_wire_check(obj, root):
         ("owner_cell_wire.rs", "PatchWire", set().union(*cell_wire["patch"].values())),
         ("owner_cell_presentation.rs", "Input", presentation["fields"]),
         ("owner_cell_presentation.rs", "Presentation", presentation["fields"]),
+        ("owner_cell_presentation.rs", "HeaderFilter", presentation["header_filter"]["fields"]),
         ("owner_cell_presentation.rs", "AssetInput", presentation["asset"]["fields"]),
         ("owner_cell_presentation.rs", "RowHeight", presentation["row_height"]["fields"]),
         ("owner_cell_presentation.rs", "CellInput", presentation["cell"]["required"] + presentation["cell"]["optional"]),
@@ -290,6 +291,11 @@ def source_wire_check(obj, root):
     ]:
         compare(file+"::"+name, _rust_fields(body(file,"struct",name)), wanted)
     # Readback and event receipt flatten exactly one named inner record.
+    view_body=body("owner_cell.rs","struct","View")
+    if not re.search(r'header_filter_presented\s*:\s*Vec\s*<\s*String\s*>',view_body):
+        raise ValueError("owner header actual Drawn membership must be typed exact stable keys")
+    if "capabilities" not in cell_wire["patch"]["replace_data"] or not re.search(r'caps\s*:\s*Option\s*<\s*Capabilities\s*>',body("owner_cell_wire.rs","enum","Patch")):
+        raise ValueError("replace_data capability mask must be optional and atomically typed")
     actual_read = _rust_fields(body("owner_cell_wire.rs","struct","Readback"))
     if actual_read.count("view") != 1:
         raise ValueError("owner cell readback lost its view record")
@@ -302,6 +308,10 @@ def source_wire_check(obj, root):
             _rust_fields(body("owner_cell.rs","struct","Stamp")), cell_wire["event"]["receipt"])
     def snake(name):
         return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+    action_wire = body("owner_cell.rs","struct","ActionWire")
+    if not re.search(r"row\s*:\s*Option\s*<\s*&'a\s+str\s*>",action_wire):
+        raise ValueError("header filter must omit row rather than fabricate a cell key")
+    compare("owner cell header action", [x for x in _rust_fields(action_wire) if x != "row"], cell_wire["event"]["header_action"])
     actions = [snake(item) for item in split_commas(body("owner_cell.rs","enum","Action"))]
     compare("owner cell action names", actions, cell_wire["event"]["ops"])
     action_codes = re.findall(r"Self::(\w+)\s*=>\s*(\d+)\b", body("owner_cell.rs","impl","Action"))
@@ -370,6 +380,97 @@ def source_wire_check(obj, root):
     ]
     for file,name,wanted in records:
         compare(file+"::"+name, _rust_fields(body(file,"struct",name)), wanted)
+
+    integrated = w["data_navigation"].get("owner_header")
+    if integrated:
+        defs = integrated["schema"]["$defs"]
+        hpath = "owner_header.rs"
+        for name, key in (
+            ("Instance","instance"), ("Occurrence",None), ("Scope","scope"),
+            ("HeaderStamp","header_stamp"), ("BodyStamp","body_stamp"),
+            ("PairStamp","pair_stamp"), ("HeaderColumn","column"), ("Header","header"),
+            ("SortTerm","sort_term"), ("Preset","preset"), ("Receipt","receipt"),
+            ("Publication","publication"), ("Transaction","transaction"),
+            ("BodyValue","body_value"), ("SnapshotView","body_snapshot"), ("Read","read_reply"),
+        ):
+            wanted = ["master_occurrence","relation"] if key is None else defs[key]["properties"]
+            compare(hpath+"::"+name, _rust_fields(body(hpath,"struct",name)), wanted)
+        compare(hpath+"::PublicationId", _rust_fields(body(hpath,"struct","PublicationId")),
+                defs["publication_id"]["oneOf"][0]["properties"])
+        compare(hpath+"::Prior", _rust_fields(body(hpath,"struct","Prior")),
+                defs["publication_id"]["oneOf"][0]["properties"]["prior"]["properties"])
+        compare("owner_header_wire.rs::Wire", _rust_fields(body("owner_header_wire.rs","struct","Wire")),
+                integrated["request_fields"])
+        arms = defs["request"]["oneOf"]
+        expected_ops = [x["properties"]["op"]["const"] for x in arms]
+        wire_source = (root / "src/owner_header_wire.rs").read_text(encoding="utf-8")
+        actual_ops = re.findall(r'(?m)^\s*\("([a-z_]+)",', wire_source)
+        compare("owner header operation tags",actual_ops,expected_ops)
+        actions = defs["action"]["oneOf"]
+        expected_actions = [x["properties"]["kind"]["const"] for x in actions]
+        action_source = (root / "src/owner_header.rs").read_text(encoding="utf-8")
+        actual_actions = re.findall(r'(?m)^\s*\("(set_column_visible|set_eligible_visibility|apply_preset|set_sort|move_column|apply_filter|clear_filter)",',action_source)
+        compare("owner header action tags",actual_actions,expected_actions)
+        compare(hpath+"::ActionWire", _rust_fields(body(hpath,"struct","ActionWire")),
+                set().union(*(x["properties"] for x in actions)))
+        # B1 optional named records and canonical scalar/action tags are
+        # inspected against the actual independent Rust typed wire.
+        fpath = "owner_header_filter.rs"
+        for name,key in (("FilterPolicy","filter_policy"),("FilterCriterion","filter_criterion"),("FilterProjection","filter_projection"),("DatePicker","date_picker"),("DistinctValues","distinct_values"),("FacetSelector","facet_selector"),("FacetRule","facet_rule"),("FacetSelection","facet_selection")):
+            compare(fpath+"::"+name,_rust_fields(body(fpath,"struct",name)),defs[key]["properties"])
+        for name,key in (("ScalarWire","filter_scalar"),("CommittedWire","filter_committed")):
+            compare(fpath+"::"+name,_rust_fields(body(fpath,"struct",name)),
+                    set().union(*(x["properties"] for x in defs[key]["oneOf"])))
+        for name,key in (("FilterOperator","filter_operator"),("FilterValueKind","filter_value_kind"),
+                         ("FilterEditor","filter_editor"),("FilterEntry","filter_entry"),("FilterEmpty","filter_empty"),("FacetGrouping","facet_grouping"),("FacetMode","facet_mode"),("FacetSelectorKind","facet_selector_kind")):
+            compare(fpath+"::"+name,[snake(x) for x in split_commas(body(fpath,"enum",name))],defs[key]["enum"])
+        compare(fpath+"::CommittedKind",[snake(x) for x in split_commas(body(fpath,"enum","CommittedKind"))],
+                [x["properties"]["kind"]["const"] for x in defs["filter_committed"]["oneOf"]])
+        detail = integrated.get("detail")
+        if detail:
+            dpath = "owner_header_detail.rs"
+            hostpath = "owner_header_detail_host.rs"
+            wpath = "owner_header_detail_wire.rs"
+            for file, name, key in ((dpath,"Relation","detail_relation"),(dpath,"LoadToken","detail_load_token"),
+                (hostpath,"DetailTerminal","detail_terminal"),(hostpath,"DetailStatus","detail_state_reply"),
+                (hpath,"Read","detail_child_reply"),(hpath,"PublicationId","detail_publication_id")):
+                compare(file+"::"+name,_rust_fields(body(file,"struct",name)),defs[key]["properties"])
+            compare(hostpath+"::DetailTerminalId",_rust_fields(body(hostpath,"struct","DetailTerminalId")),
+                    defs["detail_terminal_identity"]["oneOf"][0]["properties"])
+            compare(hostpath+"::DetailTerminalKind",[snake(v) for v in split_commas(body(hostpath,"enum","DetailTerminalKind"))],detail["terminal_kinds"])
+            compare("detail nested envelope schema",defs["detail_request"]["properties"],detail["envelope_fields"])
+            compare(wpath+"::DetailWire",_rust_fields(body(wpath,"struct","DetailWire")),detail["request_fields"])
+        facet = integrated.get("facet")
+        if facet:
+            fpath = "owner_header_facet.rs"
+            for name,key in (("FacetToken","facet_token"),("FacetNode","facet_node"),("FacetPage","facet_page"),("FacetPublicationId","facet_publication_id"),("FacetPending","facet_pending"),("FacetPublication","facet_publication"),("FacetTerminalIdentity","facet_terminal_identity"),("FacetState","facet_state"),("FacetPageReply","facet_page_reply"),("FacetWitness","facet_witness")):
+                compare(fpath+"::"+name,_rust_fields(body(fpath,"struct",name)),defs[key]["properties"])
+            for name,key in (("FacetPendingPhase","facet_pending_phase"),("FacetPublicationPhase","facet_publication_phase"),("FacetTerminalKind","facet_terminal_kind"),("FacetIntent","facet_intent")):
+                compare(fpath+"::"+name,[snake(v) for v in split_commas(body(fpath,"enum",name))],defs[key]["enum"])
+            fwpath="owner_header_facet_wire.rs"
+            compare("facet nested envelope",defs["facet_request"]["properties"],facet["envelope_fields"])
+            compare(fwpath+"::FacetWire",_rust_fields(body(fwpath,"struct","FacetWire")),facet["request_fields"])
+            fsrc=(root/"src"/fwpath).read_text(encoding="utf-8")
+            compare("facet kind tags",re.findall(r'(?m)^\s*\("([a-z_]+)",',fsrc),facet["operations"])
+            for arm in defs["facet_operation"]["oneOf"]:
+                compare("facet kind fields",arm["properties"],facet["operations"][arm["properties"]["kind"]["const"]])
+
+            if not re.search(r'if\s+let\s+Some\(d\)\s*=\s*detail\s*\{\s*if\s+op\s*==\s*"detail"',wire_source) or "return parse_detail(d).map(Detail)" not in wire_source:
+                raise ValueError("absent explicit nested detail branch in root wire")
+            arms=defs["detail_operation"]["oneOf"]
+            expected={x["properties"]["kind"]["const"]:list(x["properties"]) for x in arms}
+            if expected!=detail["operations"]:raise ValueError("detail operation schema/manifest drift")
+            detail_source=(root/"src"/wpath).read_text(encoding="utf-8")
+            actual_ops=re.findall(r'(?m)^\s*\("([a-z_]+)",',detail_source)
+            compare("owner detail operation tags",actual_ops,expected)
+            lib_source=(root/"src/lib.rs").read_text(encoding="utf-8")
+            block=lib_source.split("fn rune_bridge_emit_test_event(",1)[1].split("pub unsafe extern",1)[0]
+            denied=re.search(r'if\s+matches!\(kind\.as_str\(\),\s*(.*?)\)\s*\{\s*return\s+Err\(STALE\)\s*;?\s*\}',block,re.S)
+            if not denied:raise ValueError("absent reserved synthetic-event rejection")
+            compare("reserved synthetic event rejection",re.findall(r'"([a-z_]+)"',denied.group(1)),w["host"]["test_event_reserved"])
+        preview = presentation["grid_chrome_preview"]
+        compare("GridChromePreview",_rust_fields(body("owner_cell_presentation.rs","struct","GridChromePreview")),preview["fields"])
+        compare("ChromeColumn",_rust_fields(body("owner_cell_presentation.rs","struct","ChromeColumn")),preview["column_fields"])
 
     # Internally tagged record/unit variants. Field-presence and CAS are
     # additionally exercised through the actual wire decoder/native tests.

@@ -4,7 +4,6 @@ program OwnerExplicitPageModel;
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$ENDIF}
 {$IFNDEF FPC}{$APPTYPE CONSOLE}{$ENDIF}
 {$B-}
-{$IFDEF USER_DEFINES_INC}{$I user_defines.inc}{$ENDIF}
 uses
 {$IFDEF FPC}{$IFDEF UNIX}cthreads,{$ENDIF}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
   RuneTableModel, RuneTableCellModel, RuneTableHeaderModel, RuneBindingJson;

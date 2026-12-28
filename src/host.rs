@@ -9,6 +9,16 @@ mod owner_tree_host;
 pub(crate) use owner_tree_host::BufferedTreePublication;
 #[path="owner_cell_host.rs"]
 mod owner_cell_host;
+#[path="owner_header_host.rs"]
+mod owner_header_host;
+#[path="owner_header_facet_host.rs"]
+pub(crate) mod owner_header_facet_host;
+#[path="owner_header_facet_wire.rs"]
+pub(crate) mod owner_header_facet_wire;
+#[path="owner_header_detail_host.rs"]
+pub(crate) mod owner_header_detail_host;
+#[path="owner_header_detail_wire.rs"]
+pub(crate) mod owner_header_detail_wire;
 pub(crate) use owner_cell_host::NativeCellScope;
 #[path="owner_cell_window_host.rs"]
 mod owner_cell_window_host;
@@ -28,13 +38,10 @@ mod receipt_generation_tests;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
-use std::sync::{atomic::{AtomicU64, Ordering}, mpsc::sync_channel, Arc, Condvar, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, mpsc::sync_channel, Arc, Condvar, Mutex};
 use std::thread::{Builder, JoinHandle};
 #[cfg(any(windows, target_os = "linux"))]
-use std::{
-    rc::{Rc, Weak},
-    sync::atomic::AtomicBool,
-};
+use std::rc::{Rc, Weak};
 
 use crate::{Code, EventCallback, UiNode, BAD_ARGUMENT, HOST_ERROR, NO_CALLBACK, UNKNOWN_CONTROL};
 #[cfg(any(windows, target_os = "linux"))]
@@ -47,6 +54,9 @@ pub(crate) struct ViewStamp {
     pub(crate) geometry_revision: u64,
     pub(crate) control_scope: u64,
 }
+impl ViewStamp {
+    pub(crate) fn generation(self)->u64{self.generation}
+}
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -58,6 +68,8 @@ pub(crate) struct State {
     widget_scopes: control_host::Scopes,
     owner_trees: std::collections::HashMap<String, crate::data_nav::owner_tree::Model>,
     owner_cells:crate::owner_cell::Book,
+    owner_headers:crate::owner_header::Book,
+    owner_detail:Option<owner_header_detail_host::DetailHost>,
     cell_windows:owner_cell_window_host::WindowHost,
     cell_native:Option<NativeCellScope>,
     cell_native_floor:Option<NativeCellScope>,
@@ -78,6 +90,15 @@ fn reserve_generation(source: &AtomicU64) -> Result<u64, Code> {
 }
 
 impl State {
+    fn detail_lane_active(&self)->bool{
+        self.owner_detail.is_some()
+    }
+    fn detail_lane_busy(&self)->bool{
+        self.owner_detail.as_ref().is_some_and(|d|!d.can_parent_change())
+    }
+    fn headers_can_close(&self)->bool{self.owner_headers.can_close()&&!self.detail_lane_active()}
+    fn headers_can_detach(&self)->bool{self.owner_headers.can_detach()&&!self.detail_lane_active()}
+    fn headers_held(&self)->bool{self.owner_headers.held()||self.detail_lane_busy()}
     pub(crate) fn node(&mut self, name: &str, interactive: bool) -> Result<&mut UiNode, Code> {
         let root = self.tree.as_mut().ok_or(UNKNOWN_CONTROL)?;
         if interactive {
@@ -93,6 +114,7 @@ impl State {
     }
 
     fn replace_tree_from(&mut self, tree: UiNode, source: &AtomicU64) -> Result<(), Code> {
+        if !self.headers_can_close(){return Err(crate::BUSY)}
         // A rejected candidate can leave a gap; it must not change any live receipt.
         let epoch = reserve_generation(source)?;
         Self::validate_tree_receipts(&tree, epoch)?;
@@ -101,6 +123,7 @@ impl State {
         self.overlays = Default::default();
         self.widget_scopes = control_host::Scopes::new(&tree);
         self.owner_trees.clear();
+        self.owner_headers.reset_closed();
         self.clear_owner_cells();
         self.tree = Some(tree);
         self.animation_index = None;
@@ -240,6 +263,7 @@ impl State {
         interactive: bool,
         action: &crate::data_nav::Action,
     ) -> Result<(), Code> {
+        if self.detail_lane_busy(){return Err(crate::BUSY)}
         let n = self.node(name, interactive)?;
         let changes_geometry = action.changes_geometry(n);
         let changes_scope = changes_geometry && matches!(n.kind.as_str(), "tabs" | "disclosure");
@@ -273,6 +297,7 @@ impl State {
         &mut self, name: &str, patch: crate::data_nav::owner::Patch,
     ) -> Result<crate::data_nav::owner::Version, Code> {
         use crate::data_nav::owner::Patch;
+        self.check_header_ordinary(name)?;
         let n = self.node(name, false)?;
         if n.data_nav.as_ref().is_some_and(|n|n.0.owner_cell.is_some()){return Err(crate::STALE)}
         match patch {
@@ -298,6 +323,7 @@ impl State {
         geometry_may_change: bool,
         f: impl FnOnce(&mut Self) -> Result<(T, bool), Code>,
     ) -> Result<T, Code> {
+        if geometry_may_change&&self.detail_lane_busy(){return Err(crate::BUSY)}
         let prior_popup = self.widget_scopes.any.then(|| self.overlays.popup.as_ref().map(|p| p.serial));
         let (value, changed) = f(self)?;
         if changed {
@@ -331,6 +357,9 @@ type WindowWaker = Arc<dyn Fn() + Send + Sync>;
 #[derive(Default)]
 struct Queue {
     theme: Arc<crate::theme::ThemeState>,
+    // Independent prospective registration/debt witness survives worker
+    // failure. Default-off hosts do not acquire a new shutdown dependency.
+    owner_header_possible: AtomicBool,
     pending: Mutex<Pending>,
     ready: Condvar,
     #[cfg(any(windows, target_os = "linux"))]
@@ -495,6 +524,7 @@ impl RuneHost {
                         #[cfg(any(windows, target_os = "linux"))]
                         let before = state.stamp;
                         job(&mut state);
+                        worker_queue.owner_header_possible.store(!state.headers_can_detach(),Ordering::Release);
                         #[cfg(any(windows, target_os = "linux"))]
                         if state.stamp != before {
                             worker_queue.wake_ui();
@@ -557,6 +587,11 @@ impl RuneHost {
         self.queue.run(move |s| {
             s.mutate_if(geometry_may_change, |s| f(s).map(|changed| ((), changed)))
         })
+    }
+
+    pub(crate) fn owner_header_close_pending(&self)->bool{
+        if !self.queue.owner_header_possible.load(Ordering::Acquire){return false}
+        self.run(|s|Ok(!s.headers_can_close())).unwrap_or(true)
     }
 
     pub(crate) fn window_active(&self) -> bool {

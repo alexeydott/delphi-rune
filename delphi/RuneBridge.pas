@@ -67,7 +67,7 @@ type
   TRuneEmbedInputV1 = record
     /// <summary>Set to SizeOf(TRuneEmbedInputV1).</summary>
     Size: Cardinal;
-    /// <summary>Toolkit-neutral event kind from the embedded surface ABI, 1..14.</summary>
+    /// <summary>Toolkit-neutral event kind 1..14; V2 also supports actual scoped IME START kind 15.</summary>
     Kind: Cardinal;
     /// <summary>Bitmask: Shift=1, Control=2, Alt=4, Meta=8, repeated physical key=16.</summary>
     Modifiers: Cardinal;
@@ -95,7 +95,7 @@ type
 
   /// <summary>Native toolkit observation tied to one live attachment; never use for a synthetic or repeated V1 event.</summary>
   TRuneEmbedInputV2 = record
-    /// <summary>V1 prefix. Input.Size must be SizeOf(TRuneEmbedInputV2). Only explicit paired printable native V2 keys have the packed Input.Code exception described on TRuneEmbedInputV1.Code.</summary>
+    /// <summary>V1 prefix. Input.Size must be SizeOf(TRuneEmbedInputV2). Paired printable keys use the packed Input.Code exception described on TRuneEmbedInputV1.Code; scoped IME START uses kind 15.</summary>
     Input: TRuneEmbedInputV1;
     /// <summary>Nonzero current embedded surface attachment generation.</summary>
     AttachmentGeneration: Cardinal;
@@ -109,7 +109,7 @@ type
     PointerId: UInt64;
     /// <summary>Primary button 1 on down/up, otherwise zero.</summary>
     Button: Cardinal;
-    /// <summary>Bit 0 verified native capture; bit 1 actual native double-click primary Down, strict kind 4 only; other bits zero.</summary>
+    /// <summary>Bit 0 verified capture; bit 1 actual native double-click primary Down, strict kind 4 only; bit 2 opt-in exact B1 admission result for permitted actual key or IME observations; other bits zero.</summary>
     Flags: Cardinal;
   end;
 
@@ -397,7 +397,7 @@ function rune_bridge_embed_frame_v1(ASession: UInt64; AFlags, ANextMs: PCardinal
 /// <summary>Dispatch one typed input synchronously. Only consume the toolkit event if the returned handled flag is set.</summary>
 function rune_bridge_embed_input_v1(ASession: UInt64; AInput: PRuneEmbedInputV1; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Dispatch one trusted native observation. Stale sequence or attachment is rejected without replay through V1.</summary>
-/// <remarks>Opt-in paired printable keys require an ordinary current focused live native surface, not strict owner-cell mode. Original logical family and physical identity pair the exact Down/Up independently of truthful current modifiers. Do not mix code-zero printable and paired lanes within one focus/cancel scope; named keys, modifiers and ordinary Space retain their original route. Lost continuity requires actual native cancellation or focus loss before later key delivery. This metadata is toolkit provenance, not authentication of an arbitrary caller as operating-system input.</remarks>
+/// <remarks>Ordinary opt-in paired printable keys require a current focused live surface, not strict owner-cell mode. Strict integrated B1 separately admits only the exact current editor and supported actual edges. Original logical family and physical identity pair the exact Down/Up with truthful modifiers. Do not mix code-zero and paired printable lanes within one focus/cancel scope. Named keys, modifiers and ordinary Space retain their route. Lost continuity requires actual native cancellation or focus loss. With the explicit V2 request flag bit 2, the output bit 0 remains the handled/fallback result; bit 1 denotes exact B1 admission and bit 2 an admitted ordinary scope boundary, mutually exclusive. Unflagged output is always zero or one. These details never authorize a source effect, replay or arbitrary caller as OS input.</remarks>
 function rune_bridge_embed_input_v2(ASession: UInt64; AInput: PRuneEmbedInputV2; AHandled: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Explicitly opt in or out of bounded Win64 popup geometry on the owner thread.</summary>
 function rune_bridge_embed_popup_mode_v1(ASession: UInt64; AGeneration, AEnabled: Cardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
@@ -421,6 +421,9 @@ function rune_bridge_ribbon_claim_event_v1(AHost: PRuneHost; ARequest: PRuneRibb
 /// <remarks>Win64 only; the Linux export returns RUNE_UNSUPPORTED. Prefer TRuneOwnerWindowController.
 /// A raw request or receipt alone does not grant source work or input authority.</remarks>
 function rune_bridge_owner_window_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
+/// <summary>Opt-in integrated owner grid header exchange. Read-only requests omit final NUL; mutations are status-only.</summary>
+/// <remarks>Matched Win64 bridge required. Prefer TRuneIntegratedGridController; the length-delimited exchange includes separate read-only detail and complete flat facet token lifecycles. Raw JSON never mints native input or a source action; acknowledge exact terminal identities.</remarks>
+function rune_bridge_owner_table_header_v1(AHost: PRuneHost; ARequest: PByte; ARequestLen: Cardinal; AOutput: PByte; ACapacity: Cardinal; ARequired: PCardinal): Integer; cdecl; {$IFDEF RUNE_BRIDGE_STATIC}external RUNE_BRIDGE_DLL; {$ENDIF}
 /// <summary>Read or publish an exact owner editor cohort using length-delimited UTF-8; Get has no final NUL and mutation is status only.</summary>
 /// <remarks>The portable model is separate from the optional actual focused presentation.
 /// Use the typed owner editor API; only the current native dispatcher can authorize a source callback.</remarks>

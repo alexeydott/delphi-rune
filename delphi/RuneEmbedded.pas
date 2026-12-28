@@ -1,4 +1,4 @@
-// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneEmbedded;
 
@@ -69,6 +69,10 @@ const
 type
   /// <summary>Original logical family of an actual paired native printable key edge.</summary>
   TRuneNativeKeyFamily = (rnkText,rnkCommand,rnkNoLogical);
+  /// <summary>Opt-in native V2 detail. OrdinaryBoundary proves a new input boundary, not an edit or source effect.</summary>
+  TRuneNativeInputAdmission=(niaNone,niaB1,niaOrdinaryBoundary);
+  /// <summary>Borrowed pointer to the optional native admission result detail.</summary>
+  PRuneNativeInputAdmission=^TRuneNativeInputAdmission;
 
   /// <summary>One observed toolkit input event, tied to its exact session and attachment.</summary>
   /// <remarks>Obtain once at actual native input ingestion and pass the same value
@@ -78,6 +82,72 @@ type
   private
     FSessionId, FSequence, FObservedTimeMs: UInt64;
     FGeneration: Cardinal;
+  end;
+
+  /// <summary>Negative-only local witness for one actual strict primary pair.
+  /// Not a raw ABI record, proposal, claim, or authority. The real owner-cell
+  /// actor must independently accept the exact native glyph hit.</summary>
+  TRuneHeaderFilterNativeWitness=record
+    Host:PRuneHost;
+    Adapter,Child:NativeUInt;
+    Attachment,Session,Epoch,AdmissionEpoch:UInt64;
+    Generation:Cardinal;
+  end;
+  /// <summary>SDK-only callback capturing the exact current local header-filter primary pair witness.</summary>
+  TRuneHeaderFilterCapture=function(out W:TRuneHeaderFilterNativeWitness):Boolean of object;
+  /// <summary>SDK-only callback checking whether the same captured header-filter witness remains current.</summary>
+  TRuneHeaderFilterCurrent=function(const W:TRuneHeaderFilterNativeWitness):Boolean of object;
+
+  /// <summary>Nonreused controller-local admission/registration stamp. Cut on
+  /// every owner gate/invalidation/registration change, even after terminal.
+  /// It never makes a native witness or actor claim.</summary>
+  TRuneHeaderFilterAdmissionFence=record
+  private
+    FEpoch:UInt64;
+  public
+    /// <summary>Advance the nonreused local admission epoch and invalidate earlier witnesses.</summary>
+    procedure Cut;
+    /// <summary>Compare the exact nonzero local admission epoch.</summary>
+    function Matches(Epoch:UInt64):Boolean;
+    /// <summary>Current controller-local admission epoch, zero only when exhausted.</summary>
+    property Epoch:UInt64 read FEpoch;
+  end;
+
+  /// <summary>Adapter-local negative continuity; pure field updates only.
+  /// An exhausted epoch is terminal. No state here creates a source receipt.</summary>
+  TRuneHeaderFilterPairFence=record
+  private
+    FEpoch:UInt64;
+    FPhase:Byte;
+  public
+    /// <summary>Initialize the local negative primary-pair continuity ledger.</summary>
+    procedure Initialize;
+    /// <summary>Retire the earlier local primary pair and advance its nonreused epoch.</summary>
+    procedure Cut;
+    /// <summary>Start bookkeeping for the actual primary Down and return its local ticket.</summary>
+    function BeginDown:UInt64;
+    /// <summary>Record that the matching actual Down was accepted by the native adapter.</summary>
+    procedure DownAccepted(Ticket:UInt64);
+    /// <summary>Begin the matching Up only after the exact Down has completed.</summary>
+    function BeginUp:UInt64;
+    /// <summary>Record passage of the exact Up into the raw native call.</summary>
+    procedure RawUp(Ticket:UInt64);
+    /// <summary>Record the actual raw Up result or retire the local continuity.</summary>
+    procedure RawReturn(Ticket:UInt64;Handled:Boolean);
+    /// <summary>Expect the normal redundant capture release only after the matching handled Up.</summary>
+    function ExpectRelease(Ticket:UInt64):Boolean;
+    /// <summary>Record only the exact expected normal capture release edge.</summary>
+    function ObserveRelease:Boolean;
+    /// <summary>Finish the exact local primary edge and retire invalid continuity.</summary>
+    procedure Finish(Ticket:UInt64);
+    /// <summary>Check whether the current outer Down is still in its initial ingress phase.</summary>
+    function DownOuter:Boolean;
+    /// <summary>Check whether the exact local primary Up is in the raw callback capture phase.</summary>
+    function Capturable(Ticket:UInt64):Boolean;
+    /// <summary>Check the exact completed current local primary ticket; not an actor claim.</summary>
+    function Current(Ticket:UInt64):Boolean;
+    /// <summary>Current nonreused local pair epoch, zero on exhaustion.</summary>
+    property Epoch:UInt64 read FEpoch;
   end;
 
   /// <summary>UI-thread owner of an embedded Rune GPU layer. The host and toolkit drawable are borrowed.</summary>
@@ -105,15 +175,19 @@ type
     procedure ValidatePopupSnapshot(const Snapshot: TRuneEmbedPopupSnapshotV1);
     function DispatchInput(var E: TRuneEmbedInputV1): Boolean;
     function DispatchNativeInput(var E: TRuneEmbedInputV1; const Stamp: TRuneNativeInputStamp;
-      Origin, Button, Flags: Cardinal; PointerId: UInt64): Boolean;
-    function CommitTextCore(const AText: UnicodeString; const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+      Origin, Button, Flags: Cardinal; PointerId: UInt64; AAdmitted:PRuneNativeInputAdmission=nil): Boolean;
+    function CommitTextCore(const AText: UnicodeString; const Stamp: TRuneNativeInputStamp; Origin: Cardinal;
+      AAdmitted:PRuneNativeInputAdmission=nil): Boolean;
     function PreeditCore(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer;
-      const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+      const Stamp: TRuneNativeInputStamp; Origin: Cardinal; AAdmitted:PRuneNativeInputAdmission=nil): Boolean;
     function PointerEvent(Kind: Cardinal; X, Y, DX, DY: Single; Modifiers: Cardinal): Boolean;
     function FlagEvent(Kind, Code: Cardinal): Boolean;
     function TextEvent(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String): Boolean;
     function TextEventCore(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String;
-      const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+      const Stamp: TRuneNativeInputStamp; Origin: Cardinal; AAdmitted:PRuneNativeInputAdmission=nil): Boolean;
+    function PairedKeyCore(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+      const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily;
+      AAdmitted:PRuneNativeInputAdmission):Boolean;
   public
     /// <summary>Borrow the loaded host and the current drawable; open the layer without running another message loop.</summary>
     constructor Create(AHost: PRuneHost; const ASurface: TRuneEmbedSurfaceV1; AWake: TRuneEmbedWakeV1; ACtx: Pointer);
@@ -161,19 +235,38 @@ type
       AX, AY, ADX, ADY: Single; AModifiers: Cardinal; ACaptured: Boolean; ANativeDoubleDown:Boolean=False): Boolean;
     /// <summary>Deliver one physical logical key edge. This does not commit text.</summary>
     function NativeKeyEvent(const AStamp: TRuneNativeInputStamp; ADown: Boolean;
-      const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;
+      const AKey: UnicodeString; AModifiers: Cardinal = 0): Boolean;overload;
+    /// <summary>Opt-in exact native B1 admission; function result remains the ordinary handled/fallback bit.</summary>
+    function NativeKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+      const AKey:UnicodeString;AModifiers:Cardinal;out AAdmitted:TRuneNativeInputAdmission):Boolean;overload;
     /// <summary>Deliver one actual physical printable key edge with VK/scan and original logical family.</summary>
     /// <remarks>Trusted toolkit ingress only. Current modifiers remain truthful; AVirtualKey 1..255, AScan 1..511 with nonzero low byte and bit 8 extended. Text/Command carry one non-control non-space scalar; NoLogical carries empty text for a real dead/ambiguous key or blocked exact repeat. Never mix code-zero printable input and paired input in one native focus/cancel scope (named keys and literal ASCII space remain ordinary). On lost physical continuity, cancel native input before any later key; never manufacture stale/retried or unmatched edges.</remarks>
     function NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
-      const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily):Boolean;
+      const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily):Boolean;overload;
+    /// <summary>Deliver one actual paired physical key edge with separate exact native admission detail; result remains handled or fallback.</summary>
+    function NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+      const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily;
+      out AAdmitted:TRuneNativeInputAdmission):Boolean;overload;
     /// <summary>Deliver one observed OS text or IME commit, distinct from physical key input.</summary>
     function NativeCommitText(const AStamp: TRuneNativeInputStamp; const AText: UnicodeString;
-      AFromIme: Boolean = False): Boolean;
+      AFromIme: Boolean = False): Boolean;overload;
+    /// <summary>Deliver one actual text or IME commit, with independent native admission detail for the exact observation.</summary>
+    function NativeCommitText(const AStamp:TRuneNativeInputStamp;const AText:UnicodeString;
+      AFromIme:Boolean;out AAdmitted:TRuneNativeInputAdmission):Boolean;overload;
     /// <summary>Deliver observed IME preedit, with a UTF-8 caret byte boundary or -1.</summary>
     function NativeIMEPreedit(const AStamp: TRuneNativeInputStamp; const AText: UnicodeString;
-      ACaretUtf8ByteOffset: Integer = -1): Boolean;
+      ACaretUtf8ByteOffset: Integer = -1): Boolean;overload;
+    /// <summary>Deliver observed IME preedit with separate exact native admission detail and UTF-8 caret boundary.</summary>
+    function NativeIMEPreedit(const AStamp:TRuneNativeInputStamp;const AText:UnicodeString;
+      ACaretUtf8ByteOffset:Integer;out AAdmitted:TRuneNativeInputAdmission):Boolean;overload;
+    /// <summary>Native adapter only: one actual IME START observation; true only for the exact focused B1 editor.</summary>
+    function NativeIMEStart(const AStamp:TRuneNativeInputStamp):Boolean;overload;
+    /// <summary>Deliver one actual IME START with separate exact native admission detail; no synthetic composition.</summary>
+    function NativeIMEStart(const AStamp:TRuneNativeInputStamp;out AAdmitted:TRuneNativeInputAdmission):Boolean;overload;
     /// <summary>Deliver observed IME cancellation or native focus/visibility/appearance (kinds 11 through 14).</summary>
     function NativeFlagEvent(const AStamp: TRuneNativeInputStamp; AKind, ACode: Cardinal): Boolean;
+    /// <summary>Actual IME End only, with scoped admission detail and ordinary handled result.</summary>
+    function NativeIMEEnd(const AStamp:TRuneNativeInputStamp;out AAdmitted:TRuneNativeInputAdmission):Boolean;
     /// <summary>Send a pointer move. All coordinates and wheel deltas are local logical DIPs.</summary>
     function PointerMove(AX, AY: Single; AModifiers: Cardinal = 0): Boolean;
     /// <summary>Send a primary-button press at a local DIP position.</summary>
@@ -218,6 +311,10 @@ function RuneRibbonMaskRequest(const Mask: TRuneAppliedRibbonMask; Revoke: Boole
 /// <summary>Local nonrenewing actual-frame floor: changed native input epoch needs a strictly newer actual frame.</summary>
 /// <remarks>The last successful native ACK is data-only and survives local active-mask clearing. Not a source authorization.</remarks>
 function RuneRibbonMaskFresh(const Last, Next: TRuneAppliedRibbonMask): Boolean;
+
+/// <summary>Decode one matching native V2 result without conflating toolkit handled and opt-in B1 admission.</summary>
+function RuneDecodeNativeInputResult(Requested:Boolean;Value:Cardinal;out Handled:Boolean;
+  out Admitted:TRuneNativeInputAdmission):Boolean;
 /// <summary>Describe a borrowed Win32 child HWND; nonzero physical dimensions up to 32768 and finite scale of at least 1 are required at bind.</summary>
 function RuneEmbedWin32(AWindow: NativeUInt; AWidthPx, AHeightPx: Cardinal; AScale: Single): TRuneEmbedSurfaceV1;
 /// <summary>Describe a borrowed Xlib Display* and drawable Window. Use physical dimensions 1..32768 and finite scale of at least 1. A GTK widget pointer is not an XID.</summary>
@@ -225,14 +322,95 @@ function RuneEmbedXlib(ADisplay, AWindow: NativeUInt; AWidthPx, AHeightPx: Cardi
 
 implementation
 
+
 uses
   RuneErrors, RuneWireUtf8
+{$IFNDEF FPC}, System.SyncObjs{$ENDIF}
 {$IF DEFINED(MSWINDOWS)}
     , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
 {$ELSE}
 {$IFNDEF FPC}, System.Classes{$ENDIF}
 {$ENDIF}
     ;
+
+var NextHeaderFilterAdmission:Int64;
+
+function RuneDecodeNativeInputResult(Requested:Boolean;Value:Cardinal;out Handled:Boolean;
+  out Admitted:TRuneNativeInputAdmission):Boolean;
+begin
+  Handled:=False;Admitted:=niaNone;
+  Result:=((Value and not Cardinal(7))=0) and ((Value and 6)<>6) and
+    (Requested or ((Value and 6)=0));
+  if Result then begin
+    Handled:=(Value and 1)<>0;
+    if (Value and 2)<>0 then Admitted:=niaB1
+    else if (Value and 4)<>0 then Admitted:=niaOrdinaryBoundary
+  end
+end;
+
+function AllocateHeaderFilterAdmission:UInt64;
+var Old,NewValue,Seen:Int64;
+begin
+  Result:=0;
+  repeat
+    {$IFDEF FPC}Old:=InterlockedCompareExchange64(NextHeaderFilterAdmission,0,0);
+    {$ELSE}Old:=TInterlocked.CompareExchange(NextHeaderFilterAdmission,Int64(0),Int64(0));{$ENDIF}
+    if (Old<0)or(Old=High(Int64))then Exit; // terminal exhaustion, no wrap
+    NewValue:=Old+1;
+    {$IFDEF FPC}Seen:=InterlockedCompareExchange64(NextHeaderFilterAdmission,NewValue,Old);
+    {$ELSE}Seen:=TInterlocked.CompareExchange(NextHeaderFilterAdmission,NewValue,Old);{$ENDIF}
+  until Seen=Old;
+  Result:=UInt64(NewValue)
+end;
+
+procedure TRuneHeaderFilterAdmissionFence.Cut;
+begin FEpoch:=AllocateHeaderFilterAdmission end;
+function TRuneHeaderFilterAdmissionFence.Matches(Epoch:UInt64):Boolean;
+begin Result:=(Epoch<>0)and(Epoch=FEpoch)end;
+
+procedure TRuneHeaderFilterPairFence.Initialize;
+begin FEpoch:=1;FPhase:=0 end;
+procedure TRuneHeaderFilterPairFence.Cut;
+begin
+  FPhase:=0;
+  if FEpoch<>0 then
+    if FEpoch=High(UInt64) then FEpoch:=0 else Inc(FEpoch)
+end;
+function TRuneHeaderFilterPairFence.BeginDown:UInt64;
+begin Cut;Result:=FEpoch;if Result<>0 then FPhase:=1 end;
+procedure TRuneHeaderFilterPairFence.DownAccepted(Ticket:UInt64);
+begin if (Ticket<>0)and(Ticket=FEpoch)and(FPhase=1)then FPhase:=2 end;
+function TRuneHeaderFilterPairFence.BeginUp:UInt64;
+begin
+  Result:=0;
+  if (FEpoch<>0)and(FPhase=3)then begin FPhase:=4;Result:=FEpoch end
+  else Cut
+end;
+procedure TRuneHeaderFilterPairFence.RawUp(Ticket:UInt64);
+begin if (Ticket<>0)and(Ticket=FEpoch)and(FPhase=4)then FPhase:=5 end;
+procedure TRuneHeaderFilterPairFence.RawReturn(Ticket:UInt64;Handled:Boolean);
+begin
+  if (Ticket=0)or(Ticket<>FEpoch)then Exit;
+  if Handled and(FPhase=5)then FPhase:=6 else Cut
+end;
+function TRuneHeaderFilterPairFence.ExpectRelease(Ticket:UInt64):Boolean;
+begin Result:=(Ticket<>0)and(Ticket=FEpoch)and(FPhase=6);if Result then FPhase:=7 end;
+function TRuneHeaderFilterPairFence.ObserveRelease:Boolean;
+begin Result:=(FEpoch<>0)and(FPhase=7);if Result then FPhase:=8 end;
+procedure TRuneHeaderFilterPairFence.Finish(Ticket:UInt64);
+begin
+  if (Ticket=0)or(Ticket<>FEpoch)then Exit;
+  case FPhase of
+    2:FPhase:=3; // actual accepted Down, full native outer ended
+    8:FPhase:=9; // actual accepted Up, exact own release, full outer ended
+  else Cut end
+end;
+function TRuneHeaderFilterPairFence.DownOuter:Boolean;
+begin Result:=(FEpoch<>0)and(FPhase=1)end;
+function TRuneHeaderFilterPairFence.Capturable(Ticket:UInt64):Boolean;
+begin Result:=(Ticket<>0)and(Ticket=FEpoch)and(FPhase=5)end;
+function TRuneHeaderFilterPairFence.Current(Ticket:UInt64):Boolean;
+begin Result:=(Ticket<>0)and(Ticket=FEpoch)and(FPhase=9)end;
 
 function UIThreadIdentity: NativeUInt; inline;
 begin
@@ -583,11 +761,15 @@ begin
 end;
 
 function TRuneEmbeddedSession.DispatchNativeInput(var E: TRuneEmbedInputV1;
-  const Stamp: TRuneNativeInputStamp; Origin, Button, Flags: Cardinal; PointerId: UInt64): Boolean;
+  const Stamp: TRuneNativeInputStamp; Origin, Button, Flags: Cardinal; PointerId: UInt64;
+  AAdmitted:PRuneNativeInputAdmission): Boolean;
 var
   Event: TRuneEmbedInputV2;
   Handled: Cardinal;
+  WasHandled:Boolean;
+  WasAdmitted:TRuneNativeInputAdmission;
 begin
+  if AAdmitted<>nil then AAdmitted^:=niaNone;
   EnterCall('embed native input');
   try
     RequireSession('embed native input', True);
@@ -604,11 +786,21 @@ begin
     Event.PointerId := PointerId;
     Event.Button := Button;
     Event.Flags := Flags;
+    if AAdmitted<>nil then Event.Flags:=Event.Flags or 4; // request_b1_admission (native V2 only)
     Handled := 0;
     CheckRune('embed native input', rune_bridge_embed_input_v2(FSessionId, @Event, @Handled));
-    if Handled > 1 then
-      raise ERuneProtocolError.Create('embed native input returned a non-Boolean handled flag');
-    Result := Handled <> 0;
+    if not RuneDecodeNativeInputResult(AAdmitted<>nil,Handled,WasHandled,WasAdmitted) then begin
+      if AAdmitted=nil then raise ERuneProtocolError.Create('embed native input returned a non-Boolean handled flag');
+      raise ERuneProtocolError.Create('embed native input returned invalid handled/admission flags')
+    end;
+    if (WasAdmitted=niaOrdinaryBoundary) and not
+      (((E.Kind=7) and (Origin=3) and (E.Code=0) and (E.TextLen<>0) and ((E.Modifiers and RUNE_EMBED_REPEAT)=0)) or
+       ((E.Kind=9) and (Origin=4) and WasHandled)) then
+      raise ERuneProtocolError.Create('embed native input returned an incompatible ordinary boundary');
+    if (WasAdmitted=niaB1) and (E.Kind in [9,10,11,15]) and not WasHandled then
+      raise ERuneProtocolError.Create('embed native input returned unhandled B1 composition admission');
+    if AAdmitted<>nil then AAdmitted^:=WasAdmitted;
+    Result:=WasHandled;
   finally
     LeaveCall;
   end;
@@ -642,8 +834,27 @@ begin
   Result := TextEventCore(8 - Ord(ADown), 0, AModifiers, WireEncode(AKey), AStamp, 3);
 end;
 
+function TRuneEmbeddedSession.NativeKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+  const AKey:UnicodeString;AModifiers:Cardinal;out AAdmitted:TRuneNativeInputAdmission):Boolean;
+begin
+  AAdmitted:=niaNone;CheckTextInput;
+  Result:=TextEventCore(8-Ord(ADown),0,AModifiers,WireEncode(AKey),AStamp,3,@AAdmitted)
+end;
+
 function TRuneEmbeddedSession.NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
   const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily):Boolean;
+begin Result:=PairedKeyCore(AStamp,ADown,AKey,AModifiers,AVirtualKey,AScan,AFamily,nil) end;
+
+function TRuneEmbeddedSession.NativePairedKeyEvent(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+ const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily;
+ out AAdmitted:TRuneNativeInputAdmission):Boolean;
+begin
+ AAdmitted:=niaNone;Result:=PairedKeyCore(AStamp,ADown,AKey,AModifiers,AVirtualKey,AScan,AFamily,@AAdmitted)
+end;
+
+function TRuneEmbeddedSession.PairedKeyCore(const AStamp:TRuneNativeInputStamp;ADown:Boolean;
+ const AKey:UnicodeString;AModifiers,AVirtualKey,AScan:Cardinal;AFamily:TRuneNativeKeyFamily;
+ AAdmitted:PRuneNativeInputAdmission):Boolean;
 var Code,Family:Cardinal;
 begin
   CheckTextInput;
@@ -653,7 +864,7 @@ begin
   else raise ERuneError.Create('Invalid native logical key family') end;
   if (AFamily=rnkNoLogical)<>(AKey='') then raise ERuneError.Create('Invalid native key text shape');
   Code:=$80000000 or AVirtualKey or (AScan shl 8) or (Family shl 17);
-  Result:=TextEventCore(8-Ord(ADown),Code,AModifiers,WireEncode(AKey),AStamp,3);
+  Result:=TextEventCore(8-Ord(ADown),Code,AModifiers,WireEncode(AKey),AStamp,3,AAdmitted);
 end;
 
 function TRuneEmbeddedSession.NativeCommitText(const AStamp: TRuneNativeInputStamp;
@@ -662,10 +873,43 @@ begin
   Result := CommitTextCore(AText, AStamp, 4 + Ord(AFromIme));
 end;
 
+function TRuneEmbeddedSession.NativeCommitText(const AStamp:TRuneNativeInputStamp;
+ const AText:UnicodeString;AFromIme:Boolean;out AAdmitted:TRuneNativeInputAdmission):Boolean;
+begin
+ AAdmitted:=niaNone;Result:=CommitTextCore(AText,AStamp,4+Ord(AFromIme),@AAdmitted)
+end;
+
 function TRuneEmbeddedSession.NativeIMEPreedit(const AStamp: TRuneNativeInputStamp;
   const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
 begin
   Result := PreeditCore(AText, ACaretUtf8ByteOffset, AStamp, 5);
+end;
+
+function TRuneEmbeddedSession.NativeIMEPreedit(const AStamp:TRuneNativeInputStamp;
+ const AText:UnicodeString;ACaretUtf8ByteOffset:Integer;out AAdmitted:TRuneNativeInputAdmission):Boolean;
+begin
+ AAdmitted:=niaNone;Result:=PreeditCore(AText,ACaretUtf8ByteOffset,AStamp,5,@AAdmitted)
+end;
+
+function TRuneEmbeddedSession.NativeIMEStart(const AStamp:TRuneNativeInputStamp):Boolean;
+var E:TRuneEmbedInputV1;
+begin
+  E:=Default(TRuneEmbedInputV1);E.Kind:=15;
+  Result:=DispatchNativeInput(E,AStamp,5,0,0,0)
+end;
+
+function TRuneEmbeddedSession.NativeIMEStart(const AStamp:TRuneNativeInputStamp;out AAdmitted:TRuneNativeInputAdmission):Boolean;
+var E:TRuneEmbedInputV1;
+begin
+  AAdmitted:=niaNone;E:=Default(TRuneEmbedInputV1);E.Kind:=15;
+  Result:=DispatchNativeInput(E,AStamp,5,0,0,0,@AAdmitted)
+end;
+
+function TRuneEmbeddedSession.NativeIMEEnd(const AStamp:TRuneNativeInputStamp;out AAdmitted:TRuneNativeInputAdmission):Boolean;
+var E:TRuneEmbedInputV1;
+begin
+ AAdmitted:=niaNone;E:=Default(TRuneEmbedInputV1);E.Kind:=11;
+ Result:=DispatchNativeInput(E,AStamp,5,0,0,0,@AAdmitted)
 end;
 
 function TRuneEmbeddedSession.NativeFlagEvent(const AStamp: TRuneNativeInputStamp; AKind, ACode: Cardinal): Boolean;
@@ -710,7 +954,7 @@ begin
 end;
 
 function TRuneEmbeddedSession.TextEventCore(Kind, Code, Modifiers: Cardinal; const Bytes: UTF8String;
-  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal; AAdmitted:PRuneNativeInputAdmission): Boolean;
 var
   E: TRuneEmbedInputV1;
 begin
@@ -726,7 +970,7 @@ begin
   if Origin = 0 then
     Result := DispatchInput(E)
   else
-    Result := DispatchNativeInput(E, Stamp, Origin, 0, 0, 0);
+    Result := DispatchNativeInput(E, Stamp, Origin, 0, 0, 0,AAdmitted);
 end;
 
 function TRuneEmbeddedSession.PointerMove(AX, AY: Single; AModifiers: Cardinal): Boolean;
@@ -777,7 +1021,7 @@ begin
 end;
 
 function TRuneEmbeddedSession.CommitTextCore(const AText: UnicodeString;
-  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal; AAdmitted:PRuneNativeInputAdmission): Boolean;
 var
   I, J: NativeInt;
   Text: UnicodeString;
@@ -809,7 +1053,7 @@ begin
   if J <> Length(Text) then
     SetLength(Text, J);
   Bytes := UTF8Encode(Text);
-  Result := TextEventCore(9, 0, 0, Bytes, Stamp, Origin);
+  Result := TextEventCore(9, 0, 0, Bytes, Stamp, Origin,AAdmitted);
 end;
 
 function TRuneEmbeddedSession.IMEPreedit(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer): Boolean;
@@ -818,7 +1062,7 @@ begin
 end;
 
 function TRuneEmbeddedSession.PreeditCore(const AText: UnicodeString; ACaretUtf8ByteOffset: Integer;
-  const Stamp: TRuneNativeInputStamp; Origin: Cardinal): Boolean;
+  const Stamp: TRuneNativeInputStamp; Origin: Cardinal; AAdmitted:PRuneNativeInputAdmission): Boolean;
 var
   Bytes: UTF8String;
   Code: Cardinal;
@@ -832,7 +1076,7 @@ begin
     Code := 0
   else
     Code := Cardinal(ACaretUtf8ByteOffset) + 1;
-  Result := TextEventCore(10, Code, 0, Bytes, Stamp, Origin);
+  Result := TextEventCore(10, Code, 0, Bytes, Stamp, Origin,AAdmitted);
 end;
 
 function TRuneEmbeddedSession.IMECancel: Boolean;

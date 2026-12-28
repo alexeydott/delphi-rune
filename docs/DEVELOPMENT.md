@@ -1032,3 +1032,7 @@ Authored `kind: "button"` nodes accept optional `button_feedback: false` to omit
 ### Windows Delphi application manifests
 
 All Delphi application projects (including probes and stress demos) use RAD Studio's auto-generated `default_app.manifest`, Common Controls v6 runtime themes and `PerMonitorV2` DPI awareness on Windows. Project builds link `RT_MANIFEST` resource 1; the Win64 packaging scripts build the `.dproj` with MSBuild and verify the actual executable resource. Direct compiler-only FPC/Delphi probes without the project define remain supported but are not the packaged manifest-enabled executables. Benchmark comparisons must use the same physical client dimensions, window DPI context and backend.
+
+## Integrated owner grid (development)
+
+The opt-in paired grid development profile and neutral local validation entry point are documented in [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md).

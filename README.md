@@ -84,3 +84,7 @@ See [Ribbon icons from a private font and SVG](docs/SCREENSHOTS.md#private-font-
 - [Render stress](benchmarks/render-stress/README.md): scrolling, resize and renderer switching on a virtualized grid.
 
 These tests distinguish renderer-completed frames from monitor presentation. See the [development guide](docs/DEVELOPMENT.md) for build options, demo walkthroughs and acceptance tests.
+
+### Integrated owner grid (development)
+
+The [integrated owner-header development guide](docs/INTEGRATED-OWNER-HEADER-DEV.md) covers the opt-in finite paired grid, native filter row, optional date and complete flat facet, and a passive depth-one child. Detached tests do not establish physical toolkit or production migration acceptance.

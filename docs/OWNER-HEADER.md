@@ -178,3 +178,7 @@ expand/collapse sequence. Do not claim equivalent desktop interaction or
 cross-toolkit native parity from a source or compiler pass. Validate the
 host layout, native callbacks, current Drawn and owner results on the
 intended toolkit before enabling the opt-in in production.
+
+## Integrated owner grid (development)
+
+The existing external header companion and the integrated native header are distinct attachment modes. The integrated development profile adds compact visibility/sort/filter presentation, inline scalars, an optional date picker, complete flat facets and one passive detail child. It requires matching generated contracts and one owner. See [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md).

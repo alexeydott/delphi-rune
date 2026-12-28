@@ -208,6 +208,63 @@ fn native_v2_provenance_and_reserved_fields_are_strict() {
     e.pointer_id=0;e.native_sequence=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
     e.native_sequence=1;e.attachment_generation=0;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
 }
+#[test]
+fn b1_native_ime_start_kind15_is_v2_only_exact_empty_and_not_a_malformed_alias(){
+    let mut e=native_record();e.input.kind=15;e.origin=5;e.pointer_id=0;
+    assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    assert_eq!(unsafe{input::validate(&e.input)},Err(BAD_ARGUMENT));
+    for change in 0..10{
+        let mut bad=native_record();bad.input.kind=15;bad.origin=5;bad.pointer_id=0;
+        match change{
+            0=>bad.origin=6,1=>bad.input.code=1,2=>bad.flags=1,3=>bad.pointer_id=1,
+            4=>bad.input.modifiers=1,5=>bad.input.x=1.,6=>bad.input.dx=f32::NAN,
+            7=>bad.input.reserved=1,8=>{bad.input.text=b"x".as_ptr().cast();bad.input.text_len=1},
+            9=>bad.button=1,_=>unreachable!(),
+        }
+        assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    }
+    let mut handled=99;assert_eq!(unsafe{rune_bridge_embed_input_v2(0,&e,&mut handled)},STALE);assert_eq!(handled,0);
+}
+#[test]
+fn requested_native_b1_admission_result_bits_and_legacy_unflagged_boolean(){
+    use input::NativeInputResult as R;
+    for handled in [false,true]{
+        let old=u32::from(handled);
+        assert_eq!(R::ordinary(handled).encode(false),old);
+        assert_eq!(R::ordinary(handled).encode(true),old);
+        assert_eq!(R::b1(handled,false).encode(true),old);
+        assert_eq!(R::b1(handled,true).encode(false),old);
+        assert_eq!(R::b1(handled,true).encode(true),old|2);
+        assert_eq!(R::ordinary_boundary(handled,true).encode(false),old);
+        assert_eq!(R::ordinary_boundary(handled,true).encode(true),old|4);
+        assert_eq!(R::ordinary_boundary(handled,false).encode(true),old);
+    }
+    let mut e=native_record();e.input.kind=7;e.origin=3;e.pointer_id=0;e.flags=input::REQUEST_B1_ADMISSION;
+    e.input.text=b"a".as_ptr().cast();e.input.text_len=1;
+    assert_eq!(unsafe{input::validate_v2(&e)},Ok("a"));
+    e.input.kind=9;e.origin=4;assert_eq!(unsafe{input::validate_v2(&e)},Ok("a"));
+    e.input.kind=10;e.origin=5;assert_eq!(unsafe{input::validate_v2(&e)},Ok("a"));
+    e.input.kind=15;e.input.text=ptr::null();e.input.text_len=0;assert_eq!(unsafe{input::validate_v2(&e)},Ok(""));
+    e.flags|=1;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    e.flags=input::REQUEST_B1_ADMISSION|8;assert_eq!(unsafe{input::validate_v2(&e)},Err(BAD_ARGUMENT));
+    for kind in [1,2,3,4,5,6,12,13,14]{
+        let mut bad=native_record();bad.input.kind=kind;bad.flags=input::REQUEST_B1_ADMISSION;
+        assert_eq!(unsafe{input::validate_v2(&bad)},Err(BAD_ARGUMENT));
+    }
+    let mut handled=99;let mut stale=native_record();stale.input.kind=15;stale.origin=5;stale.pointer_id=0;stale.flags=input::REQUEST_B1_ADMISSION;
+    assert_eq!(unsafe{rune_bridge_embed_input_v2(0,&stale,&mut handled)},STALE);assert_eq!(handled,0);
+}
+#[cfg(windows)]
+#[test]
+fn requested_ordinary_boundary_rejects_repeat_packed_no_logical_and_ime_or_unknown(){
+    let mut e=native_record();e.input.kind=7;e.origin=3;e.pointer_id=0;e.flags=input::REQUEST_B1_ADMISSION;
+    assert!(input::ordinary_boundary_candidate(&e,"a"));assert!(input::ordinary_boundary_candidate(&e,"Enter"));
+    assert!(!input::ordinary_boundary_candidate(&e,"Shift"));assert!(!input::ordinary_boundary_candidate(&e,"F1"));
+    e.input.modifiers=16;assert!(!input::ordinary_boundary_candidate(&e,"a"));e.input.modifiers=0;
+    e.input.code=0x8000_0000|0x41|(0x1e<<8)|(3<<17);assert!(!input::ordinary_boundary_candidate(&e,""));
+    e.input.code=0;e.input.kind=9;e.origin=4;assert!(input::ordinary_boundary_candidate(&e,"я"));
+    assert!(!input::ordinary_boundary_candidate(&e,"ab"));e.origin=5;assert!(!input::ordinary_boundary_candidate(&e,"я"));
+}
 fn packed_record(kind:u32,vk:u8,scan:u16,family:u32,text:&'static str,mods:u32)->RuneEmbedInputV2{
     let mut e=native_record();e.input.kind=kind;e.origin=3;e.pointer_id=0;
     e.input.code=0x8000_0000|u32::from(vk)|(u32::from(scan)<<8)|(family<<17);

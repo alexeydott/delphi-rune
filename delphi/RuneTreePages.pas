@@ -172,7 +172,7 @@ uses {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF};
 
 const MaxNodes = 4096;
 
-var RegistryLock: TCriticalSection;
+var RegistryLock: {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF};
   LastRegistry: UInt64;
 
 function ThreadNow: NativeUInt;
@@ -568,7 +568,7 @@ begin
 end;
 
 initialization
-  RegistryLock := TCriticalSection.Create;
+  RegistryLock := {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF}.Create;
 finalization
   RegistryLock.Free;
 

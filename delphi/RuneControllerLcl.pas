@@ -174,6 +174,7 @@ begin
   begin
     if FController.CallbackActive then
       raise ERuneBridgeBusyError.CreateStatus('Close Rune LCL binding', RUNE_BUSY, 'Defer closing until the Rune callback returns');
+    FController.CheckCanEndAttach(FLease); // veto before any native surface close
     // A user may have detached the raw slot. Even reuse of the same heap address cannot match a later attachment serial.
     if (FNativeSerial <> 0) and (FSlot <> nil) and FSlot.HostAttached and (FSlot.AttachmentSerial = FNativeSerial) then
       FSlot.DetachHost;

@@ -13,10 +13,16 @@ const MARK:&str="rune-owner-cell/";
 const ROW_H:f32=crate::owner_cell_presentation::DEFAULT_ROW_HEIGHT;
 const ICON_MARK:&str="rune-owner-cell-icon/";
 const BAND_MARK:&str="rune-owner-cell-band/";
+const HEADER_FILTER_MARK:&str="rune-owner-cell-header-filter/";
+const HEADER_FILTER_WIDTH:f32=24.;
 #[path="gui_owner_cell_window.rs"]
 mod sparse_window;
 #[path="gui_owner_cell_intrinsic.rs"]
 mod intrinsic;
+#[path="gui_owner_cell_chrome.rs"]
+mod chrome;
+#[path="gui_owner_cell_detail.rs"]
+pub(crate) mod detail;
 
 // The authored node already carries validated logical font size/family.
 // Preserve the original default and weights, and let Rune's renderer apply
@@ -40,9 +46,19 @@ struct IconGeometry {reserved:[f32;4],visible:Option<[f32;4]>,authorized:bool,bl
 #[derive(Clone,Debug,PartialEq)]
 struct BandGeometry {area:IconGeometry,parent_key:String,parent_path:String,parent_rect:[f32;4]}
 #[derive(Clone,Debug,PartialEq)]
-struct Geometry {root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>}
+struct HeaderMarker{table:String,root:String,stamp:Stamp,column:String,key:String}
+#[derive(Clone,Debug)]
+struct HeaderGeometry{marker:HeaderMarker,path:String,rect:[f32;4]}
+// Layout equality, not authority equality. Native frame/stamp and exact held
+// HeaderHit compare the full current marker independently.
+impl PartialEq for HeaderGeometry{fn eq(&self,other:&Self)->bool{
+    self.marker.table==other.marker.table&&self.marker.root==other.marker.root&&self.marker.column==other.marker.column&&
+        self.marker.key==other.marker.key&&self.path==other.path&&self.rect==other.rect
+}}
+#[derive(Clone,Debug,PartialEq)]
+struct Geometry {root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>,headers:HashMap<String,HeaderGeometry>}
 #[derive(Clone)]
-struct Frame {stamp:Stamp,lease:NativeLease,root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>,accepted_first:Option<u64>,scroll:Option<ScrollProof>}
+struct Frame {stamp:Stamp,lease:NativeLease,root:String,cells:HashMap<Cell,[f32;4]>,icons:HashMap<Cell,IconGeometry>,bands:HashMap<Cell,BandGeometry>,headers:HashMap<String,HeaderGeometry>,accepted_first:Option<u64>,scroll:Option<ScrollProof>}
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct ScrollProof {offset:[f64;2],max:[f64;2],viewport:[f32;4]}
 #[cfg(windows)]
@@ -57,7 +73,9 @@ enum Region { Body, Icon, LeadingBand }
 #[derive(Clone)]
 struct Hit {marker:Marker,lease:NativeLease,region:Region}
 impl Hit {fn same_incarnation(&self,other:&Self)->bool{self.marker.table==other.marker.table&&self.marker.cell==other.marker.cell&&self.region==other.region&&self.lease==other.lease&&Stamp{revision:other.marker.stamp.revision,..self.marker.stamp}==other.marker.stamp}}
-struct Held {hit:Option<Hit>,point:[f32;2],drag:[f32;2],time:u64,cancelled:bool,second:Option<u64>}
+#[derive(Clone,Debug,PartialEq)]
+struct HeaderHit{marker:HeaderMarker,lease:NativeLease,rect:[f32;4],path:String}
+struct Held {hit:Option<Hit>,header:Option<HeaderHit>,point:[f32;2],drag:[f32;2],time:u64,tag:u64,arrived:Instant,cancelled:bool,second:Option<u64>}
 struct First {hit:Hit,time:u64,up:u64,serial:u64}
 /// A real keyboard edge may request a scoped reveal of one offscreen cell.
 /// Geometry may advance only through its own explicit reveal; no other stamp
@@ -78,6 +96,10 @@ pub(in crate::gui) struct Local {
     geometry:HashMap<String,Geometry>,frames:HashMap<String,Frame>,held:Option<Held>,first:Option<First>,
     native:Option<NativeCellScope>,interval:u64,suppressed_tail:bool,navigation:Option<Navigation>,
     scrolls:HashMap<String,rune::ScrollPos>,
+    chrome_open:Option<chrome::OpenKey>,
+    chrome_sorted:Option<chrome::OpenKey>,
+    detail_mount:Option<detail::Mount>,detail_retired:Option<(u64,u64)>,
+    #[cfg(windows)]chooser_native:chrome::NativeChooser,
     #[cfg(windows)]window_geometry:HashMap<String,WindowGeometry>,
     #[cfg(windows)]window_receipts:HashMap<String,crate::host::WindowReceipt>,
     #[cfg(windows)]ordinal_geometry:HashMap<String,Arc<crate::owner_cell_window::ordinal::OrdinalDrawn>>,
@@ -88,15 +110,39 @@ pub(in crate::gui) struct Local {
 impl Local {
     pub(in crate::gui) fn native_scope(&self)->Option<NativeCellScope>{self.native}
     pub(in crate::gui) fn retire(&mut self){self.frames.clear();self.first=None;if let Some(h)=self.held.as_mut(){h.cancelled=true;}
-        #[cfg(windows)]self.clear_window_receipts();
+        #[cfg(windows)]{self.clear_window_receipts();self.chooser_native.retire();}
+    }
+    #[cfg(windows)]
+    fn retire_after_filter_focus_release(&mut self){
+        self.frames.clear();self.first=None;if let Some(h)=self.held.as_mut(){h.cancelled=true;}
+        self.clear_window_receipts();self.chooser_native.retire_geometry();
+    }
+    // A newer discrete edge is negative-only for a held header glyph.
+    // Body-cell navigation/release semantics are deliberately unchanged.
+    fn header_discrete(kind:u32)->bool{matches!(kind,4..=14)}
+    pub(in crate::gui) fn header_native_tracking(&self)->bool{
+        let ordinary=self.held.as_ref().is_some_and(|h|h.header.is_some())||
+        self.geometry.values().any(|g|!g.headers.is_empty())||self.frames.values().any(|f|!f.headers.is_empty());
+        #[cfg(windows)]{ordinary||self.chooser_native.tracking()}
+        #[cfg(not(windows))]{ordinary}
+    }
+    pub(in crate::gui) fn cancel_header_on_discrete(&mut self,kind:u32){
+        if Self::header_discrete(kind){
+            if let Some(h)=self.held.as_mut().filter(|h|h.header.is_some()){h.cancelled=true;}
+            #[cfg(windows)]self.chooser_native.cancel_held();
+        }
     }
     pub(in crate::gui) fn cancel_navigation(&mut self){self.navigation=None;}
     pub(in crate::gui) fn native(&mut self,native:Option<NativeCellScope>){if self.native!=native{
+        if self.native.map(|n|(n.session,n.attachment))!=native.map(|n|(n.session,n.attachment))||
+            self.native.is_some_and(|n|n.interactive)&&native.is_none_or(|n|!n.interactive){self.chrome_open=None;self.chrome_sorted=None;}
+
         if self.navigation.as_ref().is_some_and(|nav|native.is_none_or(|n|!nav.matches_native(n))){self.navigation=None;}
 
         if self.native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch))!=native.map(|n|(n.session,n.attachment,n.geometry_epoch,n.focus_epoch)){self.geometry.clear();
             #[cfg(windows)]{self.window_geometry.clear();self.ordinal_geometry.clear();}
         }
+        #[cfg(windows)]if self.native.map(|n|(n.session,n.attachment,n.focus_epoch))!=native.map(|n|(n.session,n.attachment,n.focus_epoch)){let _=self.chooser_native.reset_filter_tail();}
         self.retire();self.native=native;}}
     /// Future scheduler takes each exact detached local slot once; any
     /// actor claim/deny/expiry is independent. Never requeue on stale result.
@@ -134,6 +180,23 @@ impl Local {
         }else{Region::Body};
         Some(Hit{marker:m.clone(),lease:f.lease,region})
     }
+    fn header_hit(&self,m:&HeaderMarker,p:[f32;2])->Option<HeaderHit>{
+        let f=self.frames.get(&m.table)?;
+        if !f.lease.interactive||f.stamp!=m.stamp||f.root!=m.root{return None}
+        let g=f.headers.get(&m.column)?;
+        if &g.marker!=m||!inside(g.rect,p){return None}
+        Some(HeaderHit{marker:m.clone(),lease:f.lease,rect:g.rect,path:g.path.clone()})
+    }
+}
+/// Run after each real snapshot refresh, even when no grid remains mounted.
+/// A later reappearance of the same key cannot resurrect a retired catalogue.
+pub(in crate::gui) fn reconcile_chrome(s:&mut WindowState,reset:bool){
+    detail::reconcile(s,reset);
+    if reset||s.owner_cell_ui.chrome_open.as_ref().is_some_and(|k|!k.current(s)){
+        s.owner_cell_ui.chrome_open=None;
+    }
+    if reset||s.owner_cell_ui.chrome_sorted.as_ref().is_some_and(|k|!k.current(s)){s.owner_cell_ui.chrome_sorted=None;}
+    #[cfg(windows)]chrome::reconcile_filter(s,reset);
 }
 fn inside(r:[f32;4],p:[f32;2])->bool{r.iter().all(|x|x.is_finite())&&p.iter().all(|x|x.is_finite())&&r[2]>0.&&r[3]>0.&&p[0]>=r[0]&&p[0]<r[0]+r[2]&&p[1]>=r[1]&&p[1]<r[1]+r[3]}
 fn within_drag(a:[f32;2],b:[f32;2],limits:[f32;2])->bool{
@@ -150,6 +213,36 @@ fn drag_limits(scale:f32)->[f32;2]{
 #[cfg(not(windows))]
 fn drag_limits(_scale:f32)->[f32;2]{[0.,0.]}
 pub(in crate::gui) fn has_mode(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_cell.is_some())}
+#[cfg(windows)]pub(in crate::gui) fn poll_filter(s:&mut WindowState,tx:&mut rune::Tx)->bool{chrome::poll_filter(s,tx)}
+#[cfg(windows)]pub(in crate::gui) fn filter_start_current(rt:&Runtime<WindowState>)->bool{chrome::filter_start_current(rt)}
+#[cfg(windows)]pub(in crate::gui) fn filter_reject_start(rt:&mut Runtime<WindowState>)->bool{chrome::filter_reject_start(rt)}
+#[cfg(windows)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(in crate::gui) struct FilterInputResult{pub handled:bool,pub admitted:bool}
+#[cfg(windows)]
+impl FilterInputResult{
+    pub(super) fn consumed(handled:bool)->Self{Self{handled,admitted:false}}
+}
+#[cfg(windows)]
+#[derive(Clone,Debug,PartialEq)]
+pub(in crate::gui) struct OrdinaryBoundaryFocus{key:String,path:String,model_id:u64,rect:[f32;4],scope:Option<NativeCellScope>}
+#[cfg(windows)]pub(in crate::gui) fn filter_ordinary_focus(rt:&Runtime<WindowState>)->Option<OrdinaryBoundaryFocus>{chrome::filter_ordinary_focus(rt)}
+#[cfg(windows)]pub(in crate::gui) fn facet_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<bool>{chrome::facet_input(rt,e,text,tag)}
+#[cfg(windows)]pub(in crate::gui) fn clear_header_source_release(rt:&mut Runtime<WindowState>){
+    rt.state.owner_cell_ui.chooser_native.clear_header_source_release();
+}
+#[cfg(windows)]pub(in crate::gui) fn take_header_source_release(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,tag:u64)
+    ->Option<crate::owner_header::HeaderReleasePermit>{chrome::take_header_source_release(rt,e,tag)}
+#[cfg(windows)]pub(in crate::gui) fn complete_header_source_release(rt:&mut Runtime<WindowState>){
+    // Worker retained the exact one-shot source receipt. Revoke local held
+    // geometry without invalidating that original worker Drawn; a new actual
+    // presentation cannot replace it while Claim/Begin is pending.
+    rt.state.owner_cell_ui.retire_after_filter_focus_release();rt.invalidate();
+}
+#[cfg(windows)]pub(in crate::gui) fn calendar_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<bool>{chrome::calendar_input(rt,e,text,tag)}
+#[cfg(windows)]pub(in crate::gui) fn filter_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<FilterInputResult>{chrome::filter_input(rt,e,text,tag)}
+#[cfg(windows)]pub(in crate::gui) fn has_owner_chrome(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_header.is_some())}
+#[cfg(windows)]pub(in crate::gui) fn owner_chrome_after_drawn(rt:&mut Runtime<WindowState>,frame:u64){chrome::owner_after_drawn(rt,frame)}
 #[cfg(windows)]
 pub(in crate::gui) fn has_windows(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_cell_window.is_some())}
 fn view<'a>(s:&'a WindowState,name:&str)->Option<&'a owner_cell_view::View>{s.nav.tables.get(name)?.source.owner_cell.as_deref()}
@@ -224,44 +317,103 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
 pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->El{
     let Some(view)=spec.owner_cell.clone() else{return el()};
     let t=s.theme.palette();let name=n.name.clone();let key=root_key(s.snapshot.stamp,&name);
+    let key=detail::key_for_child(s,n,&spec).unwrap_or(key);let detail_mount=detail::for_parent(s,n,&spec);
+    let catalogue=detail::catalogue(n,&spec);let gutter=if catalogue.is_some(){detail::GUTTER}else{0.};
+    let detail_busy=catalogue.as_ref().is_some_and(|c|c.busy());
     let window=spec.owner_cell_window.clone();
     if window.as_ref().is_some_and(|p|p.order.extents.intrinsic().is_some()){
         return intrinsic_window_control(s,n,(w,h),spec,&key);
     }
     let absolute_start=window.as_ref().map_or(0,|p|p.range.start as usize);
     let real_count=window.as_ref().map_or(spec.rows.len(),|p|p.order.total as usize);
-    let total=window.as_ref().map_or_else(||spec.columns.iter().map(|c|c.width).sum::<f32>(),|p|p.order.width() as f32).max(w.max(0.));
+    let integrated=spec.owner_header.as_deref();
+    let preview=integrated.map(|r|&r.chrome).or_else(||spec.owner_cell_presentation.as_ref().and_then(|p|p.grid_chrome_preview()));
+    let preview_layout=preview.map(|_|chrome::Layout::new(s,w,h));
+    let content_width=preview_layout.as_ref().map_or(w.max(0.),|l|l.viewport[0]);
+    let total=window.as_ref().map_or_else(||spec.columns.iter().map(|c|c.width).sum::<f32>()+gutter,|p|p.order.width() as f32).max(content_width);
     let body_style=owner_cell_text_style(n);
     let header_style=TextStyle{weight:600.,..body_style};
     let mut root=aria_table(col().key(key.clone()).size(w.max(0.),h.max(0.)).clip_rounded(0.).fill(Color::srgb(t.field)),
-        TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(true);
-    if let Some(active)=view.active.as_ref(){
+        TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(preview.is_none());
+    if let Some(active)=view.active.as_ref().filter(|_|preview.is_none()){
         if let (Some(r),Some(c))=(spec.rows.iter().position(|r|r.key==active.row),spec.columns.iter().position(|c|c.key==active.column)){
             root=root.active_descendant(table_cell_key(&key,CellCoord::new(absolute_start+r,c)));
         }
     }
     // The sticky header is an explicit non-command hit barrier: a partially
     // occluded body cell may not steal a release through the header.
-    let mut header=row().key(format!("{key}-header")).size(total,ROW_H).fill(Color::srgb(t.panel)).sticky_top(0.)
+    let mut header=row().key(format!("{key}-header")).size(total,ROW_H).fill(Color::srgb(t.panel))
         .on_press(|_:&mut WindowState|{}).focusable(false);
+    if preview.is_none(){header=header.sticky_top(0.);}else{header=header.gap(0.);}
+    if gutter>0.{header=header.child(el().size(gutter,ROW_H).fill(Color::srgb(t.panel)).inert().a11y_hidden());}
     for (i,c) in spec.columns.iter().enumerate(){
-        let sort=(spec.sort==c.key).then_some(if spec.descending{SortDir::Descending}else{SortDir::Ascending});
-        let e=el().size(c.width,ROW_H).padding(5.).clip_rounded(0.)
-            .child(text(c.label.as_str()).font(header_style).color(Color::srgb(t.muted)).truncate());
+        let owner_sort=integrated.and_then(|r|r.header.sort.iter().find(|t|t.key==c.key));
+        let sort=if integrated.is_some(){owner_sort.map(|t|if t.descending{SortDir::Descending}else{SortDir::Ascending})}
+            else{(spec.sort==c.key).then_some(if spec.descending{SortDir::Descending}else{SortDir::Ascending})};
+        #[cfg(windows)]if let Some(authority)=integrated.filter(|_|!detail_busy){
+            let label=owner_sort.map_or_else(||c.label.clone(),|t|format!("{} {}",c.label,if t.descending{"▼"}else{"▲"}));
+            if let Some(e)=chrome::facet_header(s,authority,&key,c,&label,header_style,[w,h]){
+                header=header.child(aria_column_header(e,c.label.clone(),sort,Some(i+1)));continue
+            }
+        }
+        let filter=window.is_none().then(||spec.owner_cell_presentation.as_ref().and_then(|p|p.header_filter(i))).flatten();
+        let e=if let Some(f)=filter{
+            let glyph_key=format!("{key}-filter-{i}");
+            let mark=HeaderMarker{table:name.clone(),root:key.clone(),stamp:view.stamp,column:c.key.clone(),key:glyph_key.clone()};
+            // A real logical-DIP funnel: no font/glyph asset dependency. The
+            // selected fill + contrasting ink shows owner committed state.
+            let (bg,ink)=if f.active{(t.selected,t.selected_ink)}else{(t.panel,t.icon)};
+            let funnel=col().size(14.,14.).gap(0.).center()
+                .child(el().size(14.,2.).fill(Color::srgb(ink)))
+                .child(el().size(10.,3.).fill(Color::srgb(ink)))
+                .child(el().size(6.,3.).fill(Color::srgb(ink)))
+                .child(el().size(3.,6.).fill(Color::srgb(ink)))
+                .inert().a11y_hidden();
+            let glyph=el().key(glyph_key.clone()).test_id(format!("{HEADER_FILTER_MARK}{glyph_key}"))
+                .size(HEADER_FILTER_WIDTH,ROW_H).fill(Color::srgb(bg)).clip_rounded(0.).center()
+                .label(f.accessible_name.clone()).help(f.accessible_name.clone()).data(mark)
+                // Native pointer classifier owns the local request; no stock
+                // press, keyboard or automation invocation callback.
+                .on_press(|_:&mut WindowState|{}).focusable(false).child(funnel);
+            row().size(c.width,ROW_H).gap(0.).clip_rounded(0.)
+                .child(el().size((c.width-HEADER_FILTER_WIDTH).max(0.),ROW_H).padding(5.).clip_rounded(0.)
+                    .child(text(c.label.as_str()).font(header_style).color(Color::srgb(t.muted)).truncate()))
+                .child(glyph)
+        }else{
+            let label=owner_sort.map_or_else(||c.label.clone(),|t|format!("{} {}",c.label,if t.descending{"▼"}else{"▲"}));
+            el().size(c.width,ROW_H).padding(5.).clip_rounded(0.)
+                .child(text(label).font(header_style).color(Color::srgb(t.muted)).truncate())
+        };
+        let e=if preview.is_some(){e.help(c.label.clone())}else{e};
+        let e=if let Some(h)=integrated{if detail_busy{e.read_only(true).disabled(true)}else{chrome::sort_marker(e,h,&key,c)}}else{e};
         header=header.child(aria_column_header(e,c.label.clone(),sort,Some(i+1)));
     }
     header=aria_row(header,None,Some(1),None);
+    let header_stack=if let Some(p)=preview{
+        let filters=chrome::filter_row(s,&key,(total-gutter).max(0.),&spec.columns,p,body_style,integrated.filter(|_|!detail_busy),[w,h]);
+        let filters=if gutter>0.{row().size(total,chrome::FILTER_H).gap(0.).fill(Color::srgb(t.panel)).child(el().size(gutter,chrome::FILTER_H).inert().a11y_hidden()).child(filters)}else{filters};
+        col().key(format!("{key}-chrome-stack")).size(total,ROW_H+chrome::FILTER_H).gap(0.)
+            .sticky_top(0.).fill(Color::srgb(t.panel))
+            .on_press(|_:&mut WindowState|{}).focusable(false).role("group").label("Grid header and filters")
+            .child(header).child(filters)
+    }else{header};
     let colors=(t.row,t.row_alt,t.selected,t.ink,t.selected_ink);
     let rows=spec.clone();let row_keys=spec.clone();let rk=key.clone();let root_key=key.clone();let vm=view.clone();
     let version=s.nav.tables.get(&name).map_or(0,|v|v.revision);
-    let visual=spec.owner_cell_presentation.clone();
-    let build_row=move |_:&WindowState,index|{
+    let version=if catalogue.is_some(){s.snapshot.stamp.generation()}else if detail::key_for_child(s,n,&spec).is_some(){view.stamp.revision}else{version};
+    let visual=spec.owner_cell_presentation.clone();let detail_row=detail_mount.clone();let row_catalogue=catalogue.clone();
+    let read_only_preview=preview.is_some();
+    let build_row=move |state:&WindowState,index|{
                 let Some(row_data)=rows.rows.get(index) else{return el()};
                 let absolute=absolute_start+index;
                 let extent=if let Some(window)=rows.owner_cell_window.as_ref(){window.order.row_extent(absolute as u64).map(|(top,h)|(top,h as f32))}
                     else{row_extent(rows.owner_cell_presentation.as_deref(),index)};
                 let Some((_,height))=extent else{return el()};
-                let mut body=row().key(table_row_key(&root_key,&row_data.key)).size(total,height);
+                let row_key=table_row_key(&root_key,&row_data.key);
+                let expanded=detail_row.as_ref().filter(|m|m.occurrence()==row_data.key.as_str()&&detail::current_mount(state).is_some_and(|v|v.lease()==m.lease()));
+                let body_key=if expanded.is_some(){format!("{row_key}-master")}else{row_key.clone()};
+                let mut body=row().key(body_key).size(total,height);
+                if let (Some(c),Some(h))=(row_catalogue.as_deref(),rows.owner_header.as_deref()){body=body.child(detail::chevron(state,h,c,&row_data.key,&root_key,height));}
                 for (i,c) in rows.columns.iter().enumerate(){
                     let cell=Cell{row:row_data.key.clone(),column:c.key.clone()};let selected=vm.active.as_ref()==Some(&cell);
                     let normal=if absolute%2==0{colors.0}else{colors.1};
@@ -281,36 +433,55 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                         key:band_key.clone(),local:[0.,0.,region.width_dip,height],
                         cell_size:[c.width,height],requires_art:region.requires_art,art:art.clone()});
                     let mark=Marker{table:name.clone(),root:root_key.clone(),stamp:vm.stamp,cell,icon,band};
-                    let e=el().key(cell_key).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.)
+                    let e=el().key(cell_key).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.).focusable(false);
+                    // The explicit internal preview has no owner-cell marker
+                    // and therefore cannot acquire native or keyboard authority.
+                    let e=if read_only_preview{e}else{e
                         .test_id(marker_key(vm.stamp,absolute,i)).data(mark)
-                        // No stock source action; actual V2 physical hit/release
-                        // is intercepted before the normal press dispatcher.
-                        .on_press(|_:&mut WindowState|{}).focusable(false);
+                        .on_press(|_:&mut WindowState|{})};
                     let value=row_data.cells.get(i).map_or("",String::as_str);
                     let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink,body_style)}
                         else{e.padding(5.).child(text(value).font(body_style).color(ink).truncate())};
                     body=body.child(aria_cell_selected(e,true,Some(i+1),None,Some(selected)));
                 }
-                aria_row(body,None,Some(absolute+2),None)
+                let body=aria_row(body,None,Some(absolute+2),None);
+                if let Some(m)=expanded{return detail::expanded_row(state,m,row_key,body,total,content_width,height);}body
             };
     let body=if let Some(window)=window{
         // Only canonical host admitted extent/range can reach this branch.
         // A broken internal snapshot gets no hit/ordinary table fallback.
         let Ok(body)=sparse_window::sparse_body(&key,&window.order,window.range,total,view.stamp.data_epoch,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row)else{return el()};body
     }else{
-        let mut body=col().key(format!("{key}-rows")).w(total).growth(rune::GrowthSpec::default())
+        let body_key=format!("{key}-rows");let body_key=detail_mount.as_ref().map_or(body_key.clone(),|m|format!("{body_key}-detail-{}",m.lease()));
+        let mut body=col().key(body_key).w(total).growth(rune::GrowthSpec::default())
             .virtual_rows(spec.rows.len(),ROW_H,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row).virtual_rows_version(version);
-        if let Some(p)=visual{
+        if let Some(m)=detail_mount{
+            let rows=spec.clone();let occurrence=m.occurrence().to_owned();
+            body=body.virtual_row_heights(move |_:&WindowState,index|row_extent(visual.as_deref(),index).map(|(_,h)|h+if rows.rows.get(index).is_some_and(|r|r.key==occurrence){detail::EXTENT}else{0.})).virtual_row_heights_version(view.stamp.data_epoch);
+        }else if let Some(p)=visual{
             body=body.virtual_row_heights(move |_:&WindowState,index|p.row_extent(index).map(|(_,height)|height))
                 .virtual_row_heights_version(view.stamp.data_epoch);
         }body
     };
-    let content=col().key(format!("{key}-content")).w(total).child(header).child(body);
+    let content=col().key(format!("{key}-content")).w(total).child(header_stack).child(body);
+    let content=if preview.is_some(){content.gap(0.)}else{content};
     let observe=key.clone();
-    let viewport=col().key(format!("{key}-viewport")).w_full().grow(1.).min_h(0.).scroll_xy().child(content)
+    let viewport=col().key(format!("{key}-viewport")).w_full().min_h(0.).scroll_xy().child(content)
         .on_scroll_offset_state(move |s:&mut WindowState,pos,tx|{tx.live_only();s.owner_cell_ui.scrolls.insert(observe.clone(),pos);});
+    if let (Some(p),Some(layout))=(preview,preview_layout){
+        // The paired Kit gutter is positioned beside its actual viewport.
+        // Explicitly reserve both strips: the preset alone does not resize it.
+        let bar=ScrollBarStyle::windows(s.theme.kit()).gutter().always_visible();
+        // The paired scroll-area wrapper is a child of the horizontal chrome
+        // row. grow(0) is not a fixed basis in Rune: it sets flex-basis=0 and
+        // grow=0, collapsing the whole viewport despite its explicit width.
+        // Keep the default fixed placement and move it to the wrapper.
+        let viewport=viewport.size(layout.viewport[0],layout.viewport[1])
+            .scroll_bars_xy_styled(bar.track_offset(ROW_H+chrome::FILTER_H,0.),bar.horizontal());
+        return chrome::compose_owned(s,&n.name,&key,root,viewport,p,&view.stamp,layout,body_style,integrated)
+    }
     let bar=ScrollBarStyle::windows(s.theme.kit()).inside().always_visible();
-    root.child(viewport.scroll_bars_xy_styled(bar.track_offset(ROW_H,0.),bar.horizontal()))
+    root.child(viewport.grow(1.).scroll_bars_xy_styled(bar.track_offset(ROW_H,0.),bar.horizontal()))
 }
 
 const ORDINAL_FOOTER:f32=26.;
@@ -369,6 +540,17 @@ fn scroll_proof(rt:&Runtime<WindowState>,root:&str)->Option<ScrollProof>{
     Some(ScrollProof{offset,max,viewport})
 }
 fn picked(rt:&Runtime<WindowState>,p:[f32;2])->Option<Marker>{rt.element_at_with(p[0],p[1],Pick::new().interactive(true))?.data::<Marker>().cloned()}
+fn picked_header(rt:&Runtime<WindowState>,p:[f32;2])->Option<HeaderMarker>{rt.element_at_with(p[0],p[1],Pick::new().interactive(true))?.data::<HeaderMarker>().cloned()}
+fn header_visual_point(rt:&Runtime<WindowState>,m:&HeaderMarker,path:&str,p:[f32;2])->bool{
+    let stack=rt.elements_at_with(p[0],p[1],Pick::new().transparent(true));
+    if !stack.first().is_some_and(|top|in_subtree(path,top.path())&&top.data::<HeaderMarker>()==Some(m)){return false}
+    rt.element_at_with(p[0],p[1],Pick::new().interactive(true)).is_some_and(|hit|hit.path()==path&&hit.key()==Some(m.key.as_str())&&hit.data::<HeaderMarker>()==Some(m))
+}
+fn current_header_hit(rt:&Runtime<WindowState>,m:&HeaderMarker,p:[f32;2])->Option<HeaderHit>{
+    let h=rt.state.owner_cell_ui.header_hit(m,p)?;
+    if !rt.presented(&h.marker.key).is_some_and(|(r,o)|r==h.rect&&o>0.)||!header_visual_point(rt,&h.marker,&h.path,p){return None}
+    Some(h)
+}
 /// Exact retained path ancestry, never key-prefix resemblance.
 fn in_subtree(parent:&str,path:&str)->bool{
     path==parent||path.strip_prefix(parent).is_some_and(|rest|rest.starts_with('/'))
@@ -427,7 +609,7 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
     let elements=rt.elements();let mut icon_elements=HashMap::new();let mut band_elements=HashMap::new();
     // Build actual paint positions only if this frame has a new band marker.
     // Legacy icon/body paths do not gain this extra work.
-    let positions:HashMap<usize,usize>=if elements.iter().any(|e|e.test_id.as_deref().is_some_and(|s|s.starts_with(BAND_MARK))){
+    let positions:HashMap<usize,usize>=if elements.iter().any(|e|e.test_id.as_deref().is_some_and(|s|s.starts_with(BAND_MARK)||s.starts_with(HEADER_FILTER_MARK))){
         band_paint_positions(rt)
     }else{HashMap::new()};
     // A passive holder never becomes an interactive Pick target. Collect its
@@ -449,7 +631,7 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
         let Some(v)=view(&rt.state,&m.table) else{continue};
         if m.stamp!=v.stamp||!rt.element_at_with(x+w*0.5,y+h*0.5,Pick::new().interactive(true)).is_some_and(|p|p.key()==Some(key)){continue}
         if duplicates.contains(&m.table){continue}
-        let g=result.entry(m.table.clone()).or_insert_with(||Geometry{root:m.root.clone(),cells:HashMap::new(),icons:HashMap::new(),bands:HashMap::new()});
+        let g=result.entry(m.table.clone()).or_insert_with(||Geometry{root:m.root.clone(),cells:HashMap::new(),icons:HashMap::new(),bands:HashMap::new(),headers:HashMap::new()});
         if g.root!=m.root||g.cells.insert(m.cell.clone(),e.visible).is_some(){result.remove(&m.table);duplicates.insert(m.table);continue}
         if let Some(icon)=m.icon.as_ref(){
             // The authored local box is solely a fail-closed reservation; the
@@ -512,6 +694,33 @@ fn window_cells(rt:&Runtime<WindowState>)->HashMap<String,Geometry>{
             }
             g.bands.insert(m.cell,BandGeometry{area:proof,parent_key:key.to_owned(),parent_path:e.path.clone(),parent_rect:e.rect});
         }
+    }
+    // Header proof is collected independently of body rows, including genuine
+    // 0 x N. Require actual full retained rect, no clipped/foreign painted region,
+    // exact interactive pick and current immutable owner metadata.
+    let mut header_counts=HashMap::<&str,usize>::new();
+    for e in &elements{if !e.exiting&&e.test_id.as_deref().is_some_and(|s|s.starts_with(HEADER_FILTER_MARK)){
+        if let Some(key)=e.key.as_deref(){*header_counts.entry(key).or_default()+=1}
+    }}
+    let mut seen_headers=HashSet::new();
+    for e in &elements{
+        if e.exiting||e.inert||e.disabled||e.layer_opacity<=0.||e.visible!=e.rect||
+            !e.test_id.as_deref().is_some_and(|s|s.starts_with(HEADER_FILTER_MARK)){continue}
+        let Some(key)=e.key.as_deref()else{continue};
+        let [x,y,w,h]=e.rect;if (w-HEADER_FILTER_WIDTH).abs()>0.25||(h-ROW_H).abs()>0.25{continue}
+        if !rt.presented(key).is_some_and(|(r,o)|r==e.rect&&o>0.){continue}
+        let point=[x+w*0.5,y+h*0.5];
+        let Some(m)=picked_header(rt,point)else{continue};
+        if m.key!=key||header_counts.get(key)!=Some(&1)||!seen_headers.insert((m.table.clone(),m.column.clone())){duplicates.insert(m.table.clone());result.remove(&m.table);continue}
+        if duplicates.contains(&m.table){continue}
+        let Some(table)=rt.state.nav.tables.get(&m.table)else{continue};
+        let Some(v)=table.source.owner_cell.as_ref()else{continue};
+        if table.source.owner_cell_window.is_some()||v.stamp!=m.stamp||root_key(rt.state.snapshot.stamp,&m.table)!=m.root{continue}
+        let Some(i)=table.source.columns.iter().position(|c|c.key==m.column)else{continue};
+        if !table.source.owner_cell_presentation.as_ref().is_some_and(|p|p.header_filter(i).is_some_and(|f|f.column==m.column)){continue}
+        if !strict_band_uncovered(rt,e,e.rect,&elements,&positions)||!header_visual_point(rt,&m,&e.path,point){continue}
+        let g=result.entry(m.table.clone()).or_insert_with(||Geometry{root:m.root.clone(),cells:HashMap::new(),icons:HashMap::new(),bands:HashMap::new(),headers:HashMap::new()});
+        if g.root!=m.root||g.headers.insert(m.column.clone(),HeaderGeometry{marker:m.clone(),path:e.path.clone(),rect:e.rect}).is_some(){result.remove(&m.table);duplicates.insert(m.table);}
     }
     result
 }
@@ -604,9 +813,9 @@ pub(in crate::gui) fn after_drawn(rt:&mut Runtime<WindowState>)->bool{
         let Some(lease)=rt.state.owner_cell_ui.lease(v.stamp,v.interactive) else{continue};
         if !lease.interactive{continue}
         let scroll=scroll_proof(rt,&g.root);
-        let unchanged=rt.state.owner_cell_ui.frames.get(&name).is_some_and(|f|f.stamp==v.stamp&&f.lease==lease&&f.cells==g.cells&&f.icons==g.icons&&f.bands==g.bands&&f.accepted_first==v.accepted_first&&f.scroll==scroll);
-        if unchanged||client.owner_cell_presented(name.clone(),origin,v.stamp,lease,g.cells.keys().cloned().collect(),g.icons.iter().filter(|(_,i)|i.authorized).map(|(c,_)|c.clone()).collect(),g.bands.iter().filter(|(_,b)|b.area.authorized).map(|(c,_)|c.clone()).collect()).is_ok(){
-            frames.insert(name,Frame{stamp:v.stamp,lease,root:g.root,cells:g.cells,icons:g.icons,bands:g.bands,accepted_first:v.accepted_first,scroll});
+        let unchanged=rt.state.owner_cell_ui.frames.get(&name).is_some_and(|f|f.stamp==v.stamp&&f.lease==lease&&f.cells==g.cells&&f.icons==g.icons&&f.bands==g.bands&&f.headers==g.headers&&f.accepted_first==v.accepted_first&&f.scroll==scroll);
+        if unchanged||client.owner_cell_presented(name.clone(),origin,v.stamp,lease,g.cells.keys().cloned().collect(),g.icons.iter().filter(|(_,i)|i.authorized).map(|(c,_)|c.clone()).collect(),g.bands.iter().filter(|(_,b)|b.area.authorized).map(|(c,_)|c.clone()).collect(),g.headers.keys().cloned().collect()).is_ok(){
+            frames.insert(name,Frame{stamp:v.stamp,lease,root:g.root,cells:g.cells,icons:g.icons,bands:g.bands,headers:g.headers,accepted_first:v.accepted_first,scroll});
         }
     }
     rt.state.owner_cell_ui.frames=frames;
@@ -718,7 +927,12 @@ fn ordinal_viewports(rt:&Runtime<WindowState>,native:NativeCellScope,epoch:Windo
         out.insert(name.clone(),d);
     }out
 }
-pub(in crate::gui) enum Route { Legacy,Handled,Geometry,GeometryHandled }
+pub(in crate::gui) enum Route {
+    Legacy,Handled,Geometry,GeometryHandled,
+    // A genuine local B1 focus/operator Up (or exact retained release)
+    // needs its actual focus Drawn before another native key may arrive.
+    #[cfg(windows)] FilterFocusFrame,
+}
 /// Use actual OS double-click policy, not an arbitrary hard-coded interval.
 #[cfg(windows)]fn double_time()->u64{#[link(name="user32")]unsafe extern "system"{fn GetDoubleClickTime()->u32;}u64::from(unsafe{GetDoubleClickTime()}).max(1)}
 #[cfg(not(windows))]fn double_time()->u64{500}
@@ -860,6 +1074,8 @@ fn ordinal_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,scale:f
 /// Rune Press/DoublePress dispatch. An owner-cell held tail is exclusive.
 pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,scale:f32,_tag:u64)->Route{
     if rt.state.owner_cell_ui.native.is_none(){return Route::Legacy}
+    rt.state.owner_cell_ui.cancel_header_on_discrete(e.input.kind);
+    #[cfg(windows)]if let Some(route)=chrome::owner_input(rt,e,scale,_tag){return route}
     #[cfg(windows)]if rt.state.owner_cell_ui.ordinal_held.is_some()||rt.state.owner_cell_ui.ordinal_suppressed_tail||has_windows(&rt.state){
         if let Some(route)=ordinal_input(rt,e,scale,_tag){return route}
     }
@@ -870,11 +1086,12 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
         l.retire();if l.held.take().is_some(){l.suppressed_tail=true}
         return Route::Legacy
     }
+    let header_marker=picked_header(rt,p);let header=header_marker.as_ref().and_then(|m|current_header_hit(rt,m,p));
     let marker=picked(rt,p);
     let hit=marker.as_ref().and_then(|m|rt.state.owner_cell_ui.hit(m,p))
         .filter(|h|h.region!=Region::LeadingBand||strict_band_point_current(rt,&h.marker,p));
     let stock=rt.pointer_captured();
-    let inside_table=marker.is_some()||rt.state.owner_cell_ui.geometry.values().any(|g|rt.presented(&g.root).is_some_and(|(r,_)|inside(r,p)));
+    let inside_table=marker.is_some()||header_marker.is_some()||rt.state.owner_cell_ui.geometry.values().any(|g|rt.presented(&g.root).is_some_and(|(r,_)|inside(r,p)));
     if kind==6 {
         if inside_table{rt.state.owner_cell_ui.retire();return Route::Geometry}return Route::Legacy
     }
@@ -889,21 +1106,34 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
         // a fresh gesture. A cancelled tail never becomes a stock release.
         l.suppressed_tail=false;
         if stock{l.first=None;return Route::Legacy}
+        if header_marker.is_some(){
+            l.first=None;
+            let valid=header.is_some()&&e.origin==1&&e.button==1&&e.input.modifiers==0&&_tag!=0;
+            // The owned glyph reservation consumes the tail even when clipped,
+            // stale, a double marker, or otherwise not authorized. No body focus.
+            l.held=Some(Held{hit:None,header:header.clone(),point:p,drag:drag_limits(scale),time:e.native_time_ms,tag:_tag,arrived:Instant::now(),cancelled:!valid||e.flags&2!=0,second:None});
+            return Route::Handled
+        }
         if marker.is_none(){l.first=None;if inside_table{l.retire();return Route::Geometry}return Route::Legacy}
         l.interval=double_time();let now=e.native_time_ms;let mut second=None;
         let valid=hit.is_some()&&e.origin==1&&e.button==1&&e.input.modifiers==0;
         if let (Some(h),Some(f))=(hit.as_ref(),l.first.take()){
             if valid&&e.flags&2!=0&&h.same_incarnation(&f.hit)&&now>=f.up&&now.checked_sub(f.time).is_some_and(|d|d<=l.interval){second=Some(f.serial)}
         }
-        l.held=Some(Held{hit:hit.clone(),point:p,drag:drag_limits(scale),time:now,cancelled:!valid,second});
+        l.held=Some(Held{hit:hit.clone(),header:None,point:p,drag:drag_limits(scale),time:now,tag:_tag,arrived:Instant::now(),cancelled:!valid,second});
         if let Some(h)=hit.filter(|_|valid){let key=h.marker.root;rt.update(|_,tx|tx.focus(key,false));}
         return Route::Handled
     }
     if kind==3 {
         if std::mem::take(&mut rt.state.owner_cell_ui.suppressed_tail){return Route::Handled}
         let held=rt.state.owner_cell_ui.held.take();
-        let Some(held)=held else{return if marker.is_some()&&!stock{Route::Handled}else{Route::Legacy}};
+        let Some(held)=held else{return if (marker.is_some()||header_marker.is_some())&&!stock{Route::Handled}else{Route::Legacy}};
         if held.cancelled||e.origin!=1||e.button!=1||e.flags&1==0||e.input.modifiers!=0||!within_drag(held.point,p,held.drag){return Route::Handled}
+        if let Some(down)=held.header{
+            if _tag<=held.tag||e.native_time_ms<held.time||held.arrived.elapsed()>=Duration::from_secs(2)||header.as_ref()!=Some(&down){return Route::Handled}
+            let _=rt.state.client.owner_cell_offer_header_filter(down.marker.table,rt.state.snapshot.stamp,down.marker.stamp,down.lease,down.marker.column,held.arrived);
+            return Route::Handled
+        }
         let (Some(down),Some(up))=(held.hit,hit) else{return Route::Handled};
         if !down.same_incarnation(&up){return Route::Handled}
         let Some(duration)=e.native_time_ms.checked_sub(held.time) else{return Route::Handled};
@@ -937,6 +1167,8 @@ pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInpu
 /// V1/manual input cannot authorize an opted-in owner command or clear a
 /// strict owned capture tail through ordinary stock handlers.
 pub(in crate::gui) fn untrusted(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV1,text:&str)->bool{
+    rt.state.owner_cell_ui.cancel_header_on_discrete(e.kind);
+    #[cfg(windows)]if chrome::owner_untrusted(rt,e){return true}
     #[cfg(windows)]if matches!(e.kind,1..=3|5|6)&& (rt.state.owner_cell_ui.ordinal_held.is_some()||rt.state.owner_cell_ui.ordinal_suppressed_tail||has_windows(&rt.state)&&ordinal_owned_pick(rt,[e.x,e.y]).is_some()){
         rt.state.owner_cell_ui.clear_window_receipts();
         if e.kind==5&&rt.state.owner_cell_ui.ordinal_held.take().is_some(){rt.state.owner_cell_ui.ordinal_suppressed_tail=true;}
@@ -944,7 +1176,7 @@ pub(in crate::gui) fn untrusted(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbed
     }
     if matches!(e.kind,2|5|6|7|9|10|12){rt.state.owner_cell_ui.cancel_navigation();}
     if matches!(e.kind,7|8)&&focused_table(rt).is_some()&&(matches!(text,"Enter"|"ArrowLeft"|"ArrowRight"|"ArrowUp"|"ArrowDown")||copy_chord(text,e.modifiers)){rt.state.owner_cell_ui.first=None;return true}
-    let strict=matches!(e.kind,1..=3|6)&&picked(rt,[e.x,e.y]).is_some();
+    let strict=matches!(e.kind,1..=3|6)&&(picked(rt,[e.x,e.y]).is_some()||picked_header(rt,[e.x,e.y]).is_some());
     let l=&mut rt.state.owner_cell_ui;
     if (l.held.is_some()||l.suppressed_tail)&&matches!(e.kind,1..=3){l.retire();return true}
     if strict{l.retire();return true}false
@@ -1037,7 +1269,7 @@ fn leading_band_geometry_reserves_region_without_icon_body_fallback() {
     let rect=[10.,20.,24.,28.];let mut local=Local::default();
     let mut bands=HashMap::new();bands.insert(cell.clone(),BandGeometry{area:IconGeometry{reserved:rect,visible:Some(rect),authorized:true,block_body:false},parent_key:"p".into(),parent_path:"p".into(),parent_rect:[10.,20.,80.,28.]});
     let cells=[(cell.clone(),[10.,20.,80.,28.])].into_iter().collect();
-    local.frames.insert("T".into(),Frame{stamp,lease,root:"R".into(),cells,icons:HashMap::new(),bands,accepted_first:None,scroll:None});
+    local.frames.insert("T".into(),Frame{stamp,lease,root:"R".into(),cells,icons:HashMap::new(),bands,headers:HashMap::new(),accepted_first:None,scroll:None});
     // The leading strip includes top/bottom and non-art points, unlike the
     // actual icon rectangle; ordinary body stays disjoint at its half-open edge.
     assert_eq!(local.hit(&marker,[11.,20.5]).unwrap().region,Region::LeadingBand);
@@ -1249,7 +1481,7 @@ fn actual_owner_cell_node_typography_reaches_plain_decorated_and_header(){
             spec.owner_cell=Some(Arc::new(View{
                 stamp:Stamp{generation:1,revision:1,data_epoch:1,scope_epoch:1,geometry_epoch:1,attachment:1,focus_epoch:1,source_epoch:1},
                 active:None,capabilities:Capabilities::default(),interactive:false,presented:false,
-                accepted_first:None,pending:None,busy:false,
+                accepted_first:None,pending:None,busy:false,header_filter_presented:vec![],
             }));
         }
         let state=WindowState::from_snapshot(GuiClient::render_only(),
@@ -1277,3 +1509,60 @@ fn actual_owner_cell_node_typography_reaches_plain_decorated_and_header(){
         assert_eq!(header_count,2);
     }
 }
+
+// New renderer-only actual retained scene comparator. No native claim or
+// fabricated HWND authority; separate native fixture required for action.
+#[cfg(test)]
+#[test]
+fn actual_header_filter_glyph_is_distinct_and_zero_rows_are_renderable(){
+    use crate::{host::{GuiClient,ViewSnapshot,WINDOW_TEST_LOCK},data_nav::{Row,Column},
+        owner_cell::{Capabilities,View},owner_cell_presentation::Input,owner_cell_wire::Object};
+    let _guard=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    for scale in [1.,1.5]{
+        for empty in [false,true]{
+            let mut tree:UiNode=serde_json::from_value(serde_json::json!({
+                "name":"Root","kind":"form","w":240,"h":140,"children":[
+                    {"name":"Table","kind":"table","x":4,"y":4,"w":230,"h":132,"data_nav":{"empty_view":true}}
+                ]
+            })).unwrap();
+            tree.prepare(&mut Default::default()).unwrap();
+            let spec=Arc::make_mut(&mut tree.children[0].data_nav.as_mut().unwrap().0);
+            spec.empty_view=false;
+            spec.columns=vec![Column{key:"eligible".into(),label:"Eligible".into(),width:100.,editable:false},
+                Column{key:"read-only".into(),label:"Read only".into(),width:100.,editable:false}];
+            if !empty{spec.rows=vec![Row{key:"r".into(),cells:vec!["A".into(),"B".into()]}]}
+            let Object(input):Object<Input>=serde_json::from_value(serde_json::json!({"assets":[],"row_heights":[],"cells":[],
+                "header_filters":[{"column":"eligible","active":true,"accessible_name":"Filter Eligible, active"}]})).unwrap();
+            spec.owner_cell_presentation=Some(Arc::new(Presentation::prepare(input,&spec.rows,&spec.columns,false,None).unwrap()));
+            spec.owner_cell=Some(Arc::new(View{stamp:Stamp{generation:1,revision:1,data_epoch:1,scope_epoch:1,geometry_epoch:1,attachment:1,focus_epoch:1,source_epoch:1},
+                active:None,capabilities:Capabilities::default(),interactive:false,presented:false,accepted_first:None,pending:None,busy:false,header_filter_presented:vec![]}));
+            let state=WindowState::from_snapshot(GuiClient::render_only(),ViewSnapshot{stamp:ViewStamp::default(),tree,owner_menu:None,ribbon_source_pending:false,
+                ribbon_source_terminal:None,overlays:Default::default()},None);
+            let mut rt=rune::Runtime::new(state,super::super::view::view,(240.,140.),rune::Env::new(false,scale));
+            for _ in 0..12{rt.frame(1./60.);}
+            let elements=rt.elements();let glyphs:Vec<_>=elements.iter().filter(|e|!e.exiting&&e.test_id.as_deref().is_some_and(|id|id.starts_with(HEADER_FILTER_MARK))).collect();
+            assert_eq!(glyphs.len(),1);let e=glyphs[0];
+            assert_eq!(e.rect[2..], [HEADER_FILTER_WIDTH,ROW_H]);assert_eq!(e.visible,e.rect);
+            let p=[e.rect[0]+12.,e.rect[1]+14.];let m=picked_header(&rt,p).expect("actual distinct glyph marker");
+            assert_eq!(m.column,"eligible");assert!(picked(&rt,p).is_none());
+            assert!(current_header_hit(&rt,&m,p).is_none(),"render-only has no native hit authority");
+            assert_eq!(elements.iter().filter(|e|e.role=="columnheader").count(),2);
+        }
+    }
+}
+
+
+#[cfg(test)]
+#[test]
+fn header_filter_newer_discrete_edges_cancel_old_pair_not_matching_up(){
+    for kind in 4..=14{assert!(Local::header_discrete(kind))}
+    for kind in [1,2,3]{assert!(!Local::header_discrete(kind))}
+}
+
+#[cfg(test)]
+#[path="gui_owner_cell_header_filter_acceptance_tests.rs"]
+mod header_filter_neutral_acceptance;
+
+#[cfg(test)]
+#[path="gui_owner_cell_chrome_tests.rs"]
+mod chrome_tests;

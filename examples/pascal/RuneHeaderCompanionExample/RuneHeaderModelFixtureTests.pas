@@ -10,6 +10,8 @@ uses
 {$IFDEF FPC}Classes,{$ELSE}System.Classes,{$ENDIF}
   RuneTableHeaderModel;
 function RunRuneHeaderModelFixtureTests(Report:TStrings):Integer;
+function RunRuneHeaderProgrammaticViewFixtureTests(Report:TStrings):Integer;
+function RunRuneHeaderRetainedChoicePageFixtureTests(Report:TStrings):Integer;
 implementation
 uses
 {$IFDEF FPC}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
@@ -26,7 +28,7 @@ type
     Checked:TRuneHeaderKeys;
     Applies,Settles,Publishes,Retires,Reads,OptionsReads,CurrentCalls,ReadsAtDestroy,CurrentAtDestroy:Integer;
     Deny,FailSettle,FailPublish,FailRetire,FailAfterCommit,Stale,RejectAfterSettle,
-      UnknownAfterApply,ReadFail,CallbackBusy,DenyAfterSettle,DriftAfterReject,DriftAfterUnchanged,DestroyInApply:Boolean;
+      UnknownAfterApply,ReadFail,CallbackBusy,DenyAfterSettle,DriftAfterReject,DriftAfterUnchanged,DestroyInApply,UnchangedAfterSettle:Boolean;
     Controller:TRuneTableHeaderController;
     procedure Init;
     procedure VisibleOrder;
@@ -131,6 +133,7 @@ begin
     if DriftAfterReject then State.Columns[0].Caption:='same-stamp drift';Reply.MarkRejected;Exit
   end;
   if DriftAfterUnchanged then begin State.Columns[0].Caption:='same-stamp drift';Reply.MarkUnchanged;Exit end;
+  if UnchangedAfterSettle then begin Reply.MarkUnchanged;Exit end;
   if UnknownAfterApply then begin Inc(State.Stamp.Filters);Exit end;
   case Action.Kind of
     rhaSetColumnVisible:begin I:=State.ColumnIndex(Action.Column);State.Columns[I].Visible:=Action.Flag;VisibleOrder;Inc(State.Stamp.Columns) end;
@@ -343,6 +346,80 @@ begin
     if D<>nil then begin D.Close;D.Free end;
     P.Free;Q.Free
   end
+end;
+function RunRuneHeaderProgrammaticViewFixtureTests(Report:TStrings):Integer;
+var P,Q:TProvider;C,D:TRuneTableHeaderController;S:TRuneHeaderSnapshot;
+  Action:TRuneHeaderAction;R:TRuneHeaderReceipt;Old:TRuneHeaderIngress;Scope1,Scope2:UInt64;
+begin
+  N:=0;Sink:=Report;P:=TProvider.Create(nil);Q:=TProvider.Create(nil);
+  C:=TRuneTableHeaderController.Create(nil);D:=TRuneTableHeaderController.Create(nil);
+  try
+    P.Init;P.Controller:=C;Q.Init;Q.Controller:=D;C.Attach(P);D.Attach(Q);S:=C.Snapshot;
+    Scope1:=C.NewProgrammaticViewScope;Scope2:=C.NewProgrammaticViewScope;
+    Check((Scope1<>0) and (Scope2>Scope1),'nonrecycled identity-only companion scopes on same borrowed controller');
+    Check(D.NewProgrammaticViewScope>Scope2,'distinct companion scopes across controllers');
+    Check(not C.ReserveProgrammaticViewIngress(W(C,1,rhoPresentedNative),S.Stamp),'native witness is not programmatic');
+    Check(not C.ReserveProgrammaticViewIngress(W(D,1),S.Stamp),'other attachment denied');
+    Check(C.ReserveProgrammaticViewIngress(W(C,1),S.Stamp),'exact programmatic view reservation');
+    Check(not C.ReserveProgrammaticViewIngress(W(C,1),S.Stamp),'programmatic view replay denied');
+    Action:=A(rhaSetColumnVisible);Action.Column:=Key(11);Action.Flag:=False;
+    Check(not C.CaptureProgrammatic(Action,W(C,1),R),'view serial shared with programmatic business ingress');
+    Check(C.ReserveNativeViewIngress(W(C,1,rhoPresentedNative)),'native high-water independent');
+    Check(C.CaptureProgrammatic(Action,W(C,2),R),'next programmatic business proposal');
+    Check(not C.ReserveProgrammaticViewIngress(W(C,3),S.Stamp),'business pending denies local semantic reservation');
+    Check(C.Cancel(R),'cancel pending business proposal');
+    Check(not C.ReserveProgrammaticViewIngress(W(C,2),S.Stamp),'business serial shared with semantic view ingress');
+    Check(C.ReserveProgrammaticViewIngress(W(C,4),S.Stamp),'fresh semantic serial after cancellation');
+    Check((P.Applies=0) and (P.Settles=0) and (P.Publishes=0) and not C.Pending and C.Snapshot.SameState(S),'no business effect or receipt');
+    Old:=W(C,5);Check(C.Close,'close exact old controller attachment');C.Attach(P);S:=C.Snapshot;
+    Check(not C.ReserveProgrammaticViewIngress(Old,S.Stamp),'old semantic attachment cannot revive');
+    P.Stale:=True;Check(not C.ReserveProgrammaticViewIngress(W(C,6),S.Stamp) and not C.Active,'actual stale source denies and retires local admission');
+    Check((P.Applies=0) and (P.Settles=0) and (P.Publishes=0),'stale semantic reservation still no business effect');
+    P.Stale:=False;Check(C.Close and D.Close,'exact old fixture cleanup');Result:=N
+  finally C.Free;D.Free;P.Free;Q.Free;Sink:=nil end
+end;
+function RunRuneHeaderRetainedChoicePageFixtureTests(Report:TStrings):Integer;
+var P,Q:TProvider;C,D:TRuneTableHeaderController;S:TRuneHeaderSnapshot;
+  Old,Fresh,Alien:TRuneHeaderOptionPage;Attachment:UInt64;Action:TRuneHeaderAction;
+  R:TRuneHeaderReceipt;Outcome:TRuneHeaderResult;ReadCount,CurrentCount:Integer;
+  function NoRead:Boolean;
+  begin Result:=(P.OptionsReads=ReadCount) and (P.CurrentCalls=CurrentCount) end;
+  procedure RememberCounts;
+  begin ReadCount:=P.OptionsReads;CurrentCount:=P.CurrentCalls end;
+begin
+  N:=0;Sink:=Report;P:=TProvider.Create(nil);Q:=TProvider.Create(nil);
+  C:=TRuneTableHeaderController.Create(nil);D:=TRuneTableHeaderController.Create(nil);
+  try
+    P.Init;P.Controller:=C;Q.Init;Q.Controller:=D;C.Attach(P);D.Attach(Q);
+    S:=C.Snapshot;Attachment:=C.Attachment;
+    Check(C.LoadChoices(Key(10),'',0,2,Old),'actual neutral current choice page');RememberCounts;
+    Check(C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'retained page exact no provider reads');
+    Check(not C.RetainedChoicePageCurrent(D.Attachment,Old) and NoRead,'alien attachment denied');
+    Alien:=Old.Clone;Alien.Choices[0].Caption:='different detached caption';
+    Check(not C.RetainedChoicePageCurrent(Attachment,Alien) and NoRead,'same token mutated detached page denied');
+    Check(C.LoadChoices(Key(10),'',0,2,Fresh) and (Fresh.PageToken<>Old.PageToken),'same key same stamp new page token');RememberCounts;
+    Check(C.Snapshot.SameState(S) and not C.RetainedChoicePageCurrent(Attachment,Old) and
+      C.RetainedChoicePageCurrent(Attachment,Fresh) and NoRead,'old token denied despite same stamp no new read');
+    Old:=Fresh;Check(C.LoadChoices(Key(11),'query',0,2,Fresh),'different column current choice page');RememberCounts;
+    Check(C.Snapshot.SameState(S) and not C.RetainedChoicePageCurrent(Attachment,Old) and
+      C.RetainedChoicePageCurrent(Attachment,Fresh) and NoRead,'different current page retires exact old page');
+    Old:=Fresh;Check(not C.LoadChoices(Key(999),'',0,2,Alien) and C.Active and not C.Pending,'denied unknown key clears retained page');RememberCounts;
+    Check(C.Snapshot.SameState(S) and not C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'same stamp denial has no retained old token');
+    Check(C.LoadChoices(Key(10),'',0,2,Old),'fresh page before provider denial');
+    Check(not C.LoadChoices(Key(10),'',5,2,Alien) and C.Active and not C.Pending,'actual neutral provider denial current owner');RememberCounts;
+    Check(C.Snapshot.SameState(S) and not C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'same stamp provider denial clears old token');
+    Check(C.LoadChoices(Key(10),'',0,2,Old),'fresh page before explicit synthetic unchanged action');
+    Action:=A(rhaSetColumnVisible);Action.Column:=Key(11);Action.Flag:=True;
+    Check(C.CaptureProgrammatic(Action,W(C,1),R),'synthetic pending independent action');RememberCounts;
+    Check(not C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'pending independent action denies retention');
+    Check(C.Cancel(R),'cancel pending independent action');RememberCounts;
+    Check(C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'cancel did not change exact current retained page');
+    P.UnchangedAfterSettle:=True;Check(C.CaptureProgrammatic(Action,W(C,2),R),'explicit synthetic unchanged action');
+    Outcome:=C.Dispatch(R);Check((Outcome.Effect=rheUnchanged) and (Outcome.View=rhvPublished) and C.Active and not C.Pending and
+      C.Snapshot.SameState(S) and (P.Applies=1),'actual neutral same-stamp unchanged publication');RememberCounts;
+    Check(not C.RetainedChoicePageCurrent(Attachment,Old) and NoRead,'same stamp unchanged dispatch cleared old page');
+    Check(C.Close and D.Close,'exact neutral owner cleanup');Result:=N
+  finally C.Free;D.Free;P.Free;Q.Free;Sink:=nil end
 end;
 function RunRuneHeaderModelFixtureTests(Report:TStrings):Integer;
 begin

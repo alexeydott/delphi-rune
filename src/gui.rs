@@ -229,6 +229,7 @@ impl WindowState {
             .sync(&self.snapshot.tree, reset, std::time::Instant::now());
         self.nav
             .sync(&self.snapshot.tree, self.snapshot.stamp, reset);
+        data_nav::owner_cell::reconcile_chrome(self,reset);
         if reset {
             self.fields.clear();
             self.inputs = inputs::Inputs::default();
@@ -434,6 +435,8 @@ fn poll(state: &mut WindowState, _: f64, tx: &mut Tx) -> bool {
     state.animations.tick(std::time::Instant::now(), tx);
     ribbon::dates::sync(state);
     ribbon::searches::sync(state);
+    #[cfg(windows)]
+    let changed = data_nav::owner_cell::poll_filter(state,tx)||changed;
     let changed = advanced::tick(state, tx) || changed;
     let changed = state.documents.visibility(tx.window_visible()) || changed;
     let changed = studio::tick(state, tx) || changed;

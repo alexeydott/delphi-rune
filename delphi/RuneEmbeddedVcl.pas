@@ -126,6 +126,10 @@ type
     property OnFrameReady: TNotifyEvent read FOnFrameReady write SetOnFrameReady;
     /// <summary>Explicit strict native owner-cell input policy; set before AttachHost.</summary>
     property StrictOwnerCellInput:Boolean read FStrictOwnerCellInput write SetStrictOwnerCellInput;
+    /// <summary>Exact original strict owner-cell raw Up callback negative witness (not a claim).</summary>
+    function CaptureNativeHeaderFilter(out W:TRuneHeaderFilterNativeWitness):Boolean;
+    /// <summary>Check exact post-outer native pair and current, visible Drawn surface.</summary>
+    function NativeHeaderFilterCurrent(const W:TRuneHeaderFilterNativeWitness):Boolean;
     /// <summary>Reports an asynchronous surface/input failure on the GUI thread, outside the C callback.</summary>
     property OnSurfaceError: TRuneEmbeddedWinError read FOnError write FOnError;
   end;
@@ -366,6 +370,20 @@ function TRuneVclHost.NativeRibbonInputEpoch:UInt64;
 begin
   if FWin=nil then Exit(0);
   Result:=FWin.NativeInputEpoch
+end;
+
+function TRuneVclHost.CaptureNativeHeaderFilter(out W:TRuneHeaderFilterNativeWitness):Boolean;
+begin
+  W:=Default(TRuneHeaderFilterNativeWitness);
+  Result:=(FWin<>nil)and not FInputRetired and(FAttachmentSerial<>0)and
+    FWin.CaptureHeaderFilterNative(W)and(W.Host=FHost);
+  if Result then W.Attachment:=FAttachmentSerial else W:=Default(TRuneHeaderFilterNativeWitness)
+end;
+
+function TRuneVclHost.NativeHeaderFilterCurrent(const W:TRuneHeaderFilterNativeWitness):Boolean;
+begin
+  Result:=(FWin<>nil)and not FInputRetired and(W.Attachment<>0)and
+    (W.Attachment=FAttachmentSerial)and(W.Host=FHost)and FWin.HeaderFilterNativeCurrent(W)
 end;
 
 procedure TRuneVclHost.RetireNativeInput;

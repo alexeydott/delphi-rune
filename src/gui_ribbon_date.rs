@@ -6,7 +6,7 @@ use super::*;
 use crate::ribbon::{DateCommitIntent, RibbonDate};
 use rune_kit_core::{DateField, DateFieldGesture, DateFieldState, DateLabels, DatePicker,
     DatePickerState, DateValue, MonthGrid, Weekday, Popover, Button, IconButton, IconButtonVariant};
-use rune_i18n::LocaleFormats;
+use rune_i18n::{LocaleFormats, RelativeNumeric, RelativeUnit};
 use std::{collections::HashMap,rc::Rc,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
 #[path="gui_ribbon_date_draft.rs"]
 mod draft;
@@ -199,6 +199,13 @@ fn today(spec:&RibbonDate)->Option<DateValue>{
 fn in_bounds(v:DateValue,spec:&RibbonDate)->bool{spec.validate_value(Some(&v.to_string())).is_ok()}
 fn labels(spec:&RibbonDate)->DateLabels{
     spec.locale.as_deref().map(|tag|DateLabels::from_locale(&LocaleFormats::new(tag))).unwrap_or_default()
+}
+fn today_caption(spec:&RibbonDate)->String{
+    let Some(tag)=spec.locale.as_deref()else{return "Today".into()};
+    let caption=LocaleFormats::new(tag).relative(0,RelativeUnit::Day,RelativeNumeric::Auto);
+    // Keep the established English caption, including the locale resolver's
+    // English fallback. Other locales keep their natural localized text.
+    if caption=="today"||caption.is_empty(){"Today".into()}else{caption}
 }
 #[derive(Clone)]
 struct CalendarAddress {field:Address,session:Rc<()>,token:u64,key:String}
@@ -581,7 +588,7 @@ fn calendar(p:&Paint<'_>,spec:&RibbonDate,cal:&Calendar,layers:&mut Vec<El>){
     let mut body=rune::col().child(picker.build(&kit));
     if spec.show_today{
         let t=a.clone();let enabled=today(spec).is_some_and(|v|in_bounds(v,spec));
-        body=body.child(Button::new("Today").disabled(!enabled).on_press(move|s:&mut WindowState,tx:&mut Tx|{
+        body=body.child(Button::new(today_caption(spec)).disabled(!enabled).on_press(move|s:&mut WindowState,tx:&mut Tx|{
             if let Some(v)=t.field.model(s).and_then(today){t.select(s,v,true,tx);}
         }).build(&kit).key(a.today_key()).press_on_return());
     }

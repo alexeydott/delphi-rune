@@ -2014,6 +2014,37 @@
       ]
     },
     {
+      "name": "rune_bridge_owner_table_header_v1",
+      "group": "app",
+      "result": "code",
+      "args": [
+        [
+          "host",
+          "host"
+        ],
+        [
+          "request",
+          "bytes"
+        ],
+        [
+          "request_len",
+          "u32"
+        ],
+        [
+          "output",
+          "bytes_out"
+        ],
+        [
+          "capacity",
+          "u32"
+        ],
+        [
+          "required",
+          "u32_out"
+        ]
+      ]
+    },
+    {
       "name": "rune_bridge_owner_editor_v1",
       "group": "app",
       "result": "code",
@@ -2110,7 +2141,14 @@
       "get": "get_edit, ribbon_get_v1, control_get_v1, table_get_v1: NULL/0 measures bytes including trailing NUL; too small returns BUFFER_SHORT without partial writes; required is per call. Size/read are distinct snapshots and may change between calls.",
       "input_bytes": 16777216,
       "ownership_of_actions": "Controlled owner rebinds/patches are quiet. Genuine user input is filtered for current generation/revision and effective visibility, enabled state, modal scope and surface ownership.",
-      "host_destroy": "NULL is OK, including in callbacks. For a non-NULL live handle, BUSY means not consumed: the current thread is inside any event, close-query or wake callback, or this host has a standalone/retained embedded window lease. OK consumes the handle irrevocably; never reuse or retry it. The owner serializes teardown against all calls/callbacks on other threads and keeps the module and callback context alive until successful destruction."
+      "host_destroy": "NULL is OK, including in callbacks. For a non-NULL live handle, BUSY means not consumed: the current thread is inside any event, close-query or wake callback, or this host has a standalone/retained embedded window lease. OK consumes the handle irrevocably; never reuse or retry it. The owner serializes teardown against all calls/callbacks on other threads and keeps the module and callback context alive until successful destruction.",
+      "test_event_reserved": [
+        "table_cell_proposal",
+        "table_window_offer",
+        "table_header_offer",
+        "table_detail_load",
+        "table_filter_choices_load"
+      ]
     },
     "tree": {
       "protocol": 1,
@@ -3117,7 +3155,8 @@
             "op",
             "expected",
             "source_epoch",
-            "snapshot"
+            "snapshot",
+            "capabilities"
           ],
           "select": [
             "op",
@@ -3164,7 +3203,8 @@
           "columns",
           "rows",
           "sort",
-          "presentation"
+          "presentation",
+          "header_filter_presented"
         ],
         "event": {
           "kind": "table_cell_proposal",
@@ -3184,6 +3224,10 @@
             "row",
             "column"
           ],
+          "header_action": [
+            "op",
+            "column"
+          ],
           "ops": [
             "select_cell",
             "press",
@@ -3191,13 +3235,15 @@
             "activate_enter",
             "copy",
             "press_icon",
-            "press_region"
+            "press_region",
+            "open_header_filter"
           ]
         },
         "reply": [
           "mark_committed",
           "accept_selection",
           "command",
+          "header_view",
           "reject",
           "abandon"
         ],
@@ -3223,7 +3269,7 @@
         "double": "One actual same-cell second physical release can reserve a bounded continuation against exact first serial/lease/stamp. No callback until exact first accepted terminal with same active cell and fresh actual Drawn at its accepted selection revision; preserve original physical arrival deadline. Reject, indeterminate, retired view, unrelated input/third click, source/geometry/focus/attachment change cancels. No reinterpreted synthetic second action. Actual toolkit WM_LBUTTONDBLCLK edge required; native system double time, exact cell and physical release, separate DPI-native drag threshold. Ordinary mode cannot submit flag 2.",
         "keyboard_reveal": "Actual unmodified arrow plans stable cell using exact finite owner page and previous actual Drawn scroll offset/range/viewport. One scoped real XY instant scroll; exact resulting offset/viewport and visible target required at fresh geometry epoch. One extra materialization fence only when exact intended key is visible at requested offset. Other meaningful input/native or source retirement cancels. No source callback for unpresented target.",
         "callback_provenance": "Reserved table_cell_proposal cannot be injected through rune_bridge_emit_test_event. Pascal capture accepts only exact current copied native callback; latest valid newer serial may replace an unclaimed local slot, even during a previous terminal cleanup. Deferred claim revalidates the actual actor token; provider pure acceptance is followed by a second exact live actor-state check.",
-        "readback_limit": "At enable/replace, count worst possible complete readback with optional canonical presentation (both maximally escaped 256-byte active keys, maximal UInt64 stamps and nullable receipt envelope) before mutation. Required includes NUL and cannot exceed 16777216 bytes.",
+        "readback_limit": "At enable/replace, count worst possible complete readback with optional canonical presentation (both maximally escaped 256-byte active keys, maximal UInt64 stamps and nullable receipt envelope) before mutation. Required includes NUL and cannot exceed 16777216 bytes. Include maximal actual presented header membership using all eligible bounded stable metadata keys before publication.",
         "copy_enter": "Only exact visible authoritative active cell, real nonrepeated unmodified Enter or exact Ctrl+C, capability explicitly enabled; owner performs business/clipboard effect. No cached copy and no action while active cell is not presented.",
         "abandon": "An explicit or exceptional uncertain source attempt terminates the exact claimed token, keeps a known source commit if marked, and retires the affected source page authority (same generation, data epoch and source epoch). SelectAt, new Drawn, focus and native rebind cannot renew that page. Exact full owner replacement with a strictly newer source epoch and fresh Drawn restores authority. Older claims cannot poison an independently replaced page or tree; no retry.",
         "claim_action": {
@@ -3233,15 +3279,27 @@
           "activate_enter": 4,
           "copy": 5,
           "press_icon": 6,
-          "press_region": 7
+          "press_region": 7,
+          "open_header_filter": 8
         },
+        "header_filter_local_view": "Optional finite owner-cell header affordance from exact owner-visible column filter permission and committed active state. Distinct column-only action open_header_filter omits row entirely; raw fixed claim action 8 requires row_len=0 and all 256 row bytes zero, column exact nonempty canonical key. Old actions 1..7 retain row/column. Same Book, actual full-contained current Drawn and strict matched primary pointer Down/Up, no body focus/selection/double/copy/sort or new source business action. Original Down TTL. Distinct exact header_view reply: terminal no_effect/synchronized only while same native/source/page claim remains current; command/reject/invalid action do not authorize local view, source commit and selection forbidden for header. Owner queues existing column Settings only after exact terminal and separate fresh owner/header/attachment readback. No keyboard or A11y invocation, no window-cache profile, no implicit native activation. Matched semantic SDK required.",
         "presentation": {
           "scope": "Optional strict named object at enable and in the complete replace_data snapshot. Omission clears or omits all presentation; explicit null and positional records are invalid. Readback omits when absent; canonical stable source keys, no native raster handles.",
           "fields": [
             "assets",
             "row_heights",
-            "cells"
+            "cells",
+            "header_filters",
+            "grid_chrome_preview"
           ],
+          "header_filter": {
+            "fields": [
+              "column",
+              "active",
+              "accessible_name"
+            ],
+            "semantics": "Optional array of at most 64 unique eligible visible stable owner column keys. Active is committed filter indication, not pending draft. Meaningful bounded localized accessible name. Empty or omitted canonical readback omits the array; complete replacement clears old metadata on omission; no null or positional record. Independent of row count and ordinary press capability; owner opt-in separately gates local deferred dispatch. Fixed 24 DIP glyph, current theme colors, clipped caption and existing source sort metadata distinct. Not supported on owner-window cached pages."
+          },
           "asset": {
             "fields": [
               "key",
@@ -3353,8 +3411,26 @@
             "unique_raster_pixels": 1179648
           },
           "icon_action": "Requires press capability. Separate exclusive genuine unmodified left release on the same fully visible Drawn authored icon holder, never a body press fallback for clipped/reserved region, never arm double. Exact one-use existing claim and source/geometry/focus epochs; exact same-cell selection or command-only acknowledgement, no implicit source action. Entirely transparent decoded raster rejected for actionable use; no per-pixel alpha mask or additional keyboard/accessibility action. One semantic cell with meaningful name.",
-          "transaction": "Complete presentation references, bounded finite extent prefix, decoded immutable asset validation/accounting and worst encoded readback preflight precede source-owned page mutation. Failure retains all old data, layout and receipt authority. Full page replacement retires all old icon/geometry receipts."
-        }
+          "transaction": "Complete presentation references, bounded finite extent prefix, decoded immutable asset validation/accounting and worst encoded readback preflight precede source-owned page mutation. Failure retains all old data, layout and receipt authority. Full page replacement retires all old icon/geometry receipts.",
+          "grid_chrome_preview": {
+            "optional": true,
+            "mode": "passive local preview only, mutually exclusive with actionable legacy header filters and integrated header owner",
+            "fields": [
+              "instance",
+              "columns",
+              "summary"
+            ],
+            "column_fields": [
+              "key",
+              "caption",
+              "visible",
+              "filter_text"
+            ],
+            "filter_text": "omitted means unavailable, present empty is display only"
+          }
+        },
+        "replace_row_capabilities": "Optional named complete capabilities object at top-level replace_data; omission preserves legacy current row capabilities. Explicit full mask validated before same atomic source/page version CAS, including old effects and artwork permissions. No independently mutable capability lane, null/partial/unknown rejected.",
+        "header_filter_presented": "Optional nonempty ordered exact stable visible column keys from actual retained current header Drawn, never metadata-only. Omission means no fully drawn glyph. Header-only requires zero body rows, all row capabilities false, exact owner visible schema, actual interactive current Drawn and independent global owner lifecycle/opt-in, no source action from readback."
       },
       "owner_window": {
         "protocol": 1,
@@ -3650,6 +3726,4150 @@
         "buffer": "NUL-terminated UTF-8 name and patch; output NUL-inclusive within same bound, disjoint host/input/output/required and checked scan before forbidden memory. Get measure succeeds; patch nil/zero or short returns BUFFER_SHORT known no effect. Full ordered retired/current response and worst state readback pre-encoded before one worker commit, no partial copy. Caller exact owner registry of issued jobs; accepted unknown response retires registry, old exact cancel/cleanup one time.",
         "max_output_utf8_bytes_including_nul": 16777216,
         "max_input_utf8_bytes_excluding_nul": 16777216
+      },
+      "owner_header": {
+        "profile": "Opt-in Win64 root chooser; no ordinary body selection/press/key or move. Separate explicit B1 typed inline scalar filter omitted by default; explicit optional C1 read-only depth1 detail registry with one branch and shared root owner, never a second writer. No public Indeterminate recovery. Optional B2a per-column date_picker metadata for explicit owner-backed Date calendar only; omitted retains B1 scalar behavior. B2b optional complete finite flat facet authority with exactly one read ledger and adopted page, typed Include/Exclude/MatchNone. Actual GUI and portable owner integration must be qualified before public activation; ordinary offer denies facet Apply.",
+        "exchange": "length-delimited UTF-8 strict named fields; reads only require output/required; mutations status-only",
+        "registration": "explicit register_at exact existing owner body and native/tree identity; no caller scope mint; abort_registration before publication only",
+        "event": "table_header_offer",
+        "source_authority": "native actual Drawn and exact V2 pointer Down/Up marker/path/rect/lease; no ordinary stock press or synthetic offer; owner provider dispatch once; held native pointer owns matching tail, second Down, double Down, lost capture, drag excursion and competing capture deny; later meaningful native edge retires only earlier unspent offer/claim; callback availability preflight before mint and only positively undelivered no-effect transport failure is declined and acknowledged without replacing a prior explicitly acknowledged delivered receipt tombstone before a later actual Claim; B1 typed filter receipt validation, exact current native inline draft/input/monotonic timer/start/result/End/key-tail route defined in embedded_surface.input_v2.b1_inline_editor, atomic owner pair publication; no arbitrary public mint or alternate source writer C1 detail load only from exact current presented master occurrence chevron native Down/Up, separate actual callback table_detail_load; no synthetic reserved header/detail event injection. Child provider read is detached, no child input or source Apply. B2a calendar uses one exact current native picker control and one existing typed date ApplyFilter or explicit ClearFilter; no inferred Today, text timer or second owner route. B2b actual native facet opener exact root Drawn and lease creates one reserved table_filter_choices_load token, separate posted provider read with no business effect. Only actual adopted page + enabled stable exact marker witnesses mint root table_header_offer with fifth facet_witness, sole existing owner Apply. Synthetic facet callback injection forbidden.",
+        "publication": "atomic paired body/header using exact immutable current scope and committed body/header stamps; exact native publication id and phase; full read capacity preflight; no replay; exact definite terminal finish is idempotent acknowledgement only, unacknowledged terminal records bounded 16 and never discarded by later offers or claims; no native detach/destroy before exact retirement and terminal acknowledgement; positive pair adoption/finish schedules a fresh actual Drawn; exact same-scope provisional empty read can precede explicit abort after rejected/uncertain install, never after observed pair; independent opt-in debt survives worker failure, default-off shutdown behavior preserved; cap release schedules fresh Drawn before enabling; publication phase exactly pending_adoption/adopted/retired; transaction cleanup_pending remains separate and reachable; public Indeterminate recovery deferred; B1 exact target committed criterion/clear with independent strictly advanced filter epoch, unchanged column/order epochs and other committed criteria; coherent full finite body successor and logical count, count-only B1 refresh does not imply filter commit; root profile fixed for exact registration; B1 Unchanged only already-current exact Apply with full same pair, never active Clear or different requested criterion C1 dedicated child Install exact native scope/publication and separate state/child read; delivered terminal cancel/reject/discard/collapse requires exact acknowledgement before new business, disable or close, no inference from absence, no replay. Idle registry permits exact root business if no branch/terminal debt; root idle retirement/detach/destroy require explicit disable. B2a picker locale/bounds/Today metadata is column-facet state requiring columns epoch advance; previous out-of-bounds committed date is authoritative readback only. New picker Apply must use one supported Date comparison scalar in bounds from absent/exact date current state; null/blank/nonblank/opaque current only Clear. Stable facet grouping name/capability changes Columns; monotone catalogue revision/fingerprint changes Choices separately. Choice-only never proves owner action. Exact same prior criterion on Unchanged still needs authoritative same-content body successor publication; committed MatchNone requires actual zero logical total.",
+        "request_fields": [
+          "op",
+          "instance",
+          "scope",
+          "expected",
+          "expected_body",
+          "header",
+          "body",
+          "receipt",
+          "publication",
+          "actual",
+          "effect",
+          "view",
+          "detail",
+          "facet"
+        ],
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "Integrated owner root grid chooser + B1 typed filter and explicit C1 read-only detail wire + optional B2a date picker",
+          "$defs": {
+            "u64": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "$comment": "Existing TRuneTableKey/valid_key authoritative: exact canonical typed keys and supported opaque keys; 256 UTF-8 bytes, not characters."
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 4096,
+              "$comment": "Existing 4096 UTF-16-unit bound plus aggregate 1048576 enforced semantically."
+            },
+            "instance": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "master_occurrence": {
+                        "$ref": "#/$defs/key"
+                      },
+                      "relation": {
+                        "$ref": "#/$defs/key"
+                      }
+                    },
+                    "required": [
+                      "master_occurrence",
+                      "relation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 0
+                }
+              },
+              "required": [
+                "root",
+                "path"
+              ],
+              "additionalProperties": false,
+              "$comment": "Ordinary root Scope/receipt/get remains depth zero. Child identity is separate detail_instance only."
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "instance": {
+                  "$ref": "#/$defs/instance"
+                },
+                "lease": {
+                  "$ref": "#/$defs/u64"
+                },
+                "owner_incarnation": {
+                  "$ref": "#/$defs/u64"
+                },
+                "attachment": {
+                  "$ref": "#/$defs/u64"
+                },
+                "document_generation": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "instance",
+                "lease",
+                "owner_incarnation",
+                "attachment",
+                "document_generation"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "type": "object",
+              "properties": {
+                "generation": {
+                  "$ref": "#/$defs/u64"
+                },
+                "revision": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "generation",
+                "revision"
+              ],
+              "additionalProperties": false
+            },
+            "header_stamp": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "$ref": "#/$defs/u64"
+                },
+                "columns": {
+                  "$ref": "#/$defs/u64"
+                },
+                "filters": {
+                  "$ref": "#/$defs/u64"
+                },
+                "order": {
+                  "$ref": "#/$defs/u64"
+                },
+                "choices": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "source",
+                "columns",
+                "filters",
+                "order",
+                "choices"
+              ],
+              "additionalProperties": false
+            },
+            "body_stamp": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "$ref": "#/$defs/version"
+                },
+                "data_epoch": {
+                  "$ref": "#/$defs/u64"
+                },
+                "source_epoch": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "version",
+                "data_epoch",
+                "source_epoch"
+              ],
+              "additionalProperties": false
+            },
+            "pair_stamp": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "$ref": "#/$defs/header_stamp"
+                },
+                "body": {
+                  "$ref": "#/$defs/body_stamp"
+                }
+              },
+              "required": [
+                "header",
+                "body"
+              ],
+              "additionalProperties": false
+            },
+            "key_order": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/key"
+              },
+              "maxItems": 64,
+              "uniqueItems": true
+            },
+            "sort_term": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "descending": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "descending"
+              ],
+              "additionalProperties": false
+            },
+            "sort": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/sort_term"
+              },
+              "maxItems": 256
+            },
+            "column": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "caption": {
+                  "$ref": "#/$defs/text"
+                },
+                "visible": {
+                  "type": "boolean"
+                },
+                "mandatory": {
+                  "type": "boolean"
+                },
+                "eligible": {
+                  "type": "boolean"
+                },
+                "visibility": {
+                  "type": "boolean"
+                },
+                "move": {
+                  "const": false
+                },
+                "sort": {
+                  "type": "boolean"
+                },
+                "filter_active": {
+                  "type": "boolean"
+                },
+                "filter_summary": {
+                  "$ref": "#/$defs/text"
+                },
+                "width_dip": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "inline_filter": {
+                  "$ref": "#/$defs/filter_projection"
+                }
+              },
+              "required": [
+                "key",
+                "caption",
+                "visible",
+                "mandatory",
+                "eligible",
+                "visibility",
+                "move",
+                "sort",
+                "filter_active",
+                "filter_summary",
+                "width_dip"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "inline_filter"
+                    ],
+                    "properties": {
+                      "inline_filter": {
+                        "properties": {
+                          "committed": {
+                            "properties": {
+                              "kind": {
+                                "const": "absent"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "committed"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "filter_active": {
+                        "const": false
+                      },
+                      "filter_summary": {
+                        "const": ""
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "inline_filter"
+                    ],
+                    "properties": {
+                      "inline_filter": {
+                        "properties": {
+                          "committed": {
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "exact",
+                                  "opaque"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "committed"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "filter_active": {
+                        "const": true
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "inline_filter"
+                    ],
+                    "properties": {
+                      "inline_filter": {
+                        "properties": {
+                          "committed": {
+                            "properties": {
+                              "kind": {
+                                "const": "opaque"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "committed"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "filter_summary": {
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "preset": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "caption": {
+                  "$ref": "#/$defs/text"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "caption",
+                "enabled"
+              ],
+              "additionalProperties": false
+            },
+            "header": {
+              "type": "object",
+              "properties": {
+                "stamp": {
+                  "$ref": "#/$defs/header_stamp"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/column"
+                  },
+                  "maxItems": 256
+                },
+                "visible_order": {
+                  "$ref": "#/$defs/key_order"
+                },
+                "sort": {
+                  "$ref": "#/$defs/sort"
+                },
+                "presets": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/preset"
+                  },
+                  "maxItems": 128
+                },
+                "source_total": {
+                  "$ref": "#/$defs/count"
+                },
+                "allow_zero_visible": {
+                  "type": "boolean"
+                },
+                "allow_multi_sort": {
+                  "type": "boolean"
+                },
+                "owner_summary": {
+                  "$ref": "#/$defs/text"
+                },
+                "inline_filter_profile": {
+                  "$ref": "#/$defs/filter_profile"
+                }
+              },
+              "required": [
+                "stamp",
+                "columns",
+                "visible_order",
+                "sort",
+                "presets",
+                "source_total",
+                "allow_zero_visible",
+                "allow_multi_sort",
+                "owner_summary"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "inline_filter_profile"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "columns": {
+                        "items": {
+                          "required": [
+                            "inline_filter"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "columns": {
+                        "items": {
+                          "not": {
+                            "required": [
+                              "inline_filter"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "B1 is a fixed opt-in for the lifetime of one exact owner registration. Profile off omitted preserves preceding chooser readback. Logical source_total atomically belongs to the actual finite result, independently from header filter revision. With visible columns, full bounded body row roster must equal logical total; true 0x0 retains logical count, no fake row. Partial pages held. If facet opt-in exists, aggregate exact operands/rules at most4096; explicit committed MatchNone requires source_total=0, never inferred from zero rows."
+            },
+            "cell": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "$ref": "#/$defs/key"
+                },
+                "column": {
+                  "$ref": "#/$defs/key"
+                }
+              },
+              "required": [
+                "row",
+                "column"
+              ],
+              "additionalProperties": false
+            },
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "press": {
+                  "const": false
+                },
+                "double": {
+                  "const": false
+                },
+                "enter": {
+                  "const": false
+                },
+                "copy": {
+                  "const": false
+                }
+              },
+              "required": [
+                "press",
+                "double",
+                "enter",
+                "copy"
+              ],
+              "additionalProperties": false
+            },
+            "body_column": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "label": {
+                  "$ref": "#/$defs/text"
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "editable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "width",
+                "editable"
+              ],
+              "additionalProperties": false
+            },
+            "body_row": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "cells": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "key",
+                "cells"
+              ],
+              "additionalProperties": false
+            },
+            "body_snapshot": {
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/body_column"
+                  },
+                  "maxItems": 64
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/body_row"
+                  },
+                  "maxItems": 4096
+                },
+                "sort": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/sort_term"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "active": {
+                  "type": "null"
+                },
+                "presentation": {
+                  "type": "object",
+                  "$comment": "Exact existing owner_cell_presentation::PresentationInput parsed by existing strict parser, not a free-form object or a second protocol."
+                }
+              },
+              "required": [
+                "columns",
+                "rows",
+                "sort",
+                "active"
+              ],
+              "additionalProperties": false
+            },
+            "body_replace": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "const": "replace_data"
+                },
+                "expected": {
+                  "$ref": "#/$defs/version"
+                },
+                "source_epoch": {
+                  "$ref": "#/$defs/u64"
+                },
+                "snapshot": {
+                  "$ref": "#/$defs/body_snapshot"
+                },
+                "capabilities": {
+                  "$ref": "#/$defs/capabilities"
+                }
+              },
+              "required": [
+                "op",
+                "expected",
+                "source_epoch",
+                "snapshot",
+                "capabilities"
+              ],
+              "additionalProperties": false
+            },
+            "action": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "set_column_visible"
+                    },
+                    "column": {
+                      "$ref": "#/$defs/key"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "column",
+                    "visible"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "set_eligible_visibility"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "visible"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "apply_preset"
+                    },
+                    "preset": {
+                      "$ref": "#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "preset"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "set_sort"
+                    },
+                    "sort": {
+                      "$ref": "#/$defs/sort"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "sort"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "apply_filter"
+                    },
+                    "column": {
+                      "$ref": "#/$defs/key"
+                    },
+                    "criterion": {
+                      "$ref": "#/$defs/filter_criterion"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "column",
+                    "criterion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "clear_filter"
+                    },
+                    "column": {
+                      "$ref": "#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "column"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "$comment": "B1 typed proposal foundation only; action key/criterion key must agree, currently visible owner-authorized column and exact current scope/pair. Apply exact criterion (no opaque replacement), explicit active Clear only. Committed filter must change exact target criterion and filters epoch, same columns/order epochs and other criteria. Unchanged requires exact same full pair and already-current exact Apply criterion; an active Clear cannot prove removal while Unchanged. Rejected remains explicit no effect; no source retries or native route in this wave."
+            },
+            "effect": {
+              "enum": [
+                "indeterminate",
+                "rejected",
+                "unchanged",
+                "committed"
+              ]
+            },
+            "view": {
+              "enum": [
+                "current",
+                "published",
+                "retired",
+                "cleanup_pending"
+              ]
+            },
+            "receipt": {
+              "type": "object",
+              "properties": {
+                "serial": {
+                  "$ref": "#/$defs/u64"
+                },
+                "scope": {
+                  "$ref": "#/$defs/scope"
+                },
+                "expected": {
+                  "$ref": "#/$defs/pair_stamp"
+                },
+                "action": {
+                  "$ref": "#/$defs/action"
+                },
+                "facet_witness": {
+                  "$ref": "#/$defs/facet_witness"
+                }
+              },
+              "required": [
+                "serial",
+                "scope",
+                "expected",
+                "action"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "action": {
+                        "properties": {
+                          "kind": {
+                            "const": "apply_filter"
+                          },
+                          "criterion": {
+                            "properties": {
+                              "operator": {
+                                "const": "facet_set"
+                              }
+                            },
+                            "required": [
+                              "operator"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "criterion"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "facet_witness"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "facet_witness"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "action": {
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "kind": {
+                                "const": "apply_filter"
+                              },
+                              "criterion": {
+                                "properties": {
+                                  "operator": {
+                                    "const": "facet_set"
+                                  }
+                                },
+                                "required": [
+                                  "operator"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "criterion"
+                            ]
+                          },
+                          {
+                            "properties": {
+                              "kind": {
+                                "const": "clear_filter"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "FacetSet Apply mandatory native exact witnessed receipt; popup Clear optional witness, ordinary Clear retains old exact four-field shape; other action types forbid witness. Scope/pair/column/grouping/mode/intent exact typed validation."
+            },
+            "publication_id": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "serial": {
+                      "$ref": "#/$defs/u64"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "actual": {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    "kind": {
+                      "const": "install"
+                    },
+                    "prior": {
+                      "type": "object",
+                      "properties": {
+                        "body": {
+                          "$ref": "#/$defs/body_stamp"
+                        },
+                        "header": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "header"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "serial",
+                    "scope",
+                    "actual",
+                    "kind",
+                    "prior"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "serial": {
+                      "$ref": "#/$defs/u64"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "actual": {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    "kind": {
+                      "const": "refresh"
+                    },
+                    "prior": {
+                      "type": "object",
+                      "properties": {
+                        "body": {
+                          "$ref": "#/$defs/body_stamp"
+                        },
+                        "header": {
+                          "$ref": "#/$defs/header_stamp"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "header"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "serial",
+                    "scope",
+                    "actual",
+                    "kind",
+                    "prior"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "body_value": {
+              "type": "object",
+              "properties": {
+                "snapshot": {
+                  "$ref": "#/$defs/body_snapshot"
+                },
+                "capabilities": {
+                  "$ref": "#/$defs/capabilities"
+                }
+              },
+              "required": [
+                "snapshot",
+                "capabilities"
+              ],
+              "additionalProperties": false
+            },
+            "publication": {
+              "type": "object",
+              "properties": {
+                "identity": {
+                  "$ref": "#/$defs/publication_id"
+                },
+                "phase": {
+                  "enum": [
+                    "pending_adoption",
+                    "adopted",
+                    "retired"
+                  ]
+                }
+              },
+              "required": [
+                "identity",
+                "phase"
+              ],
+              "additionalProperties": false
+            },
+            "request": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "get"
+                    },
+                    "instance": {
+                      "$ref": "#/$defs/instance"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "instance"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "get_transaction"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "get_publication"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/publication_id"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "install_at"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "expected_body": {
+                      "$ref": "#/$defs/body_stamp"
+                    },
+                    "header": {
+                      "$ref": "#/$defs/header"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/body_replace"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "scope",
+                    "expected_body",
+                    "header",
+                    "body"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "refresh_at"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "expected": {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    "header": {
+                      "$ref": "#/$defs/header"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/body_replace"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "scope",
+                    "expected",
+                    "header",
+                    "body"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "adopt_at"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/publication_id"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "claim"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "begin"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "decline"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "mark_effect"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    },
+                    "effect": {
+                      "$ref": "#/$defs/effect"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt",
+                    "effect"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "publish_pair"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    },
+                    "header": {
+                      "$ref": "#/$defs/header"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/body_replace"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt",
+                    "header",
+                    "body"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "adopted"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    },
+                    "actual": {
+                      "$ref": "#/$defs/pair_stamp"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt",
+                    "actual"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "finish"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    },
+                    "effect": {
+                      "$ref": "#/$defs/effect"
+                    },
+                    "view": {
+                      "$ref": "#/$defs/view"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt",
+                    "effect",
+                    "view"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "retire_at"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "expected": {
+                      "$ref": "#/$defs/pair_stamp"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "scope",
+                    "expected"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "retire_transaction"
+                    },
+                    "receipt": {
+                      "$ref": "#/$defs/receipt"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "retire_publication"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/publication_id"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "register_at"
+                    },
+                    "instance": {
+                      "$ref": "#/$defs/instance"
+                    },
+                    "expected_body": {
+                      "$ref": "#/$defs/body_stamp"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "instance",
+                    "expected_body"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "abort_registration"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "scope"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "transaction": {
+              "type": "object",
+              "properties": {
+                "receipt": {
+                  "$ref": "#/$defs/receipt"
+                },
+                "phase": {
+                  "enum": [
+                    "offered",
+                    "claimed",
+                    "executing",
+                    "published",
+                    "adopted",
+                    "terminal",
+                    "cleanup_pending"
+                  ]
+                },
+                "effect": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/effect"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "view": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/view"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "actual": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "receipt",
+                "phase",
+                "effect",
+                "view",
+                "actual"
+              ],
+              "additionalProperties": false
+            },
+            "read_reply": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "$ref": "#/$defs/scope"
+                },
+                "actual": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "$ref": "#/$defs/body_stamp"
+                },
+                "body_value": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/body_value"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "header": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/header"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transaction": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/transaction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "publication": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/publication"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source_uncertain": {
+                  "type": "boolean"
+                },
+                "presented": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "retired": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "scope",
+                "actual",
+                "body",
+                "body_value",
+                "header",
+                "transaction",
+                "publication",
+                "source_uncertain",
+                "presented",
+                "enabled",
+                "retired"
+              ],
+              "additionalProperties": false
+            },
+            "transaction_reply": {
+              "type": "object",
+              "properties": {
+                "transaction": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/transaction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "transaction"
+              ],
+              "additionalProperties": false
+            },
+            "publication_reply": {
+              "type": "object",
+              "properties": {
+                "publication": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/publication"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "publication"
+              ],
+              "additionalProperties": false
+            },
+            "filter_profile": {
+              "const": "b1",
+              "$comment": "Explicit development wire foundation only; omitted means unchanged default-off chooser. Fixed for a live registration; no native editor or offer route in this source wave."
+            },
+            "filter_operator": {
+              "type": "string",
+              "enum": [
+                "equal",
+                "not_equal",
+                "less",
+                "less_equal",
+                "greater",
+                "greater_equal",
+                "starts",
+                "contains",
+                "like",
+                "blanks",
+                "non_blanks",
+                "owner_raw",
+                "facet_set"
+              ]
+            },
+            "filter_value_kind": {
+              "type": "string",
+              "enum": [
+                "null",
+                "text",
+                "boolean",
+                "signed",
+                "unsigned",
+                "decimal",
+                "date"
+              ]
+            },
+            "filter_editor": {
+              "type": "string",
+              "enum": [
+                "text",
+                "owner_raw",
+                "signed",
+                "unsigned",
+                "decimal",
+                "date",
+                "boolean",
+                "facet"
+              ]
+            },
+            "filter_entry": {
+              "type": "string",
+              "enum": [
+                "explicit",
+                "owner_delayed",
+                "immediate"
+              ]
+            },
+            "filter_empty": {
+              "type": "string",
+              "enum": [
+                "literal",
+                "clear",
+                "reject"
+              ]
+            },
+            "filter_scalar": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "null"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "text"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "boolean"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "signed"
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^(0|-?[1-9][0-9]*)$",
+                      "maxLength": 20,
+                      "$comment": "Exact canonical decimal string in signed 64-bit range; no -0, +, digit padding, exponent or number token. Range verified by typed decoder."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "unsigned"
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$",
+                      "maxLength": 20,
+                      "$comment": "Exact canonical decimal string in unsigned 64-bit range; typed decoder verifies bound."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "decimal"
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^-?(0|[1-9][0-9]*)([.][0-9]+)?$",
+                      "maxLength": 130,
+                      "$comment": "At most 128 digits, lexical exact precision/trailing zeros/negative zero preserved; validated by typed decoder."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "date"
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                      "minLength": 10,
+                      "maxLength": 10,
+                      "$comment": "Actual Gregorian date, years 0001 to 9999, validated by typed decoder."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "$comment": "Strict named, duplicate-free tagged scalar; explicit null operand has no value member. No binary64, owner token, range or choice list in B1."
+            },
+            "filter_criterion": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "$ref": "#/$defs/key"
+                },
+                "operator": {
+                  "$ref": "#/$defs/filter_operator"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/filter_scalar"
+                  },
+                  "maxItems": 1
+                },
+                "selection": {
+                  "$ref": "#/$defs/facet_selection"
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "values"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "operator": {
+                        "enum": [
+                          "blanks",
+                          "non_blanks",
+                          "facet_set"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "values": {
+                        "maxItems": 0
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "values": {
+                        "minItems": 1,
+                        "maxItems": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "operator": {
+                        "enum": [
+                          "starts",
+                          "contains",
+                          "like",
+                          "owner_raw"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "values": {
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "const": "text"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "operator": {
+                        "enum": [
+                          "less",
+                          "less_equal",
+                          "greater",
+                          "greater_equal"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "values": {
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "text",
+                                "signed",
+                                "unsigned",
+                                "decimal",
+                                "date"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "operator": {
+                        "const": "facet_set"
+                      }
+                    },
+                    "required": [
+                      "operator"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "selection"
+                    ]
+                  },
+                  "else": {
+                    "not": {
+                      "required": [
+                        "selection"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "$comment": "Exact stable column key, one typed scalar or explicit blank/nonblank operator with zero operands. Decoder validates criterion key matches enclosing action/catalogue key and declared owner policy. FacetSet instead requires empty values and exact selection; old scalar shapes prohibit selection. Matching types and owner capability/fingerprint/witness gate are semantic."
+            },
+            "filter_committed": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "exact"
+                    },
+                    "criterion": {
+                      "$ref": "#/$defs/filter_criterion"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "criterion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "opaque"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "$comment": "Opaque is an actual active criterion not represented by B1; existing filter_summary is display-only, never parsed. Exact typed state requires policy and capability. Absent is not an explicit null operand."
+            },
+            "filter_policy": {
+              "type": "object",
+              "properties": {
+                "editor": {
+                  "$ref": "#/$defs/filter_editor"
+                },
+                "operators": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/filter_operator"
+                  },
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "uniqueItems": true
+                },
+                "value_kinds": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/filter_value_kind"
+                  },
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "uniqueItems": true
+                },
+                "entry_mode": {
+                  "$ref": "#/$defs/filter_entry"
+                },
+                "delay_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "empty_policy": {
+                  "$ref": "#/$defs/filter_empty"
+                }
+              },
+              "required": [
+                "editor",
+                "operators",
+                "value_kinds",
+                "entry_mode",
+                "delay_ms",
+                "empty_policy"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "entry_mode": {
+                        "const": "owner_delayed"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "delay_ms": {
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "delay_ms": {
+                        "const": 0
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "empty_policy": {
+                        "const": "literal"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "editor": {
+                        "enum": [
+                          "text",
+                          "owner_raw"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "editor": {
+                        "const": "owner_raw"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "operators": {
+                        "const": [
+                          "owner_raw"
+                        ]
+                      },
+                      "value_kinds": {
+                        "const": [
+                          "text"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "editor": {
+                        "const": "facet"
+                      }
+                    },
+                    "required": [
+                      "editor"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "operators": {
+                        "const": [
+                          "facet_set"
+                        ]
+                      },
+                      "entry_mode": {
+                        "const": "explicit"
+                      },
+                      "delay_ms": {
+                        "const": 0
+                      },
+                      "empty_policy": {
+                        "const": "reject"
+                      },
+                      "value_kinds": {
+                        "oneOf": [
+                          {
+                            "minItems": 1,
+                            "maxItems": 1,
+                            "items": {
+                              "enum": [
+                                "text",
+                                "boolean",
+                                "signed",
+                                "unsigned",
+                                "decimal",
+                                "date"
+                              ]
+                            }
+                          },
+                          {
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "prefixItems": [
+                              {
+                                "const": "null"
+                              },
+                              {
+                                "enum": [
+                                  "text",
+                                  "boolean",
+                                  "signed",
+                                  "unsigned",
+                                  "decimal",
+                                  "date"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "operators": {
+                        "not": {
+                          "contains": {
+                            "const": "facet_set"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Canonical operator/value-kind enumeration order; matching single editor scalar, optional explicit null only for equality/inequality and not owner_raw; type-specific operator permission enforced by typed decoder. Empty clear requires explicit clear_allowed. No blur-apply switch or native input authority. Facet editor uses exact explicit/0/reject singleton facet_set and one non-null typed scalar kind with optional leading null. No scalar fallback."
+            },
+            "filter_projection": {
+              "type": "object",
+              "properties": {
+                "clear_allowed": {
+                  "type": "boolean"
+                },
+                "committed": {
+                  "$ref": "#/$defs/filter_committed"
+                },
+                "policy": {
+                  "$ref": "#/$defs/filter_policy"
+                },
+                "date_picker": {
+                  "$ref": "#/$defs/date_picker"
+                },
+                "distinct_values": {
+                  "$ref": "#/$defs/distinct_values"
+                }
+              },
+              "required": [
+                "clear_allowed",
+                "committed"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "committed": {
+                        "properties": {
+                          "kind": {
+                            "const": "exact"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "policy"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "policy"
+                    ],
+                    "properties": {
+                      "policy": {
+                        "properties": {
+                          "empty_policy": {
+                            "const": "clear"
+                          }
+                        },
+                        "required": [
+                          "empty_policy"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "clear_allowed": {
+                        "const": true
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "date_picker"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "policy"
+                    ],
+                    "properties": {
+                      "policy": {
+                        "properties": {
+                          "editor": {
+                            "const": "date"
+                          },
+                          "operators": {
+                            "contains": {
+                              "enum": [
+                                "equal",
+                                "not_equal",
+                                "less",
+                                "less_equal",
+                                "greater",
+                                "greater_equal"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "editor",
+                          "operators"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "distinct_values"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "policy"
+                    ],
+                    "not": {
+                      "required": [
+                        "date_picker"
+                      ]
+                    },
+                    "properties": {
+                      "policy": {
+                        "properties": {
+                          "editor": {
+                            "const": "facet"
+                          }
+                        },
+                        "required": [
+                          "editor"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "policy"
+                    ],
+                    "properties": {
+                      "policy": {
+                        "properties": {
+                          "editor": {
+                            "const": "facet"
+                          }
+                        },
+                        "required": [
+                          "editor"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "distinct_values"
+                    ]
+                  }
+                }
+              ],
+              "$comment": "Omitted policy is display-only; null policy is forbidden. Actual clear is separately owner-declared and only for visible active columns; opaque never auto-converts or admits ApplyFilter. Optional date_picker is explicit calendar-only input for a Date policy with a comparison operator. All valid entry modes remain; actual calendar choice is one explicit typed Apply, not delayed text. Existing unsupported current null/blank/opaque must Clear first. Optional distinct_values mutually exclusive with date_picker; unsupported historical criterion owner-projects Opaque and may explicitly Clear. Ordinary native offer may not mint a facet mutation: integrated exact adopted page and touched witness route only."
+            },
+            "detail_instance": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "master_occurrence": {
+                        "$ref": "#/$defs/key"
+                      },
+                      "relation": {
+                        "$ref": "#/$defs/key"
+                      }
+                    },
+                    "required": [
+                      "master_occurrence",
+                      "relation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 1,
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "root",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "detail_scope": {
+              "type": "object",
+              "properties": {
+                "instance": {
+                  "$ref": "#/$defs/detail_instance"
+                },
+                "lease": {
+                  "$ref": "#/$defs/u64"
+                },
+                "owner_incarnation": {
+                  "$ref": "#/$defs/u64"
+                },
+                "attachment": {
+                  "$ref": "#/$defs/u64"
+                },
+                "document_generation": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "instance",
+                "lease",
+                "owner_incarnation",
+                "attachment",
+                "document_generation"
+              ],
+              "additionalProperties": false
+            },
+            "detail_relation": {
+              "type": "object",
+              "properties": {
+                "occurrence": {
+                  "$ref": "#/$defs/key"
+                },
+                "slot": {
+                  "$ref": "#/$defs/key"
+                },
+                "revision": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "occurrence",
+                "slot",
+                "revision"
+              ],
+              "additionalProperties": false
+            },
+            "detail_relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/detail_relation"
+              },
+              "maxItems": 4096,
+              "uniqueItems": true,
+              "$comment": "One relation slot per exact stable master occurrence; actual current finite parent roster and unique occurrence even across differing slot/revision semantically verified."
+            },
+            "detail_load_token": {
+              "type": "object",
+              "properties": {
+                "parent": {
+                  "$ref": "#/$defs/scope"
+                },
+                "parent_pair": {
+                  "$ref": "#/$defs/pair_stamp"
+                },
+                "instance": {
+                  "$ref": "#/$defs/detail_instance"
+                },
+                "relation_revision": {
+                  "$ref": "#/$defs/u64"
+                },
+                "registry_incarnation": {
+                  "$ref": "#/$defs/u64"
+                },
+                "nonce": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "parent",
+                "parent_pair",
+                "instance",
+                "relation_revision",
+                "registry_incarnation",
+                "nonce"
+              ],
+              "additionalProperties": false,
+              "$comment": "Native-issued exact root scope, parent pair and stable occurrence/relation path; path root matches parent root, source epoch/lease/attachment/document/incarnation/nonce checked by actual worker. JSON cannot grant mint authority."
+            },
+            "detail_publication_id": {
+              "type": "object",
+              "properties": {
+                "serial": {
+                  "$ref": "#/$defs/u64"
+                },
+                "scope": {
+                  "$ref": "#/$defs/detail_scope"
+                },
+                "actual": {
+                  "$ref": "#/$defs/pair_stamp"
+                },
+                "kind": {
+                  "const": "install"
+                },
+                "prior": {
+                  "type": "object",
+                  "properties": {
+                    "body": {
+                      "$ref": "#/$defs/body_stamp"
+                    },
+                    "header": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "header"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "serial",
+                "scope",
+                "actual",
+                "kind",
+                "prior"
+              ],
+              "additionalProperties": false,
+              "$comment": "Child Install only, exact token-bound scope and body successor, prior header null; actual child publication identity issued by worker."
+            },
+            "detail_publication": {
+              "type": "object",
+              "properties": {
+                "identity": {
+                  "$ref": "#/$defs/detail_publication_id"
+                },
+                "phase": {
+                  "enum": [
+                    "pending_adoption",
+                    "adopted",
+                    "retired"
+                  ]
+                }
+              },
+              "required": [
+                "identity",
+                "phase"
+              ],
+              "additionalProperties": false
+            },
+            "detail_terminal_identity": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "kind": {
+                      "enum": [
+                        "cancelled",
+                        "rejected"
+                      ]
+                    },
+                    "publication": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "kind",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "kind": {
+                      "enum": [
+                        "discarded",
+                        "collapsed"
+                      ]
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/detail_publication_id"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "kind",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "$comment": "Exact terminal token and outcome; no-publication cancel/reject, exact child Install discard/collapse. No inferred terminal from absence."
+            },
+            "detail_terminal": {
+              "type": "object",
+              "properties": {
+                "identity": {
+                  "$ref": "#/$defs/detail_terminal_identity"
+                },
+                "acknowledged": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "identity",
+                "acknowledged"
+              ],
+              "additionalProperties": false
+            },
+            "detail_child_header": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/header"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "inline_filter_profile"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "columns": {
+                      "items": {
+                        "properties": {
+                          "eligible": {
+                            "const": false
+                          },
+                          "visibility": {
+                            "const": false
+                          },
+                          "move": {
+                            "const": false
+                          },
+                          "sort": {
+                            "const": false
+                          }
+                        },
+                        "not": {
+                          "required": [
+                            "inline_filter"
+                          ]
+                        }
+                      }
+                    },
+                    "presets": {
+                      "maxItems": 0
+                    },
+                    "source_total": {
+                      "maximum": 4096
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "sort": {
+                        "minItems": 2
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "allow_multi_sort": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "allow_multi_sort": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Read-only child presentation: no interactive header capability, preset or B1 profile. Actual committed sort/filter summary and width/mandatory/visible structure retained. Multi-sort flag only describes actual committed >1 terms, never new authority."
+            },
+            "detail_body_snapshot": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/body_snapshot"
+                },
+                {
+                  "properties": {
+                    "presentation": {
+                      "not": {
+                        "required": [
+                          "grid_chrome_preview"
+                        ]
+                      },
+                      "properties": {
+                        "header_filters": {
+                          "maxItems": 0,
+                          "type": "array"
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Reuses exact bounded existing typed snapshot. Active null, editable false. No old actionable header filters, preview or action decorations; strict integrated worker checks full presentation, no second writer."
+            },
+            "detail_body_value": {
+              "type": "object",
+              "properties": {
+                "snapshot": {
+                  "$ref": "#/$defs/detail_body_snapshot"
+                },
+                "capabilities": {
+                  "$ref": "#/$defs/capabilities"
+                }
+              },
+              "required": [
+                "snapshot",
+                "capabilities"
+              ],
+              "additionalProperties": false
+            },
+            "detail_operation": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "enable"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "expected": {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    "relations": {
+                      "$ref": "#/$defs/detail_relations"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scope",
+                    "expected",
+                    "relations"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "rebind"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    },
+                    "expected": {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    "relations": {
+                      "$ref": "#/$defs/detail_relations"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scope",
+                    "expected",
+                    "relations"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "state"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scope"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "child"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "resolve"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "header": {
+                      "$ref": "#/$defs/detail_child_header"
+                    },
+                    "snapshot": {
+                      "$ref": "#/$defs/detail_body_snapshot"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token",
+                    "header",
+                    "snapshot"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "cancel"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "adopt"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/detail_publication_id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "discard"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/detail_publication_id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "collapse"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/detail_scope"
+                    },
+                    "expected": {
+                      "$ref": "#/$defs/pair_stamp"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token",
+                    "scope",
+                    "expected"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "disable"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scope"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "ack"
+                    },
+                    "terminal": {
+                      "$ref": "#/$defs/detail_terminal_identity"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "terminal"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "detail_request": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "const": "detail"
+                },
+                "detail": {
+                  "$ref": "#/$defs/detail_operation"
+                }
+              },
+              "required": [
+                "op",
+                "detail"
+              ],
+              "additionalProperties": false
+            },
+            "detail_state_reply": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "$ref": "#/$defs/scope"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "parent_pair": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "registry_incarnation": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/u64"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pending": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mounted": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_load_token"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "terminal": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_terminal"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "scope",
+                "enabled",
+                "parent_pair",
+                "registry_incarnation",
+                "pending",
+                "mounted",
+                "terminal"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "enabled": {
+                        "const": false
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parent_pair": {
+                        "type": "null"
+                      },
+                      "registry_incarnation": {
+                        "type": "null"
+                      },
+                      "pending": {
+                        "type": "null"
+                      },
+                      "mounted": {
+                        "type": "null"
+                      },
+                      "terminal": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "parent_pair": {
+                        "$ref": "#/$defs/pair_stamp"
+                      },
+                      "registry_incarnation": {
+                        "$ref": "#/$defs/u64"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "pending": {
+                        "$ref": "#/$defs/detail_load_token"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "mounted": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "terminal": {
+                        "type": "object",
+                        "properties": {
+                          "acknowledged": {
+                            "const": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "pending": {
+                        "type": "null"
+                      },
+                      "mounted": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Small exact registry state; disabled explicit same root scope, all five optionals null. Pending and mounted exclusive. Unacknowledged delivered terminal blocks new business/close; old acknowledged identity may coexist with a newer pending/mounted token. Cross-field token/pair/incarnation relationships enforced by worker/typed owner."
+            },
+            "detail_child_reply": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "$ref": "#/$defs/detail_scope"
+                },
+                "actual": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/pair_stamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "$ref": "#/$defs/body_stamp"
+                },
+                "body_value": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_body_value"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "header": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_child_header"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transaction": {
+                  "type": "null"
+                },
+                "publication": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/detail_publication"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source_uncertain": {
+                  "type": "boolean"
+                },
+                "presented": {
+                  "const": false
+                },
+                "enabled": {
+                  "const": false
+                },
+                "retired": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "scope",
+                "actual",
+                "body",
+                "body_value",
+                "header",
+                "transaction",
+                "publication",
+                "source_uncertain",
+                "presented",
+                "enabled",
+                "retired"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "actual": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "header": {
+                        "type": "null"
+                      },
+                      "body_value": {
+                        "type": "null"
+                      },
+                      "publication": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "header": {
+                        "$ref": "#/$defs/detail_child_header"
+                      },
+                      "body_value": {
+                        "$ref": "#/$defs/detail_body_value"
+                      },
+                      "publication": {
+                        "$ref": "#/$defs/detail_publication"
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Complete separate read-only child pair; no raw child input/transaction authority. Publication and actual pair exact child scope/body successor; no fake mounted/adopted inference from absent data."
+            },
+            "date_picker": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$",
+                  "$comment": "Same bounded locale tag as Ribbon; omitted uses existing calendar locale fallback."
+                },
+                "min": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "$comment": "Canonical Gregorian civil day, year 0001..9999 and real month/day validated semantically."
+                },
+                "max": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "$comment": "Canonical Gregorian civil day, year 0001..9999 and real month/day validated semantically."
+                },
+                "today": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "$comment": "Canonical Gregorian civil day, year 0001..9999 and real month/day validated semantically."
+                },
+                "show_today": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "show_today"
+              ],
+              "additionalProperties": false,
+              "$comment": "Explicit Date-calendar-only opt-in. Null optional fields forbidden. Semantic min<=max. Today actionable only when show_today and exact owner day inside bounds; no inferred clock. Existing committed old out-of-bounds date readback remains exact; new selected date within bounds. Null, blank, nonblank, opaque clear-only."
+            },
+            "facet_grouping": {
+              "enum": [
+                "flat"
+              ]
+            },
+            "facet_mode": {
+              "enum": [
+                "include",
+                "exclude",
+                "match_none"
+              ]
+            },
+            "facet_selector_kind": {
+              "enum": [
+                "value"
+              ]
+            },
+            "facet_selector": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/facet_selector_kind"
+                },
+                "value": {
+                  "$ref": "#/$defs/filter_scalar"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false,
+              "$comment": "Only flat exact canonical typed representative. NUL forbidden. No renderer equivalence, expression or display-to-value parsing."
+            },
+            "facet_rule": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "$ref": "#/$defs/facet_selector"
+                },
+                "include": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "selector",
+                "include"
+              ],
+              "additionalProperties": false
+            },
+            "facet_selection": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/facet_mode"
+                },
+                "grouping_id": {
+                  "$ref": "#/$defs/key"
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/facet_rule"
+                  },
+                  "maxItems": 512
+                }
+              },
+              "required": [
+                "mode",
+                "grouping_id",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "match_none"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "rules": {
+                        "maxItems": 0
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "rules": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "include"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "rules": {
+                        "items": {
+                          "properties": {
+                            "include": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "include"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "exclude"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "rules": {
+                        "items": {
+                          "properties": {
+                            "include": {
+                              "const": false
+                            }
+                          },
+                          "required": [
+                            "include"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Durable flat predicate only; exact grouping identity not revision/fingerprint. Include default false, Exclude default true, MatchNone explicit empty, never Clear. Rules strictly unique and canonical by typed kind then payload UTF8 lexicographic order; max262144 UTF16 metadata+rules and4MiB JSON."
+            },
+            "distinct_values": {
+              "type": "object",
+              "properties": {
+                "grouping_id": {
+                  "$ref": "#/$defs/key"
+                },
+                "catalog_revision": {
+                  "$ref": "#/$defs/u64"
+                },
+                "catalog_fingerprint": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "grouping": {
+                  "$ref": "#/$defs/facet_grouping"
+                },
+                "allow_include": {
+                  "type": "boolean"
+                },
+                "allow_exclude": {
+                  "type": "boolean"
+                },
+                "allow_match_none": {
+                  "type": "boolean"
+                },
+                "max_rules": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                }
+              },
+              "required": [
+                "grouping_id",
+                "catalog_revision",
+                "catalog_fingerprint",
+                "grouping",
+                "allow_include",
+                "allow_exclude",
+                "allow_match_none",
+                "max_rules"
+              ],
+              "additionalProperties": false,
+              "anyOf": [
+                {
+                  "properties": {
+                    "allow_include": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "allow_include"
+                  ]
+                },
+                {
+                  "properties": {
+                    "allow_exclude": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "allow_exclude"
+                  ]
+                },
+                {
+                  "properties": {
+                    "allow_match_none": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "allow_match_none"
+                  ]
+                }
+              ],
+              "$comment": "Explicit complete flat facet opt-in. Revision positive and monotonic within same stable grouping, fingerprint owner-authoritative opaque lowercase hex identity not renderer cryptographic completeness proof. Per policy metadata changes Columns, catalogue meaning changes Choices; same revision drifting fingerprint is stale."
+            },
+            "facet_token": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "$ref": "#/$defs/scope"
+                },
+                "pair": {
+                  "$ref": "#/$defs/pair_stamp"
+                },
+                "column": {
+                  "$ref": "#/$defs/key"
+                },
+                "grouping_id": {
+                  "$ref": "#/$defs/key"
+                },
+                "catalog_revision": {
+                  "$ref": "#/$defs/u64"
+                },
+                "catalog_fingerprint": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "nonce": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "scope",
+                "pair",
+                "column",
+                "grouping_id",
+                "catalog_revision",
+                "catalog_fingerprint",
+                "nonce"
+              ],
+              "additionalProperties": false,
+              "$comment": "Exact actual owner root/pair/column/grouping/revision/fingerprint and native nonce; body source_epoch==scope.owner_incarnation. No caller mint."
+            },
+            "facet_node": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/key"
+                },
+                "selector": {
+                  "$ref": "#/$defs/facet_selector"
+                },
+                "caption": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/text"
+                    },
+                    {
+                      "minLength": 1
+                    }
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "row_count": {
+                  "$ref": "#/$defs/count"
+                }
+              },
+              "required": [
+                "key",
+                "selector",
+                "caption",
+                "enabled"
+              ],
+              "additionalProperties": false
+            },
+            "facet_page": {
+              "type": "object",
+              "properties": {
+                "complete": {
+                  "const": true
+                },
+                "catalog_fingerprint": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/facet_node"
+                  },
+                  "maxItems": 512
+                }
+              },
+              "required": [
+                "complete",
+                "catalog_fingerprint",
+                "total",
+                "nodes"
+              ],
+              "additionalProperties": false,
+              "$comment": "Complete finite distinct domain and owner opaque fingerprint exact to token, total==nodes.len. Stable keys and typed selectors unique; raw UTF8 canonical equality, NUL-free caption/selector, row_count omit unknown (zero is known), no inference from body; <=262144 UTF16 and <=4MiB encoded page reply."
+            },
+            "facet_publication_id": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "$ref": "#/$defs/facet_token"
+                },
+                "serial": {
+                  "$ref": "#/$defs/u64"
+                }
+              },
+              "required": [
+                "token",
+                "serial"
+              ],
+              "additionalProperties": false
+            },
+            "facet_pending_phase": {
+              "enum": [
+                "offered",
+                "executing"
+              ]
+            },
+            "facet_pending": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "$ref": "#/$defs/facet_token"
+                },
+                "phase": {
+                  "$ref": "#/$defs/facet_pending_phase"
+                }
+              },
+              "required": [
+                "token",
+                "phase"
+              ],
+              "additionalProperties": false
+            },
+            "facet_publication_phase": {
+              "enum": [
+                "pending_adoption",
+                "adopted"
+              ]
+            },
+            "facet_publication": {
+              "type": "object",
+              "properties": {
+                "identity": {
+                  "$ref": "#/$defs/facet_publication_id"
+                },
+                "phase": {
+                  "$ref": "#/$defs/facet_publication_phase"
+                }
+              },
+              "required": [
+                "identity",
+                "phase"
+              ],
+              "additionalProperties": false
+            },
+            "facet_terminal_kind": {
+              "enum": [
+                "resolved",
+                "cancelled",
+                "rejected",
+                "discarded"
+              ]
+            },
+            "facet_terminal_identity": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "$ref": "#/$defs/facet_token"
+                },
+                "kind": {
+                  "$ref": "#/$defs/facet_terminal_kind"
+                },
+                "publication": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/facet_publication_id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "token",
+                "kind",
+                "publication"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "resolved",
+                          "discarded"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "publication": {
+                        "$ref": "#/$defs/facet_publication_id"
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "publication": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Exact issued publication token equality, no unknown terminal or absence inference."
+            },
+            "facet_state": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "$ref": "#/$defs/scope"
+                },
+                "pair": {
+                  "$ref": "#/$defs/pair_stamp"
+                },
+                "pending": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/facet_pending"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "publication": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/facet_publication"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "terminal": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/facet_terminal_identity"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_ack": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/facet_terminal_identity"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "scope",
+                "pair",
+                "pending",
+                "publication",
+                "terminal",
+                "last_ack"
+              ],
+              "additionalProperties": false
+            },
+            "facet_page_reply": {
+              "type": "object",
+              "properties": {
+                "publication": {
+                  "$ref": "#/$defs/facet_publication_id"
+                },
+                "page": {
+                  "$ref": "#/$defs/facet_page"
+                }
+              },
+              "required": [
+                "publication",
+                "page"
+              ],
+              "additionalProperties": false
+            },
+            "facet_intent": {
+              "enum": [
+                "selection",
+                "match_none",
+                "clear"
+              ]
+            },
+            "facet_witness": {
+              "type": "object",
+              "properties": {
+                "publication": {
+                  "$ref": "#/$defs/facet_publication_id"
+                },
+                "draft_revision": {
+                  "$ref": "#/$defs/u64"
+                },
+                "intent": {
+                  "$ref": "#/$defs/facet_intent"
+                },
+                "touched_keys": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/key"
+                  },
+                  "maxItems": 512,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "publication",
+                "draft_revision",
+                "intent",
+                "touched_keys"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "intent": {
+                        "enum": [
+                          "match_none",
+                          "clear"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "touched_keys": {
+                        "maxItems": 0
+                      }
+                    }
+                  }
+                }
+              ],
+              "$comment": "Immutable actual adopted page + positive draft revision. Touched keys ordered raw UTF8, unique genuine enabled markers only; changed/removed rules covered, global All/Clear/None separate capability and disabled-membership guard. Never caller mint."
+            },
+            "facet_operation": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "state"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/scope"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scope"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "begin"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/facet_token"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "resolve"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/facet_token"
+                    },
+                    "page": {
+                      "$ref": "#/$defs/facet_page"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token",
+                    "page"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "page"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/facet_publication_id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "adopt"
+                    },
+                    "publication": {
+                      "$ref": "#/$defs/facet_publication_id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "publication"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "cancel"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/facet_token"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "reject"
+                    },
+                    "token": {
+                      "$ref": "#/$defs/facet_token"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "ack"
+                    },
+                    "terminal": {
+                      "$ref": "#/$defs/facet_terminal_identity"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "terminal"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "facet_request": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "const": "facet"
+                },
+                "facet": {
+                  "$ref": "#/$defs/facet_operation"
+                }
+              },
+              "required": [
+                "op",
+                "facet"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/request"
+            },
+            {
+              "$ref": "#/$defs/read_reply"
+            },
+            {
+              "$ref": "#/$defs/transaction_reply"
+            },
+            {
+              "$ref": "#/$defs/publication_reply"
+            },
+            {
+              "$ref": "#/$defs/detail_request"
+            },
+            {
+              "$ref": "#/$defs/detail_state_reply"
+            },
+            {
+              "$ref": "#/$defs/detail_child_reply"
+            },
+            {
+              "$ref": "#/$defs/facet_request"
+            },
+            {
+              "$ref": "#/$defs/facet_state"
+            },
+            {
+              "$ref": "#/$defs/facet_page_reply"
+            }
+          ],
+          "$comment": "Wave2 root path [] only; any move capability/action prohibited in Wave2. Install/refresh publication identities issued natively, exact prior/new pair and phase distinct from Drawn. Initial chooser-only body never selects or issues ordinary actions; caps all false and active null are necessary but not sufficient. Structural schema complements existing strict typed parsers, duplicate member rejection, aggregate budgets, exact token/stamp/geometry/transaction validation. No native lease or authority accepted from JSON. C1 optional depth-one separate scoped child token, root path remains []; one bounded live read-only branch, separate exact terminal acknowledgement and child reply. Structural validation is not native receipt, owner proof, input or CAS authority. B2a explicit per-column Date picker metadata omitted for unchanged B1; exact one owner typed date Apply/Clear, no extra writer. Metadata changes advance columns epoch; bounds on new Apply only, not old committed readback."
+        },
+        "detail": {
+          "event": "table_detail_load",
+          "event_payload": "detail_load_token",
+          "control_id": "Exact token.parent.instance.root; actual native reserved callback, never generic or synthetic.",
+          "envelope_fields": [
+            "op",
+            "detail"
+          ],
+          "request_fields": [
+            "kind",
+            "scope",
+            "expected",
+            "relations",
+            "token",
+            "header",
+            "snapshot",
+            "publication",
+            "terminal"
+          ],
+          "operations": {
+            "enable": [
+              "kind",
+              "scope",
+              "expected",
+              "relations"
+            ],
+            "rebind": [
+              "kind",
+              "scope",
+              "expected",
+              "relations"
+            ],
+            "state": [
+              "kind",
+              "scope"
+            ],
+            "child": [
+              "kind",
+              "token"
+            ],
+            "resolve": [
+              "kind",
+              "token",
+              "header",
+              "snapshot"
+            ],
+            "cancel": [
+              "kind",
+              "token"
+            ],
+            "adopt": [
+              "kind",
+              "token",
+              "publication"
+            ],
+            "discard": [
+              "kind",
+              "token",
+              "publication"
+            ],
+            "collapse": [
+              "kind",
+              "token",
+              "scope",
+              "expected"
+            ],
+            "disable": [
+              "kind",
+              "scope"
+            ],
+            "ack": [
+              "kind",
+              "terminal"
+            ]
+          },
+          "read_kinds": [
+            "state",
+            "child"
+          ],
+          "state_fields": [
+            "scope",
+            "enabled",
+            "parent_pair",
+            "registry_incarnation",
+            "pending",
+            "mounted",
+            "terminal"
+          ],
+          "terminal_kinds": [
+            "cancelled",
+            "rejected",
+            "discarded",
+            "collapsed"
+          ],
+          "bounds": "Win64 explicit opt-in, depth1 one stable occurrence/relation slot per declared parent row, max4096 relations, one branch at a time, complete bounded child read and independent small state <=16MiB each, no fake global count or arbitrary nested owner write. Parent/child immutable source/lease/version/occurrence identity cross-fields verified semantically.",
+          "lifecycle": "Only exact live root registry enable/rebind; one current native Drawn input receipt/chevron; detached owner lazy read and exact child Install/adopt. Pending/collapse/discard cancel exact token and retirement; stale/foreign responses denied. No child source mutation. Exact terminal identity acknowledged, retained until later exact terminal; positively undelivered callback creates no debt. Older local lost acknowledgement readback precedes any newer ignored-token cancellation; root/detail lanes share exclusive mutation admission. Known disabled exact root State, no pending/mounted/terminal; default omitted unchanged.",
+          "render": "Independent committed read-only child header/schema/body for exact current master occurrence; no child selection/input/filter/sort/visibility action authority; one branch, bounded viewport, no fake cells or row index-derived identities. Expand/collapse are native markers, not application source Apply."
+        },
+        "facet": {
+          "event": "table_filter_choices_load",
+          "event_payload": "facet_token",
+          "control_id": "Exact token.scope.instance.root, reserved actual native callback; no generic/test mint.",
+          "envelope_fields": [
+            "op",
+            "facet"
+          ],
+          "request_fields": [
+            "kind",
+            "scope",
+            "token",
+            "page",
+            "publication",
+            "terminal"
+          ],
+          "operations": {
+            "state": [
+              "kind",
+              "scope"
+            ],
+            "begin": [
+              "kind",
+              "token"
+            ],
+            "resolve": [
+              "kind",
+              "token",
+              "page"
+            ],
+            "page": [
+              "kind",
+              "publication"
+            ],
+            "adopt": [
+              "kind",
+              "publication"
+            ],
+            "cancel": [
+              "kind",
+              "token"
+            ],
+            "reject": [
+              "kind",
+              "token"
+            ],
+            "ack": [
+              "kind",
+              "terminal"
+            ]
+          },
+          "read_kinds": [
+            "state",
+            "page"
+          ],
+          "state_fields": [
+            "scope",
+            "pair",
+            "pending",
+            "publication",
+            "terminal",
+            "last_ack"
+          ],
+          "terminal_kinds": [
+            "resolved",
+            "cancelled",
+            "rejected",
+            "discarded"
+          ],
+          "bounds": "Complete one flat page <=512, typed per-page/draft <=262144 UTF16 and <=4MiB encoded, combined retained page/draft/receipt/witness/terminal <=1Mi UTF16 and <=8MiB, control/state <=64KiB, worst complete pair <=16MiB. One exact read/issued page, one unack terminal, one latest explicit ack, no eager all-column cache. Owner actual read call lifetime separate from native ACK.",
+          "lifecycle": "One exact reserved actual owner read; posted Begin and detached owner page, pure state/page read, exact Adopt/Resolved terminal, positive ACK and fresh native Drawn before positive controls. Old pair/lease invalidates read/page, retains exact terminal until ack; late resolve denied, no business effect. Undelivered callback cleaned without replacing explicit last_ack tombstone until actual later Begin. Exact native facet witness retained through corresponding root definite terminal acknowledgement and one sole owner Apply; unrelated root mutation invalidates old no-effect read independently, never a shared I/O lock. Close/detach/destroy blocked until exact read/terminal/witness obligations and portable actual provider lifetime settled. No grouped/paged or child write authority."
+        }
       }
     },
     "canvas": {
@@ -3868,7 +8088,7 @@
       },
       "input_v2": {
         "purpose": "Trusted toolkit-origin observation with explicit current attachment, not synthetic or retried V1 input; V1 retains its ordinary untrusted path.",
-        "prefix": "Input.size is sizeof(RuneEmbedInputV2), 88 bytes on x64. V1 semantics and canonical zero unused fields remain, except explicit V2 printable key pairing below.",
+        "prefix": "Input.size is sizeof(RuneEmbedInputV2), 88 bytes on x64. V1 semantics and canonical zero unused fields remain, except explicit V2 printable key pairing below. Explicit B1 inline editor below additionally admits native V2-only empty IME START kind15 without layout changes; V1 kind set unchanged.",
         "origins": {
           "pointer": 1,
           "capture_cancel": 2,
@@ -3881,10 +8101,11 @@
         "button": "1 for primary down/up; 0 otherwise.",
         "flags": {
           "captured": 1,
-          "native_double_down": 2
+          "native_double_down": 2,
+          "request_b1_admission": 4
         },
         "sequence": "Nonzero strictly increasing sequence for current attachment; native_time_ms is nondecreasing observed monotone time. Duplicate/old/wrong attachment returns STALE and never falls through to V1.",
-        "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Reserved flags and inapplicable metadata rejected.",
+        "result": "Handled initialized to 0; structurally malformed inputs rejected before sequence consumption, valid observations consumed before routing. Unflagged V2 output is exactly 0/1 (old handled/fallback), as V1. Explicit request_b1_admission changes only the atomic result mask below; errors leave zero. Reserved flags/inapplicable metadata rejected.",
         "native_double_down": "Only actual OS-classified WM_LBUTTONDBLCLK primary Down on strict kind 4; flag on any other input kind or ordinary surface is rejected before sequence consumption. No synthetic double or inferred second single. Drag threshold is separate, native DPI-scaled system drag metric.",
         "paired_printable": {
           "purpose": "Opt-in native Win64 Ribbon printable physical pairing; same record size/export, actual toolkit provenance only and not OS authentication of arbitrary callers. V1 and code0-only V2 ordinary input unchanged. First printable lane selects the native focus/cancel scope: code0 printable and paired input never coexist even after release until actual cancellation/focus loss. Named/manual navigation, modifiers and literal ASCII space retain their ordinary code-zero route (paired space is invalid).",
@@ -3899,9 +8120,51 @@
             },
             "reserved_19_to_30": 0
           },
-          "admission": "Only V2 native key origin3 kinds7/8, exact current live native focus/attachment and ordinary (not strict owner-cell) surface. Text/Command carry one valid non-control non-space Unicode scalar, NoLogical empty. Fresh/repeating Down Text/Command must agree with current Ctrl&&!Alt family. Repeat flag only Down. Current actual modifier flags are truthful; Up carries original family independently.",
+          "admission": "Only V2 native key origin3 kinds7/8, exact current live native focus/attachment and ordinary (not strict owner-cell) surface. Text/Command carry one valid non-control non-space Unicode scalar, NoLogical empty. Fresh/repeating Down Text/Command must agree with current Ctrl&&!Alt family. Repeat flag only Down. Current actual modifier flags are truthful; Up carries original family independently. Strict owner-cell is denied except the exact current opted B1 local draft route and its exact retired key tail below; it never enters this ordinary pairing/stock lane.",
           "pairing": "Per-session bounded 256 held physical VK/scan identities, at most one held scan per VK. A fresh duplicate VK Down, unknown or mismatched repeat/Up, alien family/text or mixed printable lanes retire the key ledger and exact source authority, reject stale, and reject further keys until actual native cancellation/focus loss; no old Up/rearm is accepted. Exact other VK alias of held logical key is suppressed, never overwrites origin. NoLogical real Down is only arrival boundary; known blocked physical repeat may use NoLogical to permanently retire repeat eligibility while retaining original Up debt. Only actually queued Down can yield matching original logical Up, even if current editor focus/modifiers changed; editor/IME-bypassed and other suppressed Down never produce stock Up. No automatic replay or synthetic text. Actual focus loss/hide/unbind/generation and native cancellation retire outstanding pairing and reset the printable lane; repeated/stale scope never revives.",
           "windows_policy": "Only SDK native Ribbon presenter opts in. Actual plain Win32 text uses ToUnicodeEx no-state-change on supported Windows 10 build14393+ with current HKL, native scan, Shift/Caps. Ctrl/Alt/Meta/AltGr physical shortcuts, named/manual navigation, WM_CHAR and IME remain distinct; unsupported scalar/space/control/dead/IME produces no fabricated mnemonic. Native scan or held-edge continuity loss synchronously retires local source/native input authority and schedules existing exact deferred cancellation before any later key, without claiming a new or old Up."
+        },
+        "b1_inline_editor": {
+          "scope": "Development-only exact root integrated B1 profile, Windows strict owner-cell/native attachment and current fully visible Drawn focused draft. Passive/default/ordinary and other strict targets never enter the scoped editor exception.",
+          "ime_start": {
+            "kind": 15,
+            "origin": 5,
+            "code": 0,
+            "text": "empty",
+            "modifiers": 0,
+            "pointer_id": 0,
+            "button": 0,
+            "flags": 0,
+            "coordinates": "all zero",
+            "result": "V2-only exact live current B1 editor acknowledges handled=1, otherwise handled=0 without stock dispatch or unrelated owner retirement. Malformed rejected; V1 unchanged."
+          },
+          "keyboard": "Exact current V2 scoped draft only, bounded 16 held physical VK/scan/original family and text or exact legacy logical names, no mixing printable lanes; matching Up before Enter/immediate/delayed offer, duplicates/mismatch cancel pending, current actual native printable fallback returned without ordinary stock/Ribbon/body dispatch, actual kind9 only text authority. Canceled exact tails are suppress-only; no synthetic press/replay. Explicit requested admission result separates native fallback polarity from exact positively admitted fresh represented key; canceled char fence may use only genuine B1 admission or independently proven ordinary scope boundary.",
+          "composition": "Actual ACKed START fences pending draft before first preedit. One actual kind9 origin5 RESULT per acknowledged segment; nonempty actual preedit after result re-arms one segment and cancels prior pending partial, empty preedit tail never rearms; End11 after latest result releases one whole draft to existing policy only after exact key tails, End without latest result cancels pending. Orphan/duplicate result, preedit, stale/cancel never grants authority. Native adapter suppresses only exact correlated duplicate converted result characters in ACKed scope, not unrelated input. Opted matching toolkit uses request_b1_admission detail to distinguish positively admitted exact START/preedit/RESULT/END from deliberate consumed denial; no legacy handled inference.",
+          "focus_release": "One exact newly earned local no-source focus on fully presented physical Down/Up may survive the immediately next real redundant normal ReleaseCapture kind5 sequence/time/tag token (no pending owner effect or held key/IME); all old Drawn/ordinary held witnesses retired, fresh actual current Drawn before text/submit. Other capture loss/stale/lifecycle retires.",
+          "submission": "Single stable per-column draft, explicitly shown allowed operator, typed scalar from exact local TextEdit (not caption/summary), owner entry policy explicit Enter/immediate/monotonic OwnerDelayed and separate exact Clear. Matured valid criterion spends once before existing table_header_offer only on fresh exact visible Drawn and current scope/pair/focus/lease/key, no second writer, no local row/data mutation. Explicit opaque/Null/control-containing multiline values clear-only. Clipboard mutation and mouse caret drag deferred."
+        },
+        "b1_admission_result": {
+          "request": {
+            "flag": 4,
+            "kinds": [
+              7,
+              8,
+              9,
+              10,
+              11,
+              15
+            ],
+            "scope": "V2-only explicit strict owner-cell native session, existing exact origin and canonical zero pointer/button/physical flags, old V1 reserved and all other V2 flags/shapes unchanged; unflagged clients never receive detail bits."
+          },
+          "bits": {
+            "handled": 1,
+            "b1_admitted": 2,
+            "ordinary_scope_boundary": 4
+          },
+          "mutually_exclusive": "B1 admitted and ordinary scope boundary never both set. Only 0..5 can be returned; no flags means exactly 0/1. Result returned in the same existing u32 after successful dispatch; any error leaves zero, no second query, no replay.",
+          "b1_admitted": "Exact current focused presented B1 draft and monotone packet admitted by actual route, never merely consumed. Fresh represented supported key/down (incl native printable fallback and exact Escape/Tab cancellation with no old key/IME debt), exact represented matching key-up; repeats/NoLogical/modifiers/unsupported/denied/retired tail are not fresh admission. Actual direct Unicode/IME result must produce the exact local TextEdit insertion and caret, no truncation/normalization/partial effect; same exact text replacement with actual caret may admit. START positive only exact current B1 ACK, preedit exact actual acknowledged composition/segment, including empty result presentation tail; End only previously acknowledged live composition. Duplicate/orphan/stale/malformed/unaccepted events do not mark admission. This is event admission, not owner data mutation.",
+          "ordinary_scope_boundary": "Only requested represented fresh ordinary code-zero key or actual direct origin4 Unicode scalar through the existing successful Legacy stock path on a strict surface; distinct positive actual presented editable ordinary focused input/path/model/rect/native-scope before and after, no B1 focused marker/draft/retired tail, no body/ribbon/source-editor/packed strict/denied route, no ambiguity/repeat. Direct scalar requires stock handled=true queue admission. This is proof of a genuine ordinary input boundary/replacement, not proof ordinary business/text mutation or B1 admission.",
+          "pascal": "Matching wrapper requests detail only explicitly and returns old handled bit separately from exact admission enum. Existing methods send no flag and accept only Boolean output. Caller releases exact old native canceled-character fence only on truthful fresh requested admission/boundary and same actual local scope, never from handled/fallback alone."
         }
       },
       "owner_cell_surface": "Kind 4 declares an explicit strict Win64 HWND adapter implementing actual V2 capture/focus/sequence provenance; legacy kind 1 stays ordinary. Owner-cell configuration must precede the native window. Ordinary kind 1/Xlib, standalone and headless rendering reject configured owner-cell mode. Strict kind remains immutable through rebind but may host an ordinary tree after retirement; no owner-cell authority without exact live mode and V2 witness. Win64 strict HWND class must have CS_DBLCLKS."

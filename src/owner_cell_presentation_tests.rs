@@ -223,3 +223,25 @@ fn prepared(v:Value,press:bool)->Result<Presentation,Code>{Presentation::prepare
     // this deliberately unavailable family), not the new band-only restriction.
     assert!(!matches!(prepared(json!({"assets":[asset],"row_heights":[],"cells":[d]}),true),Err(UNSUPPORTED)));
 }
+
+#[test] fn exact_header_filter_metadata_is_optional_bounded_and_column_only(){
+    let raw=json!({"assets":[],"row_heights":[],"cells":[],"header_filters":[
+        {"column":"right","active":true,"accessible_name":"Filter Right active"},
+        {"column":"left","active":false,"accessible_name":"Filter Left"}]});
+    let p=Presentation::prepare(input(raw.clone()),&[],&columns(),false,None).unwrap();
+    assert!(p.has_header_filters());assert_eq!(p.header_filter(0).unwrap().column,"left");assert!(p.header_filter(1).unwrap().active);
+    assert_eq!(p.header_filter_actions().collect::<Vec<_>>(),vec!["left","right"]);
+    let v=serde_json::to_value(&p).unwrap();assert_eq!(v["header_filters"][0]["column"],"left");
+    assert!(serde_json::to_value(prepared(plain(),false).unwrap()).unwrap().get("header_filters").is_none());
+    for entry in [json!({"column":"missing","active":false,"accessible_name":"Filter"}),
+                  json!({"column":"left","active":false,"accessible_name":" "})]{
+        let mut bad=plain();bad["header_filters"]=json!([entry]);assert_eq!(prepared(bad,false).unwrap_err(),INVALID_SCHEMA)
+    }
+    let mut duplicate=plain();duplicate["header_filters"]=json!([raw["header_filters"][0].clone(),raw["header_filters"][0].clone()]);
+    assert_eq!(prepared(duplicate,false).unwrap_err(),INVALID_SCHEMA);
+    for raw in [r#"{"assets":[],"row_heights":[],"cells":[],"header_filters":null}"#,
+        r#"{"assets":[],"row_heights":[],"cells":[],"header_filters":[["left",false,"Filter"]]}"#,
+        r#"{"assets":[],"row_heights":[],"cells":[],"header_filters":[{"column":"left","active":1,"accessible_name":"Filter"}]}"#]{
+        assert!(serde_json::from_str::<Object<Input>>(raw).is_err())
+    }
+}

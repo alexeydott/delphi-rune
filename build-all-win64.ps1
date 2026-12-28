@@ -70,6 +70,8 @@ try {
         }
         & python -B (Join-Path $root 'tests/acceptance/controller/run_controller.py') $lib --rad $DelphiRoot --output (Join-Path $qa 'controller')
         if($LASTEXITCODE -ne 0){throw 'Portable controller regression suite failed.'}
+        & python -B (Join-Path $root 'tests/acceptance/controller/run_integrated_pure.py') --rad $DelphiRoot --output (Join-Path $qa 'integrated-pure')
+        if($LASTEXITCODE -ne 0){throw 'Integrated owner grid detached regression suite failed.'}
         foreach($test in @('RuneProjectionTests','RuneProjectionLayoutTests')){
             Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root "tests\acceptance\$test.dproj") $qa (Join-Path $qa "$test-dcu")
             & (Join-Path $qa "$test.exe")

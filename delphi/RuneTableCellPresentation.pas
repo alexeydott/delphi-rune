@@ -91,6 +91,18 @@ type
   end;
   /// <summary>Sparse decorations keyed by exact source cell.</summary>
   TRuneTableCellDecorations=array of TRuneTableCellDecoration;
+  /// <summary>One eligible visible owner column's local filter-settings affordance.
+  /// Active means a committed filter; the explicit localized name includes state if applicable.</summary>
+  TRuneTableCellHeaderFilter=record
+    ColumnKey:TRuneTableKey;
+    Active:Boolean;
+    AccessibleName:string;
+    /// <summary>Construct one visible column filter affordance with its committed active state and explicit accessible name.</summary>
+    class function Make(const Column:TRuneTableKey;AActive:Boolean;
+      const Name:string):TRuneTableCellHeaderFilter;static;
+  end;
+  /// <summary>Complete collection of eligible visible column filter affordances in the source presentation.</summary>
+  TRuneTableCellHeaderFilters=array of TRuneTableCellHeaderFilter;
   /// <summary>Immutable optional presentation of a complete owner cell page.</summary>
   /// <remarks>Default/None omits presentation and clears old artwork on replacement.
   /// Make with empty arrays authors an explicit empty presentation. Native validates all
@@ -101,6 +113,8 @@ type
     FAssets:TRuneTableCellAssets;
     FHeights:TRuneTableCellRowHeights;
     FCells:TRuneTableCellDecorations;
+    FHeaderFilters:TRuneTableCellHeaderFilters;
+    function GetHeaderFilters:TRuneTableCellHeaderFilters;
     function GetAssets:TRuneTableCellAssets;
     function GetRowHeights:TRuneTableCellRowHeights;
     function GetCells:TRuneTableCellDecorations;
@@ -111,6 +125,9 @@ type
     class function Make(const Assets:array of TRuneTableCellAsset;
       const Heights:array of TRuneTableCellRowHeight;
       const Decorations:array of TRuneTableCellDecoration):TRuneTableCellPresentation;static;
+    /// <summary>Return an immutable copy with exact complete eligible column filter metadata.
+    /// Empty removes all affordances; body rows and press capability are independent.</summary>
+    function WithHeaderFilters(const Filters:array of TRuneTableCellHeaderFilter):TRuneTableCellPresentation;
     /// <summary>Validate exact stable row/column membership and names against the source page.</summary>
     procedure ValidateFor(const Data:TRuneTableSnapshot;PressEnabled:Boolean);
     /// <summary>Encode the bounded named object; None must be omitted instead.</summary>
@@ -123,6 +140,8 @@ type
     property RowHeights:TRuneTableCellRowHeights read GetRowHeights;
     /// <summary>Independent sparse cell decorations.</summary>
     property Cells:TRuneTableCellDecorations read GetCells;
+    /// <summary>Independent complete eligible visible column filter affordances.</summary>
+    property HeaderFilters:TRuneTableCellHeaderFilters read GetHeaderFilters;
   end;
 /// <summary>Decode a strict named presentation object from native page readback.</summary>
 function ReadRuneTableCellPresentation(Node:TRuneJsonValue):TRuneTableCellPresentation;
@@ -310,8 +329,40 @@ function TRuneTableCellPresentation.GetRowHeights:TRuneTableCellRowHeights;
 begin Result:=Copy(FHeights,0,Length(FHeights)) end;
 function TRuneTableCellPresentation.GetCells:TRuneTableCellDecorations;
 begin Result:=Copy(FCells,0,Length(FCells)) end;
+class function TRuneTableCellHeaderFilter.Make(const Column:TRuneTableKey;AActive:Boolean;
+  const Name:string):TRuneTableCellHeaderFilter;
+begin
+ if not Column.Valid then Bad('invalid header filter column');
+ RequireExplicitName(Name);
+ Result.ColumnKey:=Column;Result.Active:=AActive;Result.AccessibleName:=Name
+end;
+function TRuneTableCellPresentation.GetHeaderFilters:TRuneTableCellHeaderFilters;
+begin Result:=Copy(FHeaderFilters,0,Length(FHeaderFilters)) end;
+function TRuneTableCellPresentation.WithHeaderFilters(const Filters:array of TRuneTableCellHeaderFilter):TRuneTableCellPresentation;
+var Seen:TDictionary<string,Boolean>;I,Bytes:Integer;A:TRuneTableCellAsset;H:TRuneTableCellRowHeight;D:TRuneTableCellDecoration;F:TRuneTableCellHeaderFilter;
+begin
+ if Length(Filters)>MaxColumns then Bad('too many header filter columns');
+ Result:=Self;Result.FHeaderFilters:=nil;Bytes:=0;
+ // Same metadata budget as Make, including existing complete sparse artwork.
+ for A in FAssets do begin Charge(Bytes,ByteCount(A.Key.Wire),MaxMetadata);
+  if A.Icon.Kind=rikFont then begin Charge(Bytes,ByteCount(A.Icon.FontFamily),MaxMetadata);Charge(Bytes,ByteCount(A.Icon.GlyphText),MaxMetadata) end
+ end;
+ for H in FHeights do Charge(Bytes,ByteCount(H.RowKey.Wire),MaxMetadata);
+ for D in FCells do CheckDecoration(D,Bytes);
+ Seen:=TDictionary<string,Boolean>.Create;
+ try
+  SetLength(Result.FHeaderFilters,Length(Filters));
+  for I:=0 to High(Filters) do begin
+   F:=TRuneTableCellHeaderFilter.Make(Filters[I].ColumnKey,Filters[I].Active,Filters[I].AccessibleName);
+   if Seen.ContainsKey(F.ColumnKey.Wire) then Bad('duplicate header filter column');
+   Seen.Add(F.ColumnKey.Wire,True);Charge(Bytes,ByteCount(F.ColumnKey.Wire),MaxMetadata);Charge(Bytes,ByteCount(F.AccessibleName),MaxMetadata);
+   Result.FHeaderFilters[I]:=F
+  end
+ finally Seen.Free end;
+ if Length(Filters)>0 then Result.FPresent:=True
+end;
 procedure TRuneTableCellPresentation.ValidateFor(const Data:TRuneTableSnapshot;PressEnabled:Boolean);
-var Rows,Cols:TDictionary<string,Integer>;I,R,C:Integer;D:TRuneTableCellDecoration;H:TRuneTableCellRowHeight;Height:Double;
+var Rows,Cols:TDictionary<string,Integer>;I,R,C:Integer;D:TRuneTableCellDecoration;H:TRuneTableCellRowHeight;HF:TRuneTableCellHeaderFilter;Height:Double;
  Actual:TArray<Single>;W,RowH,PX,PY,AW,AH,Art,Gap:Single;
 begin
  if not FPresent then Exit;
@@ -327,6 +378,7 @@ begin
    if not Data.Columns[I].Key.Valid or Cols.ContainsKey(Data.Columns[I].Key.Wire) then Bad('invalid source column');
    Cols.Add(Data.Columns[I].Key.Wire,I)
   end;
+  for HF in FHeaderFilters do if not Cols.ContainsKey(HF.ColumnKey.Wire) then Bad('unknown header filter column');
   Height:=28.0*Length(Data.Rows);SetLength(Actual,Length(Data.Rows));for I:=0 to High(Actual) do Actual[I]:=28;
   for H in FHeights do begin
    if not Rows.TryGetValue(H.RowKey.Wire,R) then Bad('unknown height row');
@@ -395,7 +447,15 @@ begin
     if D.SelectedColorScope=rtccsActiveRow then Add(',"selected_scope":"active_row"');
     Add('}')
    end;Add('}')
-  end;Add(']}');Result:=W.Value
+  end;Add(']');
+  if Length(FHeaderFilters)>0 then begin
+   Add(',"header_filters":[');
+   for I:=0 to High(FHeaderFilters) do begin Comma(I);
+    Add('{"column":'+RuneBindingQuote(FHeaderFilters[I].ColumnKey.Wire)+',"active":'+BoolWire(FHeaderFilters[I].Active)+
+      ',"accessible_name":'+RuneBindingQuote(FHeaderFilters[I].AccessibleName)+'}')
+   end;
+   Add(']')
+  end;Add('}');Result:=W.Value
  finally W.Free end
 end;
 procedure Shape(N:TRuneJsonValue;K:TRuneJsonKind;Count:Integer=-1);
@@ -479,10 +539,13 @@ begin
  end;Shape(N,jkObject,Count)
 end;
 function ReadRuneTableCellPresentation(Node:TRuneJsonValue):TRuneTableCellPresentation;
-var A,H,C,N:TRuneJsonValue;Assets:TRuneTableCellAssets;Heights:TRuneTableCellRowHeights;Cells:TRuneTableCellDecorations;
- I:Integer;F:TFormatSettings;V:Double;Height:Single;
+var A,H,C,N,FH:TRuneJsonValue;Assets:TRuneTableCellAssets;Heights:TRuneTableCellRowHeights;Cells:TRuneTableCellDecorations;
+ Filters:TRuneTableCellHeaderFilters;I:Integer;F:TFormatSettings;V:Double;Height:Single;
 begin
- Shape(Node,jkObject,3);A:=Field(Node,'assets',jkArray);H:=Field(Node,'row_heights',jkArray);C:=Field(Node,'cells',jkArray);
+ Shape(Node,jkObject);FH:=Node.Field('header_filters');
+ if FH=nil then Shape(Node,jkObject,3) else begin Shape(Node,jkObject,4);Shape(FH,jkArray);
+  if FH.Count>MaxColumns then Bad('too many header filter columns') end;
+ A:=Field(Node,'assets',jkArray);H:=Field(Node,'row_heights',jkArray);C:=Field(Node,'cells',jkArray);
  if (A.Count>MaxAssets) or (H.Count>MaxRows) or (C.Count>MaxCells) then Bad('too many readback records');
  SetLength(Assets,A.Count);SetLength(Heights,H.Count);SetLength(Cells,C.Count);
  for I:=0 to A.Count-1 do begin N:=A.Child(I);Shape(N,jkObject,2);Assets[I]:=TRuneTableCellAsset.Make(ReadKey(N,'key'),ReadIcon(N.Field('icon'))) end;
@@ -492,6 +555,13 @@ begin
   Height:=V;Heights[I]:=TRuneTableCellRowHeight.Make(ReadKey(N,'row'),Height)
  end;
  for I:=0 to C.Count-1 do Cells[I]:=ReadDecoration(C.Child(I));
- Result:=TRuneTableCellPresentation.Make(Assets,Heights,Cells)
+ Result:=TRuneTableCellPresentation.Make(Assets,Heights,Cells);
+ if FH<>nil then begin
+  SetLength(Filters,FH.Count);
+  for I:=0 to FH.Count-1 do begin N:=FH.Child(I);Shape(N,jkObject,3);
+   Filters[I]:=TRuneTableCellHeaderFilter.Make(ReadKey(N,'column'),ReadBool(N,'active'),Field(N,'accessible_name',jkString).Text)
+  end;
+  Result:=Result.WithHeaderFilters(Filters)
+ end
 end;
 end.

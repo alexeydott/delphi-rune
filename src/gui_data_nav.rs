@@ -298,8 +298,13 @@ pub(super) fn control(
     let Some(spec) = n.data_nav.as_ref().map(|v| &v.0) else {
         return frame;
     };
-    // Do not register a keyboard target or a phantom table row for hidden headers.
-    if spec.empty_view {
+    // An explicit, finite read-only owner-grid preview keeps its local
+    // header corner/summary when every column is hidden. The actual wire
+    // empty_view has no physical rows/cells; never synthesize their authority.
+    // All legacy empty views and other controls retain their original branch.
+    let local_chrome_recovery=n.kind=="table"&&spec.owner_cell.is_some()&&
+        (spec.owner_header.is_some()||spec.owner_cell_presentation.as_ref().is_some_and(|p|p.grid_chrome_preview().is_some()));
+    if spec.empty_view&&!local_chrome_recovery{
         return frame;
     }
     let kit = s.theme.kit();

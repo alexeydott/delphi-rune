@@ -32,6 +32,11 @@ mod owner_editor;
 mod owner_editor_wire;
 pub use owner_editor_wire::rune_bridge_owner_editor_v1;
 mod owner_cell_wire;
+mod owner_header;
+mod owner_header_wire;
+pub use owner_header_wire::rune_bridge_owner_table_header_v1;
+mod owner_header_worker;
+#[cfg(test)] mod owner_header_tests;
 mod owner_tree_wire;
 pub use owner_tree_wire::{rune_bridge_owner_tree_get_v1,rune_bridge_owner_tree_patch_v1};
 mod owner_cell_presentation;
@@ -781,7 +786,7 @@ pub unsafe extern "C" fn rune_bridge_emit_test_event(
         } else {
             unsafe { string(payload_utf8)? }
         };
-        if matches!(kind.as_str(),"table_cell_proposal"|"table_window_offer"){return Err(STALE)}
+        if matches!(kind.as_str(),"table_cell_proposal"|"table_window_offer"|"table_header_offer"|"table_detail_load"|"table_filter_choices_load"){return Err(STALE)}
         h.emit(&name, &kind, &payload)
     })
 }
@@ -800,7 +805,7 @@ pub unsafe extern "C" fn rune_host_destroy(host: *mut RuneHost) -> Code {
     if host.is_null() {
         return OK;
     }
-    if host::in_callback() || unsafe { (*host).window_active() || (*host).menu_busy() || (*host).cell_busy() } {
+    if host::in_callback() || unsafe { (*host).window_active() || (*host).menu_busy() || (*host).cell_busy() || (*host).owner_header_close_pending() } {
         return BUSY;
     }
     // Ownership moves here. In particular, the generic call() wrapper must NOT

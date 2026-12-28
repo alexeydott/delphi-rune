@@ -146,6 +146,12 @@ type
     /// the entire committed criterion. No provider mutation is authorized.</summary>
     function LoadChoices(const Column:TRuneTableKey;const Search:string;Offset:UInt64;
       Limit:Cardinal;out Page:TRuneHeaderOptionPage):Boolean;
+    /// <summary>Read-only equality against this controller's exact retained
+    /// choice page and attachment. Does not call the provider, certify the
+    /// live native owner, mint a token or authorize a choice action. A later
+    /// LoadChoices/Dispatch or retirement may invalidate the retained page
+    /// even at the same source stamp.</summary>
+    function RetainedChoicePageCurrent(ExpectedAttachment:UInt64;const Page:TRuneHeaderOptionPage):Boolean;
     /// <summary>Capture from actual current native adapter ingress; no business code.</summary>
     function Capture(const Action:TRuneHeaderAction;const Witness:TRuneHeaderIngress;
       out Receipt:TRuneHeaderReceipt):Boolean;
@@ -158,6 +164,16 @@ type
     /// caller must establish the real owner/native scope independently; this
     /// reservation is neither input eligibility nor layout permission.</summary>
     function ReserveNativeViewIngress(const Witness:TRuneHeaderIngress):Boolean;
+    /// <summary>Spend an independently owner-certified explicit programmatic
+    /// local-layout witness. Shares CaptureProgrammatic's serial high-water;
+    /// requires exact current actual source stamp. No business receipt, provider
+    /// Apply, native gesture, focus or input eligibility is created.</summary>
+    function ReserveProgrammaticViewIngress(const Witness:TRuneHeaderIngress;
+      const Expected:TRuneHeaderStamp):Boolean;
+    /// <summary>Allocate an opaque nonrecycled local target scope from the
+    /// existing controller identity sequence. This is identity only, never
+    /// owner authority, a receipt, or input permission.</summary>
+    function NewProgrammaticViewScope:UInt64;
     /// <summary>Consume and cancel the exact still-pending unexecuted receipt, without a source effect.</summary>
     function Cancel(const Receipt:TRuneHeaderReceipt):Boolean;
     /// <summary>Consume exact pending action once before owner operation on later owner turn.</summary>
@@ -178,7 +194,7 @@ type
 
 implementation
 {$IF DEFINED(MSWINDOWS)}uses {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF};{$ENDIF}
-var IdentityLock:TCriticalSection;LastIdentity:UInt64;
+var IdentityLock:{$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF};LastIdentity:UInt64;
 function ThreadNow:NativeUInt;
 begin
 {$IF DEFINED(MSWINDOWS)}Result:=GetCurrentThreadId
@@ -333,6 +349,29 @@ begin
     end
   finally EndProvider end
 end;
+function TRuneTableHeaderController.RetainedChoicePageCurrent(ExpectedAttachment:UInt64;const Page:TRuneHeaderOptionPage):Boolean;
+var I:Integer;
+begin
+  CheckThread;Result:=False;
+  if FBusy or FDebt or not AdmissionReady or (FPending.FSerial<>0) or
+    (ExpectedAttachment=0) or (ExpectedAttachment<>FAttachment) or (Page.PageToken=0) or
+    (Page.PageToken<>FOptions.PageToken) or not Page.Stamp.Matches(FState.Stamp) or
+    not Page.Stamp.Matches(FOptions.Stamp) or not Page.Column.Valid or
+    not Page.Column.Matches(FOptions.Column) or (Page.SearchText<>FOptions.SearchText) or
+    (Page.Offset<>FOptions.Offset) or (Page.Total<>FOptions.Total) or (Page.Complete<>FOptions.Complete) or
+    (Length(Page.Choices)<>Length(FOptions.Choices)) or (Length(Page.CommittedKeys)<>Length(FOptions.CommittedKeys)) then Exit;
+  // Compare the detached arrays against the bounded retained controller copy.
+  // No provider read, option replacement, serial consumption or action.
+  for I:=0 to High(Page.Choices) do
+    if not Page.Choices[I].Key.Matches(FOptions.Choices[I].Key) or
+      not Page.Choices[I].Value.Matches(FOptions.Choices[I].Value) or
+      (Page.Choices[I].Caption<>FOptions.Choices[I].Caption) or
+      (Page.Choices[I].Enabled<>FOptions.Choices[I].Enabled) or
+      (Page.Choices[I].Checked<>FOptions.Choices[I].Checked) then Exit;
+  for I:=0 to High(Page.CommittedKeys) do
+    if not Page.CommittedKeys[I].Matches(FOptions.CommittedKeys[I]) then Exit;
+  Result:=True
+end;
 function TRuneTableHeaderController.CaptureInternal(const Action:TRuneHeaderAction;
   const Witness:TRuneHeaderIngress;ExpectedOrigin:TRuneHeaderOrigin;out Receipt:TRuneHeaderReceipt):Boolean;
 var A:TRuneHeaderAction;
@@ -375,6 +414,31 @@ begin
     Witness.Valid and (Witness.Origin=rhoPresentedNative) and
     (Witness.Attachment=FAttachment) and (Witness.Serial>FLastSerial[rhoPresentedNative]);
   if Result then FLastSerial[rhoPresentedNative]:=Witness.Serial
+end;
+function TRuneTableHeaderController.NewProgrammaticViewScope:UInt64;
+begin
+  CheckIdle;
+  if not AdmissionReady or FDebt or (FPending.FSerial<>0) then Bad('no clean current programmatic view scope');
+  Result:=NextIdentity
+end;
+function TRuneTableHeaderController.ReserveProgrammaticViewIngress(const Witness:TRuneHeaderIngress;
+  const Expected:TRuneHeaderStamp):Boolean;
+begin
+  CheckIdle;Result:=False;
+  if not AdmissionReady or FDebt or (FPending.FSerial<>0) or not Expected.Valid or
+    not FState.Stamp.Matches(Expected) or not Witness.Valid or
+    (Witness.Origin<>rhoExplicitProgrammatic) or (Witness.Attachment<>FAttachment) or
+    (Witness.Serial<=FLastSerial[rhoExplicitProgrammatic]) then Exit;
+  // Spend before a read-only source reattestation. A rejected or thrown
+  // witnessed proposal is not available to a later programmatic action.
+  FLastSerial[rhoExplicitProgrammatic]:=Witness.Serial;
+  BeginProvider;
+  try
+    try
+      if not CurrentLive(Expected) then begin DisarmLocal(Expected);Exit end;
+      Result:=AdmissionReady and not FDebt and FState.Stamp.Matches(Expected)
+    except DisarmLocal(Expected);raise end
+  finally EndProvider end
 end;
 function TRuneTableHeaderController.Cancel(const Receipt:TRuneHeaderReceipt):Boolean;
 begin
@@ -471,7 +535,7 @@ begin CheckThread;Result:=FPending.FSerial<>0 end;
 function TRuneTableHeaderController.CleanupPending:Boolean;
 begin CheckThread;Result:=FDebt end;
 initialization
-  IdentityLock:=TCriticalSection.Create;
+  IdentityLock:={$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF}.Create;
 finalization
   IdentityLock.Free;
 end.

@@ -74,14 +74,27 @@ typedef struct RuneEmbedInputV1 {
  * Do not promote synthetic or retried V1 input into this entry point.
  * Origin: 1 pointer, 2 capture cancel, 3 key, 4 text, 5 IME, 6 lifecycle.
  * pointer_id is 1 for mouse/capture cancel, otherwise zero. button is 1 on
- * primary down/up, otherwise zero. flags bit 0 is verified native capture;
- * other bits are reserved and zero. */
-/* flags: 1 verified capture; 2 actual native WM_LBUTTONDBLCLK Down, strict kind 4 only. */
+ * primary down/up, otherwise zero. flags are documented below; other bits are
+ * reserved and zero. V2-only B1 IME START uses kind 15, origin 5, empty text,
+ * zero code/modifiers/pointer/button/coordinates; V1 kinds are unchanged. */
+/* flags: 1 verified capture; 2 actual native WM_LBUTTONDBLCLK Down, strict kind 4 only.
+ * 4 opt-in exact B1 admission result on strict native kinds7..11 or 15 only.
+ * If unflagged, out_handled is the unchanged Boolean 0 or 1. If requested,
+ * output bit0 is old handled/native fallback, bit1 exact positive B1 admitted
+ * event, bit2 exact positive ordinary presented focus boundary. Bits1/2 are
+ * mutually exclusive; neither is an owner or ordinary business-effect proof.
+ * Denied/stale/retired/synthetic events never acquire admission. Errors zero
+ * the result. Read the matching semantic contract before using the extension. */
+#define RUNE_EMBED_REQUEST_B1_ADMISSION 4u
+#define RUNE_EMBED_RESULT_HANDLED 1u
+#define RUNE_EMBED_RESULT_B1_ADMITTED 2u
+#define RUNE_EMBED_RESULT_ORDINARY_BOUNDARY 4u
 /* Optional V2 native printable key pair: input.code marker bit31, physical
  * VK bits0..7 (nonzero), actual scan bits8..16 (nonzero low byte, bit8 extended),
  * original family bits17..18 (1 Text, 2 Command, 3 NoLogical), bits19..30 zero.
  * Only native key origin3 and key Down/Up kinds7/8 on ordinary live focused
- * surface. Text/Command use one non-control non-space scalar; NoLogical is
+ * surface or exact opted-in B1 current draft/retired-tail scoped route. Other
+ * strict owner-cell surfaces still deny packed keys. Text/Command use one non-control non-space scalar; NoLogical is
  * empty. Current modifiers remain actual; exact Up carries original family.
  * Known blocked physical repeat may use NoLogical, retaining original Up.
  * V1/code0-only behavior unchanged; printable code0 and paired edges must
@@ -321,6 +334,16 @@ enum { RUNE_EMBED_SHIFT = 1, RUNE_EMBED_CONTROL = 2, RUNE_EMBED_ALT = 4,
  * validate generation, viewport, frame and status; closed/pending/unsupported
  * snapshots have no rectangles. Wrong out_size writes nothing. Dismiss is a
  * logical cancellation of the matching current gesture, never pointer replay. */
+
+/* Optional integrated owner grid detail (Win64): the existing length-delimited
+ * owner_table_header_v1 exchange accepts the exact nested op:"detail" envelope.
+ * Depth-zero root commands remain distinct. Query small state or full child
+ * separately; mutations are status-only. A table_detail_load callback carries
+ * a native-issued exact stable occurrence token on the same root; copy/post the
+ * token, never call a provider inline or synthesize an offer. Child scope and
+ * Install/adopt are read-only, no ordinary child input. Cancel/discard/collapse
+ * require exact terminal identity and ACK before disabling/teardown. Reserved
+ * table_header_offer and table_detail_load cannot be injected by test_event. */
 
 /* Unless explicitly length-counted (RuneEmbedInputV1.text or RuneEmbedInputV2.input.text), input strings
  * are readable, NUL-terminated UTF-8; lengths for binary

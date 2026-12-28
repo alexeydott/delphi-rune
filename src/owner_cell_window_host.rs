@@ -117,9 +117,11 @@ impl State{
     /// only enables bounded read-cache tests; the public activation will be a
     /// separate transaction with the actual renderer and business route.
     pub(crate) fn window_stage_install(&mut self,name:&str,order:Order,range:Range,anchor:Option<Anchor>)->Result<(),Code>{
+        self.check_header_ordinary(name)?;
         if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
         if self.cell_native.is_some()||self.cell_windows.has(name)||self.owner_cells.has_active_claims(){return Err(BUSY)}
         let prior=self.cell_spec(name)?;let view=self.owner_cells.view(name)?;
+        if prior.owner_cell_presentation.as_ref().is_some_and(|p|p.has_header_filters()){return Err(UNSUPPORTED)}
         if prior.owner_cell_window.is_some()||prior.owner_cell.as_deref()!=Some(&view)||!self.owner_cells.window_source_certain(name)||
             order.stamp.source_epoch!=view.stamp.source_epoch||!exact_columns(&prior,&order)||view.presented||view.pending.is_some()||view.busy{return Err(STALE)}
         let lane=WindowLane::new(order,page_version(&view),range,&prior.rows,prior.owner_cell_presentation.as_deref(),anchor)?;
@@ -136,6 +138,7 @@ impl State{
     /// staged pre-bind and the exact detached version still matches. No
     /// partial page can acquire input authority before this succeeds.
     pub(crate) fn window_install_external(&mut self,name:&str,expected:PageVersion,order:Order,range:Range,anchor:Option<Anchor>)->Result<(),Code>{
+        self.check_header_ordinary(name)?;
         let view=self.owner_cells.view(name)?;
         if page_version(&view)!=expected||view.capabilities!=crate::owner_cell::Capabilities::default(){return Err(STALE)}
         if self.cell_spec(name)?.owner_cell_presentation.is_some(){return Err(UNSUPPORTED)}
@@ -165,6 +168,7 @@ impl State{
     }
     #[cfg(windows)]
     pub(crate) fn window_external_claim(&mut self,name:&str,d:&crate::owner_window_wire::Receipt,thread:ThreadId)->Result<(),Code>{
+        self.check_header_ordinary(name)?;
         let r=self.external_offer(name,d)?;self.window_claim(name,&r,thread,Instant::now()).map(|_|())
     }
     pub(crate) fn window_external_decline(&mut self,name:&str,d:&crate::owner_window_wire::Receipt,thread:ThreadId)->Result<(),Code>{
@@ -206,6 +210,7 @@ impl State{
     /// proof from its successful frame and true clipped viewport/scroll offset.
     #[cfg(windows)]
     pub(crate) fn window_observe(&mut self,name:&str,origin:ViewStamp,drawn:Drawn,now:Instant)->Result<Option<WindowReceipt>,Code>{
+        self.check_header_ordinary(name)?;
         let scope=self.window_scope(name,origin,drawn.binding,drawn.viewport_epoch,drawn.focus_epoch,drawn.focused)?;let (_,view,_)=self.window_exact(name)?;
         // Exact origin is retained with the request, not interpreted from
         // whichever later tree happens to reuse a name.
@@ -217,6 +222,7 @@ impl State{
     }
     #[cfg(windows)]
     pub(crate) fn window_observe_ordinal(&mut self,name:&str,origin:ViewStamp,drawn:Arc<OrdinalDrawn>,now:Instant)->Result<(),Code>{
+        self.check_header_ordinary(name)?;
         self.window_scope(name,origin,drawn.binding,drawn.viewport_epoch,drawn.focus_epoch,drawn.focused)?;
         let (spec,view,_)=self.window_exact(name)?;
         let idle=!self.owner_cells.has_active_claims()&&!self.owner_menu_busy()&&!self.ribbon_source.pending();
@@ -226,6 +232,7 @@ impl State{
     }
     #[cfg(windows)]
     pub(crate) fn window_request_ordinal(&mut self,name:&str,origin:ViewStamp,drawn:&OrdinalDrawn,action:OrdinalMove,tag:u64,arrival:Instant,now:Instant)->Result<Option<WindowReceipt>,Code>{
+        self.check_header_ordinary(name)?;
         let scope=self.window_scope(name,origin,drawn.binding,drawn.viewport_epoch,drawn.focus_epoch,drawn.focused)?;
         let (_,view,_)=self.window_exact(name)?;
         let idle=!self.owner_cells.has_active_claims()&&!self.owner_menu_busy()&&!self.ribbon_source.pending()&&!self.cell_windows.read_busy();
@@ -247,6 +254,7 @@ impl State{
     }
     #[cfg(windows)]
     pub(crate) fn window_claim(&mut self,name:&str,r:&WindowReceipt,thread:ThreadId,now:Instant)->Result<u64,Code>{
+        self.check_header_ordinary(name)?;
         if self.cell_windows.live.get(name).and_then(|l|l.offered.as_ref())!=Some(r){return Err(STALE)}
         let _=self.window_recheck(name,r,thread)?;
         // Existing one source turn, excluding still-owed retired read debt.

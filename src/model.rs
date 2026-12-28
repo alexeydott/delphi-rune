@@ -58,6 +58,10 @@ pub struct UiNode {
     pub(crate) multiline: bool,
     #[serde(default)]
     pub(crate) data_nav: Option<crate::data_nav::Nav>,
+    #[serde(skip)]
+    pub(crate) owner_detail_view:Option<std::sync::Arc<crate::owner_header::detail::DetailView>>,
+    #[serde(skip)]
+    pub(crate) owner_detail_catalogue:Option<std::sync::Arc<crate::owner_header::detail::DetailCatalogue>>,
     /// A parsed ribbon is attached only by the validated ribbon ABI; authored
     /// JSON provides a named, sized leaf. The immutable snapshot is shared.
     #[serde(skip)]

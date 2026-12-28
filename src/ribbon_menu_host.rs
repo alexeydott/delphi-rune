@@ -1393,6 +1393,7 @@ impl State {
         now:Instant,
     ) -> Result<bool, Code> {
         self.owner_menu_thread(thread)?;
+        if accept&&self.headers_held(){return Err(crate::BUSY)}
         let m = self.owner_menu.as_mut().ok_or(UNKNOWN_CONTROL)?;
         if accept&&self.cell_windows.read_busy()&&m.offer.as_ref().is_some_and(|o|o.ticket==ticket){
             // Only a durable already owed Closed terminal may settle while

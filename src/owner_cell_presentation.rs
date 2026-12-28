@@ -14,6 +14,8 @@ use std::{collections::{BTreeMap, HashMap, HashSet}, fmt, marker::PhantomData};
 pub(crate) const DEFAULT_ROW_HEIGHT: f32 = 28.;
 const MAX_ROWS: usize = 4096;
 const MAX_COLUMNS: usize = 64;
+const MAX_CHROME_COLUMNS: usize = 256;
+const MAX_CHROME_TEXT: usize = 4096;
 const MAX_ASSETS: usize = 128;
 // A sparse decoration does not carry a duplicate raster or source per cell.
 const MAX_DECORATIONS: usize = 32768;
@@ -59,6 +61,58 @@ fn heights<'de, D: Deserializer<'de>>(d:D) -> Result<Vec<RowHeight>,D::Error> {
 }
 fn cells<'de, D: Deserializer<'de>>(d:D) -> Result<Vec<CellInput>,D::Error> {
     named_sequence::<D,CellInput,MAX_DECORATIONS>(d)
+}
+fn header_filters<'de,D:Deserializer<'de>>(d:D)->Result<Vec<HeaderFilter>,D::Error>{
+    named_sequence::<D,HeaderFilter,MAX_COLUMNS>(d)
+}
+/// An internal read-only, complete visual preview of an integrated grid header.
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChromeColumn {
+    pub(crate) key:String,pub(crate) caption:String,pub(crate) visible:bool,
+    // Omitted when filtering is not available; empty means an empty displayed
+    // value, not an instruction to clear an owner criterion.
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]
+    pub(crate) filter_text:Option<String>,
+}
+fn chrome_columns<'de,D:Deserializer<'de>>(d:D)->Result<Vec<ChromeColumn>,D::Error>{
+    named_sequence::<D,ChromeColumn,MAX_CHROME_COLUMNS>(d)
+}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GridChromePreview {
+    pub(crate) instance:String,
+    #[serde(deserialize_with="chrome_columns")]pub(crate) columns:Vec<ChromeColumn>,
+    pub(crate) summary:String,
+}
+impl GridChromePreview {
+    pub(crate) fn column(&self,key:&str)->Option<&ChromeColumn>{self.columns.iter().find(|c|c.key==key)}
+    fn validate(&self,columns:&[Column],total:&mut usize)->Result<(),Code>{
+        if self.columns.len()>MAX_CHROME_COLUMNS{return Err(OUT_OF_RANGE)}
+        fn display(s:&str)->bool{
+            s.len()<=MAX_CHROME_TEXT&&!s.chars().any(|c|c.is_control()||matches!(c,'\u{2028}'|'\u{2029}'))
+        }
+        if !valid_key(&self.instance)||!display(&self.summary){return Err(INVALID_SCHEMA)}
+        charge(total,self.instance.len()+self.summary.len())?;
+        let mut keys=HashSet::new();let mut visible=HashSet::new();
+        // Catalogue declaration order is independent of current visual order.
+        for c in &self.columns{
+            if !valid_key(&c.key)||!explicit_name(&c.caption)||!keys.insert(c.key.as_str())||
+                c.filter_text.as_ref().is_some_and(|s|!display(s)){return Err(INVALID_SCHEMA)}
+            if c.visible{visible.insert(c.key.as_str());}
+            charge(total,c.key.len()+c.caption.len()+c.filter_text.as_ref().map_or(0,|s|s.len()))?;
+        }
+        if visible.len()!=columns.len()||columns.iter().any(|c|!visible.contains(c.key.as_str())||
+            self.column(&c.key).is_none_or(|v|v.caption!=c.label)){return Err(INVALID_SCHEMA)}
+        Ok(())
+    }
+}
+/// Optional local-view affordance, authored from the exact owner column catalog.
+/// Presence means eligible; active indicates a committed filter, not a pending draft.
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HeaderFilter {
+    pub(crate) column:String,pub(crate) active:bool,pub(crate) accessible_name:String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -212,6 +266,8 @@ pub(crate) struct Input {
     #[serde(deserialize_with="assets")]assets:Vec<AssetInput>,
     #[serde(deserialize_with="heights")]row_heights:Vec<RowHeight>,
     #[serde(deserialize_with="cells")]cells:Vec<CellInput>,
+    #[serde(default,deserialize_with="header_filters")]header_filters:Vec<HeaderFilter>,
+    #[serde(default,deserialize_with="present_named")]grid_chrome_preview:Option<GridChromePreview>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct Asset {key:String,icon:RibbonIcon}
@@ -234,6 +290,9 @@ pub(crate) struct Decoration {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Presentation {
     assets:Vec<Asset>,row_heights:Vec<RowHeight>,cells:Vec<Decoration>,
+    #[serde(skip_serializing_if="Vec::is_empty")]header_filters:Vec<HeaderFilter>,
+    #[serde(skip_serializing_if="Option::is_none")]grid_chrome_preview:Option<GridChromePreview>,
+    #[serde(skip)]header_filters_by_index:HashMap<usize,usize>,
     #[serde(skip)]assets_by_key:BTreeMap<String,usize>,
     #[serde(skip)]cells_by_index:HashMap<(usize,usize),usize>,
     #[serde(skip)]prefix:Vec<f64>,
@@ -281,24 +340,40 @@ impl Presentation {
     /// page must not guess other row heights or carry per-page overrides.
     pub(crate) fn prepare_uniform(input:Input,rows:&[Row],columns:&[Column],press:bool,old:Option<&Self>,height_dip:u32)->Result<Self,Code>{
         if !(12..=512).contains(&height_dip){return Err(OUT_OF_RANGE)}
-        if !input.row_heights.is_empty(){return Err(UNSUPPORTED)}
+        if !input.row_heights.is_empty()||!input.header_filters.is_empty()||input.grid_chrome_preview.is_some(){return Err(UNSUPPORTED)}
         Self::prepare_at_heights(input,rows,columns,press,old,None,height_dip as f32)
     }
     /// Source-window global immutable extent index supplies the actual
     /// loaded row heights. A second local height declaration is rejected.
     pub(crate) fn prepare_measured(input:Input,rows:&[Row],columns:&[Column],press:bool,old:Option<&Self>,heights:&[f32])->Result<Self,Code>{
-        if !input.row_heights.is_empty(){return Err(UNSUPPORTED)}
+        if !input.row_heights.is_empty()||!input.header_filters.is_empty()||input.grid_chrome_preview.is_some(){return Err(UNSUPPORTED)}
         if heights.len()!=rows.len()||heights.iter().any(|h|!h.is_finite()||!(12. ..=512.).contains(h)){return Err(OUT_OF_RANGE)}
         Self::prepare_at_heights(input,rows,columns,press,old,Some(heights),DEFAULT_ROW_HEIGHT)
     }
     fn prepare_at_heights(input:Input, rows:&[Row], columns:&[Column], press:bool, old:Option<&Self>,measured:Option<&[f32]>,default_height:f32)->Result<Self,Code>{
         // Art-independent native source actions remain unsupported until the actual source oracle.
 
-        if rows.len()>MAX_ROWS||columns.len()>MAX_COLUMNS||input.assets.len()>MAX_ASSETS||input.row_heights.len()>MAX_ROWS||input.cells.len()>MAX_DECORATIONS{return Err(OUT_OF_RANGE)}
+        if rows.len()>MAX_ROWS||columns.len()>MAX_COLUMNS||input.assets.len()>MAX_ASSETS||input.row_heights.len()>MAX_ROWS||input.cells.len()>MAX_DECORATIONS||input.header_filters.len()>MAX_COLUMNS{return Err(OUT_OF_RANGE)}
         let by_row:HashMap<_,_>=rows.iter().enumerate().map(|(i,r)|(r.key.as_str(),i)).collect();
         let by_col:HashMap<_,_>=columns.iter().enumerate().map(|(i,c)|(c.key.as_str(),i)).collect();
         if by_row.len()!=rows.len()||by_col.len()!=columns.len()||rows.iter().any(|r|r.cells.len()!=columns.len()){return Err(INVALID_SCHEMA)}
         let mut total=0usize;
+        let grid_chrome_preview=input.grid_chrome_preview;
+        if let Some(preview)=&grid_chrome_preview{
+            // No mixed actionable legacy header or body-press profile in the
+            // internal visual smoke. An omitted opt-in leaves old behavior intact.
+            if press||!input.header_filters.is_empty(){return Err(UNSUPPORTED)}
+            preview.validate(columns,&mut total)?;
+        }
+        let mut header_entries=BTreeMap::new();
+        for h in input.header_filters{
+            if !valid_key(&h.column)||!explicit_name(&h.accessible_name){return Err(INVALID_SCHEMA)}
+            let index=*by_col.get(h.column.as_str()).ok_or(INVALID_SCHEMA)?;
+            charge(&mut total,h.column.len()+h.accessible_name.len())?;
+            if header_entries.insert(index,h).is_some(){return Err(INVALID_SCHEMA)}
+        }
+        let mut header_filters=Vec::with_capacity(header_entries.len());let mut header_filters_by_index=HashMap::with_capacity(header_entries.len());
+        for(index,h)in header_entries{header_filters_by_index.insert(index,header_filters.len());header_filters.push(h)}
         let mut pending_assets=BTreeMap::new();
         for a in input.assets{
             if !valid_key(&a.key){return Err(INVALID_SCHEMA)}
@@ -394,13 +469,17 @@ impl Presentation {
         }
         let mut cells=Vec::with_capacity(entries.len());let mut cells_by_index=HashMap::with_capacity(entries.len());
         for (index,entry) in entries{cells_by_index.insert(index,cells.len());cells.push(entry)}
-        Ok(Self{assets,row_heights:row_heights.into_values().collect(),cells,assets_by_key,cells_by_index,prefix})
+        Ok(Self{assets,row_heights:row_heights.into_values().collect(),cells,header_filters,grid_chrome_preview,header_filters_by_index,assets_by_key,cells_by_index,prefix})
     }
     pub(crate) fn asset(&self,key:&str)->Option<&RibbonIcon>{Some(&self.assets[*self.assets_by_key.get(key)?].icon)}
     pub(crate) fn cell(&self,row:usize,column:usize)->Option<&Decoration>{self.cells.get(*self.cells_by_index.get(&(row,column))?)}
     pub(crate) fn row_extent(&self,row:usize)->Option<(f64,f32)>{let start=*self.prefix.get(row)?;let end=*self.prefix.get(row.checked_add(1)?)?;Some((start,(end-start) as f32))}
     pub(crate) fn icon_actions(&self)->impl Iterator<Item=Cell>+'_ {self.cells.iter().filter(|c|c.icon_action).map(|c|Cell{row:c.row.clone(),column:c.column.clone()})}
     pub(crate) fn region_actions(&self)->impl Iterator<Item=Cell>+'_ {self.cells.iter().filter(|c|c.action_region.is_some()).map(|c|Cell{row:c.row.clone(),column:c.column.clone()})}
+    pub(crate) fn header_filter(&self,column:usize)->Option<&HeaderFilter>{self.header_filters.get(*self.header_filters_by_index.get(&column)?)}
+    pub(crate) fn header_filter_actions(&self)->impl Iterator<Item=String>+'_ {self.header_filters.iter().map(|h|h.column.clone())}
+    pub(crate) fn has_header_filters(&self)->bool{!self.header_filters.is_empty()}
+    pub(crate) fn grid_chrome_preview(&self)->Option<&GridChromePreview>{self.grid_chrome_preview.as_ref()}
 }
 
 #[cfg(test)]

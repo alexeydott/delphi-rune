@@ -832,7 +832,7 @@ impl RuneHost{
             // Exact accepted new source work cannot enter while a live or
             // retired window read owes cleanup. Reserve/Post and exact deny,
             // Cancel/Finish remain independently settleable.
-            if op==RibbonSourceOp::Consume&&permission&&s.cell_windows.read_busy(){return Ok((Err(BUSY),false))}
+            if op==RibbonSourceOp::Consume&&permission&&(s.cell_windows.read_busy()||s.headers_held()){return Ok((Err(BUSY),false))}
             let now=Instant::now();
             let result=match op{
                 RibbonSourceOp::Reserve=>s.ribbon_source.reserve_or_post(r,thread,false,live,now),
@@ -914,7 +914,7 @@ impl GuiClient{
             let scope=s.ribbon_source.scope(r,thread)?;
             // Exact new editor business cannot overlap a retained read
             // cleanup. Neither an alien token nor a refusal spends it.
-            if s.cell_windows.read_busy(){return Ok((Err(BUSY),false))}
+            if s.cell_windows.read_busy()||s.headers_held(){return Ok((Err(BUSY),false))}
             let live=s.source_scope_live(&scope)&&scope.native==native&&s.ribbon_source.current_native(&scope,r)&&
                 scope.exposure.same_anchor(&exposure)&&scope.base.same_anchor(&base)&&
                 s.ribbon_source.exposures.get(&exp_key(&exposure))==Some(&exposure)&&

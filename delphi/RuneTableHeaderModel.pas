@@ -62,7 +62,7 @@ type
   /// <summary>Owner-declared typed criterion operators; Rune does not evaluate source filters.</summary>
   TRuneHeaderOperator=(rhoEqual,rhoNotEqual,rhoLess,rhoLessEqual,rhoGreater,
     rhoGreaterEqual,rhoBetween,rhoStarts,rhoContains,rhoLike,rhoIn,
-    rhoBlanks,rhoNonBlanks,rhoOwnerRaw,rhoOwnerToken);
+    rhoBlanks,rhoNonBlanks,rhoOwnerRaw,rhoOwnerToken,rhoFacetSet);
   /// <summary>Allowed owner criterion operators for a column.</summary>
   TRuneHeaderOperators=set of TRuneHeaderOperator;
   /// <summary>Owner-declared explicit, delayed or immediate filter entry policy.</summary>
@@ -100,17 +100,50 @@ type
   end;
   /// <summary>Ordered source sort vector in priority order.</summary>
   TRuneHeaderSortTerms=array of TRuneHeaderSortTerm;
+  /// <summary>Explicit flat facet predicate. None is only the absent record sentinel.</summary>
+  TRuneHeaderFacetMode=(rhfmNone,rhfmInclude,rhfmExclude,rhfmMatchNone);
+  /// <summary>One typed distinct value and its uniform Include or Exclude rule sign.</summary>
+  TRuneHeaderFacetRule=record
+    Value:TRuneHeaderScalar;
+    Include:Boolean;
+  end;
+  /// <summary>Detached canonical ordered flat facet rules; duplicate typed values are not allowed.</summary>
+  TRuneHeaderFacetRules=array of TRuneHeaderFacetRule;
+  /// <summary>Durable exact owner flat facet predicate, including explicit MatchNone distinct from absence or Clear.</summary>
+  TRuneHeaderFacetSelection=record
+    Present:Boolean;
+    Mode:TRuneHeaderFacetMode;
+    GroupingId:TRuneTableKey;
+    Rules:TRuneHeaderFacetRules;
+    /// <summary>Check that an absent facet selection has no grouping, mode or rule payload.</summary>
+    function EmptyPayload:Boolean;
+    /// <summary>Deep-copy the detached typed facet rules and grouping identity.</summary>
+    function Clone:TRuneHeaderFacetSelection;
+    /// <summary>Compare exact mode, grouping identity and ordered typed rules.</summary>
+    function Matches(const Other:TRuneHeaderFacetSelection):Boolean;
+    /// <summary>Count charged UTF-16 text units for the durable typed selection.</summary>
+    function TextUnits:Int64;
+    /// <summary>Validate canonical typed rules, uniform signs and the permitted owner mode and rule limit.</summary>
+    procedure Validate(AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
+  end;
   /// <summary>Detached typed criterion for one exact owner-authorized column.</summary>
   TRuneHeaderCriterion=record
     Column:TRuneTableKey;
     OperatorKind:TRuneHeaderOperator;
     Values:TRuneHeaderScalars;
+    Facet:TRuneHeaderFacetSelection; // present only for appended rhoFacetSet
     /// <summary>Detach the criterion value array from the original copy.</summary>
     function Clone:TRuneHeaderCriterion;
     /// <summary>Compare exact column, operator and typed ordered operands.</summary>
     function Matches(const Other:TRuneHeaderCriterion):Boolean;
     /// <summary>Validate the criterion against the exact owner column capability and operand policy.</summary>
     procedure ValidateFor(const Col:TRuneHeaderColumn);
+    /// <summary>Validate a stored historical authoritative facet predicate without granting new application permission.</summary>
+    procedure ValidateStoredFacet; // historical authoritative predicate, no new permission
+    /// <summary>Count ordinary typed operands and facet rules for bounded owner header validation.</summary>
+    function OperandCount:Integer;
+    /// <summary>Count charged UTF-16 text units of ordinary operands or the typed facet selection.</summary>
+    function OperandTextUnits:Int64;
   end;
   /// <summary>Current detached committed criteria by exact column key.</summary>
   TRuneHeaderCriteria=array of TRuneHeaderCriterion;
@@ -201,6 +234,12 @@ const
   RuneHeaderMaxChoices=512;
   /// <summary>Maximum complete committed choice-key set or criterion-value count.</summary>
   RuneHeaderMaxSelection=4096;
+  /// <summary>Maximum flat facet rules per bounded selection.</summary>
+  RuneHeaderMaxFacetRules=512;
+  /// <summary>Maximum UTF-16 text units charged to one bounded facet selection or page.</summary>
+  RuneHeaderMaxFacetTextUnits=262144;
+  /// <summary>Scalar kinds supported by complete flat owner facet selection; opaque owner tokens are not facet values.</summary>
+  RuneHeaderFacetKinds:TRuneHeaderScalarKinds=[rhsNull,rhsText,rhsBoolean,rhsSigned,rhsUnsigned,rhsDecimal,rhsDate];
   /// <summary>Maximum exposed settings presets.</summary>
   RuneHeaderMaxPresets=128;
   /// <summary>Maximum UTF-16 units of one owner header text value.</summary>
@@ -208,7 +247,13 @@ const
   /// <summary>Maximum total bounded text units in detached header state.</summary>
   RuneHeaderMaxTextUnits=1048576;
 
+/// <summary>Exact scalar rank and canonical raw UTF-8 payload ordering for flat facet selectors.</summary>
+function RuneHeaderFacetScalarCompare(const A,B:TRuneHeaderScalar):Integer;
+/// <summary>Count the canonical UTF-16 payload text units of an exact supported facet scalar.</summary>
+function RuneHeaderFacetScalarTextUnits(const Value:TRuneHeaderScalar):Integer;
+
 implementation
+uses RuneWireUtf8;
 procedure Bad(const Why:string);begin raise ERuneHeaderError.Create('Owner header: '+Why) end;
 procedure BoundText(const S:string);
 begin
@@ -316,12 +361,86 @@ begin
 end;
 class function TRuneHeaderSortTerm.Make(const Key:TRuneTableKey;Descending:Boolean):TRuneHeaderSortTerm;
 begin Result.Column:=Key;Result.Descending:=Descending end;
+function FacetScalarPayload(const V:TRuneHeaderScalar):string;
+begin
+  V.Validate;if not (V.Kind in RuneHeaderFacetKinds) then Bad('facet scalar kind');
+  case V.Kind of
+    rhsNull:Result:='';
+    rhsBoolean:if V.BoolValue then Result:='1' else Result:='0';
+    rhsSigned:Result:=string(IntToStr(V.SignedValue));
+    rhsUnsigned:Result:=string(UIntToStr(V.UnsignedValue));
+  else Result:=V.TextValue end
+end;
+function RuneHeaderFacetScalarTextUnits(const Value:TRuneHeaderScalar):Integer;
+begin Result:=Length(FacetScalarPayload(Value)) end;
+function RuneHeaderFacetScalarCompare(const A,B:TRuneHeaderScalar):Integer;
+var X,Y:UTF8String;I,N:Integer;
+begin
+  X:=WireEncode(FacetScalarPayload(A));Y:=WireEncode(FacetScalarPayload(B));
+  if Ord(A.Kind)<Ord(B.Kind) then Exit(-1);
+  if Ord(A.Kind)>Ord(B.Kind) then Exit(1);
+  N:=Length(X);if Length(Y)<N then N:=Length(Y);
+  for I:=1 to N do begin
+    if Ord(X[I])<Ord(Y[I]) then Exit(-1);
+    if Ord(X[I])>Ord(Y[I]) then Exit(1)
+  end;
+  if Length(X)<Length(Y) then Exit(-1);
+  if Length(X)>Length(Y) then Exit(1);Result:=0
+end;
+function TRuneHeaderFacetSelection.EmptyPayload:Boolean;
+begin Result:=not Present and (Mode=rhfmNone) and not GroupingId.Valid and (Length(Rules)=0) end;
+function TRuneHeaderFacetSelection.Clone:TRuneHeaderFacetSelection;
+begin Result:=Self;Result.Rules:=Copy(Rules) end;
+function TRuneHeaderFacetSelection.Matches(const Other:TRuneHeaderFacetSelection):Boolean;
+var I:Integer;
+begin
+  Result:=(Present=Other.Present) and (Mode=Other.Mode) and
+    (GroupingId.Valid=Other.GroupingId.Valid) and (GroupingId.Wire=Other.GroupingId.Wire) and (Length(Rules)=Length(Other.Rules));
+  if Result then for I:=0 to High(Rules) do if (Rules[I].Include<>Other.Rules[I].Include) or
+    not Rules[I].Value.Matches(Other.Rules[I].Value) then Exit(False)
+end;
+function TRuneHeaderFacetSelection.TextUnits:Int64;
+var I:Integer;
+begin
+  Result:=Length(GroupingId.Wire);
+  for I:=0 to High(Rules) do Inc(Result,Length(FacetScalarPayload(Rules[I].Value)))
+end;
+procedure TRuneHeaderFacetSelection.Validate(AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
+var I:Integer;Wanted:Boolean;
+begin
+  if not Present or not GroupingId.Valid or (MaxRules=0) or (MaxRules>RuneHeaderMaxFacetRules) or
+    (Length(Rules)>Integer(MaxRules)) then Bad('facet selection identity/bound');
+  case Mode of
+    rhfmInclude,rhfmExclude:if Length(Rules)=0 then Bad('empty facet rules');
+    rhfmMatchNone:if Length(Rules)<>0 then Bad('match-none rules');
+  else Bad('facet mode') end;
+  Wanted:=Mode=rhfmInclude;
+  for I:=0 to High(Rules) do begin
+    Rules[I].Value.Validate;
+    if not (Rules[I].Value.Kind in (AllowedKinds*RuneHeaderFacetKinds)) or (Rules[I].Include<>Wanted) then Bad('facet rule permission');
+    if (I>0) and (RuneHeaderFacetScalarCompare(Rules[I-1].Value,Rules[I].Value)>=0) then Bad('facet selector order/duplicate')
+  end;
+  if TextUnits>RuneHeaderMaxFacetTextUnits then Bad('facet text bound')
+end;
 function TRuneHeaderCriterion.Clone:TRuneHeaderCriterion;
-begin Result:=Self;Result.Values:=Copy(Values) end;
+begin Result:=Self;Result.Values:=Copy(Values);Result.Facet:=Facet.Clone end;
+procedure TRuneHeaderCriterion.ValidateStoredFacet;
+begin
+  if not Column.Valid or (OperatorKind<>rhoFacetSet) or (Length(Values)<>0) then Bad('facet criterion shape');
+  Facet.Validate(RuneHeaderFacetKinds,RuneHeaderMaxFacetRules)
+end;
+function TRuneHeaderCriterion.OperandCount:Integer;
+begin if OperatorKind=rhoFacetSet then Result:=Length(Facet.Rules) else Result:=Length(Values) end;
+function TRuneHeaderCriterion.OperandTextUnits:Int64;
+var I:Integer;
+begin
+  Result:=0;if OperatorKind=rhoFacetSet then Exit(Facet.TextUnits);
+  for I:=0 to High(Values) do Inc(Result,Length(Values[I].TextValue))
+end;
 function TRuneHeaderCriterion.Matches(const Other:TRuneHeaderCriterion):Boolean;
 var I:Integer;
 begin
-  Result:=Column.Matches(Other.Column) and (OperatorKind=Other.OperatorKind) and (Length(Values)=Length(Other.Values));
+  Result:=Column.Matches(Other.Column) and (OperatorKind=Other.OperatorKind) and (Length(Values)=Length(Other.Values)) and Facet.Matches(Other.Facet);
   if Result then for I:=0 to High(Values) do if not Values[I].Matches(Other.Values[I]) then Exit(False)
 end;
 procedure TRuneHeaderCriterion.ValidateFor(const Col:TRuneHeaderColumn);
@@ -329,6 +448,12 @@ var I,N:Integer;
 begin
   if (Ord(OperatorKind)<Ord(Low(TRuneHeaderOperator))) or (Ord(OperatorKind)>Ord(High(TRuneHeaderOperator))) then Bad('invalid filter operator');
   if not Column.Matches(Col.Key) or not (rhcFilter in Col.Capabilities) or not (OperatorKind in Col.Operators) then Bad('filter permission');
+  if OperatorKind=rhoFacetSet then begin
+    ValidateStoredFacet;
+    if not (rhcReadChoices in Col.Capabilities) or Col.ChoiceImmediate or (Col.EntryMode<>rheExplicit) then Bad('facet explicit owner permission');
+    Facet.Validate(Col.ValueKinds,RuneHeaderMaxFacetRules);Exit
+  end;
+  if not Facet.EmptyPayload then Bad('unexpected facet payload');
   N:=Length(Values);
   case OperatorKind of
     rhoBlanks,rhoNonBlanks:if N<>0 then Bad('no operand expected');
@@ -401,11 +526,12 @@ begin
   end;
   for I:=0 to High(Criteria) do begin
     K:=ColumnIndex(Criteria[I].Column);if K<0 then Bad('unknown criterion column');
-    if Length(Criteria[I].Values)>RuneHeaderMaxSelection-TotalOperands then Bad('aggregate operand bound');
-    Inc(TotalOperands,Length(Criteria[I].Values));
-    Criteria[I].ValidateFor(Columns[K]);
+    if Criteria[I].OperandCount>RuneHeaderMaxSelection-TotalOperands then Bad('aggregate operand bound');
+    Inc(TotalOperands,Criteria[I].OperandCount);
+    if Criteria[I].OperatorKind=rhoFacetSet then Criteria[I].ValidateStoredFacet
+    else Criteria[I].ValidateFor(Columns[K]);
     if not Columns[K].FilterActive then Bad('criterion not marked active');
-    for J:=0 to High(Criteria[I].Values) do Inc(TextUnits,Length(Criteria[I].Values[J].TextValue));
+    Inc(TextUnits,Criteria[I].OperandTextUnits);
     for J:=0 to I-1 do if Criteria[I].Column.Matches(Criteria[J].Column) then Bad('duplicate criterion column')
   end;
   for I:=0 to High(Presets) do begin
@@ -455,7 +581,7 @@ begin
   // Only the selected action payload is legal. Prevent cloning unrelated unbounded arrays.
   if (Kind<>rhaMoveColumn) and (Length(Order)<>0) then Bad('unexpected order');
   if (Kind<>rhaSetSort) and (Length(Sort)<>0) then Bad('unexpected sort');
-  if (Kind<>rhaApplyFilter) and ((Length(Criterion.Values)<>0) or Criterion.Column.Valid) then Bad('unexpected criterion');
+  if (Kind<>rhaApplyFilter) and ((Length(Criterion.Values)<>0) or Criterion.Column.Valid or not Criterion.Facet.EmptyPayload or (Criterion.OperatorKind=rhoFacetSet)) then Bad('unexpected criterion');
   if (Kind<>rhaSetWidth) and (Width<>0) then Bad('unexpected width');
   if not (Kind in [rhaApplyPreset,rhaChoiceDelta]) and Key.Valid then Bad('unexpected action key');
   if (Kind in [rhaSetEligibleVisibility,rhaMoveColumn,rhaApplyPreset,rhaSetSort]) and Column.Valid then Bad('unexpected column');
@@ -514,12 +640,12 @@ begin
     end;
     rhaApplyFilter:begin
       if K<0 then Bad('unknown filter target');Criterion.ValidateFor(C);
-      TextUnits:=0;for I:=0 to High(Criterion.Values) do Inc(TextUnits,Length(Criterion.Values[I].TextValue));
+      TextUnits:=Criterion.OperandTextUnits;
       if TextUnits>RuneHeaderMaxTextUnits then Bad('aggregate criterion text bound')
     end;
     rhaClearFilter:if (K<0) or not (rhcFilter in C.Capabilities) then Bad('clear denied');
     rhaChoiceDelta:begin
-      if (K<0) or not (rhcReadChoices in C.Capabilities) or not Options.Column.Matches(Column) then Bad('choice target denied');
+      if (K<0) or not (rhcReadChoices in C.Capabilities) or (rhoFacetSet in C.Operators) or not Options.Column.Matches(Column) then Bad('choice target denied');
       Options.ValidateFor(Snapshot);
       if (ChoicePageToken=0) or (Options.PageToken<>ChoicePageToken) then Bad('stale choice page token');
       if Flag and (Length(Options.CommittedKeys)>=RuneHeaderMaxSelection) then Bad('choice selection cap');

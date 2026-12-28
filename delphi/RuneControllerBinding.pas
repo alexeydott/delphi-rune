@@ -36,6 +36,10 @@ type
     function SlotAttached(ASlot: TComponent): Boolean; virtual; abstract;
     /// <summary>Return the currently published monotonic attachment serial; it does not change when an HWND is recreated.</summary>
     function SlotSerial(ASlot: TComponent): UInt64; virtual; abstract;
+    /// <summary>Check this exact borrowed controller and live toolkit attachment without exposing its lease.</summary>
+    /// <remarks>Owner-thread, local identity only; neither rendering nor input authority.</remarks>
+    function OwnsCurrentAttachment(AController:TRuneHostController;ASlot:TComponent;
+      ExpectedSerial:UInt64):Boolean;
     /// <summary>Attach a borrowed host. Failure must leave the toolkit slot unbound.</summary>
     procedure AttachSlot(ASlot: TComponent; AHost: PRuneHost); virtual; abstract;
     /// <summary>Close the native session; a failure must be reported without pretending it detached.</summary>
@@ -110,6 +114,18 @@ begin
     raise ERuneBridgeThreadError.CreateStatus('Native Rune binding', RUNE_WRONG_THREAD, 'Use the slot owner thread');
 end;
 
+function TRuneControllerBinding.OwnsCurrentAttachment(AController:TRuneHostController;
+  ASlot:TComponent;ExpectedSerial:UInt64):Boolean;
+begin
+  CheckThread;Result:=False;
+  if not FLeased or (csDestroying in ComponentState) or (AController=nil)
+    or (ASlot=nil) or (FController<>AController) or (FSlot<>ASlot)
+    or (ExpectedSerial=0) or (FSerial<>ExpectedSerial) then Exit;
+  if (csDestroying in AController.ComponentState) or (csDestroying in ASlot.ComponentState)
+    or not AController.Attached or not SlotAttached(ASlot) then Exit;
+  Result:=SlotSerial(ASlot)=ExpectedSerial
+end;
+
 procedure TRuneControllerBinding.DeliverPendingError;
 var
   Handler: TRuneBindingError;
@@ -176,6 +192,7 @@ begin
   begin
     if FController.CallbackActive then
       raise ERuneBridgeBusyError.CreateStatus('Close native Rune binding', RUNE_BUSY, 'Defer closing until the Rune callback returns');
+    FController.CheckCanEndAttach(FLease); // veto before any native surface close
     // Raw callers can already have replaced the session (including at the very same heap address).
     if (FSerial <> 0) and (FSlot <> nil) and SlotAttached(FSlot) and (SlotSerial(FSlot) = FSerial) then
       DetachSlot(FSlot);

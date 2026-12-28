@@ -167,6 +167,69 @@ fn actual_calendar_same_day_today_and_explicit_null_publish_only_exact_commits()
     });
 }
 
+// Captions are per-field and are not part of the Today action identity.
+fn assert_today_footer(rt:&mut rune::Runtime<WindowState>,panel:&str,caption:&str,disabled:bool){
+    let key=format!("{panel}-picker-today");
+    let list=rt.elements();
+    let button=list.iter().find(|n|!n.exiting&&n.key.as_deref()==Some(key.as_str())).expect("actual Today button");
+    assert_eq!(button.role,"button");
+    assert_eq!(button.disabled,disabled);
+    let prefix=format!("{}/",button.path);
+    assert!(list.iter().any(|n|!n.exiting&&(n.path==button.path||n.path.starts_with(&prefix))
+        &&n.text.as_deref()==Some(caption)&&!n.text_cut),"actual Today caption {caption}");
+}
+
+#[test]
+fn actual_today_footer_uses_field_locale_and_preserves_single_today_commit(){
+    for (locale,caption) in [(Some("ru-RU"),"сегодня"),(Some("en-GB"),"Today"),
+        (Some("zz-ZZ"),"Today"),(None,"Today")]{
+        let attr=locale.map(|tag|format!(" dateLocale=\"{tag}\"")).unwrap_or_default();
+        let xml=XML.replace(" dateLocale=\"en-GB\"",&attr);
+        test_app_xml(675.,132.,&xml,|rt,_host,o,e|{
+            let a=current(rt,"day");
+            let r=revision(rt,o);
+            let panel=open(rt,&a);
+            assert_today_footer(rt,&panel,caption,false);
+            click(rt,&format!("{panel}-picker-today"));
+            assert!(rt.state.ribbon_ui.dates.calendar.is_none());
+            assert_eq!(value(rt,o,"day").as_deref(),Some("2024-06-15"));
+            let ev=events(e);
+            assert_eq!(ev.len(),1,"one explicit Today gesture");
+            assert_eq!(ev[0]["date_intent"],"today");
+            assert_eq!(ev[0]["date_changed"],true);
+            assert_eq!(revision(rt,o),r+1);
+        });
+    }
+}
+
+#[test]
+fn localized_today_outside_bounds_remains_disabled_and_does_not_commit(){
+    let xml=XML.replace("en-GB","ru-RU").replace("2024-06-15","2025-01-01");
+    test_app_xml(675.,132.,&xml,|rt,_host,o,e|{
+        let a=current(rt,"day");
+        let r=revision(rt,o);
+        let panel=open(rt,&a);
+        assert_today_footer(rt,&panel,"сегодня",true);
+        click(rt,&format!("{panel}-picker-today"));
+        assert_eq!(value(rt,o,"day").as_deref(),Some("2024-03-10"));
+        assert!(events(e).is_empty(),"disabled Today cannot commit");
+        assert_eq!(revision(rt,o),r);
+    });
+    // Escape is a separate fresh rendered interaction regardless of the
+    // disabled-button hit policy; a skipped branch cannot pass this test.
+    test_app_xml(675.,132.,&xml,|rt,_host,o,e|{
+        let a=current(rt,"day");
+        let r=revision(rt,o);
+        let panel=open(rt,&a);
+        assert_today_footer(rt,&panel,"сегодня",true);
+        key(rt,Key::Escape);
+        assert!(rt.state.ribbon_ui.dates.calendar.is_none(),"Escape closes fresh localized calendar");
+        assert_eq!(value(rt,o,"day").as_deref(),Some("2024-03-10"));
+        assert!(events(e).is_empty(),"Escape cannot commit");
+        assert_eq!(revision(rt,o),r);
+    });
+}
+
 #[test]
 fn source_owned_ribbon_date_has_no_standalone_native_local_fallback(){
     let xml=XML.replace("id=\"day\"","id=\"day\" sourceOwned=\"true\"");

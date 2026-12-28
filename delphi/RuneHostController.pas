@@ -1,4 +1,4 @@
-// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
+﻿// Copyright (c) 2026 <alexeydott (alexeydott@https://github.com)>
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 unit RuneHostController;
 
@@ -140,6 +140,26 @@ type
       FCellEventActive:Boolean;
       FCellEvent:TRuneHostEvent;
       FWindowReadReceiver:TRuneOwnerWindowScope;
+      // Dedicated integrated-header lane, never the ordinary raw cell busy bit.
+      FIntegratedHeaderReceiver:TComponent;
+      FIntegratedHeaderCapture:TRuneHostEventHandler;
+      FIntegratedHeaderNode:string;
+      FIntegratedHeaderGeneration,FIntegratedHeaderSerial,FIntegratedHeaderEventSerial:UInt64;
+      FIntegratedHeaderRegistered,FIntegratedHeaderNativeBound,FIntegratedHeaderPairPossible,FIntegratedHeaderPairObserved,FIntegratedHeaderProvisionalProof,FIntegratedHeaderAbortAttempted:Boolean;
+      FIntegratedHeaderNativeLease,FIntegratedHeaderNativeIncarnation,FIntegratedHeaderNativeAttachment,FIntegratedHeaderNativeDocument:UInt64;
+      FIntegratedHeaderEventJson,FIntegratedHeaderReceiptJson:string;
+      FIntegratedHeaderIgnored:array of string; // exact delivered, never owner-admitted receipts (bounded by native 16)
+      FIntegratedHeaderDraining:Boolean;
+      // C1 borrows the same registered root receiver. Its read-only detail
+      // token is not a root header receipt or an ordinary cell source turn.
+      FIntegratedDetailRegistered,FIntegratedDetailUnknown,FIntegratedDetailDraining:Boolean;
+      FIntegratedDetailCapture:TRuneHostEventHandler;
+      FIntegratedDetailEventJson,FIntegratedDetailTokenJson:string;
+      FIntegratedDetailIgnored:array of string; // delivered, never owner-read tokens; bounded
+      FIntegratedFacetRegistered,FIntegratedFacetUnknown,FIntegratedFacetDraining:Boolean;
+      FIntegratedFacetCapture:TRuneHostEventHandler;
+      FIntegratedFacetEventJson,FIntegratedFacetTokenJson:string;
+      FIntegratedFacetIgnored:array of string; // one exact delivered, never-read token
       FWindowReadCapture:TRuneHostEventHandler;
       FWindowReadWake:TNotifyEvent;
       FWindowReadNode:string;
@@ -147,7 +167,7 @@ type
       FWindowReadReceipt:TRuneWindowReceipt;
       FWindowReadFinishJson:string;
       FWindowWakeDeferred:Boolean;
-      FGuard: TCriticalSection;
+      FGuard: {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF};
       FPending: ERuneDispatchError;
       FFatalPending: Boolean;
       FOnControlEvent: TRuneHostEventHandler;
@@ -168,6 +188,26 @@ type
       procedure RetireTreePageScopes;
       procedure ClearRibbons;
       procedure ClearWindowReadTransport;
+      function ReadIntegratedHeaderRaw(const Request:string;out Reply:string):Integer;
+      function MatchIntegratedHeaderScope(const Reply:string;Capture:Boolean;out Retired:Boolean;AbortRequest:Boolean=False):Boolean;
+      function IntegratedHeaderTerminal(Serial:UInt64):Boolean;
+      function HeaderStatusRaw(const Request:string):Integer;
+      procedure RememberIgnoredHeader(const Receipt:string);
+      function DrainIgnoredHeaders:Boolean;
+      function IntegratedDetailHeld:Boolean;
+      function IntegratedDetailDebt:Boolean;
+      function IntegratedDetailScopeJson:string;
+      function ReadIntegratedDetailState(out Reply:string):Integer;
+      function DetailRequestAdmission(const Request:string;ReadOnly:Boolean;BeforeDrain:Boolean=False):Integer;
+      procedure RememberIgnoredDetail(const TokenJson:string);
+      function DrainIgnoredDetails:Boolean;
+      function IntegratedFacetHeld:Boolean;
+      function IntegratedFacetDebt:Boolean;
+      function ReadIntegratedFacetState(out Reply:string):Integer;
+      function FacetTerminalRetireAllowed(const Request:string):Boolean;
+      function FacetRequestAdmission(const Request:string;ReadOnly:Boolean):Integer;
+      procedure RememberIgnoredFacet(const TokenJson:string);
+      function DrainIgnoredFacets:Boolean;
       function SpendWindowPermit(Receiver:TRuneOwnerWindowScope;Kind:TRuneWindowRawKind;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
       procedure ClearHost;
       function NeedHost: PRuneHost;
@@ -330,6 +370,8 @@ type
       function ReadTableCellJson(const Id:string):string;
       /// <summary>Verify the exact borrowed current C owner-cell callback; never a synthetic/manual copied event.</summary>
       function IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
+      /// <summary>Exact borrowed native host still belongs to this attached document.</summary>
+      function OwnerCellHostMatches(Host:PRuneHost):Boolean;
       /// <summary>Internal exact borrowed current window offer, never a manually copied event.</summary>
       function IsCurrentOwnerWindowEvent(const Event:TRuneHostEvent):Boolean;
       /// <summary>Internal weak exact window callback registration for the single owner read lane.</summary>
@@ -338,6 +380,52 @@ type
       procedure UnregisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope);
       /// <summary>Post-only wake of previously captured exact window work; no inline provider call.</summary>
       procedure DeferOwnerWindowWake(Receiver:TComponent);
+      /// <summary>Internal exclusive native integrated header event transport.</summary>
+      procedure RegisterIntegratedHeaderTransport(Receiver:TComponent;const Id:string;Capture:TRuneHostEventHandler);
+      /// <summary>Unregister the exact integrated header receiver only after actual owed root receipt and publication cleanup.</summary>
+      procedure UnregisterIntegratedHeaderTransport(Receiver:TComponent);
+      /// <summary>Report whether the exact registered integrated root receiver and attachment remain current.</summary>
+      function IntegratedHeaderTransportCurrent(Receiver:TComponent):Boolean;
+      /// <summary>Locally reserve only the exact receipt from the current native callback.</summary>
+      function BeginIntegratedHeaderReceipt(Receiver:TComponent;Serial:UInt64):Boolean;
+      /// <summary>Release only after the controller observed exact terminal or no-effect decline.</summary>
+      function EndIntegratedHeaderReceipt(Receiver:TComponent;Serial:UInt64):Boolean;
+      /// <summary>Read native integrated root state on the owner turn for the exact receiver; no new business effect.</summary>
+      function IntegratedHeaderRead(Receiver:TComponent;const Request:string):string;
+      /// <summary>Submit a tagged root lifecycle status operation for the exact registered receiver; use controller transport only.</summary>
+      function IntegratedHeaderStatus(Receiver:TComponent;const Request:string):Integer;
+      /// <summary>Internal opt-in detail receiver on the already registered exact root owner.</summary>
+      procedure RegisterIntegratedDetailTransport(Receiver:TComponent;Capture:TRuneHostEventHandler);
+      /// <summary>Unregister the exact detail receiver only after positively acknowledged child cleanup.</summary>
+      procedure UnregisterIntegratedDetailTransport(Receiver:TComponent);
+      /// <summary>Report whether the exact registered detail transport remains current.</summary>
+      function IntegratedDetailTransportCurrent(Receiver:TComponent):Boolean;
+      /// <summary>Reserve only this current native callback token; no root claim or inline provider read.</summary>
+      function BeginIntegratedDetailReceipt(Receiver:TComponent;const TokenJson:string):Boolean;
+      /// <summary>Release only after actual same terminal identity and its explicit native acknowledgement.</summary>
+      function EndIntegratedDetailReceipt(Receiver:TComponent;const TokenJson,TerminalIdentityJson:string):Boolean;
+      /// <summary>Read exact native detail registry or child publication on the owner turn; not a provider read.</summary>
+      function IntegratedDetailRead(Receiver:TComponent;const Request:string):string;
+      /// <summary>Submit a tagged detail lifecycle operation for the exact registered receiver.</summary>
+      function IntegratedDetailStatus(Receiver:TComponent;const Request:string):Integer;
+      /// <summary>Explicit owner-turn retry of exact never-read ignored detail tokens before disable/close.</summary>
+      function RetryIntegratedDetailIgnored(Receiver:TComponent):Boolean;
+      /// <summary>Same root receiver, before first facet-enabled pair is installed. Separate read lane, no root source claim.</summary>
+      procedure RegisterIntegratedFacetTransport(Receiver:TComponent;Capture:TRuneHostEventHandler);
+      /// <summary>Unregister the exact facet receiver only after the native read terminal and retained cleanup settle.</summary>
+      procedure UnregisterIntegratedFacetTransport(Receiver:TComponent);
+      /// <summary>Report whether the exact registered facet transport remains current.</summary>
+      function IntegratedFacetTransportCurrent(Receiver:TComponent):Boolean;
+      /// <summary>Reserve only the exact delivered native facet read token during its callback, not a root mutation claim.</summary>
+      function BeginIntegratedFacetReceipt(Receiver:TComponent;const TokenJson:string):Boolean;
+      /// <summary>Release the local read token only after exact terminal identity and positive native acknowledgement.</summary>
+      function EndIntegratedFacetReceipt(Receiver:TComponent;const TokenJson,TerminalIdentityJson:string):Boolean;
+      /// <summary>Read exact facet registry or issued page on the owner turn; no provider read is invoked here.</summary>
+      function IntegratedFacetRead(Receiver:TComponent;const Request:string):string;
+      /// <summary>Submit a tagged facet read lifecycle operation for the exact registered receiver.</summary>
+      function IntegratedFacetStatus(Receiver:TComponent;const Request:string):Integer;
+      /// <summary>Retry only exact ignored never-read facet cleanup before close; no new source read or Apply.</summary>
+      function RetryIntegratedFacetIgnored(Receiver:TComponent):Boolean;
       /// <summary>Internal new-read admission guard, distinct from exact owed cleanup.</summary>
       function OwnerWindowNewBusinessBlocked:Boolean;
       /// <summary>Stage an exact read-only ordered window over the already installed owner-cell page.</summary>
@@ -422,6 +510,8 @@ type
       function BeginAttach(out Lease: TRuneHostLease): PRuneHost;
       /// <summary>Release after the native session has closed successfully; never use this to mask failed shutdown.</summary>
       procedure EndAttach(var Lease: TRuneHostLease);
+      /// <summary>Veto toolkit close before any raw unbind while an integrated owner is registered.</summary>
+      procedure CheckCanEndAttach(const Lease:TRuneHostLease);
       /// <summary>Associate a transport-only post/wake with a lease, once per pending failure. Nil clears the signal.</summary>
       /// <remarks>Do not run application logic, destroy objects or call back into Rune here. CheckCallbackError on the queued owner-thread turn.</remarks>
       procedure SetDeferredErrorSignal(const Lease: TRuneHostLease; Signal: TNotifyEvent);
@@ -459,7 +549,7 @@ type
 
 implementation
 
-uses RuneWireUtf8
+uses RuneWireUtf8, RuneBindingJson, RuneIntegratedHeaderModel
 {$IF DEFINED(MSWINDOWS)}
     , {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF}
 {$ENDIF}
@@ -475,7 +565,7 @@ DeferredHead:
 TRuneHostController;
 
 var
-  TicketLock: TCriticalSection;
+  TicketLock: {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF};
   LastTicket: UInt64;
 
 function RuneHostCallbackActive: Boolean;
@@ -557,7 +647,7 @@ constructor TRuneHostController.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FOwnerThread := ThreadIdNow;
-  FGuard := TCriticalSection.Create;
+  FGuard := {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF}.Create;
 end;
 
 procedure TRuneHostController.OwnerOnly(const Op: string);
@@ -574,7 +664,7 @@ var
 begin
   OwnerOnly(Op);
   if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FTransition or FRunning or
-    ((FManagedMenus <> nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or(FWindowReadDebt<>0)or(FWindowReadTurn<>0) or TreePageBusy then
+    ((FManagedMenus <> nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or(FWindowReadDebt<>0)or(FWindowReadTurn<>0)or(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt or TreePageBusy then
     Busy(Op, 'defer until the current callback, refresh, transition or window run has returned');
   for I := 0 to High(FRibbons) do
     if FRibbons[I].Instance.OperationActive then
@@ -589,7 +679,7 @@ end;
 function TRuneHostController.CallbackActive: Boolean;
 begin
   OwnerOnly('callback state');
-  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellClaimId<>0) or FCellClaimBlocked or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FWindowReadDebt<>0) or TreePageBusy
+  Result := RuneHostCallbackActive or ((FManagedMenus<>nil) and FManagedMenus.Active) or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellClaimId<>0) or FCellClaimBlocked or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FWindowReadDebt<>0)or(FIntegratedHeaderSerial<>0)or IntegratedDetailHeld or IntegratedFacetHeld or TreePageBusy
 end;
 
 function TRuneHostController.ManagedMenuCallbackBlocked: Boolean;
@@ -597,7 +687,7 @@ begin
   OwnerOnly('managed menu callback state');
   // The dispatcher's own Active guard is separate; validation/claim may read
   // the applied toolkit witness, but native callback and transition reentry is forbidden.
-  Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0) or TreePageBusy
+  Result := RuneHostCallbackActive or FTransition or FRunning or ((FRibbonSources<>nil) and FRibbonSources.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt or TreePageBusy
 end;
 
 function TRuneHostController.ManagedMenuHostClosed:Boolean;
@@ -611,7 +701,7 @@ begin
   OwnerOnly('Ribbon source claim state');
   // Its own Active guard blocks lifecycle elsewhere, not exact source preflight.
   Result:=RuneHostCallbackActive or FTransition or FRunning or
-    ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0) or TreePageBusy
+    ((FManagedMenus<>nil) and FManagedMenus.Active) or (FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt or TreePageBusy
   // An unresolved old cell receipt is not a live application callback.
   // Do not suppress another lane's exact terminal cleanup indefinitely.
 end;
@@ -882,6 +972,9 @@ begin
   if FOwnerThread <> 0 then
   begin
     Lifecycle('destroy controller');
+    if FIntegratedDetailRegistered then Busy('destroy controller','close the integrated detail owner before the host');
+    if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('destroy controller','close the integrated facet owner before this operation');
+    if FIntegratedHeaderRegistered then Busy('destroy controller','close the integrated header owner before the host');
     if FManagedMenus<>nil then FManagedMenus.CheckCanRetire;
     if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('destroy controller','defer until claimed owner cell source returns');
     if FTicket <> 0 then
@@ -917,6 +1010,9 @@ end;
 procedure TRuneHostController.CheckCanClose;
 begin
   Lifecycle('close controller');
+  if FIntegratedDetailRegistered then Busy('close controller','close the integrated detail owner before the host');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('close controller','close the integrated facet owner before this operation');
+    if FIntegratedHeaderRegistered then Busy('close controller','close the integrated header owner before the host');
   if (FCellClaimId<>0) or FCellClaimBlocked or(FCellSourceTurnId<>0) then Busy('close controller','defer until claimed owner cell source returns');
   if FTicket <> 0 then
     Busy('close controller', 'a toolkit surface still borrows this host');
@@ -975,6 +1071,9 @@ var
   Ancestor: TComponent;
 begin
   Lifecycle('load tree');
+  if FIntegratedDetailRegistered then Busy('load tree','close the integrated detail owner before replacing the document');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('load tree','close the integrated facet owner before this operation');
+  if FIntegratedHeaderRegistered then Busy('load tree','close the integrated header owner before replacing the document');
   if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
     Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
@@ -1059,6 +1158,9 @@ var
   Bytes: UTF8String;
 begin
   Lifecycle('load tree');
+  if FIntegratedDetailRegistered then Busy('load tree','close the integrated detail owner before replacing the document');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('load tree','close the integrated facet owner before this operation');
+  if FIntegratedHeaderRegistered then Busy('load tree','close the integrated header owner before replacing the document');
   if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
     Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
@@ -1131,6 +1233,9 @@ var
   N, Used, Cap, NewCap: Integer;
 begin
   Lifecycle('load tree');
+  if FIntegratedDetailRegistered then Busy('load tree','close the integrated detail owner before replacing the document');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('load tree','close the integrated facet owner before this operation');
+  if FIntegratedHeaderRegistered then Busy('load tree','close the integrated header owner before replacing the document');
   if (FRibbonSources<>nil) and FRibbonSources.HasFinishDebt then
     Busy('load tree','finish the exact consumed Ribbon source receipt or close its native host');
   if Attached then
@@ -1227,6 +1332,24 @@ begin
   if AComponent=FManagedMenus then FManagedMenus:=nil;
   if AComponent=FRibbonSources then FRibbonSources:=nil;
   if AComponent=FWindowReadReceiver then begin FWindowReadReceiver:=nil;FWindowReadCapture:=nil;FWindowReadWake:=nil;FWindowWakeDeferred:=False end;
+  if AComponent=FIntegratedHeaderReceiver then
+  begin
+    if FIntegratedDetailRegistered then
+    begin
+      FIntegratedDetailCapture:=nil;FIntegratedDetailEventJson:='';FIntegratedDetailUnknown:=True;
+      // Do not erase exact token/debt or infer that the native registry closed.
+    end;
+    if FIntegratedFacetRegistered or IntegratedFacetDebt then
+    begin
+      FIntegratedFacetCapture:=nil;FIntegratedFacetEventJson:='';FIntegratedFacetUnknown:=True
+      // Exact native read/terminal debt remains sticky. Never infer closure
+      // or clear an accepted token merely because its weak receiver is lost.
+    end;
+    FIntegratedHeaderReceiver:=nil;FIntegratedHeaderCapture:=nil;
+    FIntegratedHeaderEventSerial:=0;FIntegratedHeaderEventJson:=''
+    // Keep FIntegratedHeaderRegistered sticky and do not erase an unresolved receipt serial. Native source debt still
+    // blocks new business; the exact owner controller must close first.
+  end;
   for I:=0 to High(FTreePageScopes) do
     if FTreePageScopes[I].Scope=AComponent then FTreePageScopes[I].Scope:=nil;
   for I:=0 to High(FRetiringTreePageScopes) do
@@ -1359,10 +1482,101 @@ var
   Ordinary: TRuneOrdinaryEventHandler;
   Rich: TRuneRichEventHandler;
   E: TRuneRichEvent;
+  HeaderReceipt:TRuneBindingJson;
+  PriorHeaderEvent:UInt64;
+  PriorHeaderJson,PriorDetailJson,PriorFacetJson:string;
+  DetailToken:TRuneIntegratedDetailLoadToken;
+  FacetToken:TRuneIntegratedFacetToken;
+  TypedHeaderReceipt:TRuneIntegratedReceipt;
 begin
   OwnerOnly('dispatch event');
+  // Dedicated native complete facet read offer. It never dispatches a
+  // provider in this callback or takes the unrelated root mutation serial.
+  if Event.Kind='table_filter_choices_load' then
+  begin
+    if not IntegratedFacetTransportCurrent(FIntegratedHeaderReceiver)or
+      (Event.ControlId<>FIntegratedHeaderNode)or not RuneHostCallbackActive then
+    begin
+      FIntegratedFacetUnknown:=True;
+      raise ERuneProtocolError.Create('Lost or foreign integrated facet callback receiver')
+    end;
+    try
+      FacetToken:=ReadRuneIntegratedFacetToken(Event.Payload);
+      if FacetToken.Scope.ToJson<>IntegratedDetailScopeJson then
+        raise ERuneProtocolError.Create('Foreign native integrated facet token');
+    except FIntegratedFacetUnknown:=True;raise end;
+    PriorFacetJson:=FIntegratedFacetEventJson;FIntegratedFacetEventJson:=Event.Payload;
+    try
+      try
+        if not IntegratedFacetDebt and not IntegratedDetailDebt and(FIntegratedHeaderSerial=0)and
+           (Length(FIntegratedHeaderIgnored)=0)and(PriorFacetJson='')then FIntegratedFacetCapture(Self,Event)
+      finally
+        if FIntegratedFacetTokenJson<>Event.Payload then RememberIgnoredFacet(Event.Payload)
+      end
+    finally FIntegratedFacetEventJson:=PriorFacetJson end;
+    Exit
+  end;
+  // Dedicated real detail offer; never generic action/projection/fallback.
+  if Event.Kind='table_detail_load' then
+  begin
+    if FIntegratedDetailRegistered then
+    begin
+      if not IntegratedDetailTransportCurrent(FIntegratedHeaderReceiver)or
+        (Event.ControlId<>FIntegratedHeaderNode)or not RuneHostCallbackActive then
+      begin
+        FIntegratedDetailUnknown:=True;
+        raise ERuneProtocolError.Create('Lost or foreign integrated detail callback receiver');
+      end;
+      try
+        DetailToken:=ReadRuneIntegratedDetailToken(Event.Payload);
+        if DetailToken.Parent.ToJson<>IntegratedDetailScopeJson then
+          raise ERuneProtocolError.Create('Foreign native integrated detail token');
+      except FIntegratedDetailUnknown:=True;raise end;
+      PriorDetailJson:=FIntegratedDetailEventJson;FIntegratedDetailEventJson:=Event.Payload;
+      try
+        try
+          if not IntegratedDetailDebt and(FIntegratedHeaderSerial=0)and
+             (Length(FIntegratedHeaderIgnored)=0)and(PriorDetailJson='')then
+            FIntegratedDetailCapture(Self,Event)
+        finally
+          if FIntegratedDetailTokenJson<>Event.Payload then RememberIgnoredDetail(Event.Payload)
+        end
+      finally FIntegratedDetailEventJson:=PriorDetailJson end;
+    end;
+    Exit
+  end;
   // Reserved transport event, never a generic action, explicit ordinary
   // route, projection event or application fallback.
+  if Event.Kind='table_header_offer' then
+  begin
+    if (FIntegratedHeaderReceiver<>nil)and IntegratedHeaderTransportCurrent(FIntegratedHeaderReceiver)
+      and(Event.ControlId=FIntegratedHeaderNode)and RuneHostCallbackActive and Assigned(FIntegratedHeaderCapture) then
+    begin
+      HeaderReceipt:=TRuneBindingJson.Create(Event.Payload);
+      PriorHeaderEvent:=FIntegratedHeaderEventSerial;PriorHeaderJson:=FIntegratedHeaderEventJson;
+      try
+        if(HeaderReceipt.Root.Kind<>jkObject)or not(HeaderReceipt.Root.Count in [4,5])then
+          raise ERuneProtocolError.Create('Invalid native integrated header offer');
+        if HeaderReceipt.Root.Count=5 then
+        begin
+          // A fifth member is exclusively the exact typed native facet
+          // witness. Legacy four-member receipts retain their earlier path.
+          TypedHeaderReceipt:=ReadRuneIntegratedReceipt(Event.Payload,True);
+          if not TypedHeaderReceipt.FacetWitness.Present or not FIntegratedFacetRegistered or FIntegratedFacetUnknown then
+            raise ERuneProtocolError.Create('Unregistered or invalid integrated facet source receipt')
+        end;
+        FIntegratedHeaderEventSerial:=RuneBindingUInt(HeaderReceipt.Root.Field('serial'));
+        if FIntegratedHeaderEventSerial=0 then raise ERuneProtocolError.Create('Invalid native header serial');
+        FIntegratedHeaderEventJson:=Event.Payload;
+        try
+          if(FIntegratedHeaderSerial=0)and(Length(FIntegratedHeaderIgnored)=0)and not IntegratedDetailDebt then FIntegratedHeaderCapture(Self,Event)
+        finally
+          if FIntegratedHeaderSerial<>FIntegratedHeaderEventSerial then RememberIgnoredHeader(Event.Payload)
+        end
+      finally FIntegratedHeaderEventSerial:=PriorHeaderEvent;FIntegratedHeaderEventJson:=PriorHeaderJson;HeaderReceipt.Free end
+    end;
+    Exit // reserved native transport: no ordinary or projected fallback
+  end;
   if Event.Kind='table_window_offer' then
   begin
     if (FWindowReadReceiver<>nil)and(FWindowReadGeneration=Generation)and(Event.ControlId=FWindowReadNode)and
@@ -1549,7 +1763,10 @@ begin
         S := nil;
         C.FGuard.Acquire;
         try
-          if (C.FPending <> nil) or C.FFatalPending then
+          if (C.FPending <> nil) or C.FFatalPending or
+            ((C.FIntegratedHeaderSerial=0)and(Length(C.FIntegratedHeaderIgnored)<>0))or
+            ((C.FIntegratedDetailTokenJson='')and(Length(C.FIntegratedDetailIgnored)<>0))or
+            ((C.FIntegratedFacetTokenJson='')and(Length(C.FIntegratedFacetIgnored)<>0)) then
             S := C.FErrorSignal
         finally
           C.FGuard.Release
@@ -1715,6 +1932,12 @@ begin
     raise E;
   if Fatal then
     raise ERuneDispatchError.CreateEvent('', '', 'could not retain the original callback exception');
+  if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)and not FIntegratedDetailDraining then
+    if not DrainIgnoredDetails then Busy('integrated detail cleanup','exact ignored detail token settlement is still owed');
+  if(FIntegratedFacetTokenJson='')and(Length(FIntegratedFacetIgnored)<>0)and not FIntegratedFacetDraining then
+    if not DrainIgnoredFacets then Busy('integrated facet cleanup','exact ignored facet token settlement is still owed');
+  if(FIntegratedHeaderSerial=0)and(Length(FIntegratedHeaderIgnored)<>0)and not FIntegratedHeaderDraining then
+    if not DrainIgnoredHeaders then Busy('integrated header cleanup','exact ignored receipt settlement is still owed');
 end;
 
 function TRuneHostController.Ribbon(const NodeName: string): TRuneRibbon;
@@ -1840,7 +2063,8 @@ end;
 function TRuneHostController.BeginOwnerCellSourceTurn(const Id:string;ClaimId:UInt64):Boolean;
 begin
   OwnerOnly('begin owner-cell source turn');
-  Result:=(ClaimId<>0) and(FCellClaimId=ClaimId) and(FCellClaimNode=Id) and(FCellSourceTurnId=0) and
+  Result:=(ClaimId<>0) and(FCellClaimId=ClaimId) and(FCellClaimNode=Id) and(FCellSourceTurnId=0) and(FIntegratedHeaderSerial=0)and not IntegratedDetailDebt and not IntegratedFacetDebt and
+    ((not FIntegratedHeaderRegistered)or(Id<>FIntegratedHeaderNode)) and
     not RuneHostCallbackActive and not FTransition and not FRunning and
     ((FManagedMenus=nil) or not FManagedMenus.Active) and
     ((FRibbonSources=nil) or not FRibbonSources.Active)and(FWindowReadTurn=0)and(FWindowReadDebt=0) and not TreePageBusy;
@@ -2197,6 +2421,9 @@ begin
   Result:=ReadRuneTableCellJson(FHost,WireName(Id))
 end;
 
+function TRuneHostController.OwnerCellHostMatches(Host:PRuneHost):Boolean;
+begin OwnerOnly('owner cell native witness');Result:=(Host<>nil)and(Host=FHost)and Attached end;
+
 function TRuneHostController.IsCurrentOwnerCellEvent(const Event:TRuneHostEvent):Boolean;
 begin
   OwnerOnly('owner cell event provenance');
@@ -2215,6 +2442,812 @@ end;
 function TRuneHostController.SpendWindowPermit(Receiver:TRuneOwnerWindowScope;Kind:TRuneWindowRawKind;const R:TRuneWindowReceipt;const Permit:TRuneWindowRawPermit):Boolean;
 begin Result:=(Receiver<>nil)and(Receiver=FWindowReadReceiver)and(FWindowReadGeneration=Generation)and
  Receiver.ConsumeRawCall(FWindowRegistrationSerial,FWindowReadGeneration,Kind,R,Permit)end;
+
+procedure TRuneHostController.RegisterIntegratedHeaderTransport(Receiver:TComponent;const Id:string;Capture:TRuneHostEventHandler);
+begin
+  OwnerOnly('register integrated header');RequireTree;
+  if(Receiver=nil)or(csDestroying in Receiver.ComponentState)or(Id='')or not Assigned(Capture)or
+    (TMethod(Capture).Data<>Pointer(Receiver))or FIntegratedHeaderRegistered or(FIntegratedHeaderSerial<>0)or
+    (FWindowReadReceiver<>nil)or(FCellClaimId<>0)or FCellClaimBlocked or(FCellSourceTurnId<>0)or
+    (FWindowReadTurn<>0)or(FWindowReadDebt<>0)or RuneHostCallbackActive or FTransition or FRunning or not Attached or not FHasOwnerCells or
+    ((FManagedMenus<>nil)and FManagedMenus.Active)or((FRibbonSources<>nil)and FRibbonSources.Active)or TreePageBusy then
+    raise ERuneProtocolError.Create('An exact idle attached owner is required for integrated headers');
+  Receiver.FreeNotification(Self);FIntegratedHeaderReceiver:=Receiver;FIntegratedHeaderNode:=Id;
+  FIntegratedHeaderGeneration:=Generation;FIntegratedHeaderCapture:=Capture;FIntegratedHeaderRegistered:=True;
+  FIntegratedHeaderNativeBound:=False;FIntegratedHeaderNativeLease:=0;FIntegratedHeaderNativeIncarnation:=0;
+  FIntegratedHeaderNativeAttachment:=0;FIntegratedHeaderNativeDocument:=0;FIntegratedHeaderReceiptJson:='';
+  FIntegratedHeaderPairPossible:=False;FIntegratedHeaderPairObserved:=False;FIntegratedHeaderProvisionalProof:=False;FIntegratedHeaderAbortAttempted:=False
+end;
+
+function TRuneHostController.IntegratedHeaderTransportCurrent(Receiver:TComponent):Boolean;
+begin
+  OwnerOnly('integrated header transport');
+  Result:=FIntegratedHeaderRegistered and(Receiver<>nil)and(Receiver=FIntegratedHeaderReceiver)and not(csDestroying in Receiver.ComponentState)and
+    (FIntegratedHeaderGeneration=Generation)and(FHost<>nil)and Attached
+end;
+
+procedure TRuneHostController.UnregisterIntegratedHeaderTransport(Receiver:TComponent);
+var Reply:string;Code:Integer;Retired:Boolean;
+begin
+  OwnerOnly('unregister integrated header');
+  if not IntegratedHeaderTransportCurrent(Receiver)then
+    raise ERuneProtocolError.Create('Wrong or lost integrated header receiver');
+  if FIntegratedDetailRegistered then Busy('unregister integrated header','close the integrated detail owner first');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('unregister integrated header','close the integrated facet owner before this operation');
+  if(FIntegratedHeaderSerial<>0)or RuneHostCallbackActive then Busy('unregister integrated header','exact header receipt cleanup owed');
+  if not DrainIgnoredHeaders then Busy('unregister integrated header','exact ignored receipt cleanup owed');
+  Code:=ReadIntegratedHeaderRaw('{"op":"get","instance":{"root":'+RuneBindingQuote(FIntegratedHeaderNode)+',"path":[]}}',Reply);
+  if Code=RUNE_BAD_TARGET then
+  begin
+    if FIntegratedHeaderPairObserved or(FIntegratedHeaderPairPossible and not(FIntegratedHeaderProvisionalProof and FIntegratedHeaderAbortAttempted))or
+       (FIntegratedHeaderNativeBound and not FIntegratedHeaderAbortAttempted)then
+      Busy('unregister integrated header','published or unresolved native scope cannot be inferred retired from absence')
+  end
+  else
+  begin
+    if(Code<>RUNE_OK)or not MatchIntegratedHeaderScope(Reply,False,Retired)or not Retired then
+      Busy('unregister integrated header','exact native retirement or registration abort required')
+  end;
+  Receiver.RemoveFreeNotification(Self);
+  FIntegratedHeaderReceiver:=nil;FIntegratedHeaderCapture:=nil;FIntegratedHeaderNode:='';
+  FIntegratedHeaderGeneration:=0;FIntegratedHeaderEventSerial:=0;FIntegratedHeaderEventJson:='';
+  FIntegratedHeaderRegistered:=False;FIntegratedHeaderNativeBound:=False;FIntegratedHeaderReceiptJson:=''
+end;
+
+function TRuneHostController.BeginIntegratedHeaderReceipt(Receiver:TComponent;Serial:UInt64):Boolean;
+begin
+  OwnerOnly('reserve integrated header receipt');
+  Result:=IntegratedHeaderTransportCurrent(Receiver)and RuneHostCallbackActive and(Serial<>0)and
+    (Serial=FIntegratedHeaderEventSerial)and(FIntegratedHeaderSerial=0)and(Length(FIntegratedHeaderIgnored)=0)and not IntegratedDetailDebt and(FCellClaimId=0)and not FCellClaimBlocked and
+    (FCellSourceTurnId=0)and(FWindowReadTurn=0)and(FWindowReadDebt=0)and not FTransition and not FRunning and
+    ((FManagedMenus=nil)or not FManagedMenus.Active)and((FRibbonSources=nil)or not FRibbonSources.Active)and not TreePageBusy;
+  if Result then begin FIntegratedHeaderSerial:=Serial;FIntegratedHeaderReceiptJson:=FIntegratedHeaderEventJson end
+end;
+
+function TRuneHostController.ReadIntegratedHeaderRaw(const Request:string;out Reply:string):Integer;
+var P,B:UTF8String;N,A:Cardinal;
+begin
+  Reply:='';P:=WireEncode(Request);
+  if(Length(P)=0)or(Length(P)>MaxBytes)then Exit(RUNE_BAD_ARGUMENT);
+  N:=0;Result:=rune_bridge_owner_table_header_v1(FHost,PByte(PAnsiChar(P)),Cardinal(Length(P)),nil,0,@N);
+  if Result<>RUNE_OK then Exit;
+  if(N=0)or(N>MaxBytes)then raise ERuneProtocolError.Create('Integrated header readback bound');
+  SetLength(B,N);A:=0;
+  Result:=rune_bridge_owner_table_header_v1(FHost,PByte(PAnsiChar(P)),Cardinal(Length(P)),PByte(PAnsiChar(B)),N,@A);
+  if Result<>RUNE_OK then Exit;
+  if A<>N then raise ERuneProtocolError.Create('Integrated header readback size changed');
+  {$IFDEF FPC}Reply:=UTF8Decode(B);{$ELSE}Reply:=UTF8ToString(B);{$ENDIF}
+  if WireEncode(Reply)<>B then raise ERuneProtocolError.Create('Integrated header readback UTF-8')
+end;
+
+function TRuneHostController.MatchIntegratedHeaderScope(const Reply:string;Capture:Boolean;out Retired:Boolean;AbortRequest:Boolean):Boolean;
+var D:TRuneBindingJson;S,I,V:TRuneJsonValue;L,C,A,G:UInt64;
+begin
+  Result:=False;Retired:=False;D:=TRuneBindingJson.Create(Reply);
+  try
+    S:=D.Root.Field('scope');
+    if(S=nil)or(S.Kind<>jkObject)or(S.Count<>5)then Exit;
+    if not AbortRequest then
+    begin
+      V:=D.Root.Field('retired');if(V=nil)or(V.Kind<>jkBoolean)then Exit;
+      Retired:=V.Text='true'
+    end;
+    I:=S.Field('instance');
+    if(I=nil)or(I.Kind<>jkObject)or(I.Count<>2)then Exit;
+    V:=I.Field('root');if(V=nil)or(V.Kind<>jkString)or(V.Text<>FIntegratedHeaderNode)then Exit;
+    V:=I.Field('path');if(V=nil)or(V.Kind<>jkArray)or(V.Count<>0)then Exit;
+    L:=RuneBindingUInt(S.Field('lease'));C:=RuneBindingUInt(S.Field('owner_incarnation'));
+    A:=RuneBindingUInt(S.Field('attachment'));G:=RuneBindingUInt(S.Field('document_generation'));
+    if(L=0)or(C=0)or(A=0)or(G=0)then Exit;
+    if not FIntegratedHeaderNativeBound then
+    begin
+      if not Capture then Exit;
+      FIntegratedHeaderNativeLease:=L;FIntegratedHeaderNativeIncarnation:=C;
+      FIntegratedHeaderNativeAttachment:=A;FIntegratedHeaderNativeDocument:=G;FIntegratedHeaderNativeBound:=True
+    end;
+    Result:=(L=FIntegratedHeaderNativeLease)and(C=FIntegratedHeaderNativeIncarnation)and
+      (A=FIntegratedHeaderNativeAttachment)and(G=FIntegratedHeaderNativeDocument)
+  finally D.Free end
+end;
+
+function TRuneHostController.HeaderStatusRaw(const Request:string):Integer;
+var P:UTF8String;
+begin
+  P:=WireEncode(Request);if(Length(P)=0)or(Length(P)>MaxBytes)then Exit(RUNE_BAD_ARGUMENT);
+  Result:=rune_bridge_owner_table_header_v1(FHost,PByte(PAnsiChar(P)),Cardinal(Length(P)),nil,0,nil)
+end;
+
+procedure TRuneHostController.RememberIgnoredHeader(const Receipt:string);
+var I:Integer;
+begin
+  // Called only from the exact reserved native event route. Never call into
+  // Rune, Apply, or post business from this callback.
+  for I:=0 to High(FIntegratedHeaderIgnored)do if FIntegratedHeaderIgnored[I]=Receipt then Exit;
+  I:=Length(FIntegratedHeaderIgnored);
+  if I>=16 then raise ERuneProtocolError.Create('Integrated header ignored receipt bound');
+  SetLength(FIntegratedHeaderIgnored,I+1);FIntegratedHeaderIgnored[I]:=Receipt;
+  if not FQueuedDeferred then begin FQueuedDeferred:=True;FDeferredNext:=DeferredHead;DeferredHead:=Self end
+end;
+
+function TRuneHostController.DrainIgnoredHeaders:Boolean;
+var Receipt,Reply,Phase:string;D:TRuneBindingJson;T,V:TRuneJsonValue;I:Integer;
+  function ReadPhase:Boolean;
+  begin
+    Result:=False;
+    if ReadIntegratedHeaderRaw('{"op":"get_transaction","receipt":'+Receipt+'}',Reply)<>RUNE_OK then Exit;
+    D:=TRuneBindingJson.Create(Reply);
+    try
+      T:=D.Root.Field('transaction');if(T=nil)or(T.Kind<>jkObject)or(T.Count<>5)then Exit;
+      V:=T.Field('phase');if(V=nil)or(V.Kind<>jkString)then Exit;Phase:=V.Text;
+      if Phase='terminal' then
+      begin
+        V:=T.Field('effect');if(V=nil)or(V.Kind<>jkString)or(V.Text<>'rejected')then Exit;
+        V:=T.Field('view');if(V=nil)or(V.Kind<>jkString)or(V.Text<>'current')then Exit
+      end;
+      Result:=(Phase='offered')or(Phase='claimed')or(Phase='terminal')
+    finally D.Free end
+  end;
+begin
+  Result:=Length(FIntegratedHeaderIgnored)=0;if Result then Exit;
+  if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)then
+    if not DrainIgnoredDetails then begin Result:=False;Exit end;
+  if IntegratedDetailDebt then begin Result:=False;Exit end;
+  if FIntegratedHeaderDraining or(FIntegratedHeaderSerial<>0)or RuneHostCallbackActive or
+     not IntegratedHeaderTransportCurrent(FIntegratedHeaderReceiver)then Exit;
+  FIntegratedHeaderDraining:=True;
+  try
+    while Length(FIntegratedHeaderIgnored)<>0 do
+    begin
+      Receipt:=FIntegratedHeaderIgnored[0];
+      if not ReadPhase then Exit;
+      if Phase<>'terminal' then
+      begin
+        // Only unspent exact receipt. Read back even if its status was lost;
+        // never treat a failed decline as proof, nor retry a source operation.
+        HeaderStatusRaw('{"op":"decline","receipt":'+Receipt+'}');
+        if not ReadPhase or(Phase<>'terminal')then Exit
+      end;
+      if HeaderStatusRaw('{"op":"finish","receipt":'+Receipt+',"effect":"rejected","view":"current"}')<>RUNE_OK then Exit;
+      for I:=0 to High(FIntegratedHeaderIgnored)-1 do FIntegratedHeaderIgnored[I]:=FIntegratedHeaderIgnored[I+1];
+      SetLength(FIntegratedHeaderIgnored,Length(FIntegratedHeaderIgnored)-1)
+    end;
+    Result:=True
+  finally FIntegratedHeaderDraining:=False end
+end;
+
+function TRuneHostController.IntegratedHeaderTerminal(Serial:UInt64):Boolean;
+var Reply,Effect,View:string;D:TRuneBindingJson;T,R,V:TRuneJsonValue;Retired:Boolean;
+begin
+  Result:=False;
+  if(FIntegratedHeaderReceiptJson='')or(Serial=0)or not FIntegratedHeaderNativeBound then Exit;
+  if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)then
+    if not DrainIgnoredDetails then Exit;
+  if IntegratedDetailDebt then Exit;
+  if ReadIntegratedHeaderRaw('{"op":"get_transaction","receipt":'+FIntegratedHeaderReceiptJson+'}',Reply)<>RUNE_OK then Exit;
+  D:=TRuneBindingJson.Create(Reply);
+  try
+    T:=D.Root.Field('transaction');if(T=nil)or(T.Kind<>jkObject)or(T.Count<>5)then Exit;
+    R:=T.Field('receipt');if(R=nil)or(R.Kind<>jkObject)or(RuneBindingUInt(R.Field('serial'))<>Serial)then Exit;
+    V:=T.Field('phase');if(V=nil)or(V.Kind<>jkString)or(V.Text<>'terminal')then Exit;
+    V:=T.Field('effect');if(V=nil)or(V.Kind<>jkString)then Exit;Effect:=V.Text;
+    V:=T.Field('view');if(V=nil)or(V.Kind<>jkString)then Exit;View:=V.Text;
+    if not((Effect='committed')or(Effect='unchanged')or(Effect='rejected'))then Exit;
+    if View='current' then Result:=Effect='rejected'
+    else if View='published' then Result:=True
+    else if View='retired' then
+    begin
+      if ReadIntegratedHeaderRaw('{"op":"get","instance":{"root":'+RuneBindingQuote(FIntegratedHeaderNode)+',"path":[]}}',Reply)<>RUNE_OK then Exit;
+      Result:=MatchIntegratedHeaderScope(Reply,False,Retired)and Retired
+    end
+  finally D.Free end;
+  // A positive exact terminal acknowledgement is required before dropping
+  // the local reservation. A lost reply retains it and is safe to read/ack
+  // again; neither call can execute/publish an owner action.
+  if Result then Result:=HeaderStatusRaw('{"op":"finish","receipt":'+FIntegratedHeaderReceiptJson+
+    ',"effect":'+RuneBindingQuote(Effect)+',"view":'+RuneBindingQuote(View)+'}')=RUNE_OK
+end;
+
+function TRuneHostController.EndIntegratedHeaderReceipt(Receiver:TComponent;Serial:UInt64):Boolean;
+begin
+  OwnerOnly('release integrated header receipt');
+  Result:=IntegratedHeaderTransportCurrent(Receiver)and(Serial<>0)and
+    (FIntegratedHeaderSerial=Serial)and not RuneHostCallbackActive;
+  if not Result then Exit;
+  Result:=IntegratedHeaderTerminal(Serial);
+  if Result then
+  begin
+    FIntegratedHeaderSerial:=0;FIntegratedHeaderReceiptJson:='';
+    // Never turn the positively acknowledged local receipt into a false
+    // failure because a different ignored receipt still owes cleanup.
+    try
+      if not DrainIgnoredHeaders or not DrainIgnoredFacets then
+        if Assigned(FErrorSignal)then FErrorSignal(Self)
+    except
+      try Capture(FIntegratedHeaderNode,'ignored integrated header/facet settlement',ExceptObject)except FlagFailure end
+    end
+  end
+end;
+
+function TRuneHostController.IntegratedHeaderRead(Receiver:TComponent;const Request:string):string;
+var D:TRuneBindingJson;V:TRuneJsonValue;Retired:Boolean;
+  function NullField(const Name:string):Boolean;
+  var N:TRuneJsonValue;
+  begin N:=D.Root.Field(Name);Result:=(N<>nil)and(N.Kind=jkNull) end;
+  function FalseField(const Name:string):Boolean;
+  var N:TRuneJsonValue;
+  begin N:=D.Root.Field(Name);Result:=(N<>nil)and(N.Kind=jkBoolean)and(N.Text='false') end;
+begin
+  OwnerOnly('read integrated header');
+  if not IntegratedHeaderTransportCurrent(Receiver)or RuneHostCallbackActive then Busy('read integrated header','owner turn required');
+  D:=TRuneBindingJson.Create(Request);
+  try
+    V:=D.Root.Field('op');
+    if(V<>nil)and(V.Kind=jkString)and((V.Text='detail')or(V.Text='facet'))then
+      raise ERuneProtocolError.Create('Use the dedicated registered integrated read transport');
+  finally D.Free end;
+  CheckRune('read integrated header',ReadIntegratedHeaderRaw(Request,Result));
+  D:=TRuneBindingJson.Create(Result);
+  try
+    if D.Root.Field('scope')<>nil then
+    begin
+      if not MatchIntegratedHeaderScope(Result,True,Retired)then raise ERuneProtocolError.Create('Integrated header native scope changed');
+      V:=D.Root.Field('actual');
+      // Only exact observed native readback can prove an attempted install
+      // did not publish. Once any pair/publication was observed, never learn
+      // provisional status again or infer retirement from missing get.
+      if((V<>nil)and(V.Kind<>jkNull))or
+        ((D.Root.Field('publication')<>nil)and(D.Root.Field('publication').Kind<>jkNull))then
+        FIntegratedHeaderPairObserved:=True;
+      FIntegratedHeaderProvisionalProof:=not FIntegratedHeaderPairObserved and not Retired and
+        NullField('actual')and NullField('publication')and NullField('transaction')and
+        NullField('header')and NullField('body_value')and FalseField('source_uncertain')and
+        FalseField('presented')and FalseField('enabled');
+      if not FIntegratedHeaderProvisionalProof then FIntegratedHeaderAbortAttempted:=False;
+      if FIntegratedHeaderPairObserved or not FIntegratedHeaderProvisionalProof then FIntegratedHeaderPairPossible:=True
+    end
+  finally D.Free end
+end;
+
+function TRuneHostController.IntegratedHeaderStatus(Receiver:TComponent;const Request:string):Integer;
+var D:TRuneBindingJson;V:TRuneJsonValue;Retired:Boolean;
+begin
+  OwnerOnly('integrated header status');
+  if not IntegratedHeaderTransportCurrent(Receiver)or RuneHostCallbackActive then Exit(RUNE_BUSY);
+  D:=TRuneBindingJson.Create(Request);
+  try
+    V:=D.Root.Field('op');
+    if(V<>nil)and(V.Kind=jkString)and((V.Text='detail')or(V.Text='facet'))then Exit(RUNE_BAD_ARGUMENT);
+    if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)and not DrainIgnoredDetails then Exit(RUNE_BUSY);
+    if IntegratedDetailDebt then Exit(RUNE_BUSY);
+    if(FIntegratedHeaderSerial=0)and(Length(FIntegratedHeaderIgnored)<>0)and not DrainIgnoredHeaders then Exit(RUNE_BUSY);
+    if(V<>nil)and(V.Kind=jkString)then
+    begin
+      if FIntegratedDetailRegistered and((V.Text='retire_at')or(V.Text='retire_publication')or(V.Text='abort_registration'))then Exit(RUNE_BUSY);
+      if (FIntegratedFacetRegistered or FIntegratedFacetUnknown)and
+        ((V.Text='retire_at')or(V.Text='retire_publication')or(V.Text='abort_registration'))then
+      begin
+        // Exact root terminal cleanup may need RetireAt before local End.
+        // Positive native terminal ACK first; no idle wrong-order retirement.
+        if(V.Text<>'retire_at')or not FacetTerminalRetireAllowed(Request)then Exit(RUNE_BUSY)
+      end;
+      if(V.Text='install_at')or(V.Text='refresh_at')or(V.Text='publish_pair')then
+      begin
+        FIntegratedHeaderPairPossible:=True;FIntegratedHeaderProvisionalProof:=False;FIntegratedHeaderAbortAttempted:=False
+      end
+      else if(V.Text='abort_registration')and not FIntegratedHeaderPairObserved and
+          FIntegratedHeaderProvisionalProof and MatchIntegratedHeaderScope(Request,False,Retired,True)then
+        FIntegratedHeaderAbortAttempted:=True
+    end
+  finally D.Free end;
+  Result:=HeaderStatusRaw(Request)
+end;
+
+function TRuneHostController.IntegratedDetailHeld:Boolean;
+begin
+  Result:=FIntegratedDetailUnknown or(FIntegratedDetailTokenJson<>'')
+end;
+
+function TRuneHostController.IntegratedDetailDebt:Boolean;
+begin
+  Result:=IntegratedDetailHeld or(Length(FIntegratedDetailIgnored)<>0)
+end;
+
+function TRuneHostController.IntegratedDetailScopeJson:string;
+var Scope:TRuneIntegratedScope;
+begin
+  Scope.Root:=FIntegratedHeaderNode;Scope.Lease:=FIntegratedHeaderNativeLease;
+  Scope.OwnerIncarnation:=FIntegratedHeaderNativeIncarnation;
+  Scope.Attachment:=FIntegratedHeaderNativeAttachment;Scope.DocumentGeneration:=FIntegratedHeaderNativeDocument;
+  if not FIntegratedHeaderNativeBound or not Scope.Valid then
+    raise ERuneProtocolError.Create('Exact root scope required for integrated detail');
+  Result:=Scope.ToJson
+end;
+
+function TRuneHostController.ReadIntegratedDetailState(out Reply:string):Integer;
+var State:TRuneIntegratedDetailRegistryRead;
+begin
+  // Existing matched root scope; disabled is an exact native value, never an
+  // absent target, status failure, or locally inferred retirement.
+  Result:=ReadIntegratedHeaderRaw('{"op":"detail","detail":{"kind":"state","scope":'+IntegratedDetailScopeJson+'}}',Reply);
+  if Result<>RUNE_OK then Exit;
+  State:=ReadRuneIntegratedDetailRegistry(Reply);
+  if State.Scope.ToJson<>IntegratedDetailScopeJson then
+    raise ERuneProtocolError.Create('Integrated detail native root scope changed')
+end;
+
+procedure TRuneHostController.RegisterIntegratedDetailTransport(Receiver:TComponent;Capture:TRuneHostEventHandler);
+var Reply:string;State:TRuneIntegratedDetailRegistryRead;
+begin
+  OwnerOnly('register integrated detail');
+  if not IntegratedHeaderTransportCurrent(Receiver)or not Assigned(Capture)or
+    (TMethod(Capture).Data<>Pointer(Receiver))or FIntegratedDetailRegistered or IntegratedDetailDebt or
+    not FIntegratedHeaderNativeBound or not FIntegratedHeaderPairObserved or
+    (FIntegratedHeaderSerial<>0)or(Length(FIntegratedHeaderIgnored)<>0)or
+    (FCellClaimId<>0)or FCellClaimBlocked or(FCellSourceTurnId<>0)or
+    (FWindowReadTurn<>0)or(FWindowReadDebt<>0)or RuneHostCallbackActive or FTransition or FRunning or
+    ((FManagedMenus<>nil)and FManagedMenus.Active)or((FRibbonSources<>nil)and FRibbonSources.Active)or TreePageBusy then
+    raise ERuneProtocolError.Create('An exact idle registered root owner is required for integrated detail');
+  CheckRune('read disabled detail registry',ReadIntegratedDetailState(Reply));
+  State:=ReadRuneIntegratedDetailRegistry(Reply);
+  if State.Enabled then Busy('register integrated detail','foreign or already enabled detail registry');
+  // The exact same root receiver already owes the weak FreeNotification.
+  FIntegratedDetailCapture:=Capture;FIntegratedDetailRegistered:=True
+end;
+
+function TRuneHostController.IntegratedDetailTransportCurrent(Receiver:TComponent):Boolean;
+begin
+  OwnerOnly('integrated detail transport');
+  Result:=FIntegratedDetailRegistered and IntegratedHeaderTransportCurrent(Receiver)and
+    FIntegratedHeaderNativeBound and Assigned(FIntegratedDetailCapture)and
+    (TMethod(FIntegratedDetailCapture).Data=Pointer(Receiver))
+end;
+
+procedure TRuneHostController.UnregisterIntegratedDetailTransport(Receiver:TComponent);
+var Reply:string;State:TRuneIntegratedDetailRegistryRead;
+begin
+  OwnerOnly('unregister integrated detail');
+  if not IntegratedDetailTransportCurrent(Receiver)then
+    raise ERuneProtocolError.Create('Wrong or lost integrated detail receiver');
+  if RuneHostCallbackActive or IntegratedDetailHeld then Busy('unregister integrated detail','exact detail terminal cleanup owed');
+  if not DrainIgnoredDetails then Busy('unregister integrated detail','ignored exact detail token cleanup owed');
+  CheckRune('read disabled detail registry',ReadIntegratedDetailState(Reply));
+  State:=ReadRuneIntegratedDetailRegistry(Reply);
+  // Strict parser also requires all five optional values null when disabled.
+  if State.Enabled then Busy('unregister integrated detail','exact native detail disable required');
+  FIntegratedDetailRegistered:=False;FIntegratedDetailCapture:=nil;FIntegratedDetailEventJson:=''
+end;
+
+function TRuneHostController.BeginIntegratedDetailReceipt(Receiver:TComponent;const TokenJson:string):Boolean;
+begin
+  OwnerOnly('reserve integrated detail token');
+  Result:=IntegratedDetailTransportCurrent(Receiver)and RuneHostCallbackActive and(TokenJson<>'')and
+    (TokenJson=FIntegratedDetailEventJson)and not IntegratedDetailDebt and(FIntegratedHeaderSerial=0)and
+    (Length(FIntegratedHeaderIgnored)=0)and(FCellClaimId=0)and not FCellClaimBlocked and
+    (FCellSourceTurnId=0)and(FWindowReadTurn=0)and(FWindowReadDebt=0)and not FTransition and not FRunning and
+    ((FManagedMenus=nil)or not FManagedMenus.Active)and((FRibbonSources=nil)or not FRibbonSources.Active)and not TreePageBusy;
+  if Result then FIntegratedDetailTokenJson:=TokenJson
+end;
+
+function TRuneHostController.DetailRequestAdmission(const Request:string;ReadOnly:Boolean;BeforeDrain:Boolean):Integer;
+var D:TRuneBindingJson;Op,Detail,K,N:TRuneJsonValue;Kind:string;Token,Current:TRuneIntegratedDetailLoadToken;
+  Terminal:TRuneIntegratedDetailTerminal;Scope:TRuneIntegratedScope;
+begin
+  Result:=RUNE_BAD_ARGUMENT;D:=TRuneBindingJson.Create(Request);
+  try
+    if(D.Root.Kind<>jkObject)or(D.Root.Count<>2)then Exit;
+    Op:=D.Root.Field('op');Detail:=D.Root.Field('detail');
+    if(Op=nil)or(Op.Kind<>jkString)or(Op.Text<>'detail')or(Detail=nil)or(Detail.Kind<>jkObject)then Exit;
+    K:=Detail.Field('kind');if(K=nil)or(K.Kind<>jkString)then Exit;Kind:=K.Text;
+    if(Kind='state')or(Kind='enable')or(Kind='rebind')or(Kind='disable')then
+    begin
+      if ReadOnly<>(Kind='state')then Exit;
+      if(Kind='enable')or(Kind='rebind')then
+      begin
+        if(Detail.Count<>4)or(Detail.Field('expected')=nil)or(Detail.Field('relations')=nil)then Exit
+      end else if Detail.Count<>2 then Exit;
+      Scope:=ReadRuneIntegratedRootScopeValue(Detail.Field('scope'));
+      if Scope.ToJson<>IntegratedDetailScopeJson then Exit;
+      // State is pure exact readback even during an unresolved token. Only
+      // this exact registered root can request catalogue/disable operations.
+      if ReadOnly then Result:=RUNE_OK
+      else if IntegratedDetailHeld or((Length(FIntegratedDetailIgnored)<>0)and not BeforeDrain)or
+        (FIntegratedHeaderSerial<>0)or(Length(FIntegratedHeaderIgnored)<>0)then Result:=RUNE_BUSY
+      else Result:=RUNE_OK;
+      Exit
+    end;
+    if ReadOnly<>(Kind='child')then Exit;
+    if(FIntegratedDetailTokenJson='')or FIntegratedDetailUnknown then begin Result:=RUNE_BUSY;Exit end;
+    Current:=ReadRuneIntegratedDetailToken(FIntegratedDetailTokenJson);
+    if Kind='ack' then
+    begin
+      if ReadOnly or(Detail.Count<>2)then Exit;
+      Terminal:=ReadRuneIntegratedDetailTerminalValue(Detail.Field('terminal'));
+      if Terminal.Token.Matches(Current)then Result:=RUNE_OK;
+      Exit
+    end;
+    if(Kind='child')or(Kind='cancel')then begin if Detail.Count<>2 then Exit end
+    else if Kind='resolve' then
+    begin if(Detail.Count<>4)or(Detail.Field('header')=nil)or(Detail.Field('snapshot')=nil)then Exit end
+    else if(Kind='adopt')or(Kind='discard')then
+    begin if(Detail.Count<>3)or(Detail.Field('publication')=nil)then Exit end
+    else if Kind='collapse' then
+    begin if(Detail.Count<>4)or(Detail.Field('scope')=nil)or(Detail.Field('expected')=nil)then Exit end
+    else Exit;
+    N:=Detail.Field('token');Token:=ReadRuneIntegratedDetailTokenValue(N);
+    if Token.Matches(Current)then Result:=RUNE_OK
+    // The actual native worker still validates every exact operation field,
+    // child publication, scope, expected pair and current source authority.
+  finally D.Free end
+end;
+
+function TRuneHostController.IntegratedDetailRead(Receiver:TComponent;const Request:string):string;
+begin
+  OwnerOnly('read integrated detail');
+  if not IntegratedDetailTransportCurrent(Receiver)or RuneHostCallbackActive then Busy('read integrated detail','owner turn required');
+  CheckRune('integrated detail read admission',DetailRequestAdmission(Request,True));
+  CheckRune('read integrated detail',ReadIntegratedHeaderRaw(Request,Result))
+end;
+
+function TRuneHostController.IntegratedDetailStatus(Receiver:TComponent;const Request:string):Integer;
+begin
+  OwnerOnly('integrated detail status');
+  if not IntegratedDetailTransportCurrent(Receiver)or RuneHostCallbackActive then Exit(RUNE_BUSY);
+  // Reject a foreign namespace/root or token before any exact no-effect
+  // cleanup. Old accepted local terminal must be verified before touching
+  // a newer ignored token; otherwise its cancellation could replace the tombstone.
+  Result:=DetailRequestAdmission(Request,False,True);if Result<>RUNE_OK then Exit;
+  if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)and not DrainIgnoredDetails then Exit(RUNE_BUSY);
+  Result:=DetailRequestAdmission(Request,False);if Result<>RUNE_OK then Exit;
+  Result:=HeaderStatusRaw(Request)
+end;
+
+procedure TRuneHostController.RememberIgnoredDetail(const TokenJson:string);
+var I:Integer;Token:TRuneIntegratedDetailLoadToken;
+begin
+  // Called only from the reserved exact actual callback, never provider read
+  // or native mutation here. Keep the original token for no-effect settlement.
+  Token:=ReadRuneIntegratedDetailToken(TokenJson);
+  if(FIntegratedDetailTokenJson<>'')and Token.Matches(ReadRuneIntegratedDetailToken(FIntegratedDetailTokenJson))then Exit;
+  for I:=0 to High(FIntegratedDetailIgnored)do
+    if Token.Matches(ReadRuneIntegratedDetailToken(FIntegratedDetailIgnored[I]))then Exit;
+  I:=Length(FIntegratedDetailIgnored);
+  if I>=16 then begin FIntegratedDetailUnknown:=True;raise ERuneProtocolError.Create('Integrated detail ignored token bound')end;
+  SetLength(FIntegratedDetailIgnored,I+1);FIntegratedDetailIgnored[I]:=TokenJson;
+  if not FQueuedDeferred then begin FQueuedDeferred:=True;FDeferredNext:=DeferredHead;DeferredHead:=Self end
+end;
+
+function TRuneHostController.DrainIgnoredDetails:Boolean;
+var Reply:string;State:TRuneIntegratedDetailRegistryRead;Token:TRuneIntegratedDetailLoadToken;
+  Terminal:TRuneIntegratedDetailTerminal;I:Integer;
+  function ReadState:Boolean;
+  begin
+    Result:=ReadIntegratedDetailState(Reply)=RUNE_OK;
+    if Result then State:=ReadRuneIntegratedDetailRegistry(Reply)
+  end;
+begin
+  Result:=Length(FIntegratedDetailIgnored)=0;if Result then Exit;
+  if FIntegratedDetailDraining or IntegratedDetailHeld or RuneHostCallbackActive or
+     not IntegratedDetailTransportCurrent(FIntegratedHeaderReceiver)then Exit;
+  FIntegratedDetailDraining:=True;
+  try
+    while Length(FIntegratedDetailIgnored)<>0 do
+    begin
+      Token:=ReadRuneIntegratedDetailToken(FIntegratedDetailIgnored[0]);
+      if not ReadState then Exit;
+      if State.MatchesPending(Token)then
+      begin
+        // Only the exact never-read pending load; no resolve/owner effect,
+        // no guessed success. Read the native terminal even on status loss.
+        HeaderStatusRaw(RuneIntegratedDetailTokenJson(ridtoCancel,Token));
+        if not ReadState then Exit
+      end;
+      if not State.MatchesTerminal(Token)then Exit;
+      Terminal:=State.Terminal;
+      if not(Terminal.Kind in [ridtCancelled,ridtRejected])or Terminal.HasPublication then Exit;
+      if not State.TerminalAcknowledged then
+      begin
+        HeaderStatusRaw(RuneIntegratedDetailAckJson(Terminal));
+        if not ReadState or not State.MatchesTerminal(Token)or not State.Terminal.Matches(Terminal)or
+          not State.TerminalAcknowledged then Exit
+      end;
+      for I:=0 to High(FIntegratedDetailIgnored)-1 do FIntegratedDetailIgnored[I]:=FIntegratedDetailIgnored[I+1];
+      SetLength(FIntegratedDetailIgnored,Length(FIntegratedDetailIgnored)-1)
+    end;
+    Result:=True
+  finally FIntegratedDetailDraining:=False end
+end;
+
+function TRuneHostController.RetryIntegratedDetailIgnored(Receiver:TComponent):Boolean;
+begin
+  OwnerOnly('retry ignored integrated detail token');
+  Result:=IntegratedDetailTransportCurrent(Receiver)and not RuneHostCallbackActive and not IntegratedDetailHeld;
+  if Result then Result:=DrainIgnoredDetails
+  // No active accepted/unknown token is touched. No foreign pending token
+  // is inferred owned: an empty local queue is simply no ignored work.
+end;
+
+function TRuneHostController.EndIntegratedDetailReceipt(Receiver:TComponent;const TokenJson,TerminalIdentityJson:string):Boolean;
+var Token:TRuneIntegratedDetailLoadToken;Terminal:TRuneIntegratedDetailTerminal;State:TRuneIntegratedDetailRegistryRead;Reply:string;
+begin
+  OwnerOnly('release integrated detail token');
+  Result:=False;
+  if not IntegratedDetailTransportCurrent(Receiver)or RuneHostCallbackActive or FIntegratedDetailUnknown or
+     (TokenJson='')or(TokenJson<>FIntegratedDetailTokenJson)then Exit;
+  Token:=ReadRuneIntegratedDetailToken(TokenJson);Terminal:=ReadRuneIntegratedDetailTerminal(TerminalIdentityJson);
+  if not Terminal.Token.Matches(Token)or(ReadIntegratedDetailState(Reply)<>RUNE_OK)then Exit;
+  State:=ReadRuneIntegratedDetailRegistry(Reply);
+  if not State.MatchesTerminal(Token)or not State.Terminal.Matches(Terminal)or not State.TerminalAcknowledged then Exit;
+  // Clear only this actual positively acknowledged native terminal. Newer
+  // ignored detail/header events never invalidate the positive old release.
+  FIntegratedDetailTokenJson:='';Result:=True;
+  try
+    if not DrainIgnoredDetails or not DrainIgnoredHeaders then
+      if Assigned(FErrorSignal)then FErrorSignal(Self)
+  except
+    try Capture(FIntegratedHeaderNode,'ignored integrated detail settlement',ExceptObject)except FlagFailure end
+  end
+end;
+
+
+function TRuneHostController.IntegratedFacetHeld:Boolean;
+begin Result:=FIntegratedFacetUnknown or(FIntegratedFacetTokenJson<>'') end;
+
+function TRuneHostController.IntegratedFacetDebt:Boolean;
+begin Result:=IntegratedFacetHeld or(Length(FIntegratedFacetIgnored)<>0) end;
+
+function TRuneHostController.ReadIntegratedFacetState(out Reply:string):Integer;
+var State:TRuneIntegratedFacetRegistryRead;
+begin
+  Result:=ReadIntegratedHeaderRaw('{"op":"facet","facet":{"kind":"state","scope":'+IntegratedDetailScopeJson+'}}',Reply);
+  if Result<>RUNE_OK then Exit;
+  State:=ReadRuneIntegratedFacetState(Reply);
+  if State.Scope.ToJson<>IntegratedDetailScopeJson then
+    raise ERuneProtocolError.Create('Integrated facet native root scope changed')
+end;
+
+
+function TRuneHostController.FacetTerminalRetireAllowed(const Request:string):Boolean;
+var Reply:string;State:TRuneIntegratedFacetRegistryRead;
+begin
+  Result:=False;
+  if not FIntegratedFacetRegistered or IntegratedFacetDebt or
+    (FIntegratedHeaderSerial=0)or(FIntegratedHeaderReceiptJson='')or RuneHostCallbackActive then Exit;
+  if ReadIntegratedFacetState(Reply)<>RUNE_OK then Exit;
+  State:=ReadRuneIntegratedFacetState(Reply);
+  // Only our exact current registered pair and canonical typed RetireAt
+  // request. Never turn the exception into a broad idle retirement.
+  if (State.PendingPhase<>rifppNone)or State.HasTerminal or
+    (Request<>RuneIntegratedRetireAtJson(State.Scope,State.Pair))then Exit;
+  // Existing helper proves native definite transaction terminal and makes
+  // the exact idempotent Finish ACK. It does NOT clear local root reservation.
+  if not IntegratedHeaderTerminal(FIntegratedHeaderSerial)then Exit;
+  if ReadIntegratedFacetState(Reply)<>RUNE_OK then Exit;
+  State:=ReadRuneIntegratedFacetState(Reply);
+  if (State.PendingPhase<>rifppNone)or State.HasTerminal or
+    ((State.PublicationPhase<>rifpubNone)and not State.MatchesReadyPage(State.Publication))then Exit;
+  Result:=not IntegratedFacetDebt and(Request=RuneIntegratedRetireAtJson(State.Scope,State.Pair))
+  // The registered facet receiver remains until EndIntegratedHeaderReceipt
+  // then explicit unregister; native Book separately vetoes any read debt.
+end;
+
+procedure TRuneHostController.RegisterIntegratedFacetTransport(Receiver:TComponent;Capture:TRuneHostEventHandler);
+var Reply:string;State:TRuneIntegratedFacetRegistryRead;
+begin
+  OwnerOnly('register integrated facet');
+  if not IntegratedHeaderTransportCurrent(Receiver)or not Assigned(Capture)or
+    (TMethod(Capture).Data<>Pointer(Receiver))or FIntegratedFacetRegistered or IntegratedFacetDebt or
+    not FIntegratedHeaderNativeBound or (FIntegratedHeaderSerial<>0)or(Length(FIntegratedHeaderIgnored)<>0)or IntegratedDetailDebt or
+    (FCellClaimId<>0)or FCellClaimBlocked or(FCellSourceTurnId<>0)or(FWindowReadTurn<>0)or(FWindowReadDebt<>0)or
+    RuneHostCallbackActive or FTransition or FRunning or
+    ((FManagedMenus<>nil)and FManagedMenus.Active)or((FRibbonSources<>nil)and FRibbonSources.Active)or TreePageBusy then
+    raise ERuneProtocolError.Create('Exact same idle registered root receiver required for integrated facet');
+  // Prefer registration before installing a facet-enabled pair, so the
+  // first genuine native event always has its exact reserved receiver.
+  if FIntegratedHeaderPairObserved then
+  begin
+    CheckRune('read idle facet registry',ReadIntegratedFacetState(Reply));
+    State:=ReadRuneIntegratedFacetState(Reply);
+    if (State.PendingPhase<>rifppNone)or(State.PublicationPhase<>rifpubNone)or State.HasTerminal then
+      Busy('register integrated facet','foreign or outstanding native facet scope')
+  end
+  else if not FIntegratedHeaderProvisionalProof then
+    Busy('register integrated facet','exact provisional root readback required');
+  FIntegratedFacetCapture:=Capture;FIntegratedFacetRegistered:=True
+end;
+
+function TRuneHostController.IntegratedFacetTransportCurrent(Receiver:TComponent):Boolean;
+begin
+  OwnerOnly('integrated facet transport');
+  Result:=FIntegratedFacetRegistered and IntegratedHeaderTransportCurrent(Receiver)and
+    FIntegratedHeaderNativeBound and Assigned(FIntegratedFacetCapture)and
+    (TMethod(FIntegratedFacetCapture).Data=Pointer(Receiver))
+end;
+
+procedure TRuneHostController.UnregisterIntegratedFacetTransport(Receiver:TComponent);
+var Reply:string;State:TRuneIntegratedFacetRegistryRead;
+begin
+  OwnerOnly('unregister integrated facet');
+  if not IntegratedFacetTransportCurrent(Receiver)then
+    raise ERuneProtocolError.Create('Wrong or lost integrated facet receiver');
+  if RuneHostCallbackActive or IntegratedFacetHeld or(FIntegratedHeaderSerial<>0)then
+    Busy('unregister integrated facet','exact accepted facet read/root receipt cleanup owed');
+  if not DrainIgnoredFacets then Busy('unregister integrated facet','exact ignored native facet token cleanup owed');
+  if FIntegratedHeaderPairObserved then
+  begin
+    CheckRune('read idle facet registry',ReadIntegratedFacetState(Reply));
+    State:=ReadRuneIntegratedFacetState(Reply);
+    if (State.PendingPhase<>rifppNone)or State.HasTerminal or
+      ((State.PublicationPhase<>rifpubNone)and not State.MatchesReadyPage(State.Publication))then
+      Busy('unregister integrated facet','positive exact native read/terminal ACK required');
+    // A known, acknowledged adopted page has no source or read debt and is
+    // retired atomically by the immediately following exact root RetireAt.
+  end else
+  begin
+    Reply:=IntegratedHeaderRead(Receiver,'{"op":"get","instance":{"root":'+RuneBindingQuote(FIntegratedHeaderNode)+',"path":[]}}');
+    if FIntegratedHeaderPairObserved or not FIntegratedHeaderProvisionalProof then
+      Busy('unregister integrated facet','exact pre-publication root required')
+  end;
+  FIntegratedFacetRegistered:=False;FIntegratedFacetCapture:=nil;FIntegratedFacetEventJson:=''
+end;
+
+function TRuneHostController.BeginIntegratedFacetReceipt(Receiver:TComponent;const TokenJson:string):Boolean;
+begin
+  OwnerOnly('reserve integrated facet read');
+  Result:=IntegratedFacetTransportCurrent(Receiver)and RuneHostCallbackActive and(TokenJson<>'')and
+    (TokenJson=FIntegratedFacetEventJson)and not IntegratedFacetDebt and(FIntegratedHeaderSerial=0)and
+    (Length(FIntegratedHeaderIgnored)=0)and not IntegratedDetailDebt and(FCellClaimId=0)and not FCellClaimBlocked and
+    (FCellSourceTurnId=0)and(FWindowReadTurn=0)and(FWindowReadDebt=0)and not TreePageBusy;
+  if Result then FIntegratedFacetTokenJson:=TokenJson
+end;
+
+function TRuneHostController.FacetRequestAdmission(const Request:string;ReadOnly:Boolean):Integer;
+var D:TRuneBindingJson;Op,F,K:TRuneJsonValue;Kind:string;
+  Token,Current:TRuneIntegratedFacetToken;Publication:TRuneIntegratedFacetPublicationId;
+  Terminal:TRuneIntegratedFacetTerminal;Scope:TRuneIntegratedScope;RootReceipt:TRuneIntegratedReceipt;
+begin
+  Result:=RUNE_BAD_ARGUMENT;D:=TRuneBindingJson.Create(Request);
+  try
+    if(D.Root.Kind<>jkObject)or(D.Root.Count<>2)then Exit;
+    Op:=D.Root.Field('op');F:=D.Root.Field('facet');
+    if(Op=nil)or(Op.Kind<>jkString)or(Op.Text<>'facet')or(F=nil)or(F.Kind<>jkObject)then Exit;
+    K:=F.Field('kind');if(K=nil)or(K.Kind<>jkString)then Exit;Kind:=K.Text;
+    if Kind='state' then
+    begin
+      if not ReadOnly or(F.Count<>2)then Exit;
+      Scope:=ReadRuneIntegratedRootScopeValue(F.Field('scope'));
+      if Scope.ToJson=IntegratedDetailScopeJson then Result:=RUNE_OK;
+      Exit
+    end;
+    if ReadOnly<>(Kind='page')then Exit;
+    if FIntegratedFacetUnknown then Exit(RUNE_BUSY);
+    // A fresh source receipt can read the exact immutable previously adopted
+    // page it cites after the old local read ACK was released. No provider call.
+    if(FIntegratedFacetTokenJson='')and(Kind='page')and(FIntegratedHeaderReceiptJson<>'')then
+    begin
+      if F.Count<>2 then Exit;
+      Publication:=ReadRuneIntegratedFacetPublicationValue(F.Field('publication'));
+      RootReceipt:=ReadRuneIntegratedReceipt(FIntegratedHeaderReceiptJson,True);
+      if RootReceipt.FacetWitness.Present and Publication.Matches(RootReceipt.FacetWitness.Publication)then Result:=RUNE_OK;
+      Exit
+    end;
+    if FIntegratedFacetTokenJson='' then Exit(RUNE_BUSY);
+    Current:=ReadRuneIntegratedFacetToken(FIntegratedFacetTokenJson);
+    if Kind='ack' then
+    begin
+      if(F.Count<>2)or ReadOnly then Exit;
+      Terminal:=ReadRuneIntegratedFacetTerminalValue(F.Field('terminal'));
+      if Terminal.Token.Matches(Current)then Result:=RUNE_OK;
+      Exit
+    end;
+    if(Kind='page')or(Kind='adopt')then
+    begin
+      if F.Count<>2 then Exit;
+      Publication:=ReadRuneIntegratedFacetPublicationValue(F.Field('publication'));
+      if Publication.Token.Matches(Current)then Result:=RUNE_OK;
+      Exit
+    end;
+    if(Kind='begin')or(Kind='cancel')or(Kind='reject')then begin if F.Count<>2 then Exit end
+    else if Kind='resolve' then begin if(F.Count<>3)or(F.Field('page')=nil)then Exit end
+    else Exit;
+    Token:=ReadRuneIntegratedFacetTokenValue(F.Field('token'));
+    if Token.Matches(Current)then Result:=RUNE_OK
+    // Exact native worker validates current scope, pair, publication and
+    // complete page. No other local root writer is acquired here.
+  finally D.Free end
+end;
+
+function TRuneHostController.IntegratedFacetRead(Receiver:TComponent;const Request:string):string;
+begin
+  OwnerOnly('read integrated facet');
+  if not IntegratedFacetTransportCurrent(Receiver)or RuneHostCallbackActive then Busy('read integrated facet','owner turn required');
+  CheckRune('integrated facet read admission',FacetRequestAdmission(Request,True));
+  CheckRune('read integrated facet',ReadIntegratedHeaderRaw(Request,Result))
+end;
+
+function TRuneHostController.IntegratedFacetStatus(Receiver:TComponent;const Request:string):Integer;
+begin
+  OwnerOnly('integrated facet status');
+  if not IntegratedFacetTransportCurrent(Receiver)or RuneHostCallbackActive then Exit(RUNE_BUSY);
+  Result:=FacetRequestAdmission(Request,False);if Result<>RUNE_OK then Exit;
+  Result:=HeaderStatusRaw(Request)
+end;
+
+procedure TRuneHostController.RememberIgnoredFacet(const TokenJson:string);
+var Token:TRuneIntegratedFacetToken;
+begin
+  Token:=ReadRuneIntegratedFacetToken(TokenJson);
+  if(FIntegratedFacetTokenJson<>'')and Token.Matches(ReadRuneIntegratedFacetToken(FIntegratedFacetTokenJson))then Exit;
+  if Length(FIntegratedFacetIgnored)<>0 then
+  begin
+    if Token.Matches(ReadRuneIntegratedFacetToken(FIntegratedFacetIgnored[0]))then Exit;
+    FIntegratedFacetUnknown:=True;raise ERuneProtocolError.Create('Integrated facet ignored token bound')
+  end;
+  SetLength(FIntegratedFacetIgnored,1);FIntegratedFacetIgnored[0]:=TokenJson;
+  if not FQueuedDeferred then begin FQueuedDeferred:=True;FDeferredNext:=DeferredHead;DeferredHead:=Self end
+end;
+
+function TRuneHostController.DrainIgnoredFacets:Boolean;
+var Reply:string;State:TRuneIntegratedFacetRegistryRead;Token:TRuneIntegratedFacetToken;Terminal:TRuneIntegratedFacetTerminal;
+  function ReadState:Boolean;
+  begin
+    Result:=ReadIntegratedFacetState(Reply)=RUNE_OK;
+    if Result then State:=ReadRuneIntegratedFacetState(Reply)
+  end;
+begin
+  Result:=Length(FIntegratedFacetIgnored)=0;if Result then Exit;
+  if FIntegratedFacetDraining or IntegratedFacetHeld or RuneHostCallbackActive or
+    not IntegratedFacetTransportCurrent(FIntegratedHeaderReceiver)then Exit;
+  FIntegratedFacetDraining:=True;
+  try
+    Token:=ReadRuneIntegratedFacetToken(FIntegratedFacetIgnored[0]);
+    if not ReadState then Exit;
+    if State.MatchesPending(Token)then
+    begin
+      // Never read ignored token, only exact native cancellation.
+      if State.PendingPhase<>rifppOffered then Exit;
+      HeaderStatusRaw('{"op":"facet","facet":{"kind":"cancel","token":'+Token.ToJson+'}}');
+      if not ReadState then Exit
+    end;
+    if State.HasTerminal and State.Terminal.Token.Matches(Token)then
+    begin
+      Terminal:=State.Terminal;
+      if Terminal.HasPublication then Exit;
+      HeaderStatusRaw('{"op":"facet","facet":{"kind":"ack","terminal":'+Terminal.ToJson+'}}');
+      if not ReadState or not State.HasLastAck or not State.LastAck.Matches(Terminal)then Exit
+    end
+    else if not State.HasLastAck or not State.LastAck.Token.Matches(Token)or State.LastAck.HasPublication then Exit;
+    SetLength(FIntegratedFacetIgnored,0);Result:=True
+  finally FIntegratedFacetDraining:=False end
+end;
+
+function TRuneHostController.RetryIntegratedFacetIgnored(Receiver:TComponent):Boolean;
+begin
+  OwnerOnly('retry ignored integrated facet token');
+  Result:=IntegratedFacetTransportCurrent(Receiver)and not RuneHostCallbackActive and not IntegratedFacetHeld;
+  if Result then Result:=DrainIgnoredFacets
+end;
+
+function TRuneHostController.EndIntegratedFacetReceipt(Receiver:TComponent;const TokenJson,TerminalIdentityJson:string):Boolean;
+var Token:TRuneIntegratedFacetToken;Terminal:TRuneIntegratedFacetTerminal;
+  State:TRuneIntegratedFacetRegistryRead;Reply:string;
+begin
+  OwnerOnly('release integrated facet token');Result:=False;
+  if not IntegratedFacetTransportCurrent(Receiver)or RuneHostCallbackActive or FIntegratedFacetUnknown or
+    (TokenJson='')or(TokenJson<>FIntegratedFacetTokenJson)then Exit;
+  Token:=ReadRuneIntegratedFacetToken(TokenJson);Terminal:=ReadRuneIntegratedFacetTerminal(TerminalIdentityJson);
+  if not Terminal.Token.Matches(Token)or(ReadIntegratedFacetState(Reply)<>RUNE_OK)then Exit;
+  State:=ReadRuneIntegratedFacetState(Reply);
+  if not State.HasLastAck or not State.LastAck.Matches(Terminal)then Exit;
+  // This is native presentation terminal only; typed GridController owns
+  // independent actual provider call lifetime and must verify natural return.
+  FIntegratedFacetTokenJson:='';Result:=True;
+  try
+    if not DrainIgnoredFacets then if Assigned(FErrorSignal)then FErrorSignal(Self)
+  except
+    try Capture(FIntegratedHeaderNode,'ignored integrated facet settlement',ExceptObject)except FlagFailure end
+  end
+end;
+
 procedure TRuneHostController.RegisterOwnerWindowTransport(Receiver:TRuneOwnerWindowScope;const Id:string;Capture:TRuneHostEventHandler;Wake:TNotifyEvent);
 begin OwnerOnly('window transport registration');RequireTree;Lifecycle('window transport registration');WireName(Id);
  if(Receiver=nil)or(csDestroying in Receiver.ComponentState)or not Assigned(Capture)or not Assigned(Wake)or(TMethod(Capture).Data<>Pointer(Receiver))or(TMethod(Wake).Data<>Pointer(Receiver))or(FWindowReadReceiver<>nil)then
@@ -2231,7 +3264,7 @@ begin OwnerOnly('window deferred wake');if(Receiver=nil)or(Receiver<>FWindowRead
  FWindowWakeDeferred:=True;if not FQueuedDeferred then begin FQueuedDeferred:=True;FDeferredNext:=DeferredHead;DeferredHead:=Self end
 end;
 function TRuneHostController.OwnerWindowNewBusinessBlocked:Boolean;
-begin OwnerOnly('window source guard');Result:=CallbackActive or FTransition or FRunning or TreePageBusy end;
+begin OwnerOnly('window source guard');Result:=CallbackActive or FTransition or FRunning or(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt or TreePageBusy end;
 procedure TRuneHostController.InstallOwnerWindow(const Id:string;ExpectedGeneration:UInt64;const Expected:TRuneWindowVersion;const Order:TRuneWindowOrder;const Range:TRuneWindowRange;const Anchor:TRuneWindowAnchor);
 begin OwnerOnly('install owner window');RequireTree;Lifecycle('install owner window');if(ExpectedGeneration=0)or(ExpectedGeneration<>Generation)or Attached then Busy('install owner window','exact prebind document required');CheckCallbackError;
  CheckRune('install owner window',RuneWindowMutation(FHost,RuneWindowInstallJson(Id,Expected,Order,Range,Anchor)));FHasOwnerCells:=True end;
@@ -2276,6 +3309,7 @@ procedure TRuneHostController.PatchTableCellJson(const Id,Patch:string;out Gener
 var N,P:UTF8String;G,R:UInt64;
 begin
   Generation:=0;Revision:=0;OwnerOnly('patch owner cell');RequireTree;
+  if(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt or(FIntegratedHeaderRegistered and(Id=FIntegratedHeaderNode))then Busy('patch owner cell','integrated header owns the exact pair');
   if not FHasOwnerCells and (FTicket<>0) then Busy('enable owner cell','enable cell mode before binding the VCL surface');
   if NativeCallbackDepth=0 then CheckCallbackError;
   N:=WireName(Id);P:=WireEncode(Patch);G:=0;R:=0;
@@ -2633,13 +3667,21 @@ begin
     raise ERuneBridgeInputError.CreateStatus(Op, RUNE_BAD_TARGET, 'stale or foreign toolkit lease');
 end;
 
+procedure TRuneHostController.CheckCanEndAttach(const Lease:TRuneHostLease);
+begin
+  ValidateLease('end attach',Lease);
+  if FIntegratedDetailRegistered then Busy('end attach','close integrated detail owner before detaching');
+  if FIntegratedFacetRegistered or IntegratedFacetDebt then Busy('end attach','close the integrated facet owner before this operation');
+  if FIntegratedHeaderRegistered then Busy('end attach','close integrated header owner before detaching');
+  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FRunning or TreePageBusy or
+    RuneOwnerActualTurnBlocksDetach(FWindowReadTurn<>0,(FCellSourceTurnId<>0)or(FIntegratedHeaderSerial<>0)or IntegratedDetailDebt or IntegratedFacetDebt,
+      (FManagedMenus<>nil)and FManagedMenus.Active,(FRibbonSources<>nil)and FRibbonSources.Active)then
+    Busy('end attach', 'defer until the current callback, refresh or actual source turn')
+end;
+
 procedure TRuneHostController.EndAttach(var Lease: TRuneHostLease);
 begin
-  ValidateLease('end attach', Lease);
-  if (NativeCallbackDepth <> 0) or (ProjectionRefreshDepth <> 0) or FRunning or TreePageBusy or
-    RuneOwnerActualTurnBlocksDetach(FWindowReadTurn<>0,FCellSourceTurnId<>0,
-      (FManagedMenus<>nil)and FManagedMenus.Active,(FRibbonSources<>nil)and FRibbonSources.Active)then
-    Busy('end attach', 'defer until the current callback, refresh or actual source turn');
+  CheckCanEndAttach(Lease);
   FGuard.Acquire;
   try
     FErrorSignal := nil
@@ -2694,7 +3736,9 @@ begin
     Exit;
   FGuard.Acquire;
   try
-    Pending := (FPending <> nil) or FFatalPending
+    Pending := (FPending <> nil) or FFatalPending or ((FIntegratedHeaderSerial=0)and(Length(FIntegratedHeaderIgnored)<>0))or
+      ((FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0))or
+      ((FIntegratedFacetTokenJson='')and(Length(FIntegratedFacetIgnored)<>0))
   finally
     FGuard.Release
   end;
@@ -2751,7 +3795,7 @@ end;
 
 initialization
 
-TicketLock := TCriticalSection.Create;
+TicketLock := {$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF}.Create;
 
 finalization
 

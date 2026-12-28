@@ -45,7 +45,7 @@ type
 function RuneOwnerActualTurnBlocksDetach(WindowTurn,CellTurn,ManagedTurn,RibbonTurn:Boolean):Boolean;
 implementation
 {$IF DEFINED(MSWINDOWS)}uses {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF};{$ENDIF}
-var ScopeLock:TCriticalSection;LastScopeIdentity:UInt64;
+var ScopeLock:{$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF};LastScopeIdentity:UInt64;
 function RuneOwnerActualTurnBlocksDetach(WindowTurn,CellTurn,ManagedTurn,RibbonTurn:Boolean):Boolean;
 begin Result:=WindowTurn or CellTurn or ManagedTurn or RibbonTurn end;
 function ThreadNow:NativeUInt;
@@ -92,7 +92,7 @@ begin OwnerOnly;if FInProvider or(FPending.FSerial<>0)or(FRegistration=0)then Ba
 procedure TRuneOwnerWindowScope.EndPureProvider;
 begin OwnerOnly;FInProvider:=False end;
 initialization
- ScopeLock:=TCriticalSection.Create;
+ ScopeLock:={$IFDEF FPC}SyncObjs.TCriticalSection{$ELSE}System.SyncObjs.TCriticalSection{$ENDIF}.Create;
 finalization
  ScopeLock.Free;
 end.

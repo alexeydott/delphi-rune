@@ -67,6 +67,9 @@ pub(crate) struct Spec {
     /// remain this Spec's sole canonical source cache.
     #[serde(skip)]
     pub(crate) owner_cell_window:Option<Arc<crate::host::WindowView>>,
+    /// Internal integrated header projection; never accepted in authored JSON.
+    #[serde(skip)]
+    pub(crate) owner_header:Option<Arc<crate::owner_header::HeaderRender>>,
 }
 fn half() -> f32 {
     0.5

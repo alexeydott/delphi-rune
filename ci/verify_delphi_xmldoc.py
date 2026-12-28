@@ -44,7 +44,9 @@ SOURCE_SYNONYMS = {
                       ("TRuneTreeKey", "TRuneTableKey"),
                       ("TRuneTreeSelection", "TRuneTableSelection")),
 }
-INTERNAL = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
+INTERNAL_MFC = {"RuneMfcDigest", "RuneMfcRibbonOutput", "RuneMfcXml"}
+INTERNAL_NATIVE_INPUT = {"RuneNativeImeFence"}
+INTERNAL = INTERNAL_MFC | INTERNAL_NATIVE_INPUT
 LANG = re.compile(f"[{chr(0x400)}-{chr(0x52F)}]")
 TOP = {"array", "pointer", "type", "enum", "set", "struct", "class", "anonMethod",
        "procedure", "function", "interface", "const"}
@@ -196,7 +198,8 @@ def check_coverage(xml_dir, source, units):
             fpc_notes += 1
     return {"win64_units":len(units), "compiled_declaration_summaries":sum(c for c,_ in checked),
             "source_checked_aliases":sum(a for _,a in checked), "source_checked_type_synonyms":sum(map(len, SOURCE_SYNONYMS.values())), "fpc_only_source_summaries":fpc_notes,
-            "internal_mfc_implementation_units":sorted(INTERNAL)}
+            "internal_mfc_implementation_units":sorted(INTERNAL_MFC),
+            "internal_native_input_implementation_units":sorted(INTERNAL_NATIVE_INPUT)}
 
 
 if __name__=="__main__":

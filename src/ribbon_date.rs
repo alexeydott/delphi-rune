@@ -41,7 +41,7 @@ pub(super) struct DatePatch {
     show_today: Option<bool>,
 }
 
-fn locale_ok(s: &str) -> bool {
+pub(crate) fn locale_ok(s: &str) -> bool {
     // A bounded tag for the pinned locale format resolver, not a filesystem
     // path or a claim that every calendar language has a translation catalog.
     (2..=64).contains(&s.len()) &&

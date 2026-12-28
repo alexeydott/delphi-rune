@@ -203,11 +203,12 @@ impl Session{
                 if super::data_nav::owner_cell::after_drawn(self.ui.runtime_mut()){
                     let _=self.cell_geometry_changed();
                 }else{
-                    #[cfg(windows)]if self.live()&&!self.cell_window_quarantined&&super::data_nav::owner_cell::has_windows(&self.ui.runtime().state){
+                    #[cfg(windows)]if self.live()&&!self.cell_window_quarantined&&(super::data_nav::owner_cell::has_windows(&self.ui.runtime().state)||super::data_nav::owner_cell::has_owner_chrome(&self.ui.runtime().state)){
                         if let Some(frame)=self.cell_window_frame.checked_add(1){
                             self.cell_window_frame=frame;
                             let epoch=super::data_nav::owner_cell::WindowDrawnEpoch{activation:self.cell_window_activation,input:self.cell_window_input,frame};
-                            if super::data_nav::owner_cell::window_after_drawn(self.ui.runtime_mut(),epoch){let _=self.cell_geometry_changed();}
+                            if super::data_nav::owner_cell::has_owner_chrome(&self.ui.runtime().state){super::data_nav::owner_cell::owner_chrome_after_drawn(self.ui.runtime_mut(),frame);}
+                            if super::data_nav::owner_cell::has_windows(&self.ui.runtime().state)&&super::data_nav::owner_cell::window_after_drawn(self.ui.runtime_mut(),epoch){let _=self.cell_geometry_changed();}
                         }else{self.quarantine_window_scope(None);}
                     }
                 }
@@ -557,12 +558,13 @@ pub unsafe extern "C" fn rune_bridge_embed_bind_v1(id:u64,s:*const RuneEmbedSurf
 pub extern "C" fn rune_bridge_embed_unbind_v1(id:u64)->Code{
     crate::call(||with_session(id,|v|{
         if !v.bound{return Err(STALE)}
+        v.ui.runtime().state.client.owner_header_detach_allowed()?;
         v.native_input.clear_keys();let _=v.source_retire();v.cell_detach()?;let live=v.live();v.bound=false;v.transition(live);v.gate.clear();v.ui.detach_surface();Ok(())
     }))
 }
 #[no_mangle]
 pub extern "C" fn rune_bridge_embed_close_v1(id:u64)->Code{
-    crate::call(||{let mut lease=InUse::acquire(id)?;let _=lease.value.as_mut().expect("live session").source_retire();lease.value.as_mut().expect("live session").cell_detach()?;let v=lease.value.take().expect("live session");v.gate.clear();
+    crate::call(||{let mut lease=InUse::acquire(id)?;lease.value.as_ref().expect("live session").ui.runtime().state.client.owner_header_detach_allowed()?;let _=lease.value.as_mut().expect("live session").source_retire();lease.value.as_mut().expect("live session").cell_detach()?;let v=lease.value.take().expect("live session");v.gate.clear();
         SESSIONS.with(|m|{m.borrow_mut().remove(&id);});lock(&OWNERS).remove(&id);
         drop(v);Ok(())})
 }
@@ -742,6 +744,10 @@ pub unsafe extern "C" fn rune_bridge_embed_input_v1(id:u64,e:*const RuneEmbedInp
             let t=unsafe{input::validate(&e)?};
             let _scope=rune_host::input::time::owner_scope(None);
             if v.cell_enabled(){
+                v.ui.runtime_mut().state.owner_cell_ui.cancel_header_on_discrete(e.kind);
+                if v.cell_sent&&v.ui.runtime().state.owner_cell_ui.header_native_tracking()&&matches!(e.kind,3|4|8|11|13|14){
+                    v.ui.runtime().state.client.owner_cell_header_boundary(v.gate.id,u64::from(v.generation))?;
+                }
                 if v.cell_sent&&matches!(e.kind,2|5|6|7|9|10|12){
                     v.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
                     v.ui.runtime().state.client.owner_cell_native_boundary(v.gate.id,u64::from(v.generation),None)?;
@@ -767,9 +773,32 @@ pub unsafe extern "C" fn rune_bridge_embed_input_v2(id:u64,e:*const RuneEmbedInp
             if !v.bound{return Err(STALE)}
             let e=unsafe{size_checked(e)?};
             let t=unsafe{input::validate_v2(&e)?};
-            let handled=input::dispatch_v2(v,&e,t)?;
-            unsafe{out_handled.write_unaligned(u32::from(handled))};
+            let result=input::dispatch_v2(v,&e,t)?;
+            unsafe{out_handled.write_unaligned(result.encode(e.flags&input::REQUEST_B1_ADMISSION!=0))};
             Ok(())
         })
     })
+}
+
+/// Retained CPU tests have genuine raster Drawn and owner worker but no
+/// native HWND/LayerHost. Run the exact production packet validator and
+/// dispatcher owner-cell boundary stages, not a mock worker or fake Session.
+#[cfg(all(test,windows))]
+pub(in crate::gui) struct RetainedOwnerCellIngress { state:input::NativeInputState,session:u64,generation:u32 }
+#[cfg(all(test,windows))]
+impl RetainedOwnerCellIngress {
+    pub(in crate::gui) fn new(session:u64,generation:u32)->Self{Self{state:Default::default(),session,generation}}
+    pub(in crate::gui) fn packet(&mut self,rt:&mut rune::Runtime<WindowState>,e:&RuneEmbedInputV2)->Result<(u64,bool),Code>{
+        let _=unsafe{input::validate_v2(e)}?;
+        if let Err(code)=self.state.accept(self.generation,e){
+            super::data_nav::owner_cell::clear_header_source_release(rt);return Err(code)
+        }
+        let tag=input::next_native_tag()?;
+        if e.input.kind!=5{super::data_nav::owner_cell::clear_header_source_release(rt)}
+        input::cell_header_boundary_stage(rt,e,self.session,u64::from(self.generation),true)?;
+        let retained=if matches!(e.input.kind,2|5|6|7|9|10){
+            input::cell_native_boundary_stage(rt,e,tag,self.session,u64::from(self.generation),true)?
+        }else{false};
+        Ok((tag,retained))
+    }
 }

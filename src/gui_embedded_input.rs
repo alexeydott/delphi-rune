@@ -38,6 +38,24 @@ const NATIVE_IME:u32=5;
 const NATIVE_LIFECYCLE:u32=6;
 const NATIVE_CAPTURED:u32=1;
 const NATIVE_DOUBLE_DOWN:u32=2;
+// V2-only opt-in result extension. Existing native physical flags and V1
+// shape are unchanged; unflagged output remains exactly 0 or 1.
+pub(super) const REQUEST_B1_ADMISSION:u32=4;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) enum NativeAdmission{None,B1,OrdinaryBoundary}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) struct NativeInputResult{handled:bool,admission:NativeAdmission}
+impl NativeInputResult{
+    pub(super) fn ordinary(handled:bool)->Self{Self{handled,admission:NativeAdmission::None}}
+    #[cfg(any(windows,test))]
+    pub(super) fn b1(handled:bool,admitted:bool)->Self{Self{handled,admission:if admitted{NativeAdmission::B1}else{NativeAdmission::None}}}
+    pub(super) fn ordinary_boundary(handled:bool,boundary:bool)->Self{Self{handled,admission:if boundary{NativeAdmission::OrdinaryBoundary}else{NativeAdmission::None}}}
+    pub(super) fn encode(self,request:bool)->u32{
+        u32::from(self.handled)|if request{match self.admission{
+            NativeAdmission::None=>0,NativeAdmission::B1=>2,NativeAdmission::OrdinaryBoundary=>4,
+        }}else{0}
+    }
+}
 const NATIVE_MOUSE:u64=1;
 const NATIVE_PRIMARY:u32=1;
 
@@ -149,8 +167,17 @@ impl NativeKeyLedger{
 
 pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Code> {
     let i=&e.input;let paired=packed_key(i)?;
-    let text=unsafe{validate_fields(i,paired)?};
-    if e.attachment_generation==0||e.native_sequence==0||e.flags&!(NATIVE_CAPTURED|NATIVE_DOUBLE_DOWN)!=0{
+    // V2-only actual B1 IME START observation. V1 validation still
+    // admits only 1..14; no other new event/pointer/text shape is accepted.
+    let text=if i.kind==15{
+        if i.reserved!=0||i.code!=0||i.modifiers!=0||i.text_len!=0||
+            [i.x,i.y,i.dx,i.dy]!=[0.;4]{return Err(BAD_ARGUMENT)}
+        ""
+    }else{unsafe{validate_fields(i,paired)?}};
+    let request=e.flags&REQUEST_B1_ADMISSION!=0;
+    let native_flags=e.flags&!REQUEST_B1_ADMISSION;
+    if e.attachment_generation==0||e.native_sequence==0||native_flags&!(NATIVE_CAPTURED|NATIVE_DOUBLE_DOWN)!=0||
+        request&&!matches!(i.kind,7..=11|15){
         return Err(BAD_ARGUMENT)
     }
     let pointer=matches!(i.kind,1..=4|6);
@@ -161,14 +188,14 @@ pub(super) unsafe fn validate_v2<'a>(e:&'a RuneEmbedInputV2)->Result<&'a str,Cod
         7|8=>NATIVE_KEY,
         9 if e.origin==NATIVE_IME=>NATIVE_IME,
         9=>NATIVE_TEXT,
-        10|11=>NATIVE_IME,
+        10|11|15=>NATIVE_IME,
         12..=14=>NATIVE_LIFECYCLE,
         _=>return Err(BAD_ARGUMENT),
     };
     if e.origin!=expected_origin
         ||e.pointer_id!=(if pointer||cancel{NATIVE_MOUSE}else{0})
         ||e.button!=(if matches!(i.kind,2|3){NATIVE_PRIMARY}else{0})
-        ||(!matches!(i.kind,1..=3)&&e.flags!=0)
+        ||(!matches!(i.kind,1..=3)&&native_flags!=0)
         ||(i.kind!=2&&e.flags&NATIVE_DOUBLE_DOWN!=0)
         ||(i.kind!=7&&i.modifiers&16!=0)
         ||(!matches!(i.kind,1..=3|6)&&(i.x!=0.||i.y!=0.))
@@ -207,15 +234,78 @@ impl NativeInputState {
 static NEXT_NATIVE_TAG:AtomicU64=AtomicU64::new(1);
 // Initial scope carries no meaningful arrival, but knows the process-global floor.
 pub(super) fn native_tag_floor()->u64{NEXT_NATIVE_TAG.load(Ordering::Acquire).saturating_sub(1)}
-fn next_native_tag()->Result<u64,Code>{
+pub(super) fn next_native_tag()->Result<u64,Code>{
     NEXT_NATIVE_TAG.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|OUT_OF_RANGE)
 }
-pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<bool,Code> {
+/// Same owner-cell early discrete stage for production dispatch and the
+/// retained CPU/real-worker test. No test-only decision branch.
+pub(super) fn cell_header_boundary_stage(rt:&mut rune::Runtime<super::super::WindowState>,e:&RuneEmbedInputV2,session:u64,attachment:u64,sent:bool)->Result<(),Code>{
+    rt.state.owner_cell_ui.cancel_header_on_discrete(e.input.kind);
+    if sent&&rt.state.owner_cell_ui.header_native_tracking()&&matches!(e.input.kind,3|4|8|11|12|13|14){
+        rt.state.client.owner_cell_header_boundary(session,attachment)?;
+    }
+    Ok(())
+}
+#[cfg(windows)]
+pub(super) fn cell_native_boundary_stage(rt:&mut rune::Runtime<super::super::WindowState>,e:&RuneEmbedInputV2,tag:u64,session:u64,attachment:u64,strict:bool)
+    ->Result<bool,Code>{
+    rt.state.owner_cell_ui.clear_window_receipts();
+    rt.state.owner_cell_ui.cancel_navigation();
+    let keep=super::super::data_nav::owner_cell::continuation_keep(rt,e);
+    let permit=if strict{super::super::data_nav::owner_cell::take_header_source_release(rt,e,tag)}else{None};
+    let client=rt.state.client.clone();
+    if let Some(permit)=permit{
+        let retained=client.owner_cell_native_boundary_with_header_release(session,attachment,keep,Some(permit))?;
+        if retained{
+            super::super::data_nav::owner_cell::complete_header_source_release(rt);
+            return Ok(true)
+        }
+        return Ok(false)
+    }
+    client.owner_cell_native_boundary(session,attachment,keep)?;Ok(false)
+}
+pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<NativeInputResult,Code> {
     let observed_at=std::time::Instant::now();
-    if e.flags&NATIVE_DOUBLE_DOWN!=0&&!s.cell_strict{return Err(BAD_ARGUMENT)}
-    s.native_input.accept(s.generation,e)?;
+    if e.flags&(NATIVE_DOUBLE_DOWN|REQUEST_B1_ADMISSION)!=0&&!s.cell_strict{return Err(BAD_ARGUMENT)}
+    if let Err(code)=s.native_input.accept(s.generation,e){
+        #[cfg(windows)]super::super::data_nav::owner_cell::clear_header_source_release(s.ui.runtime_mut());
+        return Err(code)
+    }
     let tag=next_native_tag()?;
+    #[cfg(windows)]if e.input.kind!=5||!s.cell_strict||!s.cell_sent||!s.live(){
+        super::super::data_nav::owner_cell::clear_header_source_release(s.ui.runtime_mut());
+    }
     let _scope=rune_host::input::time::owner_scope(Some(tag));
+    // New start is a scoped observation, not an ordinary IME action. Outside
+    // an exact focused/current B1 field it returns false without retiring
+    // unrelated existing owners or dispatching any stock path.
+    if e.input.kind==15{
+        #[cfg(windows)]if s.cell_enabled()&&s.live()&&super::super::data_nav::owner_cell::filter_start_current(s.ui.runtime()){
+            if s.cell_sent{
+                s.cell_window_input=tag;s.ui.runtime_mut().state.owner_cell_ui.clear_window_receipts();
+                s.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
+                if let Err(code)=s.ui.runtime_mut().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),None){
+                    if super::super::data_nav::owner_cell::filter_reject_start(s.ui.runtime_mut()){s.gate.notify();}
+                    return Err(code)
+                }
+            }
+            let result=super::super::data_nav::owner_cell::filter_input(s.ui.runtime_mut(),e,text,tag)
+                .map_or(NativeInputResult::ordinary(false),|r|NativeInputResult::b1(r.handled,r.admitted));
+            if !result.handled{let _=super::super::data_nav::owner_cell::filter_reject_start(s.ui.runtime_mut());}
+            s.gate.notify();
+            return Ok(result)
+        }
+        // A real START can race a previous text update awaiting fresh Drawn.
+        // Failing exact current presentation must deny that old draft now,
+        // not allow its delayed deadline while the native IME is active.
+        #[cfg(windows)]if super::super::data_nav::owner_cell::filter_reject_start(s.ui.runtime_mut()){s.gate.notify();}
+        return Ok(NativeInputResult::ordinary(false))
+    }
+    if s.cell_enabled(){
+        // Existing broad/discrete retirement; actual source receipt
+        // continuation is handled only in the kind5 worker boundary below.
+        cell_header_boundary_stage(s.ui.runtime_mut(),e,s.gate.id,u64::from(s.generation),s.cell_sent)?;
+    }
     // Source-owned failures quarantine that lane; ordinary stock/cell and
     // physical focus/hide native lifecycle must continue unchanged.
     if s.record_source_input(tag,e,text).is_err(){
@@ -227,13 +317,34 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
         // A discrete newer native edge retires an unclaimed prior offer. Mere
         // hover/motion and the matching physical Up do not starve dispatch.
         if s.cell_sent&&matches!(e.input.kind,2|5|6|7|9|10){
-            #[cfg(windows)]{s.cell_window_input=tag;s.ui.runtime_mut().state.owner_cell_ui.clear_window_receipts();}
-            s.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
-            let keep=super::super::data_nav::owner_cell::continuation_keep(s.ui.runtime(),e);
-            if let Err(code)=s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep){
-                #[cfg(windows)]s.quarantine_window_scope(None);
-                return Err(code)
+            #[cfg(windows)]{
+                s.cell_window_input=tag;
+                match cell_native_boundary_stage(s.ui.runtime_mut(),e,tag,s.gate.id,u64::from(s.generation),s.cell_strict){
+                    Ok(true)=>{s.gate.notify();return Ok(NativeInputResult::ordinary(true))},
+                    Ok(false)=>{},
+                    Err(code)=>{s.quarantine_window_scope(None);return Err(code)}
+                }
             }
+            #[cfg(not(windows))]{
+                s.ui.runtime_mut().state.owner_cell_ui.cancel_navigation();
+                let keep=super::super::data_nav::owner_cell::continuation_keep(s.ui.runtime(),e);
+                s.ui.runtime().state.client.owner_cell_native_boundary(s.gate.id,u64::from(s.generation),keep)?;
+            }
+        }
+    }
+    // Exact B1 draft (and its exact canceled physical tail) is the only
+    // strict-cell exception before the existing packed-key denial. It
+    // consumes the native packet completely or returns native fallback;
+    // neither result goes through stock/Ribbon/body routing again.
+    #[cfg(windows)]if s.cell_enabled()&&s.live(){
+        if let Some(frame)=super::super::data_nav::owner_cell::facet_input(s.ui.runtime_mut(),e,text,tag){
+            if frame{s.draw_frame();}s.gate.notify();return Ok(NativeInputResult::ordinary(true))
+        }
+        if let Some(frame)=super::super::data_nav::owner_cell::calendar_input(s.ui.runtime_mut(),e,text,tag){
+            if frame{s.draw_frame();}s.gate.notify();return Ok(NativeInputResult::ordinary(true))
+        }
+        if let Some(r)=super::super::data_nav::owner_cell::filter_input(s.ui.runtime_mut(),e,text,tag){
+            s.gate.notify();return Ok(NativeInputResult::b1(r.handled,r.admitted))
         }
     }
     // Physical pair metadata is opt-in and does not authenticate a raw caller.
@@ -262,7 +373,7 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
             // including held cancellation tombstone and actual frame fence.
             s.ui.runtime_mut().state.owner_cell_ui.retire();
             super::super::ribbon::owner_menu::switches::cancel_held(s.ui.runtime_mut());
-            s.gate.notify();return Ok(true)
+            s.gate.notify();return Ok(NativeInputResult::ordinary(true))
         }
     }
     if s.live()&&super::super::ribbon::owner_menu::switches::input(s.ui.runtime_mut(),tag,e,observed_at,super::super::source_input::meaningful(e.input.kind,text)){
@@ -271,16 +382,24 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
         s.ui.runtime_mut().state.owner_cell_ui.retire();
         s.ui.runtime_mut().state.ribbon_source_input.retire();
         if let Some(KeyPairRoute::Down(p,_))=pair.as_ref(){s.native_input.keys.block(*p,text,false);}
-        if let Some(up@KeyPairRoute::Up(_))=pair{return dispatch_paired(s,&e.input,text,up)}
-        s.gate.notify();return Ok(true)
+        if let Some(up@KeyPairRoute::Up(_))=pair{return dispatch_paired(s,&e.input,text,up).map(NativeInputResult::ordinary)}
+        s.gate.notify();return Ok(NativeInputResult::ordinary(true))
     }
     s.record_owner_menu_input(tag,e)?;
     if s.cell_enabled()&&s.live(){
         let scale=s.cell_pixels.map_or(1.,|p|p.2);
         match super::super::data_nav::owner_cell::input(s.ui.runtime_mut(),e,text,scale,tag){
-            super::super::data_nav::owner_cell::Route::Handled=>{s.gate.notify();return Ok(true)}
+            super::super::data_nav::owner_cell::Route::Handled=>{s.gate.notify();return Ok(NativeInputResult::ordinary(true))}
+            #[cfg(windows)]super::super::data_nav::owner_cell::Route::FilterFocusFrame=>{
+                // The actual local Up has already earned focus but tx.focus
+                // is only presented by Drawn. Do that existing frame now,
+                // before native return can deliver its first key. There is no
+                // source offer/debt on this path, and no fabricated Drawn if
+                // the renderer cannot present (the next key fails closed).
+                s.draw_frame();s.gate.notify();return Ok(NativeInputResult::ordinary(true))
+            }
             super::super::data_nav::owner_cell::Route::Geometry=>s.cell_geometry_changed()?,
-            super::super::data_nav::owner_cell::Route::GeometryHandled=>{s.cell_geometry_changed()?;s.gate.notify();return Ok(true)},
+            super::super::data_nav::owner_cell::Route::GeometryHandled=>{s.cell_geometry_changed()?;s.gate.notify();return Ok(NativeInputResult::ordinary(true))},
             super::super::data_nav::owner_cell::Route::Legacy=>{}
         }
     }
@@ -289,13 +408,40 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     // source editor, and never let an intercepted Down create a Rune Up.
     let editor_handled=owner_editor_can_intercept(&pair)&&s.live()&&
         super::super::source_input::owner_editor_input(s.ui.runtime_mut(),e.input.kind,e.origin,text);
-    let handled=match route_owner_editor_key(&mut s.native_input.keys,pair,text,editor_handled){
+    let route=route_owner_editor_key(&mut s.native_input.keys,pair,text,editor_handled);
+    // Only a requested fresh represented ordinary key/direct Unicode in the
+    // existing Legacy stock path can replace the old same-HWND B1 fence.
+    // The proof is actual presented editable ordinary focus before/after,
+    // not merely handled/fallback or a consumed owner/packed route.
+    #[cfg(windows)]
+    let ordinary_before=if e.flags&REQUEST_B1_ADMISSION!=0&&s.cell_strict&&s.live()&&
+        matches!(&route,OwnerEditorKeyRoute::Legacy)&&ordinary_boundary_candidate(e,text){
+        super::super::data_nav::owner_cell::filter_ordinary_focus(s.ui.runtime())
+    }else{None};
+    let handled=match route{
         OwnerEditorKeyRoute::Handled=>{s.gate.notify();true},
         OwnerEditorKeyRoute::Paired(route)=>dispatch_paired(s,&e.input,text,route)?,
         OwnerEditorKeyRoute::Legacy=>dispatch_at(s,&e.input,text,Some(observed_at))?,
     };
     if cell_focus_gain{s.draw_frame();}
-    Ok(handled)
+    #[cfg(windows)]
+    let boundary=ordinary_before.is_some_and(|before|
+        (e.input.kind==7||handled)&&super::super::data_nav::owner_cell::filter_ordinary_focus(s.ui.runtime()).as_ref()==Some(&before));
+    #[cfg(not(windows))]
+    let boundary=false;
+    Ok(NativeInputResult::ordinary_boundary(handled,boundary))
+}
+#[cfg(windows)]
+pub(super) fn ordinary_boundary_candidate(e:&RuneEmbedInputV2,text:&str)->bool{
+    match(e.input.kind,e.origin){
+        (7,NATIVE_KEY)=>e.input.code==0&&e.input.modifiers&24==0&&
+            (e.input.modifiers&4==0||e.input.modifiers&2!=0)&&
+            (text.chars().count()==1&&!text.chars().any(char::is_control)||
+             matches!(text,"Space"|"Enter"|"Tab"|"Escape"|"ArrowLeft"|"ArrowRight"|"ArrowUp"|"ArrowDown"|
+                 "Home"|"End"|"PageUp"|"PageDown"|"Backspace"|"Delete")),
+        (9,NATIVE_TEXT)=>text.chars().count()==1&&!text.chars().any(char::is_control),
+        _=>false,
+    }
 }
 // One final routing choice for the existing ledger and the exact source
 // editor. A packed Up which was actually queued belongs to its original

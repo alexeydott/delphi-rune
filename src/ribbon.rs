@@ -20,7 +20,7 @@ mod toggle;
 pub(crate) use toggle::TogglePresentation;
 #[path = "ribbon_date.rs"]
 mod date;
-pub(crate) use date::{DateCommitIntent, RibbonDate};
+pub(crate) use date::{DateCommitIntent, RibbonDate, locale_ok as date_locale_ok};
 #[path = "ribbon_values.rs"]
 mod values;
 pub(crate) use values::Values;

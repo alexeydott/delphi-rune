@@ -346,3 +346,7 @@ The source-checkout acceptance tests
 `tests/acceptance/mvvm/RuneTableControllerTests.dpr` validate exact values,
 strict wire envelopes, real native compare-and-swap, stale receipts and source
 failure semantics on Delphi Win64 and Free Pascal.
+
+## Integrated owner grid (development)
+
+For a finite read-only owner body with native header controls and optional inline filtering / master-detail, see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). This is an explicit development attachment mode, not a replacement for the ordinary editable table or virtual owner-table default.

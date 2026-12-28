@@ -562,7 +562,11 @@ begin
     Exit(RUNE_LOAD_OPEN_FAILED);
   end;
 {$ELSE}
+{$IFDEF FPC}
+  EnvPath := SysUtils.GetEnvironmentVariable(UnicodeString(BridgeEnvName));
+{$ELSE}
   EnvPath := GetEnvironmentVariable(BridgeEnvName);
+{$ENDIF}
 {$ENDIF}
   if EnvPath <> '' then
   begin
@@ -575,7 +579,11 @@ begin
 {$IF DEFINED(FPC) AND DEFINED(LINUX)}
   PathList := RuneEnvironmentBytes('PATH');
 {$ELSE}
+{$IFDEF FPC}
+  PathList := SysUtils.GetEnvironmentVariable(UnicodeString('PATH'));
+{$ELSE}
   PathList := GetEnvironmentVariable('PATH');
+{$ENDIF}
 {$ENDIF}
   Start := 1;
   Index := 1;

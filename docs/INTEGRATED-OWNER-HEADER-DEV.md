@@ -1,0 +1,314 @@
+# Integrated owner grid: chooser, filters, distinct values and detail (development)
+
+Use `TRuneIntegratedGridController` when Delphi owns the data and rules, but Rune should draw the grid, compact column chooser, inline filter row, distinct-value popup, calendar and read-only child table. The controller handles the native transport and paired publication; the application supplies detached data and one typed mutation. Rune does not query a database or persist application settings.
+
+This is an explicit Win64 development profile, requiring the **matching** Rust library, Pascal SDK and generated contract. The raw export roster remains 69; the wire semantics have changed. Do not mix development versions. The stable SDK and ordinary owner-cell API are unaffected. The matched candidate has native compiler, retained CPU/worker and detached model/controller qualification. Physical desktop input, complete GUI acceptance and application migration remain separate gates. Do not treat a prepared interface or a passing unit test as released functionality.
+
+| Opt-in | Behavior |
+| --- | --- |
+| `Attach` | Compact root column chooser, visibility/owner presets and sorting, passive body. |
+| `AttachInlineFilters` (B1/B2a) | Same chooser plus typed inline filter operators, explicit Clear, and optional civil-date picker. |
+| `AttachFacetFilters` (B2b) | Same features, plus at least one explicitly declared complete flat distinct-value facet. |
+| `EnableDetails` (C1) | One read-only depth-one child table for an exact displayed master occurrence, independently declared child columns. |
+
+The old [separate owner header companion](OWNER-HEADER.md) remains a separate workflow; never attach both writers to one grid. Not supported by this profile: ordinary body selection/edit/copy/press, column moves, arbitrary grouped filter expressions, remote/paged or hierarchical distinct-value lists, facet search, date ranges/relative-date expressions, editable or recursive/multiple simultaneous child tables. Individual controls and business logic outside this grid are unchanged.
+
+## 1. Bind one owner
+
+Use `RuneHostController`, `RuneTableModel`, `RuneTableCellModel`, `RuneTableHeaderModel`, `RuneTableHeaderController`, `RuneIntegratedHeaderModel` and `RuneIntegratedGridController`, plus your toolkit binding. Derive one `TRuneIntegratedGridProvider`:
+
+| Provider method | What the application supplies |
+| --- | --- |
+| `Current`, `ReadState`, `ReadBody` | Current owner stamp and **detached** complete header/body data from the same revision. Read-only. |
+| `CanApply` | Check the current owner state, stable key, permitted action and typed criterion. No mutation. |
+| `SettleAndDisarm` | Settle any additional source-owned editor before dispatch. No second Apply. |
+| `Apply` | Make the one authoritative owner change, report the real effect on `TRuneHeaderReply` immediately. |
+| `ReadInlineFilterProfile` | Optional typed scalar/date/facet presentation for the exact current owner state; default denies. |
+| `ReadFilterFacet` | Optional one detached, complete flat typed value catalogue for an exact delivered facet token. Read-only. |
+| `ReadDetailRelations`, `ReadDetail` | Optional C1 relation catalogue and one detached read of the exact child; default denies. |
+
+Keys are typed, not captions or array indices: `TRuneTableKey.Signed(1)` and `TRuneTableKey.Unsigned(1)` are different keys. Retain stable row/column identity through sort, filter and visibility changes. For each logical change advance its owner header facet (`Columns`, `Filters`, `Order`, `Choices`) as appropriate, with nonzero `Source`. The controller obtains the **actual** native body revision, lease and pair; never predict those numbers. `TRuneIntegratedBodyValue.ValidateFor(Header)` checks one finite result. Its rows are the complete bounded filtered result, not a page with a claimed global count. Keep a column's filter when zero rows match; zero visible columns uses a true 0×0 body and retained logical count/catalogue, only when the owner allows it.
+
+### Column visibility and sorting
+
+Build the complete stable owner catalogue (at most 256 columns, 64 visible). Each column supplies caption, effective width, visibility, eligibility, mandatory status and declared capability. The header-corner button opens a compact scrolling checklist; All/None change eligible, visibility-capable, nonmandatory columns only, and presets are owner-defined. Sorting a checklist by caption is local presentation, not source sort. The actual sort action comes from the header and the owner orders the body and publishes its sort metadata; a caption or list position is never its key. No move/drag reorder or ordinary body selection is implied. Keep the header/filter chrome available when the bounded body is empty, including actual 0-by-0 when all optional columns are hidden.
+
+### Installation order (application integration fragment)
+
+`Doc`, `Slot`, `Binding`, `Grid`, and `Owner` are the existing application document, toolkit surface, binding, integrated controller and provider. `Header`/`Body` are detached owner snapshots; `Version`, `Next`, `Raw`, and `Existing` use the SDK record types shown below. Use the normal toolkit attach path, not a second native host.
+
+Before binding the surface, load a normal named `table` node (for example `Rows`), install the detached body and enable the passive raw owner-cell lane:
+
+```pascal
+Body.ValidateFor(Header);
+Doc.PatchTableJson('Rows', RuneTableInstallJson(Body.Data),
+  Version.Generation, Version.Revision);
+Doc.PatchTableCellJson('Rows', RuneTableCellEnableJson(Version,
+  Header.Stamp.Source, Default(TRuneTableCellCapabilities),
+  TRuneTableActiveCell.None), Next.Generation, Next.Revision);
+// Bind the toolkit surface normally. Wait for its real current frame and
+// native interactivity, then POST the work to a later owner UI turn.
+if RuneHostCallbackActive or Slot.CallbackActive or
+  not Slot.HasDrawnCurrentSurface then Exit;
+if not Owner.ReadState(Header) then Exit;
+if not Owner.ReadBody(Header.Stamp, Body) then Exit;
+Raw := ReadRuneTableCellState(Doc.ReadTableCellJson('Rows'));
+if not Raw.Interactive then Exit; // await real current focus; no attach attempted
+if not (Raw.Stamp.Version.Matches(Next) and Raw.Stamp.NativeValid and
+  (Raw.Stamp.SourceEpoch = Header.Stamp.Source) and
+  not Raw.Capabilities.Press and not Raw.Capabilities.DoubleClick and
+  not Raw.Capabilities.Enter and not Raw.Capabilities.CopyCell and
+  not Raw.Active.Present and not Raw.Busy and
+  (Raw.PendingSerial = 0) and (Raw.AcceptedFirst = 0) and
+  (Length(Raw.HeaderFilterPresented) = 0)) then Exit; // report mismatch
+RawBody := Default(TRuneIntegratedBodyValue);
+RawBody.Data := Raw.Data;
+RawBody.Presentation := Raw.Presentation;
+if not RawBody.SameContent(Body) then Exit; // report mismatched owner data
+Existing := TRuneIntegratedBodyStamp.FromCell(Raw.Stamp);
+if not Existing.Valid then Exit;
+if not Grid.AttachInlineFilters(Doc, 'Rows', Owner, Existing) then
+  Exit; // retain objects; inspect LastFailure/CleanupPending, no blind retry
+// Choose exactly one alternative at initial registration:
+// Grid.Attach(Doc, 'Rows', Owner, Existing) for chooser only.
+// Grid.AttachFacetFilters(Doc, 'Rows', Owner, Existing) if the
+// profile contains at least one explicit complete flat facet.
+// Do not attach a second controller or switch this profile mid-lifetime.
+Slot.RequestFrame;
+```
+
+`Version`/`Next` are `TRuneTableVersion`, `Raw` is `TRuneTableCellState`, `RawBody` is `TRuneIntegratedBodyValue`, and `Existing` is `TRuneIntegratedBodyStamp`. Awaiting interactivity is not a failed registration; never repeat an attempted install blindly. A mismatch is a preflight error. Do not attach an ordinary cell controller, separate header companion, preview writer or second provider to the same grid. `Grid.ReadNativeReadiness(Presented, Enabled)` observes actual frame/input readiness; adoption alone is not Drawn, and readback cannot mint input.
+
+## 2. Declare scalar inline filters
+
+The header column declares `rhcFilter` in `Capabilities`, permitted `Operators`, `ValueKinds`, `EntryMode`, and `DelayMs`. The optional B1 profile is a subset of these owner permissions. Example fragment for a stable text column already declared with `rhoEqual`/`rhoContains`, `rhsText`, and `rheOwnerDelayed` with `DelayMs = 200`:
+
+```pascal
+function TLocalOwner.ReadInlineFilterProfile(const State: TRuneHeaderSnapshot;
+  out Profile: TRuneIntegratedFilterProfile): Boolean;
+var I: Integer;
+begin
+  Profile := Default(TRuneIntegratedFilterProfile);
+  Result := FState.SameState(State);
+  if not Result then Exit;
+  I := State.ColumnIndex(TRuneTableKey.Unsigned(2));
+  if I < 0 then Exit(False);
+  Profile.Enabled := True;
+  SetLength(Profile.Columns, 1);
+  Profile.Columns[0].Column := State.Columns[I].Key;
+  Profile.Columns[0].HasPolicy := True;
+  Profile.Columns[0].ClearAllowed := True;
+  Profile.Columns[0].Policy.Editor := rifeText;
+  Profile.Columns[0].Policy.Operators := State.Columns[I].Operators;
+  Profile.Columns[0].Policy.ValueKinds := State.Columns[I].ValueKinds;
+  Profile.Columns[0].Policy.EntryMode := State.Columns[I].EntryMode;
+  Profile.Columns[0].Policy.DelayMs := State.Columns[I].DelayMs;
+  Profile.Columns[0].Policy.EmptyPolicy := rifepClear;
+  Profile.ValidateFor(State);
+end;
+```
+
+Use one supported scalar editor (text/owner-raw, signed/unsigned, decimal, date or Boolean), with operator/type permissions matching that editor. `rheExplicit` submits on Enter; `rheOwnerDelayed` uses the owner delay; `rheImmediate` submits an admitted changed value. Empty policy is literal, clear or reject; clearing is independently permissioned. No blur-as-commit. During actual composition, an unfinished IME segment is not an owner action. Explicit null, multiline/control-containing committed values and opaque criteria are not editable by the B1 scalar field; clear only if the owner permits. The opaque summary is display text, never parse it into a criterion or executable query.
+
+The inline field displays the admitted operator with a compact symbol and full accessible label/help; changing the operator is a local draft action. A column with no declared policy is not a hidden editable input. The owner handles `rhaApplyFilter` / `rhaClearFilter` in its **existing** `Apply`. Use `ValidateRuneIntegratedFilterAction` in the current-state preflight; use `ValidateRuneIntegratedFilterCommitContent` or `ValidateRuneIntegratedFilterUnchangedContent` before publishing the prepared owner result. Other chooser actions use the existing typed action path. If the exact requested Apply criterion is already active and complete owner/body content unchanged, `Reply.MarkUnchanged` (the native body publication can still advance its version); an already-clear/invalid Clear is not this unchanged path. For a permitted change, prepare the new filtered rows/header, advance `Filters` strictly while keeping `Columns` and `Order` unchanged (`Choices` may advance if owner choices changed); update the actual logical result count, validate the pair and commit the owner state once. Immediately call `Reply.MarkSourceCommitted` after the sole change, before fallible follow-up work. If rejected without effect, `Reply.MarkRejected`. No delayed application-side second timer or second SDK action for the same offer.
+
+## 3. Opt in to a civil-date picker
+
+Use the same owner provider and inline profile on a stable date column. Its header declares a filter capability, date comparison operators and rhsDate. The following fragment fills one entry of the profile (not a second profile or calendar owner). C is a TRuneHeaderColumn, P a TRuneIntegratedFilterColumnProfile, and TodayISO is the application's authoritative civil date; it is not inferred by Rune.
+
+```pascal
+// In the owner header snapshot, before building the body/profile:
+Include(C.Capabilities, rhcFilter);
+C.Operators := [rhoEqual, rhoGreaterEqual];
+C.ValueKinds := [rhsDate];
+C.EntryMode := rheExplicit;
+C.DelayMs := 0;
+
+// In ReadInlineFilterProfile, for that same current column:
+P := Default(TRuneIntegratedFilterColumnProfile);
+P.Column := C.Key;
+P.HasPolicy := True;
+P.ClearAllowed := True;
+P.Policy.Editor := rifeDate;
+P.Policy.Operators := C.Operators;
+P.Policy.ValueKinds := C.ValueKinds;
+P.Policy.EntryMode := C.EntryMode;
+P.Policy.DelayMs := C.DelayMs;
+P.Policy.EmptyPolicy := rifepReject;
+P.DatePicker.Present := True;
+P.DatePicker.LocaleTag := 'en-US';
+P.DatePicker.MinISO := '2026-01-01';
+P.DatePicker.MaxISO := '2026-12-31';
+P.DatePicker.ShowToday := True;
+P.DatePicker.TodayISO := TodayISO;
+P.ValidateFor(C);
+```
+
+Put P in Profile.Columns and call Profile.ValidateFor(State) on the full profile before returning it. Without DatePicker.Present the previous typed date field remains. A calendar day selection is an explicit single typed date Apply through the existing owner, not an alternate writer or delayed scalar timer. Calendar navigation and operator selection are local. The optional locale and Gregorian min/max/Today values belong to the owner; out-of-bounds dates and Today are not selectable. An old committed out-of-bounds date remains exact readback; do not silently clamp/reapply it. Opaque, null and blank committed predicates are clear-only when permitted. This profile is a civil date, not a timestamp, date range or relative period query.
+
+## 4. Opt in to a complete flat facet
+
+A facet is the owner-authorized complete bounded domain, not distinct captions in visible rows. Use `AttachFacetFilters` at registration; the older `AttachInlineFilters` rejects facet metadata. Both filter and read-choice permissions are required, with no immediate choice mutation. For a status column, use the same C/P types above and an owner-issued stable grouping identity, positive revision and 64-lowercase-hex fingerprint:
+
+```pascal
+Include(C.Capabilities, rhcFilter);
+Include(C.Capabilities, rhcReadChoices);
+C.ChoiceImmediate := False;
+C.Operators := [rhoFacetSet];
+C.ValueKinds := [rhsNull, rhsText];
+C.EntryMode := rheExplicit;
+C.DelayMs := 0;
+
+P := Default(TRuneIntegratedFilterColumnProfile);
+P.Column := C.Key;
+P.HasPolicy := True;
+P.ClearAllowed := True;
+P.Policy.Editor := rifeFacet;
+P.Policy.Operators := C.Operators;
+P.Policy.ValueKinds := C.ValueKinds;
+P.Policy.EntryMode := C.EntryMode;
+P.Policy.EmptyPolicy := rifepReject;
+P.DistinctValues.Present := True;
+P.DistinctValues.GroupingId := TRuneTableKey.Text('status-domain');
+P.DistinctValues.CatalogRevision := CatalogueRevision;       // UInt64 > 0
+P.DistinctValues.CatalogFingerprint := CatalogueFingerprint; // owner-issued
+P.DistinctValues.AllowInclude := True;
+P.DistinctValues.AllowExclude := True;
+P.DistinctValues.AllowMatchNone := True;
+P.DistinctValues.MaxRules := 512;
+P.ValidateFor(C);
+```
+
+Put this entry alongside scalar/date profiles for their own columns and validate the assembled complete profile. Facet editor and DistinctValues metadata are a symmetric opt-in, and cannot be combined with DatePicker metadata for the same column. First-slice values are one supported scalar kind with optional explicit Null (text, Boolean, signed/unsigned, decimal, or civil date); no opaque token/raw or Binary64 facet. GroupingId is stable across catalogue revisions. Advance the revision and fingerprint when the exact catalogue changes, and advance the header Choices stamp independently of Filters. Do not reuse a revision with different content/fingerprint. A grouping/policy change is also a Columns change. The fingerprint binds the owner's catalogue identity, not a proof of a complete database query.
+
+### The posted read-only provider
+
+Implement the SDK's one read-only method. Here TryReadCompleteStatusDomain is application code: it returns True and detached TRuneIntegratedFacetNodes only when the *whole* authorized domain is available; otherwise False. It is not a Rune method or a sample of displayed rows. FState is the current owner snapshot.
+
+```pascal
+function TLocalOwner.ReadFilterFacet(const Token: TRuneIntegratedFacetToken;
+  const Parent: TRuneHeaderSnapshot; const Body: TRuneIntegratedBodyValue;
+  out Page: TRuneIntegratedFacetPage): Boolean;
+var Profile: TRuneIntegratedFilterProfile;
+    Actual: TRuneIntegratedBodyValue;
+    P: TRuneIntegratedFilterColumnProfile;
+begin
+  Page := Default(TRuneIntegratedFacetPage);
+  Result := False;
+  if not Token.Valid or not Token.Pair.Header.Matches(Parent.Stamp) or
+    not FState.SameState(Parent) then Exit;
+  if not ReadBody(Parent.Stamp, Actual) or not Actual.SameContent(Body) then Exit;
+  if not ReadInlineFilterProfile(Parent, Profile) then Exit;
+  P := Profile.ForColumn(Token.Column);
+  if not P.DistinctValues.Present then Exit;
+  if not P.DistinctValues.GroupingId.Matches(Token.GroupingId) or
+    (P.DistinctValues.CatalogRevision <> Token.CatalogRevision) or
+    (P.DistinctValues.CatalogFingerprint <> Token.CatalogFingerprint) then Exit;
+  if not TryReadCompleteStatusDomain(Token.Column, Page.Nodes) then Exit;
+  Page.Complete := True; // owner has established the full domain
+  Page.Total := Length(Page.Nodes);
+  Page.CatalogFingerprint := Token.CatalogFingerprint;
+  Page.ValidateFor(Token, Parent, Profile);
+  Result := True;
+end;
+```
+
+If the entire domain cannot be obtained within the bounds, return False; never claim completeness for a prefix. Each node has a unique stable Key, typed Value, nonempty Caption, Enabled flag and optional HasRowCount/RowCount. Example value construction: TRuneHeaderScalar.Null and TRuneHeaderScalar.Text('') are distinct values, with distinct stable keys even when the display is similar. Count zero is an explicit count, different from HasRowCount=False. Counts are the owner's defined counts for this catalogue (document the meaning); do not infer them from filtered visible rows. The complete page has at most 512 distinct typed selectors, each unique, and at most 512 rules (or smaller MaxRules); each page/draft is also bounded to 262144 UTF-16 units and 4 MiB encoded JSON, the combined page/witness/action reservation to 1 Mi UTF-16 units and 8 MiB JSON, as well as the independent full pair bound.
+
+The controller calls this method at most once for a genuine delivered token, outside the native callback. No message pump, Apply, rebind, destruction or second provider read. The borrowed lifetime survives native cancellation until natural return. Exact resolve/adopt/terminal ACK publishes a scrollable local list; never manufacture the event or page authority.
+
+### Apply a canonical selection once
+
+Click the column-header funnel or the facet filter-row cell to open the same owner catalogue. The list displays typed values with optional counts. Checkboxes change a **local draft** only, and disabled nodes cannot be toggled. Apply sends one canonical typed rhaApplyFilter / rhoFacetSet, with empty ordinary Values and the typed Criterion.Facet selection.
+
+- Absent filter: all values match; unchecking creates Exclude with false rules. After explicit MatchNone, checking creates Include with true rules. Include/Exclude preserve their mode while editing. A mode flip cannot invert unseen or disabled membership.
+- Include: only typed values in the rules match; Exclude: every other value matches. Rules have unique canonical typed values in the SDK's order (RuneHeaderFacetScalarCompare), with uniform sign.
+- The explicit None operation applies MatchNone with no rules and an actual zero-row result; it is not a draft waiting for a second Apply. Clear removes the column criterion via rhaClearFilter and restores unrestricted matching for that column, keeping other criteria.
+- Global actions are admitted only if owner permissions AND disabled membership permit them. A disabled currently selected value may therefore make None unavailable. Cancel, scroll, keyboard navigation, local toggles and Escape do not execute Apply. The bounded visible list is virtualized locally; no arbitrary grouping, remote paging or text search is promised.
+
+In CanApply validate the current owner state and ValidateRuneIntegratedFilterAction. Verify the exact domain membership, disabled rules, source/key permissions and the owner predicate again; do not parse captions. In the existing Apply, evaluate the typed durable selection, never the renderer's checklist or witness. This simple finite application helper assumes the SDK/current-owner predicate was already validated.
+
+```pascal
+function MatchesFacet(const Sel: TRuneHeaderFacetSelection;
+  const V: TRuneHeaderScalar): Boolean;
+var R: TRuneHeaderFacetRule;
+begin
+  case Sel.Mode of
+    rhfmInclude: Result := False;
+    rhfmExclude: Result := True;
+    rhfmMatchNone: Exit(False);
+  else raise Exception.Create('Unexpected facet mode');
+  end;
+  for R in Sel.Rules do
+    if R.Value.Matches(V) then Exit(R.Include);
+end;
+```
+
+Use this only for a present, exact validated criterion. Absence matches all for that column. Combine other source criteria according to application semantics; the renderer never evaluates source data. Preserve unsupported historic predicates as opaque/clear-only instead of rewriting them. Prepare the true complete filtered body, keep schema when zero rows match, advance Filters and any changed owner choices according to the actual transition, validate the prospective pair and mark the sole owner effect immediately. As for scalar Apply, a known commit is never repeated to repair a lost publication reply.
+
+## 5. Add one C1 child grid
+
+After the root pair is adopted, call `Grid.EnableDetails` to explicitly register the relation catalogue for that same owner. Catalogue membership is per **displayed occurrence key** and relation slot, not a source row number. Each nonzero relation revision belongs to the owner and changes when that relation's authoritative contents/meaning change. Different master occurrences may have identical child keys without sharing an instance.
+
+Example of a complete detached catalogue (the application supplies `FRelationRevision`, a nonzero owner revision; the sample declares one `related` relation per currently displayed row):
+
+```pascal
+function TLocalOwner.ReadDetailRelations(const Parent: TRuneHeaderSnapshot;
+  out Relations: TRuneIntegratedDetailRelations): Boolean;
+var I: Integer; Body: TRuneIntegratedBodyValue;
+begin
+  Relations := nil;
+  Result := FState.SameState(Parent) and ReadBody(Parent.Stamp, Body);
+  if not Result then Exit;
+  SetLength(Relations, Length(Body.Data.Rows));
+  for I := 0 to High(Relations) do begin
+    Relations[I].Occurrence := Body.Data.Rows[I].Key.Wire;
+    Relations[I].Slot := 'related';
+    Relations[I].Revision := FRelationRevision;
+  end;
+  ValidateRuneIntegratedDetailRelations(Relations, Body);
+end;
+```
+
+`ReadDetail(const Token: TRuneIntegratedDetailLoadToken; const Parent: TRuneHeaderSnapshot; out ChildHeader: TRuneHeaderSnapshot; out ChildBody: TRuneIntegratedBodyValue): Boolean` runs only on a later owner turn for an exact current delivered token, at most once. Resolve by `Token.Instance.MasterOccurrence`, `.Relation` and `Token.RelationRevision` in the retained authoritative parent; return a fresh detached finite child snapshot, not a reused row index or parent body. Use `ValidateRuneIntegratedDetailBody(ChildHeader, ChildBody)` before returning success. The child uses its own typed keys/columns, width and committed sort/display state. Columns are passive (`Eligible=False`, `Capabilities=[]`), no presets or B1 editor, and `AllowMultiSort` describes existing committed multiple sort terms only. Body selection is `TRuneTableSelection.Clear`, columns noneditable, and the child has no input capabilities. It can have zero rows; loading is not a fabricated row. The renderer owns only one bounded expanded child and its scroll, not application mutations.
+
+The controller rechecks the complete parent around the read, adopts the exact child publication and retires it on collapse. It rebinds idle catalogue after a root change. Late results cannot attach to a different occurrence/parent. No child `Apply`, write or read replay. Use `Grid.DetailMounted` before `DetailChildHeader` or `DetailChildBody`.
+
+## 6. Post, pump, and close in the correct order
+
+Assign `Grid.OnWake` before attaching. In the callback do **only** a coalesced post to the owner UI loop (for VCL, a private `PostMessage`; for LCL, an equivalent queued owner callback). Do not call `Pump`, run provider code, or pump messages in that callback. On the posted turn, check *actual* `RuneHostCallbackActive` and the toolkit slot's `CallbackActive`. Do not use the document-wide `Doc.CallbackActive` to suppress the posted pump: a retained owner receipt is exactly what the pump must process.
+
+```pascal
+// Later owner UI turn, not the native callback:
+Drain := Grid.Pump(Outcome); // TRuneIntegratedGridDrain / TRuneHeaderResult
+case Drain of
+  rigDelivered, rigRejected: UpdateFromOwner(Outcome); // application code
+  rigDetailChanged: UpdateDetailReadback;               // application code
+  rigFacetChanged: UpdateFacetReadback;                 // read-only result
+  rigCleanupPending: HoldForExactCleanup;               // application code
+end;
+Slot.RequestFrame;
+```
+
+`Pump` handles one root receipt or, when no root receipt exists, advances facet/detail work. For `rigIdle`, `rigDetailChanged` or `rigFacetChanged`, do not classify `Outcome.Effect` as a root source result. A facet read terminal may use the indeterminate sentinel because it is not a business action; only true root indeterminate/cleanup is a held business effect. `PumpFacets` may also advance the exact outstanding read from a posted owner turn, returning `rifdWaiting`, `rifdTerminal` or `rifdCleanupPending`; it is not a second provider call. Do not run competing root or detail mutations over outstanding facet debt; controller gives priority to exact cleanup. While `Grid.DetailTracking` is true, also call `PumpDetails` on ordinary idle/posted owner turns (including a mounted child): a native collapse may not emit a second load callback. `riddWaiting` is not permission to read again; `riddTerminal` is exact settled detail work; `riddCleanupPending` retains cleanup. This periodic pump reads state, not the application data repeatedly. Never infer owner success from view geometry or an empty readback.
+
+Close from an ordinary owner turn. When the root is idle, explicitly `CollapseDetail` if requested and `DisableDetails` if leaving the detail profile. With a retained root receipt, `DisableDetails` returns false rather than interrupting that receipt; do not require it to succeed first. Use the ordered `Grid.Close`: it settles exact outstanding facet read/root receipt debt, closes/disables facet and detail transports, then retires the root. Only after `Grid.Close` succeeds may you call `Binding.Close`, close the surface/document and free provider/controller. If the requested close or disable returns false, veto that operation and retain the objects; inspect `LastFailure`, `LastStatus`, `CleanupPending` and retry **only exact cleanup** via `RetryCleanup`/the applicable close or disable path. The controller acknowledges exact native terminal identities, including positively observed cancel/reject/discard/collapse, and never interprets an absent token as proof. A wrong-order toolkit close is blocked deliberately. No forced release or repeated business Apply.
+
+## 7. What the controller guarantees (and what it does not)
+
+One exact `table_header_offer` root receipt is claimed/begun, one possible owner effect is marked, the header/body pair is atomically published and adopted, then the exact terminal result is acknowledged. The separate `table_detail_load` (child) and `table_filter_choices_load` (facet) tokens are read-only work, not a root header serial. These transports are reserved genuine native events; do not inject them through the test-event API or use raw JSON to mint authority. For advanced diagnostics, the same length-delimited `rune_bridge_owner_table_header_v1` exchange supports nested detail and facet operations with separate small state and exact child/page read; prefer the typed Pascal provider/controller, not handwritten transport calls.
+
+Root install/refresh publication phases are `pending_adoption`, `adopted`, `retired`. Transaction `cleanup_pending` remains a distinct reachable state. A lost reply calls for exact native publication/terminal readback, not reinstall or re-Apply; no missing-target inference. Indeterminate source effect still requires authoritative correlated recovery; the development SDK does not provide general public recovery for that condition. Therefore do not enable this profile as a released production replacement by default.
+
+## Validation
+
+Use the generic SDK acceptance fixtures RuneIntegratedHeaderB1DispatchTests, RuneIntegratedDetailTests, RuneNativeImeFenceTests, RuneIntegratedDatePickerPresentationTests, RuneIntegratedFlatFacetFoundationTests, RuneIntegratedFlatFacetWireTests and RuneIntegratedFlatFacetOwnerGateTests (Pascal DPR under tests/acceptance/controller), and corresponding Rust owner-header/native/render tests with the matching generated manifest. The final matched local Win64 candidate passed 127 selected Rust cases; 140 Delphi detached checks (71 foundation, 46 wire, 23 owner gate, with independently admitted functional evidence distinguished from earlier strict adverse wrappers); a fresh reusable four-scenario host passed 168 detached model checks and its four-item listing. These results do not qualify physical GUI, Linux GUI or product deployment. Run the generated contract check before any development build. Neutral cases should include typed keys, filter commit/reject/zero/clear, owner-only delayed dispatch, one child per occurrence, same child key in another occurrence, stale child results, independent root/child scroll, and wrong-order close. For the facet, verify complete/unique typed values, disabled members, local draft-only toggling, real Include/Exclude and MatchNone/Clear owner changes, and ACK/cancel/lost-reply handling. Verify date bounds, actual calendar day selection, and zero-row recovery. Tests of typed records and CPU raster do not constitute physical mouse/keyboard/IME or application acceptance. Verify real visible focus/hit/Drawn independently in the intended toolkit/OS. A background AP read may be unavailable with an unfocused strict owner; do not fake focus or activate the user's desktop solely to pass a read-only check.
+
+For one reproducible Win64 detached run from the source checkout, use the explicit RAD Studio installation and a fresh output directory:
+
+```powershell
+python -B tests/acceptance/controller/run_integrated_pure.py --check
+python -B tests/acceptance/controller/run_integrated_pure.py --rad <RAD-Studio-root> --output <new-local-output-directory>
+```
+
+The runner covers eight fixed synthetic programs (including RuneIntegratedHeaderModelTests): 373 exact Check labels and terminal summaries, with no bridge DLL argument or GUI. It retains the first adverse compiler/runtime result. This is the local development gate; independently qualify native rendering and toolkit interaction before deployment.

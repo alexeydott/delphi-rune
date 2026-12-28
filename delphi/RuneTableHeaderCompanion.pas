@@ -23,16 +23,65 @@ type
   TRuneHeaderCompanionTurn=(rhctIdle,rhctWait,rhctRebuildDetached,rhctRetired,rhctPaneDetached);
   /// <summary>Local visual mode, not a native Drawn or input-eligibility receipt.</summary>
   TRuneHeaderPaneMode=(rhpmCollapsed,rhpmExpanded);
+  /// <summary>Read-only expected identity for one explicit semantic local
+  /// pane request. Private fields are minted only by the companion. This is
+  /// not a native or owner authority witness, nor a rendered-state assertion.</summary>
+  TRuneHeaderProgrammaticPaneTarget=record
+  private
+    FViewScope,FAttachment,FGeneration,FReceiverSerial,FEpoch,FLastPaneToken:UInt64;
+    FMode:TRuneHeaderPaneMode;
+    FStamp:TRuneHeaderStamp;
+    function Matches(const Other:TRuneHeaderProgrammaticPaneTarget):Boolean;
+  public
+    /// <summary>Expected source header controller attachment; this value alone does not authorize a request.</summary>
+    property Attachment:UInt64 read FAttachment;
+    /// <summary>Expected generation of the dedicated header document.</summary>
+    property Generation:UInt64 read FGeneration;
+    /// <summary>Expected immutable header receiver serial.</summary>
+    property ReceiverSerial:UInt64 read FReceiverSerial;
+    /// <summary>Local programmatic pane target epoch; an invalidated epoch cannot identify the current target.</summary>
+    property Epoch:UInt64 read FEpoch;
+    /// <summary>Committed local pane mode when this expected target was captured.</summary>
+    property Mode:TRuneHeaderPaneMode read FMode;
+    /// <summary>Expected detached owner header stamp, not a native Drawn receipt.</summary>
+    property OwnerStamp:TRuneHeaderStamp read FStamp;
+  end;
+  /// <summary>Queued means a deferred layout request only. AlreadyCurrent
+  /// means the live owner independently certified the same current mode.
+  /// Neither is a physical click, a source commit, or a fresh Drawn result.</summary>
+  TRuneHeaderProgrammaticPaneResult=(rhprRejected,rhprAlreadyCurrent,rhprQueued);
+  /// <summary>Explicit, default-off owner certification on the owner UI turn,
+  /// outside native callbacks. Read-only: prove current clean owner, actual
+  /// attached visible header/body and current Drawn, no unresolved edit/input,
+  /// modal or other action; mint a distinct monotone rhoExplicitProgrammatic
+  /// witness. Never focus, dispatch, change source or pump messages.</summary>
+  TRuneHeaderProgrammaticPaneWitness=function(const Target:TRuneHeaderProgrammaticPaneTarget;
+    Requested:TRuneHeaderPaneMode;out Witness:TRuneHeaderIngress):Boolean of object;
+  /// <summary>Post-only existing owner wake; no immediate Pump, source call,
+  /// nested message loop or focus change. Same weakly live owner as witness.</summary>
+  TRuneHeaderProgrammaticPaneWake=procedure of object;
+  /// <summary>Separate explicit local Settings intent for an exact eligible
+  /// visible column. The same-mode case is a fresh header rebuild, not a
+  /// native toggle or a business action.</summary>
+  TRuneHeaderPaneIntent=(rhpiMode,rhpiColumnSettings);
+  /// <summary>Default-off column-specific owner witness on a later owner turn.
+  /// Certify/consume the exact completed local column command independently
+  /// of the header target; no focus, source action, pumping or native callback.
+  /// Return its own monotone explicit-programmatic ingress, not a native hit.</summary>
+  TRuneHeaderProgrammaticColumnWitness=function(const Target:TRuneHeaderProgrammaticPaneTarget;
+    const Column:TRuneTableKey;out Witness:TRuneHeaderIngress):Boolean of object;
   /// <summary>Owner proof phase: exact old scope, fresh new header/body Drawn,
   /// or fresh unchanged old-mode scope before any placement effect.</summary>
   TRuneHeaderPanePhase=(rhppBeforeDetach,rhppFreshDrawn,rhppCancelFreshOld);
   /// <summary>Single-use local layout identity bound to the exact claimed
-  /// receiver, header attachment, source stamp and native gesture. Not a source
+  /// receiver, header attachment, source stamp and separately certified origin. Not a source
   /// action, business receipt, proof of a body hit, or layout completion.</summary>
   TRuneHeaderPaneRequest=record
   private
     FToken,FAttachment,FTreeGeneration,FReceiverSerial:UInt64;
     FFromMode,FToMode:TRuneHeaderPaneMode;
+    FIntent:TRuneHeaderPaneIntent;
+    FColumn:TRuneTableKey;
     FOwnerStamp:TRuneHeaderStamp;
     FIngress:TRuneHeaderIngress;
     function Matches(const Other:TRuneHeaderPaneRequest):Boolean;
@@ -49,9 +98,14 @@ type
     property FromMode:TRuneHeaderPaneMode read FFromMode;
     /// <summary>Requested opposite local visual mode.</summary>
     property ToMode:TRuneHeaderPaneMode read FToMode;
+    /// <summary>Mode-only or explicit column Settings. The latter may keep
+    /// the same expanded mode and geometry but still needs fresh Drawn.</summary>
+    property Intent:TRuneHeaderPaneIntent read FIntent;
+    /// <summary>Exact source typed column key for Settings; invalid for mode-only.</summary>
+    property Column:TRuneTableKey read FColumn;
     /// <summary>Exact detached owner settings stamp at capture.</summary>
     property OwnerStamp:TRuneHeaderStamp read FOwnerStamp;
-    /// <summary>Exact genuine owner-certified native ingress associated with this request.</summary>
+    /// <summary>Exact owner-certified native or explicit programmatic ingress; origins never interchangeable.</summary>
     property Ingress:TRuneHeaderIngress read FIngress;
   end;
   /// <summary>Certify this exact genuine current native button event only.
@@ -63,7 +117,10 @@ type
   /// <summary>Source-read-only owner validation of the exact local request.
   /// Before detaching, prove the same live source/model and actual old native
   /// owner, attachment, geometry and eligibility. For fresh or cancelled layout
-  /// prove independent header/body current scope and newer Drawn; the body's
+  /// prove independent header/body current scope and newer Drawn; a programmatic
+  /// request must be explicitly permitted for its own origin at every phase,
+  /// never be treated as a native gesture or inherit its focus/input receipt.
+  /// The body's
   /// attachment is not the header ticket. May be repeated, never apply work.</summary>
   TRuneHeaderPaneValidate=function(const Request:TRuneHeaderPaneRequest;Phase:TRuneHeaderPanePhase;
     NewTreeGeneration:UInt64):Boolean of object;
@@ -134,6 +191,17 @@ type
     FPaneToken:UInt64;FPaneRequest:TRuneHeaderPaneRequest;
     FPaneConfigAuthority:TComponent; // weak before Attach, then FAuthority owns the watch
     FPaneWitness:TRuneHeaderPaneWitness;FPaneValidate:TRuneHeaderPaneValidate;
+    FProgrammaticPaneWitness:TRuneHeaderProgrammaticPaneWitness;FProgrammaticPaneWake:TRuneHeaderProgrammaticPaneWake;
+    FProgrammaticColumnWitness:TRuneHeaderProgrammaticColumnWitness;
+    FProgrammaticPaneScope,FProgrammaticPaneEpoch:UInt64;
+    FProgrammaticPaneDraftDirty:Boolean;
+    // Exact eligible filter-only draft and positive owner publication proof.
+    // A proof never itself authorizes a native input or an arbitrary pane.
+    FProgrammaticFilterProofScope,FProgrammaticFilterProofEpoch,FProgrammaticFilterProofAttachment,
+      FProgrammaticFilterProofGeneration,FProgrammaticFilterProofSerial:UInt64;
+    FProgrammaticFilterProofBefore,FProgrammaticFilterProofPublished:TRuneHeaderStamp;
+    FProgrammaticFilterProofCriterion:TRuneHeaderCriterion;
+    FProgrammaticFilterProofText:string;
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
     FEditDiagnostics:TRuneHeaderEditDiagnostics;
 {$ENDIF}
@@ -149,6 +217,20 @@ type
     function PaneNewCurrent:Boolean;
     function ValidatePane(Phase:TRuneHeaderPanePhase):Boolean;
     function CapturePane(const Event:TRuneHostEvent;Requested:TRuneHeaderPaneMode):Boolean;
+    function ProgrammaticPaneDraftClean:Boolean;
+    procedure InvalidateProgrammaticPaneTarget(ActualEditorDraft:Boolean);
+    procedure RejectCurrentProgrammaticDraft;
+    procedure ForgetProgrammaticFilterProof;
+    function CanTrackProgrammaticFilterDraft:Boolean;
+    procedure RememberProgrammaticFilterProof(const Action:TRuneHeaderAction);
+    function ProgrammaticFilterProofCurrent:Boolean;
+    procedure CompleteProgrammaticFilterRebuild;
+    function ProgrammaticPaneCurrent(const Target:TRuneHeaderProgrammaticPaneTarget;Epoch:UInt64):Boolean;
+    function FilterColumnIndex(const Column:TRuneTableKey):Integer;
+    function ColumnSettingsIntentCurrent(const Request:TRuneHeaderPaneRequest):Boolean;
+    procedure SelectDetachedSettingsColumn(const Request:TRuneHeaderPaneRequest);
+    function ColumnSettingsLocalMatches(const Request:TRuneHeaderPaneRequest):Boolean;
+    function ColumnSettingsInstalled(const Request:TRuneHeaderPaneRequest):Boolean;
     procedure ClearPane;
     procedure DependencyLost(AComponent:TComponent);
     procedure CancelPending;
@@ -175,6 +257,35 @@ type
     /// is collapsed. Both callbacks must belong to the same independently
     /// live, weakly watched Authority as ordinary native Witness.</summary>
     procedure ConfigureCollapsibleToolbar(Authority:TComponent;Witness:TRuneHeaderPaneWitness;Validate:TRuneHeaderPaneValidate);
+    /// <summary>Optional semantic local pane entry. Configure only after
+    /// ConfigureCollapsibleToolbar, while explicitly closed, using the same
+    /// weakly watched authority. Existing pane validation must recognize and
+    /// explicitly admit the programmatic origin; default is off.</summary>
+    procedure ConfigureProgrammaticPane(Authority:TComponent;Witness:TRuneHeaderProgrammaticPaneWitness;Wake:TRuneHeaderProgrammaticPaneWake);
+    /// <summary>Read an expected local target only, with no owner call, native
+    /// action, data values or focus change. Request separately certifies actual
+    /// source/Drawn/owner current state.</summary>
+    function TryReadProgrammaticPane(out Target:TRuneHeaderProgrammaticPaneTarget):Boolean;
+    /// <summary>Read-only diagnostic for an opt-in profile held by a real
+    /// validated local editor draft. No draft text, mutation or authority.</summary>
+    function ProgrammaticPaneDraftHeld:Boolean;
+    /// <summary>One exact expected-target attempt on the owner UI turn. Retire
+    /// that target epoch before any owner call. Queue only the existing local
+    /// layout transition; never fabricate native callbacks or user input.</summary>
+    function RequestProgrammaticPane(const Target:TRuneHeaderProgrammaticPaneTarget;
+      Requested:TRuneHeaderPaneMode;out Request:TRuneHeaderPaneRequest):TRuneHeaderProgrammaticPaneResult;
+    /// <summary>Optional exact-column local Settings profile, off by default.
+    /// While explicitly closed, opt into Compact and the existing programmatic
+    /// pane first; supply a separate column-specific method of the same weak
+    /// authority. Its body command must already be terminal before requesting.</summary>
+    procedure ConfigureProgrammaticColumnSettings(Authority:TComponent;Witness:TRuneHeaderProgrammaticColumnWitness);
+    /// <summary>Request the current typed column Settings with one exact target
+    /// attempt, without a synthetic header event, source receipt or business
+    /// action. Both collapsed and already-expanded requests use the existing
+    /// deferred pane lifecycle. Only after actual detached placement is the
+    /// selected key changed; same-mode owner proof must retain geometry.</summary>
+    function RequestProgrammaticColumnSettings(const Target:TRuneHeaderProgrammaticPaneTarget;
+      const Column:TRuneTableKey;out Request:TRuneHeaderPaneRequest):TRuneHeaderProgrammaticPaneResult;
     /// <summary>False by default; disabling while closed clears pane callbacks.
     /// Configure the exact owner witnesses before attaching an enabled toolbar.</summary>
     property CollapsibleToolbar:Boolean read FCollapsibleToolbar write SetCollapsibleToolbar;
@@ -225,6 +336,12 @@ type
 function RunRuneHeaderCompanionEditDecoderSelfTests:Integer;
 /// <summary>Test-only pure pane tree, weak owner and one-use local request assertions.</summary>
 function RunRuneHeaderCompanionPaneSelfTests:Integer;
+/// <summary>Test-only programmatic target identity and default-off weak configuration.</summary>
+function RunRuneHeaderProgrammaticPaneSelfTests:Integer;
+/// <summary>Test-only pure column Settings intent, eligibility and detached local selection assertions.</summary>
+function RunRuneHeaderProgrammaticColumnSettingsSelfTests:Integer;
+/// <summary>Test-only exact owner-published filter draft settlement and negative lifecycle.</summary>
+function RunRuneHeaderProgrammaticFilterSettlementSelfTests:Integer;
 {$ENDIF}
 implementation
 {$IF DEFINED(MSWINDOWS)}uses {$IFDEF FPC}Windows,{$ELSE}Winapi.Windows,{$ENDIF}RuneBindingJson,RuneErrors;
@@ -237,11 +354,19 @@ begin
 end;
 procedure Bad(const S:string);begin raise ERuneHeaderError.Create('Header companion: '+S) end;
 function B(Value:Boolean):string;begin if Value then Result:='true' else Result:='false' end;
+function TRuneHeaderProgrammaticPaneTarget.Matches(const Other:TRuneHeaderProgrammaticPaneTarget):Boolean;
+begin
+  Result:=(FViewScope<>0) and (FViewScope=Other.FViewScope) and (FEpoch<>0) and (FEpoch=Other.FEpoch) and (FAttachment<>0) and
+    (FAttachment=Other.FAttachment) and (FGeneration<>0) and (FGeneration=Other.FGeneration) and
+    (FReceiverSerial<>0) and (FReceiverSerial=Other.FReceiverSerial) and
+    (FLastPaneToken=Other.FLastPaneToken) and (FMode=Other.FMode) and FStamp.Matches(Other.FStamp)
+end;
 function TRuneHeaderPaneRequest.Matches(const Other:TRuneHeaderPaneRequest):Boolean;
 begin
   Result:=(FToken<>0) and (FToken=Other.FToken) and (FAttachment=Other.FAttachment) and
     (FTreeGeneration=Other.FTreeGeneration) and (FReceiverSerial=Other.FReceiverSerial) and
-    (FFromMode=Other.FFromMode) and (FToMode=Other.FToMode) and FOwnerStamp.Matches(Other.FOwnerStamp) and
+    (FFromMode=Other.FFromMode) and (FToMode=Other.FToMode) and (FIntent=Other.FIntent) and
+    FColumn.Matches(Other.FColumn) and FOwnerStamp.Matches(Other.FOwnerStamp) and
     (FIngress.Origin=Other.FIngress.Origin) and (FIngress.Attachment=Other.FIngress.Attachment) and
     (FIngress.Scope=Other.FIngress.Scope) and (FIngress.Generation=Other.FIngress.Generation) and
     (FIngress.Serial=Other.FIngress.Serial)
@@ -407,7 +532,7 @@ procedure TRuneHeaderCompanionWatch.Notification(AComponent:TComponent;Operation
 begin if (Operation=opRemove) and (FCompanion<>nil) then FCompanion.DependencyLost(AComponent);inherited end;
 constructor TRuneHeaderCompanion.Create(AOwner:TComponent);
 begin
-  FThread:=ThreadNow;inherited Create(AOwner);FWatch:=TRuneHeaderCompanionWatch.Create(nil);FWatch.FCompanion:=Self
+  FThread:=ThreadNow;inherited Create(AOwner);FProgrammaticPaneEpoch:=1;FWatch:=TRuneHeaderCompanionWatch.Create(nil);FWatch.FCompanion:=Self
 end;
 procedure TRuneHeaderCompanion.OwnerOnly;
 begin if FThread<>ThreadNow then Bad('owner thread required') end;
@@ -436,7 +561,8 @@ end;
 procedure TRuneHeaderCompanion.ClearPaneConfiguration;
 begin
   if FPaneConfigAuthority<>nil then FPaneConfigAuthority.RemoveFreeNotification(FWatch);
-  FPaneConfigAuthority:=nil;FPaneWitness:=nil;FPaneValidate:=nil
+  FPaneConfigAuthority:=nil;FPaneWitness:=nil;FPaneValidate:=nil;FProgrammaticPaneWitness:=nil;FProgrammaticPaneWake:=nil;FProgrammaticColumnWitness:=nil;FProgrammaticPaneScope:=0;FProgrammaticPaneDraftDirty:=False;
+  ForgetProgrammaticFilterProof
 end;
 procedure TRuneHeaderCompanion.SetCollapsibleToolbar(Value:Boolean);
 begin OwnerOnly;if not PaneClosedForConfig then Bad('configure toolbar while explicitly closed');
@@ -452,12 +578,319 @@ begin
   FPaneConfigAuthority:=Authority;Authority.FreeNotification(FWatch);
   FPaneWitness:=Witness;FPaneValidate:=Validate;FCollapsibleToolbar:=True;FPaneMode:=rhpmCollapsed
 end;
+procedure TRuneHeaderCompanion.ConfigureProgrammaticPane(Authority:TComponent;Witness:TRuneHeaderProgrammaticPaneWitness;Wake:TRuneHeaderProgrammaticPaneWake);
+begin
+  OwnerOnly;
+  if not PaneClosedForConfig or not FCollapsibleToolbar or (Authority=nil) or
+    (FPaneConfigAuthority<>Authority) or (csDestroying in Authority.ComponentState) or
+    not Assigned(Witness) or (TMethod(Witness).Data<>Pointer(Authority)) or
+    not Assigned(Wake) or (TMethod(Wake).Data<>Pointer(Authority)) then
+    Bad('closed same live pane authority required for programmatic opt-in');
+  FProgrammaticPaneWitness:=Witness;FProgrammaticPaneWake:=Wake;FProgrammaticColumnWitness:=nil
+end;
+procedure TRuneHeaderCompanion.ConfigureProgrammaticColumnSettings(Authority:TComponent;Witness:TRuneHeaderProgrammaticColumnWitness);
+begin
+  OwnerOnly;
+  if not PaneClosedForConfig or not FCompact or not FCollapsibleToolbar or (Authority=nil) or
+    (FPaneConfigAuthority<>Authority) or (csDestroying in Authority.ComponentState) or
+    not Assigned(FProgrammaticPaneWitness) or not Assigned(FProgrammaticPaneWake) or
+    (TMethod(FProgrammaticPaneWitness).Data<>Pointer(Authority)) or
+    (TMethod(FProgrammaticPaneWake).Data<>Pointer(Authority)) or not Assigned(Witness) or
+    (TMethod(Witness).Data<>Pointer(Authority)) then Bad('closed compact same live column Settings authority required');
+  FProgrammaticColumnWitness:=Witness
+end;
+function TRuneHeaderCompanion.ProgrammaticPaneDraftHeld:Boolean;
+begin OwnerOnly;Result:=Assigned(FProgrammaticPaneWitness) and FProgrammaticPaneDraftDirty end;
+function TRuneHeaderCompanion.ProgrammaticPaneDraftClean:Boolean;
+begin
+  Result:=Assigned(FProgrammaticPaneWitness) and Assigned(FProgrammaticPaneWake) and
+    not FProgrammaticPaneDraftDirty and (FProgrammaticPaneEpoch<High(UInt64))
+end;
+procedure TRuneHeaderCompanion.InvalidateProgrammaticPaneTarget(ActualEditorDraft:Boolean);
+begin
+  // Only negative semantic authority: actual validated local/native routes
+  // invalidate a prior target without replacing the existing route. An
+  // editor may retain an uncommitted draft even when no receipt is pending.
+  // A draft remains held unless the exact filter-only captured receipt
+  // receives authoritative committed publication and a fresh exact rebuild.
+  // Unrelated actions, unknown/invalid/abandoned edits and stale proofs do
+  // not authorize clearing the negative draft fence.
+  if not Assigned(FProgrammaticPaneWitness) then Exit;
+  ForgetProgrammaticFilterProof;
+  if FProgrammaticPaneEpoch<High(UInt64) then Inc(FProgrammaticPaneEpoch);
+  if ActualEditorDraft then FProgrammaticPaneDraftDirty:=True
+end;
+procedure TRuneHeaderCompanion.RejectCurrentProgrammaticDraft;
+begin
+  // A recognized current native edit may already have changed the stock
+  // editor before our pending/decoder/state gate refused its event. This is
+  // negative authority only: retire positive proof, keep the dirty fence,
+  // do not admit the edit or cancel/replay an earlier owner receipt.
+  InvalidateProgrammaticPaneTarget(True)
+end;
+procedure TRuneHeaderCompanion.ForgetProgrammaticFilterProof;
+begin
+  FProgrammaticFilterProofScope:=0;FProgrammaticFilterProofEpoch:=0;
+  FProgrammaticFilterProofAttachment:=0;FProgrammaticFilterProofGeneration:=0;FProgrammaticFilterProofSerial:=0;
+  FProgrammaticFilterProofBefore:=Default(TRuneHeaderStamp);FProgrammaticFilterProofPublished:=Default(TRuneHeaderStamp);
+  FProgrammaticFilterProofCriterion:=Default(TRuneHeaderCriterion);FProgrammaticFilterProofText:=''
+end;
+function TRuneHeaderCompanion.ProgrammaticFilterProofCurrent:Boolean;
+begin
+  Result:=Assigned(FProgrammaticColumnWitness) and FProgrammaticPaneDraftDirty and
+    (FProgrammaticFilterProofScope<>0) and (FProgrammaticFilterProofScope=FProgrammaticPaneScope) and
+    (FProgrammaticFilterProofEpoch=FProgrammaticPaneEpoch) and (FProgrammaticPaneEpoch<High(UInt64)) and
+    SameLive(FDoc,FHeader,FAuthority) and FHeader.Active and
+    not FHeader.CleanupPending and (FHeader.Attachment=FProgrammaticFilterProofAttachment) and
+    (FGeneration=FProgrammaticFilterProofGeneration) and (FSerial=FProgrammaticFilterProofSerial) and
+    (FDoc.Generation=FGeneration) and FState.Stamp.Matches(FProgrammaticFilterProofBefore) and
+    FSelected.Matches(FProgrammaticFilterProofCriterion.Column) and (FTextDraft=FProgrammaticFilterProofText)
+end;
+function TRuneHeaderCompanion.CanTrackProgrammaticFilterDraft:Boolean;
+begin
+  // Other editor drafts, failed captures and non-filter routes never lend a
+  // filter edit authority to discard them. A newer actual edit may replace
+  // only the exact still-pending same-column filter receipt.
+  Result:=Assigned(FProgrammaticColumnWitness) and FSelected.Valid and
+    (FProgrammaticPaneScope<>0) and (FProgrammaticPaneEpoch<High(UInt64)) and
+    (not FProgrammaticPaneDraftDirty or
+       (FReceiptPending and FTextPending and ProgrammaticFilterProofCurrent and FHeader.Pending))
+end;
+procedure TRuneHeaderCompanion.RememberProgrammaticFilterProof(const Action:TRuneHeaderAction);
+begin
+  if not (Assigned(FProgrammaticColumnWitness) and FProgrammaticPaneDraftDirty and
+    (FProgrammaticPaneScope<>0) and (FProgrammaticPaneEpoch<High(UInt64)) and
+    FReceiptPending and FTextPending and SameLive(FDoc,FHeader,FAuthority) and FHeader.Pending and
+    (Action.Kind=rhaApplyFilter) and FSelected.Matches(Action.Column) and
+    FSelected.Matches(Action.Criterion.Column)) then Exit;
+  FProgrammaticFilterProofScope:=FProgrammaticPaneScope;FProgrammaticFilterProofEpoch:=FProgrammaticPaneEpoch;
+  FProgrammaticFilterProofAttachment:=FHeader.Attachment;FProgrammaticFilterProofGeneration:=FGeneration;
+  FProgrammaticFilterProofSerial:=FSerial;FProgrammaticFilterProofBefore:=FState.Stamp;
+  FProgrammaticFilterProofCriterion:=Action.Criterion.Clone;FProgrammaticFilterProofText:=FTextDraft
+end;
+function ExactSettledFilterCriterion(const State:TRuneHeaderSnapshot;const Criterion:TRuneHeaderCriterion):Boolean;
+var K,I,N:Integer;
+begin
+  Result:=False;if not State.Stamp.Valid or not Criterion.Column.Valid then Exit;
+  K:=State.ColumnIndex(Criterion.Column);
+  if (K<0) or not State.Columns[K].Eligible or not State.Columns[K].Visible or
+    not State.Columns[K].FilterActive or not (rhcFilter in State.Columns[K].Capabilities) then Exit;
+  N:=0;for I:=0 to High(State.Criteria) do if State.Criteria[I].Column.Matches(Criterion.Column) then begin
+    if not State.Criteria[I].Matches(Criterion) then Exit;
+    Inc(N)
+  end;
+  Result:=N=1
+end;
+function ExactPublishedFilterSettlement(const Outcome:TRuneHeaderResult;const Before:TRuneHeaderStamp;
+  const State:TRuneHeaderSnapshot;const Criterion:TRuneHeaderCriterion):Boolean;
+begin
+  // Dispatch only publishes Unchanged after authoritative readback matched
+  // the entire old State; require the exact old stamp and typed criterion,
+  // never merely an unchanged row count or owner-supplied display text.
+  Result:=(Outcome.View=rhvPublished) and Before.Valid and
+    (((Outcome.Effect=rheCommitted) and (State.Stamp.Source=Before.Source) and (State.Stamp.Filters>Before.Filters)) or
+     ((Outcome.Effect=rheUnchanged) and State.Stamp.Matches(Before))) and
+    ExactSettledFilterCriterion(State,Criterion)
+end;
+function ExactRebuiltFilterDraft(const Published:TRuneHeaderStamp;const State:TRuneHeaderSnapshot;
+  const Criterion:TRuneHeaderCriterion;const DraftText,RebuiltText:string;
+  const OldGeneration,NewGeneration,OldSerial,NewSerial:UInt64):Boolean;
+begin
+  Result:=Published.Valid and State.Stamp.Matches(Published) and (OldGeneration<>0) and
+    (NewGeneration>OldGeneration) and (OldSerial<>0) and (NewSerial>OldSerial) and
+    (DraftText=RebuiltText) and ExactSettledFilterCriterion(State,Criterion)
+end;
+procedure TRuneHeaderCompanion.CompleteProgrammaticFilterRebuild;
+begin
+  try
+    if FProgrammaticFilterProofPublished.Valid and FProgrammaticPaneDraftDirty and
+      Assigned(FProgrammaticColumnWitness) and (FProgrammaticFilterProofScope<>0) and
+      (FProgrammaticFilterProofScope=FProgrammaticPaneScope) and (FProgrammaticFilterProofEpoch<>0) and
+      (FProgrammaticFilterProofEpoch=FProgrammaticPaneEpoch) and (FProgrammaticPaneEpoch<High(UInt64)) and
+      SameLive(FDoc,FHeader,FAuthority) and FHeader.Active and not FHeader.Pending and not FHeader.CleanupPending and
+      (FHeader.Attachment=FProgrammaticFilterProofAttachment) and not FReceiptPending and not FTextPending and
+      not FRefreshDraft and not FNeedRebuild and (FPaneState=rhpsIdle) and not FPaneTerminal and
+      FSelected.Matches(FProgrammaticFilterProofCriterion.Column) and (FDoc.Generation=FGeneration) and
+      FHeader.Snapshot.SameState(FState) and ExactRebuiltFilterDraft(FProgrammaticFilterProofPublished,FState,
+        FProgrammaticFilterProofCriterion,FProgrammaticFilterProofText,FTextDraft,
+        FProgrammaticFilterProofGeneration,FGeneration,FProgrammaticFilterProofSerial,FSerial) then
+      FProgrammaticPaneDraftDirty:=False
+  finally
+    // A failed/unknown rebuild can never reuse an earlier positive grant.
+    ForgetProgrammaticFilterProof
+  end
+end;
+function TRuneHeaderCompanion.ProgrammaticPaneCurrent(const Target:TRuneHeaderProgrammaticPaneTarget;Epoch:UInt64):Boolean;
+begin
+  Result:=FCollapsibleToolbar and Assigned(FProgrammaticPaneWitness) and Assigned(FProgrammaticPaneWake) and
+    not FProgrammaticPaneDraftDirty and
+    SameLive(FDoc,FHeader,FAuthority) and
+    (TMethod(FProgrammaticPaneWitness).Data=Pointer(FAuthority)) and (TMethod(FProgrammaticPaneWake).Data=Pointer(FAuthority)) and
+    FHeader.Active and not FHeader.Pending and not FHeader.CleanupPending and
+    not FHandling and not FBuilding and not FReceiptPending and not FTextPending and
+    not FNeedRebuild and FEnabled and (FPaneState=rhpsIdle) and not FPaneTerminal and
+    (FProgrammaticPaneScope<>0) and (Target.FViewScope=FProgrammaticPaneScope) and
+    (FProgrammaticPaneEpoch=Epoch) and (Target.FAttachment<>0) and
+    (FHeader.Attachment=Target.FAttachment) and (Target.FGeneration<>0) and
+    (FDoc.Generation=Target.FGeneration) and (FGeneration=Target.FGeneration) and
+    (Target.FReceiverSerial<>0) and (FSerial=Target.FReceiverSerial) and
+    (FPaneToken=Target.FLastPaneToken) and (FPaneMode=Target.FMode) and FDoc.HasTree and FDoc.Attached and not FDoc.CallbackActive and
+    Target.FStamp.Valid and Target.FStamp.Matches(FState.Stamp) and FHeader.Snapshot.SameState(FState)
+end;
+function TRuneHeaderCompanion.TryReadProgrammaticPane(out Target:TRuneHeaderProgrammaticPaneTarget):Boolean;
+var T:TRuneHeaderProgrammaticPaneTarget;
+begin
+  OwnerOnly;Target:=Default(TRuneHeaderProgrammaticPaneTarget);Result:=False;
+  if FTurning or not ProgrammaticPaneDraftClean or not FCollapsibleToolbar or
+    not SameLive(FDoc,FHeader,FAuthority) then Exit;
+  T:=Default(TRuneHeaderProgrammaticPaneTarget);T.FViewScope:=FProgrammaticPaneScope;T.FAttachment:=FHeader.Attachment;
+  T.FGeneration:=FGeneration;T.FReceiverSerial:=FSerial;T.FEpoch:=FProgrammaticPaneEpoch;
+  T.FLastPaneToken:=FPaneToken;T.FMode:=FPaneMode;T.FStamp:=FState.Stamp;
+  if not ProgrammaticPaneCurrent(T,T.FEpoch) then Exit;
+  Target:=T;Result:=True
+end;
+function TRuneHeaderCompanion.RequestProgrammaticPane(const Target:TRuneHeaderProgrammaticPaneTarget;
+  Requested:TRuneHeaderPaneMode;out Request:TRuneHeaderPaneRequest):TRuneHeaderProgrammaticPaneResult;
+var T:TRuneHeaderProgrammaticPaneTarget;W:TRuneHeaderIngress;
+  D:TRuneHostController;H:TRuneTableHeaderController;A:TComponent;Epoch:UInt64;
+  function Current:Boolean;
+  begin Result:=SameLive(D,H,A) and ProgrammaticPaneCurrent(T,Epoch) end;
+begin
+  OwnerOnly;Request:=Default(TRuneHeaderPaneRequest);Result:=rhprRejected;
+  if (Ord(Requested)<Ord(Low(TRuneHeaderPaneMode))) or (Ord(Requested)>Ord(High(TRuneHeaderPaneMode))) or
+    not TryReadProgrammaticPane(T) or not Target.Matches(T) or (FPaneToken=High(UInt64)) then Exit;
+  D:=FDoc;H:=FHeader;A:=FAuthority;
+  // One exact target attempt, including veto or exception. No retry can
+  // use that old target even when the source and local mode are unchanged.
+  Inc(FProgrammaticPaneEpoch);Epoch:=FProgrammaticPaneEpoch;FTurning:=True;
+  try
+    if not Current then Exit;
+    W:=Default(TRuneHeaderIngress);
+    if not FProgrammaticPaneWitness(T,Requested,W) or not Current or not W.Valid or
+      (W.Origin<>rhoExplicitProgrammatic) or (W.Attachment<>T.FAttachment) or
+      (W.Generation<>T.FGeneration) then Exit;
+    try
+      if not H.ReserveProgrammaticViewIngress(W,T.FStamp) or not Current then Exit
+    finally
+      // A failed actual CurrentLive may have retired the controller. Close
+      // local ingress and let existing NeedsTurn/Pump report retirement;
+      // never leave an apparently current idle companion or retry source.
+      if SameLive(D,H,A) and not H.Active then begin
+        FEnabled:=False;FNeedRebuild:=True
+      end
+    end;
+    if Requested=FPaneMode then Exit(rhprAlreadyCurrent);
+    // Same existing pane settlement/take/detach/rebuild/Drawn pipeline. The
+    // separately certified semantic witness is never a native event or tail.
+    Inc(FPaneToken);FPaneRequest.FToken:=FPaneToken;FPaneRequest.FAttachment:=T.FAttachment;
+    FPaneRequest.FTreeGeneration:=T.FGeneration;FPaneRequest.FReceiverSerial:=T.FReceiverSerial;
+    FPaneRequest.FFromMode:=FPaneMode;FPaneRequest.FToMode:=Requested;
+    FPaneRequest.FOwnerStamp:=T.FStamp;FPaneRequest.FIngress:=W;
+    FPaneState:=rhpsCaptured;FEnabled:=False;Request:=FPaneRequest;Result:=rhprQueued;
+    // The exact request is already represented in the companion.
+    // A throwing wake cannot turn this into a retry; owner must settle it.
+    FProgrammaticPaneWake()
+  finally FTurning:=False end
+end;
+function TRuneHeaderCompanion.FilterColumnIndex(const Column:TRuneTableKey):Integer;
+var K,I,N:Integer;
+begin
+  Result:=-1;if not Column.Valid then Exit;
+  K:=FState.ColumnIndex(Column);if K<0 then Exit;
+  // Eligible means visibility-toggle permission, not filter eligibility.
+  // Mandatory visible columns can legitimately have rhcFilter as well.
+  if not FState.Columns[K].Visible or not (rhcFilter in FState.Columns[K].Capabilities) then Exit;
+  N:=0;for I:=0 to High(FState.VisibleOrder) do
+    if FState.VisibleOrder[I].Matches(Column) then Inc(N);
+  if N=1 then Result:=K
+end;
+function TRuneHeaderCompanion.ColumnSettingsIntentCurrent(const Request:TRuneHeaderPaneRequest):Boolean;
+begin
+  Result:=(Request.Intent=rhpiColumnSettings) and (Request.ToMode=rhpmExpanded) and
+    (Request.Ingress.Origin=rhoExplicitProgrammatic) and FCompact and
+    // Epoch exhaustion denies the next target, not settlement of an already
+    // captured last valid request. Do not require a future serial here.
+    not FProgrammaticPaneDraftDirty and Assigned(FProgrammaticPaneWitness) and Assigned(FProgrammaticPaneWake) and
+    Assigned(FProgrammaticColumnWitness) and (TMethod(FProgrammaticColumnWitness).Data=Pointer(FAuthority)) and
+    (FilterColumnIndex(Request.Column)>=0)
+end;
+procedure TRuneHeaderCompanion.SelectDetachedSettingsColumn(const Request:TRuneHeaderPaneRequest);
+begin
+  if not ColumnSettingsIntentCurrent(Request) then Bad('exact current column Settings required');
+  // Called only after the taken request's exact detached host placement. No
+  // selection on capture, denial or cancel, no owner-data effect or callback.
+  FSelected:=Request.Column;FSettingsView:=True;FSearch:='';FTextDraft:='';FWidthDraft:='';
+  FOffset:=0;FRefreshDraft:=True;FPage:=Default(TRuneHeaderOptionPage)
+end;
+function TRuneHeaderCompanion.ColumnSettingsLocalMatches(const Request:TRuneHeaderPaneRequest):Boolean;
+var K:Integer;
+begin
+  Result:=False;
+  if not ColumnSettingsIntentCurrent(Request) or not FSettingsView or
+    not FSelected.Matches(Request.Column) or (FSearch<>'') or (FOffset<>0) or FRefreshDraft then Exit;
+  K:=FilterColumnIndex(Request.Column);if K<0 then Exit;
+  if rhcReadChoices in FState.Columns[K].Capabilities then
+    Result:=(FPage.PageToken<>0) and FPage.Stamp.Matches(FState.Stamp) and
+      FPage.Column.Matches(Request.Column) and (FPage.SearchText='') and (FPage.Offset=0)
+  else Result:=FPage.PageToken=0
+end;
+function TRuneHeaderCompanion.ColumnSettingsInstalled(const Request:TRuneHeaderPaneRequest):Boolean;
+var K:Integer;
+begin
+  Result:=False;
+  if not SameLive(FDoc,FHeader,FAuthority) or not ColumnSettingsLocalMatches(Request) then Exit;
+  K:=FilterColumnIndex(Request.Column);if K<0 then Exit;
+  // Same source stamp is insufficient: another public LoadChoices or
+  // dispatch can replace/clear the controller token during a later turn.
+  // Require the actual retained page, not merely our detached local copy.
+  Result:=not (rhcReadChoices in FState.Columns[K].Capabilities) or
+    FHeader.RetainedChoicePageCurrent(Request.Attachment,FPage)
+end;
+function TRuneHeaderCompanion.RequestProgrammaticColumnSettings(const Target:TRuneHeaderProgrammaticPaneTarget;
+  const Column:TRuneTableKey;out Request:TRuneHeaderPaneRequest):TRuneHeaderProgrammaticPaneResult;
+var T:TRuneHeaderProgrammaticPaneTarget;W:TRuneHeaderIngress;Key:TRuneTableKey;
+  D:TRuneHostController;H:TRuneTableHeaderController;A:TComponent;Epoch:UInt64;
+  function Current:Boolean;
+  begin Result:=SameLive(D,H,A) and ProgrammaticPaneCurrent(T,Epoch) and FCompact and
+    Assigned(FProgrammaticColumnWitness) and (TMethod(FProgrammaticColumnWitness).Data=Pointer(A)) and
+    (FilterColumnIndex(Key)>=0) end;
+begin
+  OwnerOnly;Request:=Default(TRuneHeaderPaneRequest);Result:=rhprRejected;
+  if not FCompact or not Assigned(FProgrammaticColumnWitness) or not TryReadProgrammaticPane(T) or
+    not Target.Matches(T) or (FPaneToken=High(UInt64)) then Exit;
+  // Local immutable copies survive a fallible owner certification. Even a
+  // wrong key/veto consumes this exact expected target; it cannot be reused.
+  Key:=Column;D:=FDoc;H:=FHeader;A:=FAuthority;
+  Inc(FProgrammaticPaneEpoch);Epoch:=FProgrammaticPaneEpoch;FTurning:=True;
+  try
+    if not Current then Exit;
+    W:=Default(TRuneHeaderIngress);
+    if not FProgrammaticColumnWitness(T,Key,W) or not Current or not W.Valid or
+      (W.Origin<>rhoExplicitProgrammatic) or (W.Attachment<>T.FAttachment) or
+      (W.Generation<>T.FGeneration) then Exit;
+    try
+      if not H.ReserveProgrammaticViewIngress(W,T.FStamp) or not Current then Exit
+    finally
+      if SameLive(D,H,A) and not H.Active then begin FEnabled:=False;FNeedRebuild:=True end
+    end;
+    // Always one new local pane request, including already-expanded mode.
+    // No owner data receipt, no body or header fake gesture, no provider Apply.
+    Inc(FPaneToken);FPaneRequest.FToken:=FPaneToken;FPaneRequest.FAttachment:=T.FAttachment;
+    FPaneRequest.FTreeGeneration:=T.FGeneration;FPaneRequest.FReceiverSerial:=T.FReceiverSerial;
+    FPaneRequest.FFromMode:=FPaneMode;FPaneRequest.FToMode:=rhpmExpanded;
+    FPaneRequest.FIntent:=rhpiColumnSettings;FPaneRequest.FColumn:=Key;
+    FPaneRequest.FOwnerStamp:=T.FStamp;FPaneRequest.FIngress:=W;
+    FPaneState:=rhpsCaptured;FEnabled:=False;Request:=FPaneRequest;Result:=rhprQueued;
+    FProgrammaticPaneWake()
+  finally FTurning:=False end
+end;
 function TRuneHeaderCompanion.PaneSourceCurrent:Boolean;
 begin
   Result:=SameLive(FDoc,FHeader,FAuthority) and FHeader.Active and
     not FHeader.Pending and not FHeader.CleanupPending and not FReceiptPending and not FTextPending and
     (FHeader.Attachment=FPaneRequest.Attachment) and FPaneRequest.OwnerStamp.Matches(FState.Stamp) and
-    FHeader.Snapshot.SameState(FState)
+    FHeader.Snapshot.SameState(FState);
+  if Result and (FPaneRequest.Intent=rhpiColumnSettings) then Result:=ColumnSettingsIntentCurrent(FPaneRequest)
 end;
 function TRuneHeaderCompanion.PaneOldCurrent(RequireAttached:Boolean):Boolean;
 begin
@@ -469,7 +902,8 @@ function TRuneHeaderCompanion.PaneNewCurrent:Boolean;
 begin
   Result:=PaneSourceCurrent and FDoc.HasTree and not FDoc.CallbackActive and FDoc.Attached and
     (FDoc.Generation=FGeneration) and (FGeneration>FPaneRequest.TreeGeneration) and
-    (FSerial>FPaneRequest.ReceiverSerial) and (FPaneMode=FPaneRequest.ToMode)
+    (FSerial>FPaneRequest.ReceiverSerial) and (FPaneMode=FPaneRequest.ToMode);
+  if Result and (FPaneRequest.Intent=rhpiColumnSettings) then Result:=ColumnSettingsInstalled(FPaneRequest)
 end;
 function TRuneHeaderCompanion.ValidatePane(Phase:TRuneHeaderPanePhase):Boolean;
 var D:TRuneHostController;H:TRuneTableHeaderController;A:TComponent;R:TRuneHeaderPaneRequest;G:UInt64;
@@ -534,6 +968,7 @@ procedure TRuneHeaderCompanion.CommitPaneDetached(const Request:TRuneHeaderPaneR
 begin
   OwnerOnly;if FHandling or FBuilding or FTurning or FPaneTerminal or (FPaneState<>rhpsTaken) or
     not FPaneRequest.Matches(Request) or not PaneOldCurrent(False) then Bad('exact taken detached pane required');
+  if Request.Intent=rhpiColumnSettings then SelectDetachedSettingsColumn(Request);
   FPaneMode:=Request.ToMode;FPaneState:=rhpsCommitted;FNeedRebuild:=True
 end;
 procedure TRuneHeaderCompanion.CancelPaneRequest(const Request:TRuneHeaderPaneRequest);
@@ -569,14 +1004,15 @@ procedure TRuneHeaderCompanion.DependencyLost(AComponent:TComponent);
 begin
   OwnerOnly;
   if AComponent=FPaneConfigAuthority then begin
-    FPaneConfigAuthority:=nil;FPaneWitness:=nil;FPaneValidate:=nil;Exit
+    FPaneConfigAuthority:=nil;FPaneWitness:=nil;FPaneValidate:=nil;FProgrammaticPaneWitness:=nil;FProgrammaticPaneWake:=nil;FProgrammaticColumnWitness:=nil;Exit
   end;
   if AComponent=FDoc then FDoc:=nil
   else if AComponent=FHeader then FHeader:=nil
   else if AComponent=FBuildingReceiver then FBuildingReceiver:=nil
   else if AComponent=FAuthority then begin FAuthority:=nil;FWitness:=nil;FClock:=nil;FCompare:=nil;
-    FPaneWitness:=nil;FPaneValidate:=nil end
+    FPaneWitness:=nil;FPaneValidate:=nil;FProgrammaticPaneWitness:=nil;FProgrammaticPaneWake:=nil;FProgrammaticColumnWitness:=nil end
   else Exit;
+  ForgetProgrammaticFilterProof;
   FEnabled:=False;FNeedRebuild:=False;FDependencyLost:=True // deferred exact receipt cleanup only, no source work in notification
 end;
 procedure TRuneHeaderCompanion.Attach(Doc:TRuneHostController;Header:TRuneTableHeaderController;
@@ -588,11 +1024,19 @@ begin
     (FPaneState<>rhpsIdle) or FPaneTerminal or
     (FCollapsibleToolbar and ((FPaneConfigAuthority<>Authority) or not Assigned(FPaneWitness) or not Assigned(FPaneValidate) or
       (TMethod(FPaneWitness).Data<>Pointer(Authority)) or (TMethod(FPaneValidate).Data<>Pointer(Authority)))) or
+    (Assigned(FProgrammaticPaneWitness)<>Assigned(FProgrammaticPaneWake)) or
+    (Assigned(FProgrammaticPaneWitness) and ((TMethod(FProgrammaticPaneWitness).Data<>Pointer(Authority)) or (TMethod(FProgrammaticPaneWake).Data<>Pointer(Authority)))) or
+    (Assigned(FProgrammaticColumnWitness) and (not FCompact or not Assigned(FProgrammaticPaneWitness) or
+      (TMethod(FProgrammaticColumnWitness).Data<>Pointer(Authority)))) or
     (csDestroying in ComponentState) or (Doc=nil) or (Header=nil) or (Authority=nil) or
     (csDestroying in Doc.ComponentState) or (csDestroying in Header.ComponentState) or (csDestroying in Authority.ComponentState) or
     not Assigned(Witness) or not Assigned(Clock) or not Assigned(Compare) or (TMethod(Witness).Data<>Pointer(Authority)) or
     (TMethod(Clock).Data<>Pointer(Authority)) or (TMethod(Compare).Data<>Pointer(Authority)) or (Doc.HasTree) or Doc.Attached or
     (Doc=Authority) or (Header=Authority) or not Header.Active then Bad('explicitly closed dedicated live unattached companion required');
+  // A borrowed Header cannot make two companion target records interchangeable.
+  // Existing controller identity allocator issues only a nonrecycled local
+  // scope; it does not certify a target or create owner/input authority.
+  if Assigned(FProgrammaticPaneWitness) then FProgrammaticPaneScope:=Header.NewProgrammaticViewScope;
   FDoc:=Doc;FHeader:=Header;FAuthority:=Authority;FWitness:=Witness;FClock:=Clock;FCompare:=Compare;
   Doc.FreeNotification(FWatch);Header.FreeNotification(FWatch);Authority.FreeNotification(FWatch);
   // Same exact already watched component. No stale preattach method may survive.
@@ -603,7 +1047,8 @@ end;
 procedure TRuneHeaderCompanion.CancelPending;
 begin
   if FReceiptPending and (FHeader<>nil) then FHeader.Cancel(FReceipt);
-  FReceipt:=Default(TRuneHeaderReceipt);FReceiptPending:=False;FTextPending:=False;FDeadline:=0
+  FReceipt:=Default(TRuneHeaderReceipt);FReceiptPending:=False;FTextPending:=False;FDeadline:=0;
+  ForgetProgrammaticFilterProof
 end;
 procedure TRuneHeaderCompanion.Close;
 begin
@@ -795,9 +1240,10 @@ begin
 end;
 procedure TRuneHeaderCompanion.InstallDetached;
 var Receiver:TRuneHeaderClaimReceiver;Routes:TRuneHeaderRoutes;Claims:TRuneRouteKeys;Json:string;K,I:Integer;
-  Doc:TRuneHostController;Header:TRuneTableHeaderController;Authority:TComponent;LayoutOnly:Boolean;
+  Doc:TRuneHostController;Header:TRuneTableHeaderController;Authority:TComponent;LayoutOnly,ColumnSettings:Boolean;
 begin
   OwnerOnly;LayoutOnly:=FPaneState=rhpsCommitted;
+  ColumnSettings:=LayoutOnly and (FPaneRequest.Intent=rhpiColumnSettings);
   if FHandling or FBuilding or FTurning or FReceiptPending or FPaneTerminal or
     ((FPaneState<>rhpsIdle) and not LayoutOnly) or not SameLive(FDoc,FHeader,FAuthority) or
     FDoc.CallbackActive or FDoc.Attached or not FHeader.Active or
@@ -809,6 +1255,9 @@ begin
   try
     try
     FState:=FHeader.Snapshot;K:=FState.ColumnIndex(FSelected);
+    if ColumnSettings and (not ColumnSettingsIntentCurrent(FPaneRequest) or not FSelected.Matches(FPaneRequest.Column) or
+      not FSettingsView or (K<0) or (FSearch<>'') or (FOffset<>0) or not FRefreshDraft) then
+      Bad('exact detached Settings key retired');
     if K<0 then begin
       FSelected:=Default(TRuneTableKey);FSearch:='';FTextDraft:='';FOffset:=0;FRefreshDraft:=True;
       if Length(FState.Columns)>0 then begin FSelected:=FState.Columns[0].Key;K:=0 end
@@ -825,7 +1274,7 @@ begin
           end;
         FRefreshDraft:=False
       end;
-      if not LayoutOnly then begin
+      if not LayoutOnly or ColumnSettings then begin
         if FState.Columns[K].HasAssignedWidth then FWidthDraft:=IntToStr(Trunc(FState.Columns[K].AssignedWidth))
         else FWidthDraft:=IntToStr(Trunc(FState.Columns[K].EffectiveWidth))
       end;
@@ -833,6 +1282,7 @@ begin
         (rhcReadChoices in FState.Columns[K].Capabilities) then begin
         if not FHeader.LoadChoices(FSelected,FSearch,FOffset,64,FPage) then begin
           if not SameLive(Doc,Header,Authority) or not Header.Active then Bad('owner lost during choice read');
+          if ColumnSettings then Bad('exact current Settings choice page unavailable');
           if FOffset<>0 then begin
             FOffset:=0;if not Header.LoadChoices(FSelected,FSearch,FOffset,64,FPage) then FPage:=Default(TRuneHeaderOptionPage)
           end
@@ -840,10 +1290,13 @@ begin
       end
     end;
     if not SameLive(Doc,Header,Authority) or not Header.Active then Bad('source retired during option read');
+    if ColumnSettings and (not PaneSourceCurrent or not ColumnSettingsInstalled(FPaneRequest)) then
+      Bad('exact Settings owner or option page retired');
     if FSerial=High(UInt64) then Bad('view serial exhausted');Inc(FSerial);
     Json:=BuildTree(Routes,Claims);
     if not SameLive(Doc,Header,Authority) or not Header.Active or
       not Header.Snapshot.SameState(FState) or Doc.Attached or
+      (ColumnSettings and (not PaneSourceCurrent or not ColumnSettingsInstalled(FPaneRequest))) or
       (Doc.HasTree and (Doc.Generation<>FGeneration)) then Bad('owner changed while building companion');
     Receiver:=TRuneHeaderClaimReceiver.Create(nil);
     Receiver.FCompanion:=Self;Self.FreeNotification(Receiver);Receiver.FSerial:=FSerial;Receiver.FRoutes:=Routes;
@@ -851,6 +1304,8 @@ begin
     try
       Doc.LoadClaimedTree(Json,Receiver,Receiver.Handle,Claims);
       if (FBuildingReceiver<>Receiver) or not SameLive(Doc,Header,Authority) or not Header.Active then Bad('owner lost during claimed load');
+      if ColumnSettings and (not PaneSourceCurrent or not ColumnSettingsInstalled(FPaneRequest)) then
+        Bad('exact Settings owner or retained choice page retired during claimed load');
       FGeneration:=Doc.Generation;Receiver.FGeneration:=FGeneration;
       FNeedRebuild:=False;
       if LayoutOnly then begin
@@ -863,8 +1318,12 @@ begin
         Receiver.RemoveFreeNotification(FWatch);FBuildingReceiver:=nil;
         if Receiver.Owner=nil then Receiver.Free
       end
-    end
+    end;
+    // Only after the entire claimed-tree install and receiver cleanup
+    // succeeded may an exact authoritative draft settlement be released.
+    if not LayoutOnly then CompleteProgrammaticFilterRebuild
     except
+      ForgetProgrammaticFilterProof;
       if LayoutOnly then begin FPaneTerminal:=True;FEnabled:=False;FNeedRebuild:=False end;
       raise
     end
@@ -916,7 +1375,7 @@ begin
   FDeadline:=NowMs+Delay;Result:=True
 end;
 function TRuneHeaderCompanion.RouteEvent(Receiver:TRuneHeaderClaimReceiver;const Event:TRuneHostEvent):TRuneProjectionDecision;
-var I,J,K,N,At:Integer;R:TRuneHeaderRoute;Action:TRuneHeaderAction;Flag,Local,IsEdit,HasEditError:Boolean;
+var I,J,K,N,At:Integer;R:TRuneHeaderRoute;Action:TRuneHeaderAction;Flag,Local,IsEdit,HasEditError,TrackFilterDraft:Boolean;
   Text,CurrentText:string;Rev,Caret,CurrentRev,CurrentCaret,Delta:UInt64;Term:TRuneHeaderSortTerm;Key:TRuneTableKey;
 begin
   Result:=rpdRejected;OwnerOnly;
@@ -928,7 +1387,10 @@ begin
     (Receiver.FRoutes[I].EventKind<>Event.Kind)) do Inc(I);
   if I>=Length(Receiver.FRoutes) then Exit;
   R:=Receiver.FRoutes[I];IsEdit:=R.Kind in [hrrFilterEdit,hrrSearchEdit,hrrWidthEdit];
-  if FReceiptPending and not (FTextPending and (R.Kind in [hrrFilterEdit,hrrApplyFilter,hrrCancelFilter])) then Exit;
+  if FReceiptPending and not (FTextPending and (R.Kind in [hrrFilterEdit,hrrApplyFilter,hrrCancelFilter])) then begin
+    if IsEdit then RejectCurrentProgrammaticDraft;
+    Exit
+  end;
   FHandling:=True;
   try
     try
@@ -937,20 +1399,33 @@ begin
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
       Inc(FEditDiagnostics.Events);
 {$ENDIF}
-      if not ReadEditEventPayload(Event.Payload,Text,Rev,Caret) then Exit;
+      try
+        if not ReadEditEventPayload(Event.Payload,Text,Rev,Caret) then begin RejectCurrentProgrammaticDraft;Exit end;
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
-      Inc(FEditDiagnostics.EventDecoded);
+        Inc(FEditDiagnostics.EventDecoded);
 {$ENDIF}
-      if not ReadEditStatePayload(FDoc.ReadEditJson(Event.ControlId),CurrentText,CurrentRev,CurrentCaret,HasEditError) then Exit;
+        if not ReadEditStatePayload(FDoc.ReadEditJson(Event.ControlId),CurrentText,CurrentRev,CurrentCaret,HasEditError) then begin
+          RejectCurrentProgrammaticDraft;Exit
+        end;
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
-      Inc(FEditDiagnostics.StateDecoded);
+        Inc(FEditDiagnostics.StateDecoded);
 {$ENDIF}
-      if not CurrentEditMatches(Text,CurrentText,Rev,CurrentRev,Caret,CurrentCaret,HasEditError) then Exit;
+        if not CurrentEditMatches(Text,CurrentText,Rev,CurrentRev,Caret,CurrentCaret,HasEditError) then begin
+          RejectCurrentProgrammaticDraft;Exit
+        end;
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
-      Inc(FEditDiagnostics.Matched);
+        Inc(FEditDiagnostics.Matched);
 {$ENDIF}
+      except
+        RejectCurrentProgrammaticDraft;raise
+      end;
     end else if R.EventKind='change' then begin if not CheckedPayload(Event.Payload,Flag) then Exit end
     else if not PressPayload(Event.Payload) then Exit;
+    // Actual current receiver and payload have now been validated. Retire
+    // any issued semantic target before native/local effects. Even explicit
+    // filter/search/width drafts that have no business receipt stay held.
+    TrackFilterDraft:=(R.Kind=hrrFilterEdit) and CanTrackProgrammaticFilterDraft;
+    InvalidateProgrammaticPaneTarget(IsEdit);
     K:=FState.ColumnIndex(FSelected);
     case R.Kind of
       hrrPaneExpand,hrrPaneCollapse:begin
@@ -1032,7 +1507,9 @@ begin
     end;
     if Local then Result:=rpdHandled
     else if CaptureAction(Event,Action,Cardinal(Delta)) then begin
-      FTextPending:=R.Kind=hrrFilterEdit;Result:=rpdHandled end
+      FTextPending:=R.Kind=hrrFilterEdit;
+      if TrackFilterDraft then RememberProgrammaticFilterProof(Action);
+      Result:=rpdHandled end
     else FNeedRebuild:=True // restore actual committed check state; no owner operation
   except
     on ERuneHeaderError do FNeedRebuild:=True;
@@ -1042,6 +1519,7 @@ begin
 end;
 function TRuneHeaderCompanion.Pump:TRuneHeaderCompanionTurn;
 var R:TRuneHeaderResult;NowMs:UInt64;D:TRuneHostController;H:TRuneTableHeaderController;A:TComponent;Receipt:TRuneHeaderReceipt;
+  TrackFilterDraft:Boolean;Fresh:TRuneHeaderSnapshot;
   procedure Retired;
   begin
     CancelPending;FEnabled:=False;FDependencyLost:=False;FNeedRebuild:=False;
@@ -1070,11 +1548,23 @@ begin
       if not SameLive(D,H,A) or not D.Attached or (D.Generation<>FGeneration) or
         not H.Active or (NowMs<FLastClock) then begin Retired;Exit end;
       FLastClock:=NowMs;if NowMs<FDeadline then Exit(rhctWait);
+      TrackFilterDraft:=FTextPending and ProgrammaticFilterProofCurrent;
       Receipt:=FReceipt;FReceiptPending:=False;FTextPending:=False;
       FReceipt:=Default(TRuneHeaderReceipt);FDeadline:=0;
-      R:=H.Dispatch(Receipt);
+      try R:=H.Dispatch(Receipt) except ForgetProgrammaticFilterProof;raise end;
       if not SameLive(D,H,A) or not D.Attached or (D.Generation<>FGeneration) or
         (R.View in [rhvRetired,rhvCleanupPending]) or not H.Active then begin Retired;Exit end;
+      // The controller already consumed the exact receipt and published the
+      // authoritative state once. Stage only a complete matching committed
+      // or proven unchanged filter; remain dirty until exact fresh rebuild.
+      if TrackFilterDraft then begin
+        try
+          Fresh:=H.Snapshot;
+          if ExactPublishedFilterSettlement(R,FProgrammaticFilterProofBefore,Fresh,FProgrammaticFilterProofCriterion) then
+            FProgrammaticFilterProofPublished:=Fresh.Stamp
+          else ForgetProgrammaticFilterProof
+        except ForgetProgrammaticFilterProof;raise end
+      end else ForgetProgrammaticFilterProof;
       FNeedRebuild:=True;FRefreshDraft:=True;FOffset:=0
     end;
     if FNeedRebuild then begin FEnabled:=False;Result:=rhctRebuildDetached end
@@ -1086,10 +1576,17 @@ begin OwnerOnly;Result:=not FTurning and (FReceiptPending or FNeedRebuild or FDe
 {$IFDEF RUNE_HEADER_COMPANION_SELFTEST}
 type
   TPaneConfigProbe=class(TComponent)
+  public
+    SemanticCalls,WakeCalls,ColumnCalls:Integer;
     function Witness(const Event:TRuneHostEvent;const Requested:TRuneHeaderPaneMode;
       const Attachment,TreeGeneration:UInt64;out W:TRuneHeaderIngress):Boolean;
     function Validate(const Request:TRuneHeaderPaneRequest;Phase:TRuneHeaderPanePhase;
       NewTreeGeneration:UInt64):Boolean;
+    function SemanticWitness(const Target:TRuneHeaderProgrammaticPaneTarget;
+      Requested:TRuneHeaderPaneMode;out W:TRuneHeaderIngress):Boolean;
+    procedure WakeSemantic;
+    function ColumnWitness(const Target:TRuneHeaderProgrammaticPaneTarget;
+      const Column:TRuneTableKey;out W:TRuneHeaderIngress):Boolean;
   end;
 function TPaneConfigProbe.Witness(const Event:TRuneHostEvent;const Requested:TRuneHeaderPaneMode;
   const Attachment,TreeGeneration:UInt64;out W:TRuneHeaderIngress):Boolean;
@@ -1097,6 +1594,155 @@ begin W:=Default(TRuneHeaderIngress);Result:=False end;
 function TPaneConfigProbe.Validate(const Request:TRuneHeaderPaneRequest;Phase:TRuneHeaderPanePhase;
   NewTreeGeneration:UInt64):Boolean;
 begin Result:=False end;
+function TPaneConfigProbe.SemanticWitness(const Target:TRuneHeaderProgrammaticPaneTarget;
+  Requested:TRuneHeaderPaneMode;out W:TRuneHeaderIngress):Boolean;
+begin Inc(SemanticCalls);W:=Default(TRuneHeaderIngress);Result:=False end;
+procedure TPaneConfigProbe.WakeSemantic;
+begin Inc(WakeCalls) end;
+function TPaneConfigProbe.ColumnWitness(const Target:TRuneHeaderProgrammaticPaneTarget;
+  const Column:TRuneTableKey;out W:TRuneHeaderIngress):Boolean;
+begin Inc(ColumnCalls);W:=Default(TRuneHeaderIngress);Result:=False end;
+function RunRuneHeaderProgrammaticPaneSelfTests:Integer;
+var C:TRuneHeaderCompanion;A,B:TPaneConfigProbe;T,U:TRuneHeaderProgrammaticPaneTarget;
+  R:TRuneHeaderPaneRequest;N:Integer;Denied:Boolean;
+  procedure Check(OK:Boolean);
+  begin if not OK then Bad('neutral programmatic pane identity '+IntToStr(N+1));Inc(N) end;
+begin
+  N:=0;C:=TRuneHeaderCompanion.Create(nil);A:=TPaneConfigProbe.Create(nil);B:=TPaneConfigProbe.Create(nil);
+  try
+    Check(not C.TryReadProgrammaticPane(T) and not Assigned(C.FProgrammaticPaneWitness));
+    Check(C.RequestProgrammaticPane(T,rhpmExpanded,R)=rhprRejected);
+    Denied:=False;try C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic) except on ERuneHeaderError do Denied:=True end;
+    Check(Denied);
+    C.ConfigureCollapsibleToolbar(A,A.Witness,A.Validate);
+    Denied:=False;try C.ConfigureProgrammaticPane(A,B.SemanticWitness,A.WakeSemantic) except on ERuneHeaderError do Denied:=True end;
+    Check(Denied);
+    Denied:=False;try C.ConfigureProgrammaticPane(A,A.SemanticWitness,B.WakeSemantic) except on ERuneHeaderError do Denied:=True end;
+    Check(Denied);
+    C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic);
+    Check(Assigned(C.FProgrammaticPaneWitness) and Assigned(C.FProgrammaticPaneWake));
+    Check(not C.TryReadProgrammaticPane(T) and (C.RequestProgrammaticPane(T,rhpmCollapsed,R)=rhprRejected));
+    Check((A.SemanticCalls=0) and (A.WakeCalls=0));
+    Check(C.ProgrammaticPaneDraftClean);
+    // This exact negative-only helper is used only after real receiver and
+    // edit/state payload validation in RouteEvent. Test the pure state
+    // transition, not a fabricated native callback.
+    T.FEpoch:=C.FProgrammaticPaneEpoch;C.InvalidateProgrammaticPaneTarget(False);
+    Check((C.FProgrammaticPaneEpoch>T.FEpoch) and C.ProgrammaticPaneDraftClean);
+    T.FEpoch:=C.FProgrammaticPaneEpoch;C.InvalidateProgrammaticPaneTarget(True);
+    Check((C.FProgrammaticPaneEpoch>T.FEpoch) and not C.ProgrammaticPaneDraftClean and C.ProgrammaticPaneDraftHeld);
+    C.InvalidateProgrammaticPaneTarget(False);
+    Check(not C.ProgrammaticPaneDraftClean);
+    C.CollapsibleToolbar:=False;
+    Check(not Assigned(C.FProgrammaticPaneWitness) and not Assigned(C.FProgrammaticPaneWake));
+    C.ConfigureCollapsibleToolbar(A,A.Witness,A.Validate);C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic);
+    Check(C.ProgrammaticPaneDraftClean and not C.ProgrammaticPaneDraftHeld);
+    C.FProgrammaticPaneEpoch:=High(UInt64);C.InvalidateProgrammaticPaneTarget(False);
+    Check((C.FProgrammaticPaneEpoch=High(UInt64)) and not C.ProgrammaticPaneDraftClean);
+    A.Free;A:=nil;
+    Check((C.FPaneConfigAuthority=nil) and not Assigned(C.FProgrammaticPaneWitness) and not Assigned(C.FProgrammaticPaneWake));
+    C.CollapsibleToolbar:=False;
+    T:=Default(TRuneHeaderProgrammaticPaneTarget);Check(not T.Matches(T));
+    T.FViewScope:=2;T.FAttachment:=3;T.FGeneration:=4;T.FReceiverSerial:=5;T.FEpoch:=6;T.FMode:=rhpmCollapsed;
+    T.FStamp.Source:=7;T.FStamp.Columns:=8;T.FStamp.Filters:=9;T.FStamp.Order:=10;T.FStamp.Choices:=11;
+    U:=T;Check(T.Matches(U));Inc(U.FViewScope);Check(not T.Matches(U));
+    U:=T;Inc(U.FAttachment);Check(not T.Matches(U));
+    U:=T;Inc(U.FGeneration);Check(not T.Matches(U));U:=T;Inc(U.FReceiverSerial);Check(not T.Matches(U));
+    U:=T;Inc(U.FEpoch);Check(not T.Matches(U));U:=T;Inc(U.FLastPaneToken);Check(not T.Matches(U));
+    U:=T;U.FMode:=rhpmExpanded;Check(not T.Matches(U));
+    U:=T;Inc(U.FStamp.Source);Check(not T.Matches(U));
+    Check(C.RequestProgrammaticPane(T,rhpmExpanded,R)=rhprRejected);
+    Check(not C.TryReadPaneRequest(R) and (C.PaneMode=rhpmCollapsed));
+    C.Close
+  finally B.Free;A.Free;C.Free end;
+  Result:=N
+end;
+function RunRuneHeaderProgrammaticColumnSettingsSelfTests:Integer;
+var C:TRuneHeaderCompanion;A,B:TPaneConfigProbe;T:TRuneHeaderProgrammaticPaneTarget;
+  R,Q:TRuneHeaderPaneRequest;Key,Other:TRuneTableKey;Old:TRuneHeaderSnapshot;
+  Routes:TRuneHeaderRoutes;Claims:TRuneRouteKeys;J:string;N,I,FilterCount:Integer;Denied:Boolean;
+  procedure Check(OK:Boolean);
+  begin if not OK then Bad('neutral column Settings '+IntToStr(N+1));Inc(N) end;
+  procedure Configure;
+  begin
+    C.Compact:=True;C.ConfigureCollapsibleToolbar(A,A.Witness,A.Validate);
+    C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic)
+  end;
+begin
+  N:=0;C:=TRuneHeaderCompanion.Create(nil);A:=TPaneConfigProbe.Create(nil);B:=TPaneConfigProbe.Create(nil);
+  try
+    T:=Default(TRuneHeaderProgrammaticPaneTarget);Key:=TRuneTableKey.Unsigned(High(UInt64));
+    Other:=TRuneTableKey.Signed(Low(Int64));
+    Check(C.RequestProgrammaticColumnSettings(T,Key,R)=rhprRejected);
+    Denied:=False;try C.ConfigureProgrammaticColumnSettings(A,A.ColumnWitness) except on ERuneHeaderError do Denied:=True end;
+    Check(Denied);Configure;
+    Check(not Assigned(C.FProgrammaticColumnWitness));
+    Denied:=False;try C.ConfigureProgrammaticColumnSettings(A,B.ColumnWitness) except on ERuneHeaderError do Denied:=True end;
+    Check(Denied);C.ConfigureProgrammaticColumnSettings(A,A.ColumnWitness);
+    Check(Assigned(C.FProgrammaticColumnWitness));
+    Check((C.RequestProgrammaticColumnSettings(T,Key,R)=rhprRejected) and (A.ColumnCalls=0) and (A.WakeCalls=0));
+    SetLength(C.FState.Columns,3);SetLength(C.FState.VisibleOrder,2);
+    C.FState.Columns[0].Key:=Other;C.FState.Columns[1].Key:=Key;C.FState.Columns[2].Key:=TRuneTableKey.Text('third');
+    for I:=0 to 2 do begin
+      C.FState.Columns[I].Caption:='Column '+IntToStr(I+1);C.FState.Columns[I].Eligible:=True;
+      C.FState.Columns[I].Visible:=I<2;C.FState.Columns[I].Capabilities:=[rhcFilter];
+      C.FState.Columns[I].Operators:=[rhoEqual];C.FState.Columns[I].ValueKinds:=[rhsText];
+      C.FState.Columns[I].MinWidth:=28;C.FState.Columns[I].MaxWidth:=4096;C.FState.Columns[I].EffectiveWidth:=100
+    end;
+    C.FState.VisibleOrder[0]:=Other;C.FState.VisibleOrder[1]:=Key;
+    C.FState.Stamp.Source:=1;C.FState.Stamp.Columns:=2;C.FState.Stamp.Filters:=3;C.FState.Stamp.Order:=4;C.FState.Stamp.Choices:=5;
+    C.FState.AllowZeroVisible:=True;C.FState.Validate;
+    Check((C.FState.SourceTotal=0) and (C.FilterColumnIndex(Key)=1) and (C.FilterColumnIndex(Other)=0));
+    Check((C.FilterColumnIndex(C.FState.Columns[2].Key)<0) and (C.FilterColumnIndex(TRuneTableKey.Text('missing'))<0));
+    C.FState.Columns[1].Eligible:=False;C.FState.Columns[1].Mandatory:=True;
+    Check(C.FilterColumnIndex(Key)=1);C.FState.Columns[1].Eligible:=True;C.FState.Columns[1].Mandatory:=False;
+    C.FState.Columns[1].Capabilities:=[];Check(C.FilterColumnIndex(Key)<0);C.FState.Columns[1].Capabilities:=[rhcFilter];
+    C.FState.VisibleOrder[1]:=Other;Check(C.FilterColumnIndex(Key)<0);C.FState.VisibleOrder[1]:=Key;
+    C.FState.Columns[1].Visible:=False;Check(C.FilterColumnIndex(Key)<0);C.FState.Columns[1].Visible:=True;
+    Check(C.FilterColumnIndex(Default(TRuneTableKey))<0);
+    // Pure immutable request identity, not an owner/native receipt. No live
+    // attach or owner callback is fabricated to claim a positive action.
+    R:=Default(TRuneHeaderPaneRequest);R.FToken:=1;R.FAttachment:=2;R.FTreeGeneration:=3;R.FReceiverSerial:=4;
+    R.FFromMode:=rhpmCollapsed;R.FToMode:=rhpmExpanded;R.FIntent:=rhpiColumnSettings;R.FColumn:=Key;
+    R.FOwnerStamp:=C.FState.Stamp;R.FIngress.Origin:=rhoExplicitProgrammatic;
+    R.FIngress.Attachment:=2;R.FIngress.Scope:=3;R.FIngress.Generation:=3;R.FIngress.Serial:=4;
+    Q:=R;Check(R.Matches(Q));Q.FColumn:=Other;Check(not R.Matches(Q));
+    Q:=R;Q.FIntent:=rhpiMode;Check(not R.Matches(Q));Q:=R;Q.FFromMode:=rhpmExpanded;Check(not R.Matches(Q));
+    Q:=R;Q.FIngress.Origin:=rhoPresentedNative;Check(not R.Matches(Q));Q:=R;Inc(Q.FOwnerStamp.Source);Check(not R.Matches(Q));
+    // Test the actual detached local helper with a synthetic weak method
+    // pointer only. No live authority/Drawn/native behavior claimed.
+    C.FAuthority:=A;
+    Check(C.ColumnSettingsIntentCurrent(R));Q:=R;Q.FFromMode:=rhpmExpanded;Check(C.ColumnSettingsIntentCurrent(Q));
+    C.FProgrammaticPaneEpoch:=High(UInt64);Check(C.ColumnSettingsIntentCurrent(Q) and not C.ProgrammaticPaneDraftClean);
+    C.FProgrammaticPaneEpoch:=1;
+    Q:=R;Q.FToMode:=rhpmCollapsed;Check(not C.ColumnSettingsIntentCurrent(Q));
+    C.FSelected:=Other;C.FSearch:='old search';C.FTextDraft:='old filter';C.FWidthDraft:='old width';C.FOffset:=9;
+    C.FPage.PageToken:=9;Old:=C.FState.Clone;
+    C.SelectDetachedSettingsColumn(R);
+    Check(C.FSelected.Matches(Key) and C.FSettingsView and C.FRefreshDraft);
+    Check((C.FSearch='') and (C.FTextDraft='') and (C.FWidthDraft='') and (C.FOffset=0) and (C.FPage.PageToken=0));
+    Check(C.FState.SameState(Old) and (A.ColumnCalls=0) and (A.SemanticCalls=0));
+    Check(not C.ColumnSettingsLocalMatches(R));C.FRefreshDraft:=False;
+    Check(C.ColumnSettingsLocalMatches(R));C.FState.Columns[1].Capabilities:=[rhcFilter,rhcReadChoices];
+    Check(not C.ColumnSettingsLocalMatches(R));C.FPage.PageToken:=8;C.FPage.Column:=Other;C.FPage.Stamp:=C.FState.Stamp;
+    Check(not C.ColumnSettingsLocalMatches(R));C.FPage.Column:=Key;Check(C.ColumnSettingsLocalMatches(R));
+    Check(not C.ColumnSettingsInstalled(R)); // a synthetic detached cache is not the live controller
+    C.FPage.Offset:=1;Check(not C.ColumnSettingsLocalMatches(R));C.FPage.Offset:=0;
+    C.FPaneMode:=rhpmExpanded;C.FSerial:=1;J:=C.BuildTree(Routes,Claims);FilterCount:=0;
+    for I:=0 to High(Routes) do if Routes[I].Kind=hrrApplyFilter then begin
+      Inc(FilterCount);Check(Routes[I].Key.Matches(Key)) end;
+    Check((FilterCount=1) and (Pos('Column 2',J)>0));
+    C.InvalidateProgrammaticPaneTarget(True);Check(not C.ColumnSettingsIntentCurrent(R) and not C.ColumnSettingsLocalMatches(R));
+    C.FAuthority:=nil;C.Close;
+    Check(not Assigned(C.FProgrammaticColumnWitness));Configure;C.ConfigureProgrammaticColumnSettings(A,A.ColumnWitness);
+    C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic);Check(not Assigned(C.FProgrammaticColumnWitness));
+    C.ConfigureProgrammaticColumnSettings(A,A.ColumnWitness);A.Free;A:=nil;
+    Check(not Assigned(C.FProgrammaticColumnWitness));C.Close
+  finally
+    C.FAuthority:=nil;C.Close;B.Free;A.Free;C.Free
+  end;
+  Result:=N
+end;
 function RunRuneHeaderCompanionPaneSelfTests:Integer;
 var C:TRuneHeaderCompanion;Probe:TPaneConfigProbe;Routes,OldRoutes:TRuneHeaderRoutes;Claims:TRuneRouteKeys;
   Json,OldJson:string;J:TRuneBindingJson;N,V:TRuneJsonValue;R,Q:TRuneHeaderPaneRequest;
@@ -1171,6 +1817,78 @@ begin
     Check((C.PaneMode=rhpmCollapsed) and (C.FPaneToken=7) and not C.FPaneTerminal)
   finally C.Free end;
   Result:=Passed
+end;
+function RunRuneHeaderProgrammaticFilterSettlementSelfTests:Integer;
+var C:TRuneHeaderCompanion;A:TPaneConfigProbe;S,T:TRuneHeaderSnapshot;Old:TRuneHeaderStamp;
+  Criterion,Other:TRuneHeaderCriterion;Outcome:TRuneHeaderResult;N:Integer;
+  procedure Check(OK:Boolean);
+  begin if not OK then Bad('programmatic filter settlement '+IntToStr(N+1));Inc(N) end;
+begin
+  N:=0;C:=TRuneHeaderCompanion.Create(nil);A:=TPaneConfigProbe.Create(nil);
+  try
+    C.Compact:=True;C.ConfigureCollapsibleToolbar(A,A.Witness,A.Validate);
+    C.ConfigureProgrammaticPane(A,A.SemanticWitness,A.WakeSemantic);C.ConfigureProgrammaticColumnSettings(A,A.ColumnWitness);
+    C.InvalidateProgrammaticPaneTarget(True);Check(C.ProgrammaticPaneDraftHeld);
+    Old:=Default(TRuneHeaderStamp);Old.Source:=7;Old.Columns:=2;Old.Filters:=3;Old.Order:=4;Old.Choices:=5;
+    S:=Default(TRuneHeaderSnapshot);S.Stamp:=Old;Inc(S.Stamp.Filters);
+    SetLength(S.Columns,2);S.Columns[0].Key:=TRuneTableKey.Signed(1);S.Columns[1].Key:=TRuneTableKey.Unsigned(1);
+    S.Columns[1].Eligible:=True;S.Columns[1].Visible:=True;S.Columns[1].FilterActive:=True;
+    S.Columns[1].Capabilities:=[rhcFilter];Criterion:=Default(TRuneHeaderCriterion);Criterion.Column:=S.Columns[1].Key;
+    Criterion.OperatorKind:=rhoOwnerRaw;SetLength(Criterion.Values,1);Criterion.Values[0]:=TRuneHeaderScalar.Text('absent');
+    SetLength(S.Criteria,1);S.Criteria[0]:=Criterion.Clone;
+    Outcome.Effect:=rheCommitted;Outcome.View:=rhvPublished;
+    Check(ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    // Source effect alone never grants a fresh target; new tree and same
+    // authoritative criterion/text must both be proven before clean.
+    Check(C.ProgrammaticPaneDraftHeld);
+    Check(ExactRebuiltFilterDraft(S.Stamp,S,Criterion,'absent','absent',9,10,4,5));
+    Check(not ExactRebuiltFilterDraft(S.Stamp,S,Criterion,'absent','other',9,10,4,5));
+    Check(not ExactRebuiltFilterDraft(S.Stamp,S,Criterion,'absent','absent',9,9,4,5));
+    Check(not ExactRebuiltFilterDraft(S.Stamp,S,Criterion,'absent','absent',9,10,4,4));
+    T:=S.Clone;Inc(T.Stamp.Choices);
+    Check(not ExactRebuiltFilterDraft(S.Stamp,T,Criterion,'absent','absent',9,10,4,5));
+    Other:=Criterion.Clone;Other.Column:=S.Columns[0].Key;
+    Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Other));
+    Other:=Criterion.Clone;Other.Values[0]:=TRuneHeaderScalar.Text('changed');
+    Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Other));
+    T:=S.Clone;T.Columns[1].Visible:=False;Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    T:=S.Clone;T.Columns[1].FilterActive:=False;Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    T:=S.Clone;T.Stamp:=Old;Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    Outcome.Effect:=rheIndeterminate;Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    Outcome.Effect:=rheRejected;Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    Outcome.Effect:=rheUnchanged;Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    T:=S.Clone;T.Stamp:=Old;Check(ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    Check(ExactRebuiltFilterDraft(T.Stamp,T,Criterion,'absent','absent',9,10,4,5));
+    Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Other));
+    T.Criteria[0].Values[0]:=TRuneHeaderScalar.Text('changed');
+    Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    T:=S.Clone;T.Stamp:=Old;Outcome.View:=rhvCurrent;
+    Check(not ExactPublishedFilterSettlement(Outcome,Old,T,Criterion));
+    Outcome.Effect:=rheCommitted;Outcome.View:=rhvRetired;Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    Outcome.View:=rhvCleanupPending;Check(not ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    // No live captured receipt/owner/attached rebuilt tree: even with an
+    // asserted local clean-looking snapshot the hold must not be cleared.
+    C.FProgrammaticFilterProofPublished:=S.Stamp;C.FProgrammaticFilterProofCriterion:=Criterion.Clone;
+    C.CompleteProgrammaticFilterRebuild;
+    Check(C.ProgrammaticPaneDraftHeld and not C.FProgrammaticFilterProofPublished.Valid);
+    C.InvalidateProgrammaticPaneTarget(False);Check(C.ProgrammaticPaneDraftHeld);
+    // Pure local lifecycle: a known current rejected Search/Width/invalid
+    // edit while the preceding filter is pending must only retire proof.
+    // Never fabricate a controller receipt/native gesture or dispatch it.
+    C.FProgrammaticFilterProofPublished:=S.Stamp;C.FProgrammaticFilterProofCriterion:=Criterion.Clone;
+    C.FReceiptPending:=True;C.FTextPending:=True;C.FProgrammaticPaneEpoch:=10;
+    C.RejectCurrentProgrammaticDraft;
+    Check(C.FReceiptPending and C.FTextPending);
+    Check(C.ProgrammaticPaneDraftHeld and not C.FProgrammaticFilterProofPublished.Valid and
+      not C.FProgrammaticFilterProofCriterion.Column.Valid);
+    Check(C.FProgrammaticPaneEpoch=11);
+    Outcome.Effect:=rheCommitted;Outcome.View:=rhvPublished;
+    Check(ExactPublishedFilterSettlement(Outcome,Old,S,Criterion));
+    C.FReceiptPending:=False;C.FTextPending:=False;
+    C.CompleteProgrammaticFilterRebuild;Check(C.ProgrammaticPaneDraftHeld);
+    C.CollapsibleToolbar:=False
+  finally A.Free;C.Free end;
+  Result:=N
 end;
 {$ENDIF}
 end.
