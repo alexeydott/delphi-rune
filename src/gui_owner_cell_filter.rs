@@ -46,7 +46,7 @@ fn operand(op:FilterOperator)->bool{!matches!(op,FilterOperator::Blanks|FilterOp
 pub(super) fn action(h:&Header,column:&str,op:FilterOperator,text:&str)->Option<Action>{
     let p=editable(h,column)?;let policy=p.policy.as_ref()?;
     if !policy.operators.contains(&op){return None}
-    let a=if !operand(op){Action::ApplyFilter{column:column.into(),criterion:FilterCriterion{selection:None,column:column.into(),operator:op,values:vec![]}}}
+    let a=if !operand(op){Action::ApplyFilter{column:column.into(),criterion:FilterCriterion{paged_selection:None,selection:None,column:column.into(),operator:op,values:vec![]}}}
     else if text.is_empty()&&policy.empty_policy==FilterEmpty::Clear{
         Action::ClearFilter{column:column.into()}
     }else{
@@ -61,7 +61,7 @@ pub(super) fn action(h:&Header,column:&str,op:FilterOperator,text:&str)->Option<
             FilterEditor::Facet=>return None,
             FilterEditor::Boolean=>FilterScalar::Boolean{value:match text{"true"=>true,"false"=>false,_=>return None}},
         };
-        Action::ApplyFilter{column:column.into(),criterion:FilterCriterion{selection:None,column:column.into(),operator:op,values:vec![value]}}
+        Action::ApplyFilter{column:column.into(),criterion:FilterCriterion{paged_selection:None,selection:None,column:column.into(),operator:op,values:vec![value]}}
     };
     a.validate(h).is_ok().then_some(a)
 }
@@ -111,6 +111,13 @@ impl Draft{
         Some(Self{id,edit,operator,revision:0,last_tag:tag,pending:None,held_keys:vec![],printable_lane:None,enter_down:false,
             ime_wait:false,ime_result:false,ime_cancelled:false})
     }
+    // Continuation starts from the newly committed owner projection, never
+    // from the spent draft value/selection/pending work. The old native tag
+    // is only a monotone lower bound; the next actual key must advance it.
+    pub fn continued(id:Identity,p:&FilterProjection,spent_tag:u64)->Option<Self>{
+        let mut d=Self::new(id,p,spent_tag)?;let end=d.edit.text.len();d.edit.set_selection(end,end);Some(d)
+    }
+    pub fn spent_tag(&self)->u64{self.last_tag}
     pub fn same(&self,id:&Identity)->bool{&self.id==id}
     pub fn invalid(&self,h:&Header)->bool{
         if self.revision==0{return false}
@@ -329,8 +336,8 @@ mod tests{
     pub(super) fn setup(entry:FilterEntry,empty:FilterEmpty,editor:FilterEditor,kind:FilterValueKind)->(Header,Identity){
         let stamp=HeaderStamp{source:1,columns:1,filters:1,order:1,choices:1};
         let h=Header{stamp,columns:vec![HeaderColumn{key:"i:7".into(),caption:"Duplicate".into(),visible:true,mandatory:false,eligible:true,
-            visibility:true,movable:false,sort:true,filter_active:false,filter_summary:String::new(),width_dip:120.,
-            inline_filter:Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Absent,
+            visibility:true,movable:false,sort:true,filter_active:false,filter_summary:String::new(),width_dip:120.,resize:None,
+            inline_filter:Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Absent,
             policy:Some(FilterPolicy{editor,operators:vec![FilterOperator::Equal],value_kinds:vec![kind],entry_mode:entry,
                 delay_ms:if entry==FilterEntry::OwnerDelayed{200}else{0},empty_policy:empty})})}],
             visible_order:vec!["i:7".into()],sort:vec![],presets:vec![],source_total:0,allow_zero_visible:true,
@@ -472,9 +479,9 @@ mod tests{
         c.inline_filter.as_mut().unwrap().committed=FilterCommitted::Opaque;
         assert!(editable(&h,"i:7").is_none()&&action(&h,"i:7",FilterOperator::Equal,"x").is_none());
         assert!(Action::ClearFilter{column:"i:7".into()}.validate(&h).is_ok());
-        h.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion:FilterCriterion{selection:None,column:"i:7".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:"x".into()}]}};
+        h.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion:FilterCriterion{paged_selection:None,selection:None,column:"i:7".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:"x".into()}]}};
         assert!(matches!(action(&h,"i:7",FilterOperator::Equal,""),Some(Action::ClearFilter{..})));
-        h.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion:FilterCriterion{selection:None,column:"i:7".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:"x\ny".into()}]}};
+        h.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion:FilterCriterion{paged_selection:None,selection:None,column:"i:7".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:"x\ny".into()}]}};
         assert!(editable(&h,"i:7").is_none()&&Action::ClearFilter{column:"i:7".into()}.validate(&h).is_ok());
         h.inline_filter_profile=None;assert!(action(&h,"i:7",FilterOperator::Equal,"x").is_none());
     }

@@ -156,4 +156,4 @@ For reproducible checks, use [projection acceptance](../tests/acceptance/project
 
 ## Integrated owner grid (development)
 
-For the opt-in native owner grid development profile (read-only body, inline filters, optional calendar, complete flat facet and passive depth-one detail), see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). Physical toolkit validation and application migration remain separate gates.
+For the opt-in native owner grid development profiles (passive or explicit owner body actions, inline filters, optional calendar, flat/paged facets, width policy and separate C1/C2 detail modes), see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). C2 is exclusive and defaults to denied; V2 selection is a separate owner callback, not native editing. Physical toolkit validation and application migration remain separate gates. Rebuild the Pascal client and native library against one generated semantic contract, even if the export names match.

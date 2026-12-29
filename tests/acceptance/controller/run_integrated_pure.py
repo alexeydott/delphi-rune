@@ -20,7 +20,23 @@ CASES = (
     ("RuneIntegratedFlatFacetFoundationTests", 71, "PASS integrated flat facet foundation checks="),
     ("RuneIntegratedFlatFacetWireTests", 46, "PASS integrated flat facet wire checks="),
     ("RuneIntegratedFlatFacetOwnerGateTests", 23, "PASS integrated flat facet owner gates="),
+    ("RuneIntegratedPagedFacetOwnerTests", 79, "PASS paged facet owner detached "),
+    ("RuneIntegratedPagedFacetProviderTests", 38, "PASS paged facet provider checks="),
+    ("RuneIntegratedPagedMutationProofTests", 26, "PASS paged mutation proof checks="),
+    ("RuneIntegratedD1OwnerProofTests", 21, "PASS D1 owner proof checks="),
+    ("RuneIntegratedColumnWidthTests", 67, "PASS neutral integrated column width checks="),
+    ("RuneWidthOwnerRefreshTests", 26, "PASS "),
+    ("RuneIntegratedPagedOwnerCustodyTests", 89, "PASS "),
+    ("RuneIntegratedDetailTreeModelTests", 86, "PASS C2 detail tree model checks="),
+    ("RuneIntegratedDetailTreeOwnerLaneTests", 45, "PASS C2 detail tree owner lane checks="),
+    ("RuneIntegratedDetailTreeAdapterTests", 19, "PASS C2 detail tree real adapter boundary checks="),
+    ("RuneDetailTreeV2FamilyOwnerTests", 35, "PASS C2 V2 detached family-owner checks="),
+    ("RuneDetailTreeV2SelectionOwnerTests", 21, "PASS C2 V2 detached selection-owner checks="),
 )
+FINAL_SUFFIX = {
+    "RuneWidthOwnerRefreshTests": " generic external owner refresh checks",
+    "RuneIntegratedPagedOwnerCustodyTests": " checks",
+}
 
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
@@ -70,7 +86,7 @@ def tapes():
         names = labels(source)
         if len(names) != count or len(set(names)) != count:
             raise ValueError(f"{name}: expected {count} unique labels, got {len(names)}")
-        expected = ("\r\n".join(["PASS " + label for label in names] + [final + str(count)]) + "\r\n").encode("utf-8")
+        expected = ("\r\n".join(["PASS " + label for label in names] + [final + str(count) + FINAL_SUFFIX.get(name, "")]) + "\r\n").encode("utf-8")
         result.append((source, expected, count))
     return result
 

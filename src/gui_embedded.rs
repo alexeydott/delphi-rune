@@ -772,7 +772,10 @@ pub unsafe extern "C" fn rune_bridge_embed_input_v2(id:u64,e:*const RuneEmbedInp
         with_session(id,|v| {
             if !v.bound{return Err(STALE)}
             let e=unsafe{size_checked(e)?};
-            let t=unsafe{input::validate_v2(&e)?};
+            let t=match unsafe{input::validate_v2(&e)}{Ok(t)=>t,Err(code)=>{
+                #[cfg(all(windows,target_pointer_width="64"))]v.ui.runtime_mut().state.owner_cell_ui.cancel_header_on_discrete(14);
+                return Err(code)
+            }};
             let result=input::dispatch_v2(v,&e,t)?;
             unsafe{out_handled.write_unaligned(result.encode(e.flags&input::REQUEST_B1_ADMISSION!=0))};
             Ok(())
@@ -789,11 +792,15 @@ pub(in crate::gui) struct RetainedOwnerCellIngress { state:input::NativeInputSta
 impl RetainedOwnerCellIngress {
     pub(in crate::gui) fn new(session:u64,generation:u32)->Self{Self{state:Default::default(),session,generation}}
     pub(in crate::gui) fn packet(&mut self,rt:&mut rune::Runtime<WindowState>,e:&RuneEmbedInputV2)->Result<(u64,bool),Code>{
-        let _=unsafe{input::validate_v2(e)}?;
+        if let Err(code)=unsafe{input::validate_v2(e)}{
+            rt.state.owner_cell_ui.cancel_header_on_discrete(14);return Err(code)
+        }
         if let Err(code)=self.state.accept(self.generation,e){
+            rt.state.owner_cell_ui.cancel_header_on_discrete(14);
             super::data_nav::owner_cell::clear_header_source_release(rt);return Err(code)
         }
         let tag=input::next_native_tag()?;
+        #[cfg(all(windows,target_pointer_width="64"))]if super::data_nav::owner_cell::c2_live_edge_needed(rt){rt.state.client.c2_live_native_edge(self.session,u64::from(self.generation),tag,e)?;}
         if e.input.kind!=5{super::data_nav::owner_cell::clear_header_source_release(rt)}
         input::cell_header_boundary_stage(rt,e,self.session,u64::from(self.generation),true)?;
         let retained=if matches!(e.input.kind,2|5|6|7|9|10){
@@ -801,4 +808,54 @@ impl RetainedOwnerCellIngress {
         }else{false};
         Ok((tag,retained))
     }
+}
+
+// Retained CPU fixture only. The installed session gate and callback route
+// are the real ones. The sink records a post on the invoking thread and
+// intentionally does not create an HWND or process Win32 input.
+#[cfg(all(test,windows,target_pointer_width="64"))]
+pub(in crate::gui) mod binding_wake_probe {
+    use super::*;
+    use std::cell::Cell;
+    thread_local! {static LOCAL:Cell<(u32,u64,u32)>=const{Cell::new((0,0,0))};}
+    extern "C" fn post(_: *mut c_void,id:u64,generation:u32){
+        LOCAL.with(|v|v.set((v.get().0.saturating_add(1),id,generation)));
+    }
+    pub(in crate::gui) struct Probe(Arc<WakeGate>);
+    impl Probe {
+        pub(in crate::gui) fn install(state:&mut WindowState)->Self{
+            let gate=Arc::new(WakeGate::new(1));let weak=Arc::downgrade(&gate);
+            gate.install(post,std::ptr::null_mut(),2);
+            super::super::setup(state,Arc::new(move||{if let Some(g)=weak.upgrade(){g.notify()}}));
+            let probe=Self(gate);
+            probe.deliver_local(); // the actual installation wake
+            probe
+        }
+        fn pending(&self)->bool{
+            lock(&self.0.state).as_ref().is_some_and(|b|b.active&&b.generation==2&&b.pending)
+        }
+        pub(in crate::gui) fn no_local(&self){
+            assert_eq!(LOCAL.with(Cell::get),(0,0,0),"no local wake expected");
+        }
+        pub(in crate::gui) fn before_ack(&self){
+            self.no_local();
+            // The caller first fences the worker with a snapshot read.
+            self.0.acknowledge();
+        }
+        pub(in crate::gui) fn take_worker(&self){
+            self.no_local();
+            assert!(self.pending(),"missing worker stamp wake");
+            self.0.acknowledge();
+        }
+        pub(in crate::gui) fn local_pending(&self){
+            assert!(self.pending());
+            assert_eq!(LOCAL.with(Cell::get),(1,1,2),"one exact local post on the owner thread");
+        }
+        pub(in crate::gui) fn deliver_local(&self){
+            self.local_pending();
+            self.0.acknowledge();
+            LOCAL.with(|v|v.set((0,0,0)));
+        }
+    }
+    impl Drop for Probe {fn drop(&mut self){self.0.clear();}}
 }

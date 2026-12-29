@@ -178,7 +178,14 @@ fn valid(attrs:&str)->SearchBox{parse(&xml(attrs,&default_glyphs())).unwrap()}
 }
 #[test] fn actual_installed_font_descriptor_resolves_and_unavailable_rejects(){
     let mut actual=None;
-    for family in ["Arial","Segoe UI Symbol","Tahoma"] {
+    // Use exact installed families appropriate to the supported host.
+    // This is not a font fallback: each candidate must parse and resolve
+    // its real glyph; the unavailable-family negative stays unconditional.
+    #[cfg(target_os="linux")]
+    let families=["DejaVu Sans","Liberation Sans","FreeSans"];
+    #[cfg(not(target_os="linux"))]
+    let families=["Arial","Segoe UI Symbol","Tahoma"];
+    for family in families {
         let attrs=format!("imageFont=\"{family}\" imageGlyph=\"A\"");
         let b=format!("{}{}",glyph("submit","Find",&attrs),glyph("clear","Clear",&format!("imagePng=\"{}\"",png([1,2,3,255]))));
         if let Ok(m)=parse(&xml("",&b)) {

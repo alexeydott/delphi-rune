@@ -342,14 +342,22 @@ fn invalidate_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative
     rt.state.ribbon_source_input.retire();
 }
 pub(super) fn after_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative,geometry:Option<RibbonSourceGeometry>,mask_required:bool){
-    if rt.state.ribbon_source_input.current()!=Some(native){return;}
+    if !sync_drawn_mounts(rt,native,geometry.is_some(),mask_required){return;}
+    collect_synced_drawn(rt,native,geometry,mask_required);
+}
+fn sync_drawn_mounts(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative,geometry_present:bool,mask_required:bool)->bool{
+    if rt.state.ribbon_source_input.current()!=Some(native){return false;}
     // A geometry-enabled native child is NEVER a full-surface fallback when
     // the actual popup/mask geometry is pending, invalid, or unavailable.
-    if mask_required!=geometry.is_some(){invalidate_drawn(rt,native);return;}
+    if mask_required!=geometry_present{invalidate_drawn(rt,native);return false;}
     super::ribbon::dates::sync_mounts(&mut rt.state);
     super::ribbon::searches::sync_mounts(&mut rt.state);
     if mask_required{rt.state.ribbon_source_input.set_mounts(RibbonSourceKind::EditorDraft,Vec::new());}
     else{sync_owner_editor_mounts(&mut rt.state);}
+    true
+}
+// Production enters here only after its exact mounted-feature sync above.
+fn collect_synced_drawn(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative,geometry:Option<RibbonSourceGeometry>,mask_required:bool){
     let Some(frame)=rt.state.ribbon_source_input.frame.checked_add(1)else{invalidate_drawn(rt,native);return};
     // Include base exposures in the aggregate bound before cloning the
     // declarations into this frame's immutable source-proof scan.

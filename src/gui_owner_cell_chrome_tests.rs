@@ -68,7 +68,7 @@ fn fixture_profile(w:f32,dark:bool,scale:f32,nrows:usize,ncols:usize,integrated:
         let mut header=Header{stamp:HeaderStamp{source:1,columns:1,filters:1,order:1,choices:1},
             columns:(0..37).map(|i|HeaderColumn{key:wire_key(i),caption:caption(i),visible:i<ncols,
                 mandatory:false,eligible:true,visibility:true,movable:false,sort:true,filter_active:i==1,
-                filter_summary:if i==1{"Alpha".into()}else{String::new()},width_dip:100.+(i%3) as f32*12.,inline_filter:None}).collect(),
+                filter_summary:if i==1{"Alpha".into()}else{String::new()},width_dip:100.+(i%3) as f32*12.,resize:None,inline_filter:None}).collect(),
             visible_order:spec.columns.iter().map(|c|c.key.clone()).collect(),sort:vec![],
             presets:vec![Preset{key:"t:default".into(),caption:"Default".into(),enabled:true}],
             source_total:nrows as u64,allow_zero_visible:true,allow_multi_sort:false,
@@ -77,8 +77,8 @@ fn fixture_profile(w:f32,dark:bool,scale:f32,nrows:usize,ncols:usize,integrated:
             use crate::owner_header::{FilterProfile,FilterProjection,FilterCommitted,FilterPolicy,FilterCriterion,FilterScalar,FilterOperator,FilterEditor,FilterEntry,FilterEmpty,FilterValueKind};
             header.inline_filter_profile=Some(FilterProfile::B1);
             for c in &mut header.columns{
-                c.inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:if c.filter_active{
-                    FilterCommitted::Exact{criterion:FilterCriterion{selection:None,column:c.key.clone(),operator:FilterOperator::Equal,
+                c.inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:if c.filter_active{
+                    FilterCommitted::Exact{criterion:FilterCriterion{paged_selection:None,selection:None,column:c.key.clone(),operator:FilterOperator::Equal,
                         values:vec![FilterScalar::Text{value:"Alpha".into()}]}}
                 }else{FilterCommitted::Absent},
                 policy:Some(FilterPolicy{editor:FilterEditor::Text,operators:vec![FilterOperator::Equal,FilterOperator::Contains],
@@ -405,7 +405,7 @@ fn b1_filter_operator_vectors_fit_have_ink_and_keep_exact_native_marker(){
             let c=h.columns.iter_mut().find(|c|c.key=="u:11").unwrap();
             let mut ops=if single||op==O::OwnerRaw{vec![op]}else if op==O::Equal{vec![O::Equal,O::NotEqual]}else{vec![O::Equal,op]};
             ops.sort();
-            c.inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Exact{criterion:FilterCriterion{selection:None,
+            c.inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Exact{criterion:FilterCriterion{paged_selection:None,selection:None,
                 column:c.key.clone(),operator:op,values:if matches!(op,O::Blanks|O::NonBlanks){vec![]}else{vec![FilterScalar::Text{value:"Alpha".into()}]}}},
                 policy:Some(FilterPolicy{editor:if op==O::OwnerRaw{FilterEditor::OwnerRaw}else{FilterEditor::Text},operators:ops,
                     value_kinds:vec![FilterValueKind::Text],entry_mode:FilterEntry::Explicit,delay_ms:0,empty_policy:FilterEmpty::Clear})});
@@ -450,8 +450,8 @@ fn b1_unsupported_and_opaque_filters_are_visibly_passive_not_editors(){
         rt.update(|s,_|{
             let spec=Arc::make_mut(&mut s.snapshot.tree.children[0].data_nav.as_mut().unwrap().0);
             let old=spec.owner_header.as_ref().unwrap();let mut h=old.header.clone();
-            h.columns[0].inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:false,committed:FilterCommitted::Absent,policy:None});
-            h.columns[1].inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Opaque,policy:None});
+            h.columns[0].inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:false,committed:FilterCommitted::Absent,policy:None});
+            h.columns[1].inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Opaque,policy:None});
             h.columns[1].filter_summary="Applied group".into();h.validate().unwrap();
             spec.owner_header=Some(Arc::new(HeaderRender::new(old.scope.clone(),old.pair,h)));s.update_fields(false);
         });

@@ -31,7 +31,7 @@ pub(crate) fn parse_detail(w:DetailWire)->Result<DetailRequest,Code>{
         ("rebind",Some(s),Some(e),Some(r),None,None,None,None,None) if parent_pair(&s,e)&&valid_relations(&r)=>Ok(Rebind{scope:s,expected:e,relations:r}),
         ("state",Some(s),None,None,None,None,None,None,None) if s.valid()=>Ok(State{scope:s}),
         ("child",None,None,None,Some(t),None,None,None,None) if t.valid()=>Ok(ReadChild{token:t}),
-        ("resolve",None,None,None,Some(t),Some(h),Some(s),None,None) if t.valid()&&passive_header(&h)&&s.active.is_none()&&s.columns.iter().all(|c|!c.editable)=>{
+        ("resolve",None,None,None,Some(t),Some(h),Some(s),None,None) if t.valid()&&!h.has_paged_values()&&passive_header(&h)&&s.active.is_none()&&s.columns.iter().all(|c|!c.editable)=>{
             h.validate()?;Ok(Resolve{token:t,header:h,snapshot:s})
         }
         ("cancel",None,None,None,Some(t),None,None,None,None) if t.valid()=>Ok(Cancel{token:t}),

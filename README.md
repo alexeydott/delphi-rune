@@ -2,7 +2,7 @@
 
 Build desktop interfaces in Delphi or Free Pascal with the [Rune UI engine](https://github.com/anomalyco/rune). Pascal owns the application state and event handlers. Rune draws either a standalone window or a child surface inside an existing toolkit form. The current version is **0.5.0** ([release notes](docs/releases/v0.5.0.md)). Use the Pascal units and native library from the **same build**.
 
-The 0.5.0 reissue adds model binding and projection protocols that the initial 0.5.0 binaries did not support. Use the Pascal units and native library from this reissue together. The old native contract is intentionally rejected even though the product version remains 0.5.0; see the [contract identifiers in the release notes](docs/releases/v0.5.0.md#compatibility).
+The tagged 0.5.0 reissue adds model binding and projection protocols that the initial 0.5.0 binaries did not support. Its historical identifiers are in the [release notes](docs/releases/v0.5.0.md#compatibility). The development checkout evolves separately: use the matching native library, generated C declarations and Pascal SDK/includes from one validated build. The canonical [SDK contract](sdk/rune_bridge_contract.json) determines compatibility even when the product version and raw export roster are unchanged. Recompile dependent clients; no earlier native library is a feature fallback.
 
 ## Licensing
 
@@ -87,4 +87,4 @@ These tests distinguish renderer-completed frames from monitor presentation. See
 
 ### Integrated owner grid (development)
 
-The [integrated owner-header development guide](docs/INTEGRATED-OWNER-HEADER-DEV.md) covers the opt-in finite paired grid, native filter row, optional date and complete flat facet, and a passive depth-one child. Detached tests do not establish physical toolkit or production migration acceptance.
+The [integrated owner-header development guide](docs/INTEGRATED-OWNER-HEADER-DEV.md) covers the opt-in finite paired grid, native filter row, optional date and flat/paged facets, body actions, width policy, C1 passive child and the separately versioned bounded C2 detail-family contracts. The Windows development demo `RuneGridDemo.exe` presents a synthetic owner-backed grid using the matching Rune bridge. See the [demo guide](WIN64-DEMOS.md). Detached tests do not establish physical toolkit or production migration acceptance.

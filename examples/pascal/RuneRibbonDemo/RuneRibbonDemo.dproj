@@ -25,6 +25,8 @@
     <DCCReference Include="..\shared\RuneDemoAppearance.pas" />
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="..\..\..\delphi\RuneRibbon.pas" />
+    <DCCReference Include="..\..\..\delphi\RuneRibbonDates.pas" />
+    <DCCReference Include="..\..\..\delphi\RuneControls.pas" />
     <DCCReference Include="..\..\..\delphi\RuneBridge.pas" />
     <DCCReference Include="..\..\..\delphi\RuneErrors.pas" />
   </ItemGroup>

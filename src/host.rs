@@ -11,12 +11,19 @@ pub(crate) use owner_tree_host::BufferedTreePublication;
 mod owner_cell_host;
 #[path="owner_header_host.rs"]
 mod owner_header_host;
+#[cfg(all(windows,target_pointer_width="64"))]
+pub(crate) use owner_header_host::body_worker::{BodyWorkerRequest,BodyWorkerReply};
 #[path="owner_header_facet_host.rs"]
 pub(crate) mod owner_header_facet_host;
+#[path="owner_header_paged_host.rs"]
+pub(crate) mod owner_header_paged_host;
 #[path="owner_header_facet_wire.rs"]
 pub(crate) mod owner_header_facet_wire;
 #[path="owner_header_detail_host.rs"]
 pub(crate) mod owner_header_detail_host;
+#[cfg(all(windows,target_pointer_width="64"))]
+#[path="owner_header_detail_tree_host.rs"]
+pub(crate) mod owner_header_detail_tree_host;
 #[path="owner_header_detail_wire.rs"]
 pub(crate) mod owner_header_detail_wire;
 pub(crate) use owner_cell_host::NativeCellScope;
@@ -70,6 +77,10 @@ pub(crate) struct State {
     owner_cells:crate::owner_cell::Book,
     owner_headers:crate::owner_header::Book,
     owner_detail:Option<owner_header_detail_host::DetailHost>,
+    #[cfg(all(windows,target_pointer_width="64"))]owner_detail_tree:Option<crate::owner_header::detail_tree_model::actor::Actor>,
+    // Visual observation only; never a business/native source receipt.
+    // Bound to the exact actual frame/native lease and current root pair.
+    #[cfg(all(windows,target_pointer_width="64"))]owner_detail_tree_renderer:Option<owner_header_detail_tree_host::RendererFrame>,
     cell_windows:owner_cell_window_host::WindowHost,
     cell_native:Option<NativeCellScope>,
     cell_native_floor:Option<NativeCellScope>,
@@ -91,10 +102,16 @@ fn reserve_generation(source: &AtomicU64) -> Result<u64, Code> {
 
 impl State {
     fn detail_lane_active(&self)->bool{
-        self.owner_detail.is_some()
+        let c1=self.owner_detail.is_some();
+        #[cfg(all(windows,target_pointer_width="64"))]{return c1||self.owner_detail_tree.as_ref().is_some_and(|d|d.active())}
+        #[cfg(not(all(windows,target_pointer_width="64")))]c1
     }
     fn detail_lane_busy(&self)->bool{
-        self.owner_detail.as_ref().is_some_and(|d|!d.can_parent_change())
+        let c1=self.owner_detail.as_ref().is_some_and(|d|!d.can_parent_change());
+        // C2 exclusive positive root fence until exact idle disable.
+        // Existing C1 idle permit behavior remains unchanged.
+        #[cfg(all(windows,target_pointer_width="64"))]{return c1||self.owner_detail_tree.as_ref().is_some_and(|d|d.active())}
+        #[cfg(not(all(windows,target_pointer_width="64")))]c1
     }
     fn headers_can_close(&self)->bool{self.owner_headers.can_close()&&!self.detail_lane_active()}
     fn headers_can_detach(&self)->bool{self.owner_headers.can_detach()&&!self.detail_lane_active()}
@@ -124,6 +141,10 @@ impl State {
         self.widget_scopes = control_host::Scopes::new(&tree);
         self.owner_trees.clear();
         self.owner_headers.reset_closed();
+        // Exact document replacement already proved no active C2 or debt.
+        // Old dormant scope/tombstone cannot become a new root family.
+        #[cfg(all(windows,target_pointer_width="64"))]{self.owner_detail_tree=None;}
+        #[cfg(all(windows,target_pointer_width="64"))]{self.owner_detail_tree_renderer=None;}
         self.clear_owner_cells();
         self.tree = Some(tree);
         self.animation_index = None;
@@ -469,23 +490,23 @@ struct EventTarget {
     user_addr: usize,
 }
 
-impl EventTarget {
-    fn emit(self, name: &str, kind: &str, payload: &str) -> Result<(), Code> {
-        let cb = self.callback.ok_or(NO_CALLBACK)?;
-        let name = CString::new(name).map_err(|_| BAD_ARGUMENT)?;
-        let kind = CString::new(kind).map_err(|_| BAD_ARGUMENT)?;
-        let payload = CString::new(payload).map_err(|_| BAD_ARGUMENT)?;
-        // No worker lock is held here. User callbacks may synchronously apply a reply.
-        with_callback(|| {
-            cb(
-                self.user_addr as *mut c_void,
-                name.as_ptr(),
-                kind.as_ptr(),
-                payload.as_ptr(),
-            );
-        });
-        Ok(())
+struct PreparedEvent{callback:EventCallback,user_addr:usize,name:CString,kind:CString,payload:CString}
+impl PreparedEvent{
+    fn fire(self){
+        // No lookup, allocation or fallible transport after the caller's
+        // actual delivery boundary. Foreign callback runs outside worker lock.
+        with_callback(||{(self.callback)(self.user_addr as *mut c_void,self.name.as_ptr(),self.kind.as_ptr(),self.payload.as_ptr());});
     }
+}
+impl EventTarget {
+    fn prepare(self,name:&str,kind:&str,payload:&str)->Result<PreparedEvent,Code>{
+        let callback=self.callback.ok_or(NO_CALLBACK)?;
+        let name=CString::new(name).map_err(|_|BAD_ARGUMENT)?;
+        let kind=CString::new(kind).map_err(|_|BAD_ARGUMENT)?;
+        let payload=CString::new(payload).map_err(|_|BAD_ARGUMENT)?;
+        Ok(PreparedEvent{callback,user_addr:self.user_addr,name,kind,payload})
+    }
+    fn emit(self,name:&str,kind:&str,payload:&str)->Result<(),Code>{self.prepare(name,kind,payload)?.fire();Ok(())}
 }
 
 /// Opaque to the C ABI. Destroy only when no call, callback or window is in flight.

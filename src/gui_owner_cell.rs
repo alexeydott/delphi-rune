@@ -21,8 +21,16 @@ mod sparse_window;
 mod intrinsic;
 #[path="gui_owner_cell_chrome.rs"]
 mod chrome;
+#[cfg(all(test,windows,target_pointer_width="64"))]
+pub(in crate::gui) use chrome::c2_test_retained_capability;
+#[cfg(all(windows,target_pointer_width="64"))]
+#[path="gui_owner_cell_body.rs"]
+mod body_actions;
 #[path="gui_owner_cell_detail.rs"]
 pub(crate) mod detail;
+#[cfg(all(windows,target_pointer_width="64"))]
+#[path="gui_owner_cell_detail_tree.rs"]
+mod detail_tree;
 
 // The authored node already carries validated logical font size/family.
 // Preserve the original default and weights, and let Rune's renderer apply
@@ -99,6 +107,7 @@ pub(in crate::gui) struct Local {
     chrome_open:Option<chrome::OpenKey>,
     chrome_sorted:Option<chrome::OpenKey>,
     detail_mount:Option<detail::Mount>,detail_retired:Option<(u64,u64)>,
+    #[cfg(all(windows,target_pointer_width="64"))]detail_tree:detail_tree::LocalTree,
     #[cfg(windows)]chooser_native:chrome::NativeChooser,
     #[cfg(windows)]window_geometry:HashMap<String,WindowGeometry>,
     #[cfg(windows)]window_receipts:HashMap<String,crate::host::WindowReceipt>,
@@ -127,6 +136,12 @@ impl Local {
         #[cfg(not(windows))]{ordinary}
     }
     pub(in crate::gui) fn cancel_header_on_discrete(&mut self,kind:u32){
+        #[cfg(all(windows,target_pointer_width="64"))]self.chooser_native.body_discrete(kind);
+        #[cfg(windows)]if kind==15{self.chooser_native.cancel_resize();}
+        // Pointer/geometry/capture edges supersede a pending scalar focus
+        // placeholder. Keyboard/IME edges are handled in the exact filter
+        // path so a genuine Tab retains its ordinary navigation fallback.
+        #[cfg(windows)]if matches!(kind,2..=6|12..=14){self.chooser_native.cancel_scalar_focus();}
         if Self::header_discrete(kind){
             if let Some(h)=self.held.as_mut().filter(|h|h.header.is_some()){h.cancelled=true;}
             #[cfg(windows)]self.chooser_native.cancel_held();
@@ -192,6 +207,7 @@ impl Local {
 /// A later reappearance of the same key cannot resurrect a retired catalogue.
 pub(in crate::gui) fn reconcile_chrome(s:&mut WindowState,reset:bool){
     detail::reconcile(s,reset);
+    #[cfg(all(windows,target_pointer_width="64"))]detail_tree::reconcile(s,reset);
     if reset||s.owner_cell_ui.chrome_open.as_ref().is_some_and(|k|!k.current(s)){
         s.owner_cell_ui.chrome_open=None;
     }
@@ -227,19 +243,24 @@ impl FilterInputResult{
 #[derive(Clone,Debug,PartialEq)]
 pub(in crate::gui) struct OrdinaryBoundaryFocus{key:String,path:String,model_id:u64,rect:[f32;4],scope:Option<NativeCellScope>}
 #[cfg(windows)]pub(in crate::gui) fn filter_ordinary_focus(rt:&Runtime<WindowState>)->Option<OrdinaryBoundaryFocus>{chrome::filter_ordinary_focus(rt)}
+#[cfg(windows)]pub(in crate::gui) fn paged_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<(bool,bool)>{chrome::paged_input(rt,e,text,tag)}
 #[cfg(windows)]pub(in crate::gui) fn facet_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<bool>{chrome::facet_input(rt,e,text,tag)}
 #[cfg(windows)]pub(in crate::gui) fn clear_header_source_release(rt:&mut Runtime<WindowState>){
     rt.state.owner_cell_ui.chooser_native.clear_header_source_release();
 }
+#[cfg(all(windows,target_pointer_width="64"))]pub(in crate::gui) fn c2_live_edge_needed(rt:&Runtime<WindowState>)->bool{detail_tree::live_edge_needed(&rt.state)}
 #[cfg(windows)]pub(in crate::gui) fn take_header_source_release(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,tag:u64)
     ->Option<crate::owner_header::HeaderReleasePermit>{chrome::take_header_source_release(rt,e,tag)}
-#[cfg(windows)]pub(in crate::gui) fn complete_header_source_release(rt:&mut Runtime<WindowState>){
+#[cfg(windows)]pub(in crate::gui) fn complete_header_source_release(rt:&mut Runtime<WindowState>,permit:&crate::owner_header::HeaderReleasePermit){
     // Worker retained the exact one-shot source receipt. Revoke local held
     // geometry without invalidating that original worker Drawn; a new actual
     // presentation cannot replace it while Claim/Begin is pending.
-    rt.state.owner_cell_ui.retire_after_filter_focus_release();rt.invalidate();
+    let l=&mut rt.state.owner_cell_ui;
+    l.frames.clear();l.first=None;if let Some(h)=l.held.as_mut(){h.cancelled=true;}
+    l.clear_window_receipts();l.chooser_native.retire_geometry_after_source_release(permit);rt.invalidate();
 }
 #[cfg(windows)]pub(in crate::gui) fn calendar_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<bool>{chrome::calendar_input(rt,e,text,tag)}
+#[cfg(all(windows,target_pointer_width="64"))]pub(in crate::gui) fn body_copy_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<bool>{chrome::body_copy_input(rt,e,text,tag)}
 #[cfg(windows)]pub(in crate::gui) fn filter_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,tag:u64)->Option<FilterInputResult>{chrome::filter_input(rt,e,text,tag)}
 #[cfg(windows)]pub(in crate::gui) fn has_owner_chrome(s:&WindowState)->bool{s.nav.tables.values().any(|t|t.source.owner_header.is_some())}
 #[cfg(windows)]pub(in crate::gui) fn owner_chrome_after_drawn(rt:&mut Runtime<WindowState>,frame:u64){chrome::owner_after_drawn(rt,frame)}
@@ -272,7 +293,10 @@ fn cell_colors(d:Option<&Decoration>,active_cell:bool,active_row:bool,normal_bg:
     let (bg,ink)=if selected{(selected_bg,selected_ink)}else{(normal_bg,normal_ink)};
     role.map_or((bg,ink),|style|style.resolved(selected,bg,ink))
 }
-fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color,style:TextStyle)->El{
+fn decorated_cell(parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color,style:TextStyle)->El{
+    decorated_body_cell(parent,p,d,caption,layout,icon_key,band_key,cell_height,ink,style,None)
+}
+fn decorated_body_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layout:CellLayout,icon_key:&str,band_key:&str,cell_height:f32,ink:Color,style:TextStyle,d1_art:Option<&str>)->El{
     // Decoration is passive in the semantic tree. Explicit pointer icon
     // actions remain one deferred owner-cell receipt, never a nested button.
     parent=parent.label(d.accessible_name.as_deref().unwrap_or(caption).to_owned());
@@ -286,6 +310,7 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
     if let Some(h)=d.hint.as_ref().filter(|h|h.region==HintRegion::Cell){parent=parent.help(h.text.clone());}
     if let Some([x,y,w,h])=layout.icon{
         if let Some(glyph)=d.icon.as_deref().and_then(|k|p.asset(k)).and_then(|art|crate::icon_paint::custom_symbol(art,w,ink)){
+            let glyph=if let Some(key)=d1_art{glyph.key(key.to_owned()).test_id(format!("rune-d1-body-art:{key}"))}else{glyph};
             let mut holder=el().key(icon_key.to_owned()).test_id(format!("{ICON_MARK}{icon_key}"))
                 .absolute(x,y).size(w,h).a11y_hidden().focusable(false).child(glyph.inert().a11y_hidden());
             // Only passive tooltip help on this holder. No pointer/focus/press
@@ -314,12 +339,22 @@ fn decorated_cell(mut parent:El,p:&Presentation,d:&Decoration,caption:&str,layou
 /// scroll coordinate space, and the actual themed Rune scrollbar tracks.
 /// Unlike an interactive stock grid, no source mutation, implicit sort,
 /// range drag, edit or cached clipboard callback is registered.
-pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->El{
+pub(super) fn control(s:&WindowState,n:&UiNode,size:(f32,f32),spec:Arc<Spec>)->El{
+    #[cfg(all(windows,target_pointer_width="64"))]{let context=detail_tree::root(s,n,&spec);control_inner(s,n,size,spec,context)}
+    #[cfg(not(all(windows,target_pointer_width="64")))]{control_inner(s,n,size,spec)}
+}
+fn control_inner(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>,
+    #[cfg(all(windows,target_pointer_width="64"))]tree:Option<detail_tree::Context>)->El{
     let Some(view)=spec.owner_cell.clone() else{return el()};
     let t=s.theme.palette();let name=n.name.clone();let key=root_key(s.snapshot.stamp,&name);
     let key=detail::key_for_child(s,n,&spec).unwrap_or(key);let detail_mount=detail::for_parent(s,n,&spec);
     let catalogue=detail::catalogue(n,&spec);let gutter=if catalogue.is_some(){detail::GUTTER}else{0.};
     let detail_busy=catalogue.as_ref().is_some_and(|c|c.busy());
+    #[cfg(all(windows,target_pointer_width="64"))]let key=tree.as_ref().and_then(|t|t.key(s)).unwrap_or(key);
+    #[cfg(all(windows,target_pointer_width="64"))]let gutter=tree.as_ref().map_or(gutter,|t|t.gutter());
+    #[cfg(all(windows,target_pointer_width="64"))]let detail_busy=detail_busy||tree.is_some()||n.owner_detail_tree_blocked;
+    #[cfg(all(windows,target_pointer_width="64"))]let passive_child=tree.as_ref().is_some_and(|t|t.branch());
+    #[cfg(not(all(windows,target_pointer_width="64")))]let passive_child=false;
     let window=spec.owner_cell_window.clone();
     if window.as_ref().is_some_and(|p|p.order.extents.intrinsic().is_some()){
         return intrinsic_window_control(s,n,(w,h),spec,&key);
@@ -327,14 +362,14 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     let absolute_start=window.as_ref().map_or(0,|p|p.range.start as usize);
     let real_count=window.as_ref().map_or(spec.rows.len(),|p|p.order.total as usize);
     let integrated=spec.owner_header.as_deref();
-    let preview=integrated.map(|r|&r.chrome).or_else(||spec.owner_cell_presentation.as_ref().and_then(|p|p.grid_chrome_preview()));
+    let preview=if passive_child{None}else{integrated.map(|r|&r.chrome).or_else(||spec.owner_cell_presentation.as_ref().and_then(|p|p.grid_chrome_preview()))};
     let preview_layout=preview.map(|_|chrome::Layout::new(s,w,h));
     let content_width=preview_layout.as_ref().map_or(w.max(0.),|l|l.viewport[0]);
     let total=window.as_ref().map_or_else(||spec.columns.iter().map(|c|c.width).sum::<f32>()+gutter,|p|p.order.width() as f32).max(content_width);
     let body_style=owner_cell_text_style(n);
     let header_style=TextStyle{weight:600.,..body_style};
     let mut root=aria_table(col().key(key.clone()).size(w.max(0.),h.max(0.)).clip_rounded(0.).fill(Color::srgb(t.field)),
-        TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(preview.is_none());
+        TableRole::Grid,Some(&spec.title),Some(real_count+1),Some(spec.columns.len())).focusable(preview.is_none()&&!passive_child);
     if let Some(active)=view.active.as_ref().filter(|_|preview.is_none()){
         if let (Some(r),Some(c))=(spec.rows.iter().position(|r|r.key==active.row),spec.columns.iter().position(|c|c.key==active.column)){
             root=root.active_descendant(table_cell_key(&key,CellCoord::new(absolute_start+r,c)));
@@ -352,11 +387,11 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
             else{(spec.sort==c.key).then_some(if spec.descending{SortDir::Descending}else{SortDir::Ascending})};
         #[cfg(windows)]if let Some(authority)=integrated.filter(|_|!detail_busy){
             let label=owner_sort.map_or_else(||c.label.clone(),|t|format!("{} {}",c.label,if t.descending{"▼"}else{"▲"}));
-            if let Some(e)=chrome::facet_header(s,authority,&key,c,&label,header_style,[w,h]){
+            if let Some(e)=chrome::resize_header(s,authority,&key,c,&label,header_style,[w,h]).or_else(||chrome::facet_header(s,authority,&key,c,&label,header_style,[w,h])){
                 header=header.child(aria_column_header(e,c.label.clone(),sort,Some(i+1)));continue
             }
         }
-        let filter=window.is_none().then(||spec.owner_cell_presentation.as_ref().and_then(|p|p.header_filter(i))).flatten();
+        let filter=(!passive_child&&window.is_none()).then(||spec.owner_cell_presentation.as_ref().and_then(|p|p.header_filter(i))).flatten();
         let e=if let Some(f)=filter{
             let glyph_key=format!("{key}-filter-{i}");
             let mark=HeaderMarker{table:name.clone(),root:key.clone(),stamp:view.stamp,column:c.key.clone(),key:glyph_key.clone()};
@@ -386,6 +421,8 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
         };
         let e=if preview.is_some(){e.help(c.label.clone())}else{e};
         let e=if let Some(h)=integrated{if detail_busy{e.read_only(true).disabled(true)}else{chrome::sort_marker(e,h,&key,c)}}else{e};
+        #[cfg(all(windows,target_pointer_width="64"))]
+        let e=if i==0{if let Some(t)=tree.as_ref().filter(|t|t.branch()){t.clear_header(s,e,&key,c.width,ROW_H)}else{e}}else{e};
         header=header.child(aria_column_header(e,c.label.clone(),sort,Some(i+1)));
     }
     header=aria_row(header,None,Some(1),None);
@@ -401,8 +438,10 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
     let rows=spec.clone();let row_keys=spec.clone();let rk=key.clone();let root_key=key.clone();let vm=view.clone();
     let version=s.nav.tables.get(&name).map_or(0,|v|v.revision);
     let version=if catalogue.is_some(){s.snapshot.stamp.generation()}else if detail::key_for_child(s,n,&spec).is_some(){view.stamp.revision}else{version};
+    #[cfg(all(windows,target_pointer_width="64"))]let version=if tree.is_some(){s.snapshot.stamp.generation()}else{version};
+    #[cfg(all(windows,target_pointer_width="64"))]let row_tree=tree.clone();
     let visual=spec.owner_cell_presentation.clone();let detail_row=detail_mount.clone();let row_catalogue=catalogue.clone();
-    let read_only_preview=preview.is_some();
+    let read_only_preview=preview.is_some()||passive_child;
     let build_row=move |state:&WindowState,index|{
                 let Some(row_data)=rows.rows.get(index) else{return el()};
                 let absolute=absolute_start+index;
@@ -411,9 +450,12 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                 let Some((_,height))=extent else{return el()};
                 let row_key=table_row_key(&root_key,&row_data.key);
                 let expanded=detail_row.as_ref().filter(|m|m.occurrence()==row_data.key.as_str()&&detail::current_mount(state).is_some_and(|v|v.lease()==m.lease()));
-                let body_key=if expanded.is_some(){format!("{row_key}-master")}else{row_key.clone()};
+                let expanded_here=expanded.is_some();
+                #[cfg(all(windows,target_pointer_width="64"))]let expanded_here=expanded_here||row_tree.as_ref().is_some_and(|t|t.mounted_current(state,&row_data.key));
+                let body_key=if expanded_here{format!("{row_key}-master")}else{row_key.clone()};
                 let mut body=row().key(body_key).size(total,height);
                 if let (Some(c),Some(h))=(row_catalogue.as_deref(),rows.owner_header.as_deref()){body=body.child(detail::chevron(state,h,c,&row_data.key,&root_key,height));}
+                #[cfg(all(windows,target_pointer_width="64"))]if let Some(t)=row_tree.as_ref().filter(|t|t.gutter()>0.){body=body.child(t.chevron(state,&row_data.key,&root_key,height));}
                 for (i,c) in rows.columns.iter().enumerate(){
                     let cell=Cell{row:row_data.key.clone(),column:c.key.clone()};let selected=vm.active.as_ref()==Some(&cell);
                     let normal=if absolute%2==0{colors.0}else{colors.1};
@@ -422,6 +464,8 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                     // Source color state can explicitly follow the stable
                     // active row; semantic selected remains the exact cell.
                     let active_row=vm.active.as_ref().is_some_and(|a|a.row==cell.row);
+                    #[cfg(all(windows,target_pointer_width="64"))]let (selected,active_row)=rows.owner_header.as_deref().and_then(|h|body_actions::selected(h,&cell)).unwrap_or((selected,active_row));
+                    #[cfg(all(windows,target_pointer_width="64"))]let (selected,active_row)=row_tree.as_ref().and_then(|t|t.selected(&cell.row,&cell.column)).unwrap_or((selected,active_row));
                     let (color,ink)=cell_colors(decor.map(|(_,d)|d),selected,active_row,normal,colors.3,colors.2,colors.4);
                     let ink=Color::srgb(ink);
                     let layout=decor.map(|(_,d)|cell_layout(d,c.width,height));
@@ -432,20 +476,30 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
                     let band=decor.and_then(|(_,d)|d.action_region.as_ref()).map(|region|BandMarker{
                         key:band_key.clone(),local:[0.,0.,region.width_dip,height],
                         cell_size:[c.width,height],requires_art:region.requires_art,art:art.clone()});
+                    #[cfg(all(windows,target_pointer_width="64"))]let body_marker=if !detail_busy{rows.owner_header.as_ref().and_then(|h|body_actions::marker(h,&cell,decor,layout,&icon_key,[c.width,height]))}else{None};
+                    #[cfg(all(windows,target_pointer_width="64"))]let d1_art=body_marker.as_ref().and_then(|m|m.art_key()).map(str::to_owned);
+                    #[cfg(not(all(windows,target_pointer_width="64")))]let d1_art:Option<String>=None;
                     let mark=Marker{table:name.clone(),root:root_key.clone(),stamp:vm.stamp,cell,icon,band};
-                    let e=el().key(cell_key).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.).focusable(false);
+                    let e=el().key(cell_key.clone()).size(c.width,height).fill(Color::srgb(color)).clip_rounded(0.).focusable(false);
                     // The explicit internal preview has no owner-cell marker
                     // and therefore cannot acquire native or keyboard authority.
                     let e=if read_only_preview{e}else{e
                         .test_id(marker_key(vm.stamp,absolute,i)).data(mark)
                         .on_press(|_:&mut WindowState|{})};
+                    #[cfg(all(windows,target_pointer_width="64"))]let e=if let Some((m,h))=body_marker.zip(rows.owner_header.as_deref()){chrome::mark_body_cell(e,h,cell_key.clone(),m)}else{e};
+                    #[cfg(all(windows,target_pointer_width="64"))]let e=if let Some(t)=row_tree.as_ref().filter(|t|t.branch()){
+                        t.selection_cell(state,e,&row_data.key,&c.key,cell_key)
+                    }else{e};
                     let value=row_data.cells.get(i).map_or("",String::as_str);
-                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink,body_style)}
+                    let e=if let (Some((p,d)),Some(layout))=(decor,layout){if let Some(key)=d1_art.as_deref(){decorated_body_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink,body_style,Some(key))}else{decorated_cell(e,p,d,value,layout,&icon_key,&band_key,height,ink,body_style)}}
                         else{e.padding(5.).child(text(value).font(body_style).color(ink).truncate())};
                     body=body.child(aria_cell_selected(e,true,Some(i+1),None,Some(selected)));
                 }
                 let body=aria_row(body,None,Some(absolute+2),None);
-                if let Some(m)=expanded{return detail::expanded_row(state,m,row_key,body,total,content_width,height);}body
+                if let Some(m)=expanded{return detail::expanded_row(state,m,row_key,body,total,content_width,height);}
+                #[cfg(all(windows,target_pointer_width="64"))]if let Some(t)=row_tree.as_ref().filter(|t|t.mounted_current(state,&row_data.key)){
+                    return t.expanded_row(state,&row_data.key,row_key,body,total,content_width,height)
+                }body
             };
     let body=if let Some(window)=window{
         // Only canonical host admitted extent/range can reach this branch.
@@ -453,15 +507,25 @@ pub(super) fn control(s:&WindowState,n:&UiNode,(w,h):(f32,f32),spec:Arc<Spec>)->
         let Ok(body)=sparse_window::sparse_body(&key,&window.order,window.range,total,view.stamp.data_epoch,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row)else{return el()};body
     }else{
         let body_key=format!("{key}-rows");let body_key=detail_mount.as_ref().map_or(body_key.clone(),|m|format!("{body_key}-detail-{}",m.lease()));
-        let mut body=col().key(body_key).w(total).growth(rune::GrowthSpec::default())
+        let body=col().key(body_key).w(total).growth(rune::GrowthSpec::default())
             .virtual_rows(spec.rows.len(),ROW_H,move |_:&WindowState,i|Cow::Owned(table_row_key(&rk,&row_keys.rows[i].key)),build_row).virtual_rows_version(version);
-        if let Some(m)=detail_mount{
-            let rows=spec.clone();let occurrence=m.occurrence().to_owned();
-            body=body.virtual_row_heights(move |_:&WindowState,index|row_extent(visual.as_deref(),index).map(|(_,h)|h+if rows.rows.get(index).is_some_and(|r|r.key==occurrence){detail::EXTENT}else{0.})).virtual_row_heights_version(view.stamp.data_epoch);
-        }else if let Some(p)=visual{
-            body=body.virtual_row_heights(move |_:&WindowState,index|p.row_extent(index).map(|(_,height)|height))
-                .virtual_row_heights_version(view.stamp.data_epoch);
-        }body
+        let c1_heights=|mut b:El|{
+            if let Some(m)=detail_mount{
+                let rows=spec.clone();let occurrence=m.occurrence().to_owned();
+                b=b.virtual_row_heights(move |_:&WindowState,index|row_extent(visual.as_deref(),index).map(|(_,h)|h+if rows.rows.get(index).is_some_and(|r|r.key==occurrence){detail::EXTENT}else{0.})).virtual_row_heights_version(view.stamp.data_epoch);
+            }else if let Some(p)=visual{
+                b=b.virtual_row_heights(move |_:&WindowState,index|p.row_extent(index).map(|(_,height)|height)).virtual_row_heights_version(view.stamp.data_epoch);
+            }b
+        };
+        #[cfg(all(windows,target_pointer_width="64"))]{
+            if let Some(t)=tree{
+                // Direct descendants only: grandchildren live within their
+                // parent's own child viewport, never duplicated root extent.
+                let rows=spec.clone();let own_visual=spec.owner_cell_presentation.clone();
+                body.virtual_row_heights(move |state:&WindowState,index|row_extent(own_visual.as_deref(),index).map(|(_,h)|h+if rows.rows.get(index).is_some_and(|r|t.mounted_current(state,&r.key)){detail_tree::EXTENT}else{0.})).virtual_row_heights_version(version)
+            }else{c1_heights(body)}
+        }
+        #[cfg(not(all(windows,target_pointer_width="64")))]{c1_heights(body)}
     };
     let content=col().key(format!("{key}-content")).w(total).child(header_stack).child(body);
     let content=if preview.is_some(){content.gap(0.)}else{content};
@@ -1072,6 +1136,7 @@ fn ordinal_input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,scale:f
 }
 /// Actual V2 input arrives after session/sequence validation, before legacy
 /// Rune Press/DoublePress dispatch. An owner-cell held tail is exclusive.
+#[cfg(windows)]pub(in crate::gui) fn cancel_stale_resize(rt:&mut Runtime<WindowState>,capture_released:bool){chrome::cancel_stale_resize(rt,capture_released);}
 pub(in crate::gui) fn input(rt:&mut Runtime<WindowState>,e:&crate::RuneEmbedInputV2,text:&str,scale:f32,_tag:u64)->Route{
     if rt.state.owner_cell_ui.native.is_none(){return Route::Legacy}
     rt.state.owner_cell_ui.cancel_header_on_discrete(e.input.kind);

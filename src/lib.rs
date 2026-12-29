@@ -786,7 +786,7 @@ pub unsafe extern "C" fn rune_bridge_emit_test_event(
         } else {
             unsafe { string(payload_utf8)? }
         };
-        if matches!(kind.as_str(),"table_cell_proposal"|"table_window_offer"|"table_header_offer"|"table_detail_load"|"table_filter_choices_load"){return Err(STALE)}
+        if matches!(kind.as_str(),"table_cell_proposal"|"table_window_offer"|"table_header_offer"|"table_detail_load"|"table_filter_choices_load"|"table_paged_filter_choices_load"|"table_detail_tree_load"|"table_detail_tree_v2_load"|"table_detail_tree_leaf_offer"){return Err(STALE)}
         h.emit(&name, &kind, &payload)
     })
 }

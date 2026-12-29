@@ -169,7 +169,12 @@ fn check_visible(rt:&Runtime<WindowState>,key:&str,name:&str)->[f32;4]{
     assert_eq!(m.stamp,owned_stamp());assert_eq!(m.table,TABLE);
     assert_eq!(e.rect[2..],[HEADER_FILTER_WIDTH,ROW_H]);assert_eq!(e.visible,e.rect);
     assert_eq!(e.label.as_deref(),Some(name));
+    // The canonical Linux bridge omits the semantic a11y tree. The
+    // authored label and all visual/actual hit proofs stay mandatory there.
+    #[cfg(any(windows,feature="date-test-a11y"))]
     assert_eq!(e.accessible_name.as_deref(),Some(name));
+    #[cfg(not(any(windows,feature="date-test-a11y")))]
+    assert!(e.accessible_name.is_none());
     assert!(!e.focusable&&!e.focused);
     assert!(picked(rt,center(e.rect)).is_none(),"glyph cannot be a body cell");
     let g=actual_geometry(rt,key);

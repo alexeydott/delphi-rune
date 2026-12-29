@@ -91,8 +91,11 @@ class ContractTests(unittest.TestCase):
         gen.source_check(self.current, ROOT)
         gen.source_wire_check(self.current, ROOT)
         rows = self.current["exports"]
-        self.assertEqual(64, sum(r["group"] == "app" for r in rows))
-        self.assertEqual(68, len(rows))
+        self.assertEqual(65, sum(r["group"] == "app" for r in rows))
+        self.assertEqual(69, len(rows))
+        owner_header = next(r for r in rows if r["name"] == "rune_bridge_owner_table_header_v1")
+        self.assertEqual(("app", "code", ["host", "bytes", "u32", "bytes_out", "u32", "u32_out"]),
+                         (owner_header["group"], owner_header["result"], [t for _, t in owner_header["args"]]))
         source = next(r for r in rows if r["name"] == "rune_bridge_ribbon_claim_event_v1")
         self.assertEqual(["host", "ribbon_source_claim"], [t for _, t in source["args"]])
         source_layout = self.current["structs"]["RuneRibbonSourceClaimV1"]

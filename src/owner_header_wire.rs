@@ -8,16 +8,24 @@ use crate::owner_cell::Capabilities;
 use crate::owner_cell_wire::{Object,Patch,decode_nested_patch};
 use crate::host::{owner_header_detail_host::DetailRequest,owner_header_detail_wire::{DetailWire,parse_detail}};
 use crate::host::owner_header_facet_wire::{FacetRequest,FacetWire,parse_facet};
-use crate::owner_header::{self as h,Book,BodyStamp,Effect,Header,Instance,PairStamp,PublicationId,Receipt,Scope,ViewResult};
+use crate::owner_header::facet_paged_model::wire as paged;
+#[cfg(all(windows,target_pointer_width="64"))]
+use crate::owner_header::detail_tree_model::wire as detail_tree;
+use crate::owner_header::{self as h,Action,Book,BodyStamp,Effect,Header,Instance,PairStamp,PublicationId,Receipt,Scope,ViewResult};
 use serde::{Deserialize,Deserializer,Serialize};
 use std::{thread::ThreadId,time::Instant};
 fn present<'de,D:Deserializer<'de>,T:Deserialize<'de>>(d:D)->Result<Option<T>,D::Error>{T::deserialize(d).map(Some)}
 fn named<'de,D:Deserializer<'de>,T:Deserialize<'de>>(d:D)->Result<Option<T>,D::Error>{h::named(d).map(Some)}
 fn patch<'de,D:Deserializer<'de>>(d:D)->Result<Option<Patch>,D::Error>{decode_nested_patch(d).map(Some)}
+#[cfg(all(windows,target_pointer_width="64"))]
+#[path="owner_header_body_wire.rs"]mod d1;
+#[cfg(all(windows,target_pointer_width="64"))]
+pub(crate) use d1::wire_reply;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wire{
     op:String,
+    #[serde(default,deserialize_with="named")]action:Option<Action>,
     #[serde(default,deserialize_with="named")]instance:Option<Instance>,
     #[serde(default,deserialize_with="named")]scope:Option<Scope>,
     #[serde(default,deserialize_with="named")]expected:Option<PairStamp>,
@@ -31,6 +39,13 @@ struct Wire{
     #[serde(default,deserialize_with="present")]view:Option<ViewResult>,
     #[serde(default,deserialize_with="named")]detail:Option<DetailWire>,
     #[serde(default,deserialize_with="named")]facet:Option<FacetWire>,
+    #[serde(default,deserialize_with="named")]paged_facet:Option<paged::Fields>,
+    #[cfg(all(windows,target_pointer_width="64"))]
+    #[serde(default,deserialize_with="named")]detail_tree:Option<detail_tree::RequestFields>,
+    #[cfg(all(windows,target_pointer_width="64"))]
+    #[serde(default,deserialize_with="named")]detail_tree_v2:Option<detail_tree::leaf_wire::FieldsV2>,
+    #[cfg(all(windows,target_pointer_width="64"))]
+    #[serde(default,deserialize_with="named")]d1:Option<d1::D1Wire>,
 }
 pub(crate) enum PairRequest{
     Install{scope:Scope,expected:BodyStamp,header:Header,body:Patch},
@@ -41,12 +56,15 @@ impl PairRequest{
     pub(crate) fn scope(&self)->&Scope{match self{Self::Install{scope,..}|Self::Refresh{scope,..}=>scope,Self::Publish{receipt,..}=>&receipt.scope}}
 }
 pub(crate) enum Request{
-    Get(Instance),GetTransaction(Receipt),GetPublication(PublicationId),Register(Instance,BodyStamp),AbortRegistration(Scope),Pair(PairRequest),
+    Get(Instance),GetTransaction(Receipt),GetPublication(PublicationId),ProgrammaticWidthAt(Scope,PairStamp,Action),Register(Instance,BodyStamp),AbortRegistration(Scope),Pair(PairRequest),
     Claim(Receipt),Begin(Receipt),Decline(Receipt),Mark(Receipt,Effect),Adopted(Receipt,PairStamp),Finish(Receipt,Effect,ViewResult),
-    AdoptAt(PublicationId),RetirePublication(PublicationId),RetireTransaction(Receipt),RetireAt(Scope,PairStamp),Detail(DetailRequest),Facet(FacetRequest),
+    AdoptAt(PublicationId),RetirePublication(PublicationId),RetireTransaction(Receipt),RetireAt(Scope,PairStamp),Detail(DetailRequest),Facet(FacetRequest),PagedFacet(paged::Request),
+    #[cfg(all(windows,target_pointer_width="64"))]DetailTree(detail_tree::Request),
+    #[cfg(all(windows,target_pointer_width="64"))]DetailTreeV2(detail_tree::leaf_wire::LiveRequest),
+    #[cfg(all(windows,target_pointer_width="64"))]D1(crate::host::BodyWorkerRequest),
 }
 impl Request{
-    pub(crate) fn read_only(&self)->bool{match self{Self::Detail(r)=>r.read_only(),Self::Facet(r)=>r.read_only(),_=>matches!(self,Self::Get(_)|Self::GetTransaction(_)|Self::GetPublication(_))}}
+    pub(crate) fn read_only(&self)->bool{match self{Self::Detail(r)=>r.read_only(),Self::Facet(r)=>r.read_only(),Self::PagedFacet(r)=>r.read_only(),#[cfg(all(windows,target_pointer_width="64"))]Self::DetailTree(r)=>r.read_only(),#[cfg(all(windows,target_pointer_width="64"))]Self::DetailTreeV2(r)=>r.read_only(),#[cfg(all(windows,target_pointer_width="64"))]Self::D1(r)=>r.read_only(),_=>matches!(self,Self::Get(_)|Self::GetTransaction(_)|Self::GetPublication(_))}}
 }
 fn valid_body(p:&Patch,expected:BodyStamp)->bool{
     match p{Patch::ReplaceData{expected:e,source_epoch,snapshot,caps:Some(c)}=>
@@ -56,14 +74,55 @@ pub(crate) fn parse(bytes:&[u8])->Result<Request,Code>{
     if bytes.is_empty()||bytes.len()>crate::MAX_INPUT_BYTES{return Err(OUT_OF_RANGE)}
     let Object(w):Object<Wire>=serde_json::from_slice(bytes).map_err(|e|if e.to_string().contains("sequence limit"){OUT_OF_RANGE}else{INVALID_SCHEMA})?;
     use Request::*;
-    let Wire{op,instance,scope,expected,expected_body,header,body,receipt,publication,actual,effect,view,detail,facet}=w;
+    let Wire{op,action,instance,scope,expected,expected_body,header,body,receipt,publication,actual,effect,view,detail,facet,paged_facet,#[cfg(all(windows,target_pointer_width="64"))]detail_tree,#[cfg(all(windows,target_pointer_width="64"))]detail_tree_v2,#[cfg(all(windows,target_pointer_width="64"))]d1}=w;
+    // Disjoint typed V2 root member: no fallback to V1 or untagged
+    // allocation, regardless of field ordering. Every other field absent.
+    #[cfg(all(windows,target_pointer_width="64"))]
+    if let Some(t)=detail_tree_v2{
+        if op=="detail_tree_v2"&&detail_tree.is_none()&&d1.is_none()&&paged_facet.is_none()&&facet.is_none()&&detail.is_none()&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){
+            return detail_tree::leaf_wire::parse_live_fields(t).map(DetailTreeV2)
+        }
+        return Err(INVALID_SCHEMA)
+    }
+    // Exact C2 nested branch first; every other root/tagged member absent.
+    // The typed RequestFields decode in the same streaming map, not Value.
+    #[cfg(all(windows,target_pointer_width="64"))]
+    if let Some(t)=detail_tree{
+        if op=="detail_tree"&&d1.is_none()&&paged_facet.is_none()&&facet.is_none()&&detail.is_none()&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){
+            return detail_tree::parse_fields(t).map(DetailTree)
+        }
+        return Err(INVALID_SCHEMA)
+    }
+    #[cfg(all(windows,target_pointer_width="64"))]
+    if let Some(d)=d1{
+        if op=="d1"&&paged_facet.is_none()&&detail.is_none()&&facet.is_none()&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){
+            return d1::parse(d).map(D1)
+        }
+        return Err(INVALID_SCHEMA)
+    }
+    // New additive paired paged route uses the same strict top-level
+    // envelope and exact bounded typed fields; no mixed legacy/detail/flat.
+    // Candidate requires matched generated/portable semantic before load.
+    if let Some(p)=paged_facet{
+        if op=="paged_facet"&&facet.is_none()&&detail.is_none()&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){
+            return paged::parse_fields(p,bytes.len()).map(PagedFacet)
+        }
+        return Err(INVALID_SCHEMA)
+    }
     if let Some(f)=facet{
-        if op=="facet"&&detail.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){let f=parse_facet(f)?;if bytes.len()>f.max_wire(){return Err(OUT_OF_RANGE)}return Ok(Facet(f))}
+        if op=="facet"&&detail.is_none()&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){let f=parse_facet(f)?;if bytes.len()>f.max_wire(){return Err(OUT_OF_RANGE)}return Ok(Facet(f))}
         return Err(INVALID_SCHEMA)
     }
     if let Some(d)=detail{
-        if op=="detail"&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){return parse_detail(d).map(Detail)}
+        if op=="detail"&&action.is_none()&&instance.is_none()&&scope.is_none()&&expected.is_none()&&expected_body.is_none()&&header.is_none()&&body.is_none()&&receipt.is_none()&&publication.is_none()&&actual.is_none()&&effect.is_none()&&view.is_none(){return parse_detail(d).map(Detail)}
         return Err(INVALID_SCHEMA)
+    }
+    if let Some(a)=action{
+        return match(op.as_str(),instance,scope,expected,expected_body,header,body,receipt,publication,actual,effect,view,Some(a)){
+            ("programmatic_width_at",None,Some(s),Some(e),None,None,None,None,None,None,None,None,Some(a))
+                if s.valid()&&e.valid()&&e.body.source_epoch==s.owner_incarnation&&matches!(&a,Action::SetColumnWidth{..})=>Ok(ProgrammaticWidthAt(s,e,a)),
+            _=>Err(INVALID_SCHEMA),
+        }
     }
     match(op.as_str(),instance,scope,expected,expected_body,header,body,receipt,publication,actual,effect,view){
         ("get",Some(i),None,None,None,None,None,None,None,None,None,None)=>{i.validate()?;Ok(Get(i))}
@@ -117,7 +176,9 @@ pub(crate) fn dispatch(book:&mut Book,r:Request,thread:ThreadId,now:Instant,nati
         RetirePublication(p)=>{book.check_thread(&p.scope,thread)?;book.retire_publication(&p)?}
         RetireTransaction(r)=>{book.check_thread(&r.scope,thread)?;book.retire_transaction(&r)?}
         RetireAt(s,e)=>{book.check_thread(&s,thread)?;book.retire_at(&s,e)?}
-        Detail(_)|Facet(_)=>return Err(crate::HOST_ERROR), // actual host routes before root Book
+        ProgrammaticWidthAt(..)|Detail(_)|Facet(_)|PagedFacet(_)=>return Err(crate::HOST_ERROR), // actual host routes before root Book
+        #[cfg(all(windows,target_pointer_width="64"))]DetailTree(_)|DetailTreeV2(_)=>return Err(crate::HOST_ERROR),
+        #[cfg(all(windows,target_pointer_width="64"))]D1(_)=>return Err(crate::HOST_ERROR),
     }
     Ok(ResultWire::Status)
 }

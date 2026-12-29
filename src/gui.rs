@@ -13,6 +13,10 @@ use std::rc::Rc;
 mod animation;
 #[path = "gui_data_nav.rs"]
 mod data_nav;
+#[cfg(all(test,windows,target_pointer_width="64"))]
+pub(crate) fn c2_test_retained_capability(client:crate::host::GuiClient,native:crate::host::NativeCellScope)->bool{
+    data_nav::owner_cell::c2_test_retained_capability(client,native)
+}
 #[path = "gui_event_graphics.rs"]
 mod event_graphics;
 #[path = "gui_geometry.rs"]

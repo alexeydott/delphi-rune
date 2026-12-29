@@ -26,7 +26,7 @@ pub(crate) fn decode_relations<'de,D:serde::Deserializer<'de>>(d:D)->Result<Vec<
 /// visible, but no selectable owner mutation rights are advertised.
 pub(crate) fn passive_header(h:&Header)->bool{
     h.inline_filter_profile.is_none()&&h.presets.is_empty()&&h.allow_multi_sort==(h.sort.len()>1)&&
-        h.columns.iter().all(|c|!c.eligible&&!c.visibility&&!c.movable&&!c.sort)
+        h.columns.iter().all(|c|!c.eligible&&!c.visibility&&!c.movable&&!c.sort&&c.resize.is_none())
 }
 pub(crate) fn valid_relations(rels:&[Relation])->bool{
     if rels.len()>MAX_RELATIONS{return false}
@@ -126,7 +126,21 @@ pub(crate) struct Registry{
     parent:Scope,parent_pair:PairStamp,render_identity:Weak<HeaderRender>,relations:Arc<Vec<Relation>>,incarnation:u64,nonce:u64,pending:Option<LoadToken>,
     child:Book,mount:Option<LoadToken>,render_life:Option<Arc<()>>,
 }
+pub(crate) struct IdleBodyPermit<'a>{registry:&'a Registry}
+impl IdleBodyPermit<'_>{
+    // Borrowed root authority for D1 and paged, not a caller boolean or
+    // wire token. Registry cannot mutate between proof and synchronous use.
+    pub(crate) fn matches(&self,root:&Book,scope:&Scope,pair:PairStamp,id:u64)->bool{
+        let r=self.registry;r.incarnation==id&&r.parent==*scope&&r.parent_pair==pair&&r.can_parent_change()&&
+            r.active(root).is_ok()&&Registry::parent_entry(root,scope,pair).is_ok()
+    }
+}
 impl Registry{
+    #[cfg(any(test,all(windows,target_pointer_width="64")))]pub(crate) fn idle_body_permit(&self,root:&Book,scope:&Scope,pair:PairStamp)->Result<IdleBodyPermit<'_>,Code>{
+        self.active(root)?;if !self.can_parent_change(){return Err(BUSY)}
+        if self.parent!=*scope||self.parent_pair!=pair{return Err(STALE)}Self::parent_entry(root,scope,pair)?;
+        Ok(IdleBodyPermit{registry:self})
+    }
     fn parent_entry<'a>(root:&'a Book,scope:&Scope,stamp:PairStamp)->Result<&'a Entry,Code>{
         scope.instance.validate()?;
         let e=root.entry(scope)?;
@@ -176,7 +190,7 @@ impl Registry{
     pub(crate) fn child_read(&self)->Option<Read<'_>>{
         let e=self.child.root.as_ref()?;
         Some(Read{scope:&e.scope,actual:e.pair.as_ref().map(Pair::stamp),body:e.body,body_value:e.pair.as_ref().map(super::body_value),
-            header:e.pair.as_ref().map(|p|&p.header),transaction:e.transaction.as_ref(),publication:e.publication.as_ref(),
+            header:e.pair.as_ref().map(|p|&p.header),transaction:e.transaction.as_ref(),publication:e.publication.as_ref(),body_action_profile:None,
             source_uncertain:e.source_uncertain,retired:e.retired,presented:false,enabled:false})
     }
     /// Pure gate before parent mutation, layout removal, or actual close.
@@ -236,7 +250,7 @@ impl Registry{
         // Same existing preparation now reserves maximum escaped occurrence
         // + relation keys for every actual child pair, before any mutation.
         let prepared=self.child.prepare_install(scope,prior,pair)?;
-        let id=match &prepared.record{CommitRecord::Publication(p)=>p.identity.clone(),CommitRecord::Transaction(_)=>unreachable!("install record")};
+        let id=match &prepared.record{CommitRecord::Publication(p)=>p.identity.clone(),CommitRecord::Transaction(_)|CommitRecord::Body(_)=>unreachable!("install record")};
         prepared.commit();Ok(id)
     }
     /// Actual C1 worker preparation, not detached Pair retargeting. Private

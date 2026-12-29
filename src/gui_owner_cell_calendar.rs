@@ -177,7 +177,7 @@ impl Popup{
     pub fn action(&self,t:&Target,h:&HeaderRender)->Option<Action>{
         if !self.matching(t,h){return None}
         let value=match t{Target::Day{value,..}|Target::Today{value,..}=>*value,_=>return None};
-        let a=Action::ApplyFilter{column:self.column.clone(),criterion:FilterCriterion{selection:None,column:self.column.clone(),
+        let a=Action::ApplyFilter{column:self.column.clone(),criterion:FilterCriterion{paged_selection:None,selection:None,column:self.column.clone(),
             operator:self.op,values:vec![FilterScalar::Date{value:value.to_string()}]}};
         a.validate(&h.header).is_ok().then_some(a)
     }

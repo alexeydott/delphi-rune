@@ -182,6 +182,7 @@ impl State {
         }
         self.cell_windows.native_scope(native)?;
         self.owner_headers.invalidate_bound_native();
+        #[cfg(all(windows,target_pointer_width="64"))]self.c2_retire_renderer_observation();
         self.cell_native=Some(native);self.cell_native_floor=Some(native);
         let mut changed=false;for name in names{changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
@@ -190,6 +191,7 @@ impl State {
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment){return Err(STALE)}
         self.cell_windows.native_detach(session,attachment)?;
         self.owner_headers.invalidate_bound_native();
+        #[cfg(all(windows,target_pointer_width="64"))]self.c2_retire_renderer_observation();
         self.cell_native=None;let mut changed=false;for name in self.owner_cells.names(){changed|=self.reconcile_cell_scope(&name)?;}Ok(changed)
     }
     #[cfg(any(windows,target_os="linux"))]
@@ -199,6 +201,7 @@ impl State {
     #[cfg(any(windows,target_os="linux"))]
     fn cell_native_boundary_with_header_release(&mut self,session:u64,attachment:u64,thread:ThreadId,keep:Option<(String,u64)>,release:Option<crate::owner_header::HeaderReleasePermit>)->Result<(bool,bool),Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment&&n.thread==thread){return Err(STALE)}
+        #[cfg(all(windows,target_pointer_width="64"))]self.c2_retire_renderer_observation();
         self.cell_windows.native_boundary(session,attachment,thread);
         // Current native lease and registered document proof are required;
         // mismatches retire normally. Always retire ordinary cell/window
@@ -215,6 +218,7 @@ impl State {
     #[cfg(any(windows,target_os="linux"))]
     fn cell_header_boundary(&mut self,session:u64,attachment:u64,thread:ThreadId)->Result<bool,Code>{
         if !self.cell_native.is_some_and(|n|n.session==session&&n.attachment==attachment&&n.thread==thread){return Err(STALE)}
+        #[cfg(all(windows,target_pointer_width="64"))]self.c2_retire_renderer_observation();
         let mut changed=false;
         self.owner_headers.retire_native_pending(session,attachment,thread);
         for (name,view) in self.owner_cells.retire_native_headers(session,attachment,thread){changed|=self.publish_cell_view(&name,view)?;}

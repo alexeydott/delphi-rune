@@ -62,6 +62,12 @@ pub struct UiNode {
     pub(crate) owner_detail_view:Option<std::sync::Arc<crate::owner_header::detail::DetailView>>,
     #[serde(skip)]
     pub(crate) owner_detail_catalogue:Option<std::sync::Arc<crate::owner_header::detail::DetailCatalogue>>,
+    #[cfg(all(windows,target_pointer_width="64"))]
+    #[serde(skip)]
+    pub(crate) owner_detail_tree_view:Option<std::sync::Arc<crate::owner_header::detail_tree_model::visual::Projection>>,
+    #[cfg(all(windows,target_pointer_width="64"))]
+    #[serde(skip)]
+    pub(crate) owner_detail_tree_blocked:bool,
     /// A parsed ribbon is attached only by the validated ribbon ABI; authored
     /// JSON provides a named, sized leaf. The immutable snapshot is shared.
     #[serde(skip)]

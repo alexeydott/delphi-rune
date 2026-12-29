@@ -349,4 +349,4 @@ failure semantics on Delphi Win64 and Free Pascal.
 
 ## Integrated owner grid (development)
 
-For a finite read-only owner body with native header controls and optional inline filtering / master-detail, see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). This is an explicit development attachment mode, not a replacement for the ordinary editable table or virtual owner-table default.
+For a finite read-only owner body with native header controls and optional inline filtering / master-detail, see [Integrated owner-header development guide](INTEGRATED-OWNER-HEADER-DEV.md). This is an explicit development attachment mode, not a replacement for the ordinary editable table or virtual owner-table default. The [integrated width contract](INTEGRATED-OWNER-HEADER-DEV.md#resize-a-root-column-and-set-its-width-from-delphi-pixel-width-development-contract) uses its own one-owner paired publication; do not send a second ordinary resize action to an integrated grid.

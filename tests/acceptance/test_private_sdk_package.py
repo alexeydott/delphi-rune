@@ -253,12 +253,13 @@ class ArchiveTests(unittest.TestCase):
     def test_current_contract_exact_export_profile_and_alien_names(self):
         contract=sdk.json_read((ROOT/sdk.CONTRACT).read_bytes())
         profile=sdk.contract_export_profile(contract)
-        self.assertEqual(sum(g=="app" for g in profile.values()),64)
+        self.assertEqual(sum(g=="app" for g in profile.values()),65)
         self.assertEqual(sum(g=="diagnostic" for g in profile.values()),4)
-        for name in ("rune_bridge_owner_window_v1","rune_bridge_owner_editor_v1",
+        for name in ("rune_bridge_owner_window_v1","rune_bridge_owner_table_header_v1",
+                     "rune_bridge_owner_editor_v1",
                      "rune_bridge_owner_tree_get_v1","rune_bridge_owner_tree_patch_v1"):
             self.assertEqual(profile[name],"app")
-        report={"exports":sorted(profile),"app_exports":64,"diagnostic_exports":4}
+        report={"exports":sorted(profile),"app_exports":65,"diagnostic_exports":4}
         sdk.validate_native_exports(report,profile,"win64")
         sdk.validate_native_exports(dict(report,exports=list(reversed(report["exports"]))),profile,"linux-x64")
         for wrong in (dict(report,app_exports=42),

@@ -29,7 +29,27 @@ fn draw(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative)->bool{
     }
     drew
 }
-fn with_fixture(test:impl FnOnce(&mut rune::Runtime<WindowState>,RibbonSourceNative)){
+// These geometry fixtures deliberately render a detached marked hierarchy, not
+// an actual mounted SearchBox. The production synchronizer correctly removes
+// a synthetic SearchSubmit declaration for the ordinary authored button. Only
+// the test presents that detached declaration at the genuine post-sync seam;
+// the actual retained element collector and worker are unchanged.
+fn draw_fixture(rt:&mut rune::Runtime<WindowState>,native:RibbonSourceNative,mount:&Mount)->bool{
+    let mut drew=false;
+    for _ in 0..5 {
+        rt.frame(0.016);
+        if rt.core().last_frame_paint_passes()>0{
+            rt.state.ribbon_source_input.set_mounts(RibbonSourceKind::SearchSubmit,vec![mount.clone()]);
+            assert_eq!(rt.state.ribbon_source_input.declarations[1].len(),1);
+            assert!(sync_drawn_mounts(rt,native,false,false));
+            assert!(rt.state.ribbon_source_input.declarations[1].is_empty(),"ordinary button does not mount production SearchBox authority");
+            rt.state.ribbon_source_input.set_mounts(RibbonSourceKind::SearchSubmit,vec![mount.clone()]);
+            collect_synced_drawn(rt,native,None,false);drew=true;
+        }
+    }
+    drew
+}
+fn with_fixture(test:impl FnOnce(&mut rune::Runtime<WindowState>,RibbonSourceNative,&Mount)){
     let _lock=WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let h=RuneHost::start(None,std::ptr::null_mut()).unwrap();
     let mut tree:UiNode=serde_json::from_value(serde_json::json!({"name":"Root","kind":"form","w":320,"h":300,
@@ -46,36 +66,36 @@ fn with_fixture(test:impl FnOnce(&mut rune::Runtime<WindowState>,RibbonSourceNat
     client.ribbon_source_native(Some(native),10,None).unwrap();
     let snapshot=client.snapshot(None).unwrap().unwrap();
     let mut state=WindowState::from_snapshot(client,snapshot,None);
-    state.ribbon_source_input.set_mounts(RibbonSourceKind::SearchSubmit,vec![Mount{
+    let mount=Mount{
         base_key:"actual-base".into(),marker:marker(OCC),target:"Main".into(),id:"action".into(),
         generation:m.generation,revision:m.revision,occurrence:OCC,anchors:vec![Anchor{
             key:"actual-glyph".into(),role:"button",action:Action::SearchGlyph,portal:None}],
         continuation:None,portals:vec![],retiring_portal:None,
-    }]);
+    };
     state.ribbon_source_input.native(Some(native));
     let mut rt=AppSpec::without_init("Source input actual headless",(640.,480.),view)
         .with_state(state).headless_runtime((640.,480.),Env::new(true,1.));
-    assert!(draw(&mut rt,native));
+    assert!(draw_fixture(&mut rt,native,&mount));
     assert!(rt.state.ribbon_source_input.drawn.as_ref().unwrap().hits.contains_key("actual-glyph"));
-    test(&mut rt,native);
+    test(&mut rt,native,&mount);
     drop(rt);drop(scope);
 }
 fn hit(rt:&rune::Runtime<WindowState>)->Hit{rt.state.ribbon_source_input.drawn.as_ref().unwrap().hits["actual-glyph"].clone()}
 fn center(h:&Hit)->[f32;2]{[h.rect[0]+h.rect[2]/2.,h.rect[1]+h.rect[3]/2.]}
 #[test]
 fn actual_base_away_back_with_same_child_hit_cannot_revive_held_native_gesture(){
-    with_fixture(|rt,native|{
+    with_fixture(|rt,native,mount|{
         let original=hit(rt);let point=center(&original);
         input(rt,10,2,point,1,1,false,0,"");
         assert!(rt.state.ribbon_source_input.held.is_some(),"actual marked child hit must be held");
         {let _tag=rune_host::input::time::owner_scope(Some(10));rt.window_pointer_down(point[0],point[1]);}
         rt.update(|s,_|s.snapshot.tree.w=360.);
-        assert!(draw(rt,native));
+        assert!(draw_fixture(rt,native,mount));
         let changed=hit(rt);assert_eq!(changed.rect,original.rect,"fixed child did not move");
         assert_ne!(changed.base.rect,original.base.rect,"actual owning base changed");
         assert!(rt.state.ribbon_source_input.held.is_none(),"intermediate actual base change must retire hold");
         rt.update(|s,_|s.snapshot.tree.w=320.);
-        assert!(draw(rt,native));assert_eq!(hit(rt).base.rect,original.base.rect);
+        assert!(draw_fixture(rt,native,mount));assert_eq!(hit(rt).base.rect,original.base.rect);
         rt.state.client.ribbon_source_native(Some(native),11,Some(native)).unwrap();
         input(rt,11,3,point,1,1,true,0,"");
         {let _tag=rune_host::input::time::owner_scope(Some(11));
@@ -98,9 +118,9 @@ fn actual_base_away_back_with_same_child_hit_cannot_revive_held_native_gesture()
 }
 #[test]
 fn actual_visible_sibling_cannot_borrow_exact_mounted_base_proof(){
-    with_fixture(|rt,native|{
+    with_fixture(|rt,native,mount|{
         rt.update(|s,_|s.snapshot.tree.h=450.);
-        assert!(draw(rt,native));
+        assert!(draw_fixture(rt,native,mount));
         let elems=rt.elements();
         let base=elems.iter().find(|e|e.key.as_deref()==Some("actual-base")).unwrap();
         let sibling=elems.iter().find(|e|e.key.as_deref()==Some("actual-glyph")).unwrap();
@@ -111,7 +131,7 @@ fn actual_visible_sibling_cannot_borrow_exact_mounted_base_proof(){
 
 #[test]
 fn source_retirement_worker_error_clears_local_authority_and_stock_focus_hide_input_continues(){
-    with_fixture(|rt,native|{
+    with_fixture(|rt,native,_|{
         let point=center(&hit(rt));input(rt,10,2,point,1,1,false,0,"");
         assert!(rt.state.ribbon_source_input.held.is_some());
         let mut attempted=Vec::new();
@@ -147,7 +167,7 @@ fn source_quarantine_needs_trusted_reauthorization_and_retirement_before_retry()
     u.quarantine_local();
     for _ in 0..64{assert!(!u.may_sync(false),"passive frame must not retry failed activation");}
     assert!(u.may_sync(true),"genuine lifecycle may try again");
-    with_fixture(|_,native|{
+    with_fixture(|_,native,_|{
         u.note_attempt(native);
         assert!(!u.may_sync(false)&&!u.may_sync(true),"exact unresolved retirement blocks even meaningful input");
         u.revoke_native(|seen|{assert_eq!(seen,native);Ok(())}).unwrap();

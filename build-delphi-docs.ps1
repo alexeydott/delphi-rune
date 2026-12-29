@@ -66,11 +66,38 @@ function Get-RuneDocSources {
     } finally { $sha.Dispose() }
     return $result
 }
-$sourceBefore = if($ReceiptOut) { Get-RuneDocSources }
+# Check and capture the same manifest/generated semantic identity used by
+# the C, Rust and Pascal clients, not the product version or export count.
+function Get-RuneDocContract {
+    $generator = Join-Path $root 'tools/generate_sdk_contract.py'
+    function Read-RuneDocContractInputs {
+        $files = [ordered]@{}
+        foreach ($rel in @('sdk/rune_bridge_contract.json','tools/generate_sdk_contract.py',
+        'src/sdk_contract_generated.rs','include/rune_bridge_contract.h',
+        'include/rune_bridge_exports.inc','delphi/RuneSdkContract.inc')) {
+            $files[$rel] = (Get-FileHash -LiteralPath (Join-Path $root $rel) -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        return $files
+    }
+    $files = Read-RuneDocContractInputs
+    & python -B $generator --check | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Generated SDK contract is not current for XMLDoc.' }
+
+    $inc = [IO.File]::ReadAllText((Join-Path $root 'delphi/RuneSdkContract.inc'))
+    $match = [regex]::Matches($inc, "(?m)^\s*RUNE_SDK_CONTRACT_HEX\s*=\s*'([0-9a-f]{64})';\r?$")
+    if ($match.Count -ne 1) { throw 'Cannot identify the generated Pascal SDK contract.' }
+    $checked = Read-RuneDocContractInputs
+    if (($files|ConvertTo-Json -Compress) -cne ($checked|ConvertTo-Json -Compress)) {
+        throw 'SDK contract inputs changed during XMLDoc preflight.'
+    }
+    return [ordered]@{semantic_sha256=$match[0].Groups[1].Value;inputs=$files}
+}
+$docContractBefore = Get-RuneDocContract
+$sourceBefore = Get-RuneDocSources
 $started = [DateTime]::UtcNow
 Push-Location -LiteralPath $demo
 try {
-    foreach ($name in @('RuneGuiDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','RuneProjectionVcl','RuneControllerDemo','RuneMvvmExample','RuneControllerVclExample','RuneControllerFmxExample','MfcRibbonToRibbonX','RuneOwnerTableExample','RuneOwnerWindowExample','RuneOwnerDataModelExample','RuneHeaderCompanionExample')) {
+    foreach ($name in @('RuneGuiDemo','RuneGridDemo','RuneRibbonDemo','RuneThemeDemo','RuneHybridVcl','RuneHybridFmx','RuneProjectionVcl','RuneControllerDemo','RuneMvvmExample','RuneControllerVclExample','RuneControllerFmxExample','MfcRibbonToRibbonX','RuneOwnerTableExample','RuneOwnerWindowExample','RuneOwnerDataModelExample','RuneHeaderCompanionExample')) {
         $entry=Join-Path $demo "$name\$name.dproj"
         Invoke-RuneDelphiWin64Build $DelphiRoot $entry $scratch $dcu @("/p:DCC_OutputXMLDocumentation=true", "/p:DCC_XMLOutput=$raw")
     }
@@ -153,8 +180,15 @@ $required = [ordered] @{
     RuneVclOwnerEditorSources = @('TRuneVclOwnerEditorHost','TRuneVclOwnerEditorBinding','Sources')
     RuneTableHeaderModel = @('ERuneHeaderError','TRuneHeaderKeys','TRuneHeaderStamp','TRuneHeaderScalarKind','TRuneHeaderScalarKinds','TRuneHeaderScalar','TRuneHeaderScalars','TRuneHeaderOperator','TRuneHeaderOperators','TRuneHeaderEntryMode','TRuneHeaderCapability','TRuneHeaderCapabilities','TRuneHeaderColumn','TRuneHeaderColumns','TRuneHeaderSortTerm','TRuneHeaderSortTerms','TRuneHeaderCriterion','TRuneHeaderCriteria','TRuneHeaderPreset','TRuneHeaderPresets','TRuneHeaderChoice','TRuneHeaderChoices','TRuneHeaderSnapshot','TRuneHeaderOptionPage','TRuneHeaderActionKind','TRuneHeaderAction','Valid','Matches','Null','Text','BooleanValue','Signed','Unsigned','Decimal','Binary64','Date','OwnerToken','Validate','Clone','SameState','ColumnIndex','EligibleCount','HasVisibleBody','ChoiceIndex','ValidateFor')
     RuneTableHeaderController = @('TRuneHeaderOrigin','TRuneHeaderIngress','TRuneHeaderEffect','TRuneHeaderViewResult','TRuneHeaderResult','TRuneHeaderReply','TRuneHeaderProvider','TRuneHeaderReceipt','TRuneTableHeaderController','MarkRejected','MarkUnchanged','MarkSourceCommitted','Current','ReadState','ReadChoices','AcceptIngress','CanApply','SettleAndDisarm','Apply','Publish','Retire','Attach','Close','Snapshot','LoadChoices','Capture','CaptureProgrammatic','ReserveNativeViewIngress','Cancel','Dispatch','RetryCleanup','Active','Attachment','Pending','CleanupPending')
-    RuneIntegratedHeaderModel = @('TRuneIntegratedScope','TRuneIntegratedPairStamp','TRuneIntegratedBodyValue','TRuneIntegratedReadState','TRuneIntegratedReceipt','TRuneIntegratedFilterProfile','TRuneIntegratedDatePickerPresentation','TRuneIntegratedDistinctValues','TRuneIntegratedFacetToken','TRuneIntegratedFacetPage','TRuneIntegratedFacetWitness','TRuneIntegratedDetailLoadToken','TRuneIntegratedDetailInstance')
-    RuneIntegratedGridController = @('TRuneIntegratedGridProvider','TRuneIntegratedGridController','ReadState','ReadBody','ReadInlineFilterProfile','ReadFilterFacet','ReadDetailRelations','ReadDetail','Attach','AttachInlineFilters','AttachFacetFilters','EnableDetails','Pump','PumpDetails','PumpFacets','Close','RetryCleanup')
+    RuneIntegratedHeaderModel = @('TRuneIntegratedScope','TRuneIntegratedPairStamp','TRuneIntegratedBodyValue','TRuneIntegratedReadState','TRuneIntegratedReceipt','TRuneIntegratedFilterProfile','TRuneIntegratedDatePickerPresentation','TRuneIntegratedDistinctValues','TRuneIntegratedFacetToken','TRuneIntegratedFacetPage','TRuneIntegratedFacetWitness','TRuneIntegratedDetailLoadToken','TRuneIntegratedDetailInstance',
+        'TRuneIntegratedPagedToken','TRuneIntegratedPagedPage','TRuneIntegratedPagedOwnerCustody','TRuneIntegratedDetailTreeOccurrence','TRuneIntegratedDetailTreePath','TRuneIntegratedDetailTreeBranchScope','TRuneIntegratedDetailTreeToken','TRuneIntegratedDetailTreePublication','TRuneIntegratedDetailTreeTerminal','TRuneIntegratedDetailTreeState','TRuneIntegratedDetailTreeChild','TRuneIntegratedDetailTreeRequest',
+        'TRuneDetailTreeV2Witness','TRuneDetailTreeV2View','TRuneDetailTreeV2Action','TRuneDetailTreeV2Receipt','TRuneDetailTreeV2Snapshot','TRuneDetailTreeV2Effect','TRuneDetailTreeV2Outcome','TRuneDetailTreeV2Terminal','TRuneDetailTreeV2Phase','TRuneDetailTreeV2LeafState','TRuneDetailTreeV2ChildRole','TRuneDetailTreeV2LeafChild','TRuneDetailTreeV2LeafOp','TRuneDetailTreeV2LeafRequest','TRuneDetailTreeV2StableMount','TRuneDetailTreeV2StableFamily','TRuneDetailTreeV2MountedChild','TRuneDetailTreeV2FamilyUnion','TRuneDetailTreeV2FamilyTerminal','TRuneDetailTreeV2FamilyDebt','TRuneDetailTreeV2FamilyMount','TRuneDetailTreeV2FamilyState','TRuneDetailTreeV2ReadOp','TRuneDetailTreeV2ReadRequest',
+        'RuneIntegratedNormalizeColumnWidth','RuneIntegratedColumnWidthPixels','ValidateRuneIntegratedProgrammaticWidthFor')
+    RuneIntegratedDetailTreeLane = @('TRuneDetailTreeStatus','TRuneDetailTreeDrain','TRuneDetailTreeOwnerPort','TRuneIntegratedDetailTreeLane','Enable','Capture','CaptureNegative','Pump','RequestClose','Tracking','Enabled','CleanupPending','MountedCount','LocalBorrowActive')
+    RuneIntegratedDetailTreeV2Selection = @('TRuneDetailTreeV2BorrowAdmission','TRuneDetailTreeV2Port','TRuneDetailTreeV2SelectionDrain','TRuneDetailTreeV2Selection','TRuneDetailTreeV2FamilyStatus','TRuneDetailTreeV2FamilyDrain','TRuneDetailTreeV2FamilyPort','TRuneDetailTreeV2Family','AddSettledMount','ForgetCollapsedMount','Capture','CaptureIgnored','CaptureLoad','CaptureIgnoredLoad','CaptureLeaf','CaptureIgnoredLeaf','Pump','RequestClose','Tracking','CleanupPending','LocalBorrowActive','LocalReadActive','MountCount','MountedCount')
+    RuneIntegratedGridController = @('TRuneIntegratedGridProvider','TRuneIntegratedGridController','ReadState','ReadBody','ReadInlineFilterProfile','ReadFilterFacet','ReadDetailRelations','ReadDetail','Attach','AttachInlineFilters','AttachFacetFilters','EnableDetails','Pump','PumpDetails','PumpFacets','Close','RetryCleanup',
+        'ReadFilterFacetPage','SupportsPagedReceiptCustody','BeginPagedReceiptCustody','CompletePagedReceiptCustody','AttachPagedFacetFilters','AttachCustodialPagedFacetFilters','PumpPagedFacets','AttachBodyActions','ReadBodyActionProfile','CanApplyBody','SettleAndDisarmBody','ApplyBody',
+        'ReadDetailTreeRelations','ReadDetailTreeChild','DetailTreeBranchCurrent','SupportsDetailTreeV2','ReadDetailTreeV2Relations','ObserveDetailTreeV2LoadWitness','ReadDetailTreeV2Child','ObserveDetailTreeV2Witness','CanApplyDetailTreeV2Selection','BeginDetailTreeV2SelectionBorrow','ApplyDetailTreeV2Selection','ReadDetailTreeV2SelectionAfter','EndDetailTreeV2SelectionBorrow','EnableDetailTree','EnableDetailTreeV2','DisableDetailTree','PumpDetailTree','DetailTreeTracking','DetailTreeMountedCount','DetailTreeCleanupPending','SetColumnWidth','RefreshFromOwner','ReadNativeReadiness')
     RuneTableHeaderCompanion = @('TRuneHeaderNativeWitness','TRuneHeaderClock','TRuneHeaderCaptionCompare','TRuneHeaderCompanionTurn','TRuneHeaderPaneMode','TRuneHeaderPanePhase','TRuneHeaderPaneRequest','TRuneHeaderPaneWitness','TRuneHeaderPaneValidate','TRuneHeaderCompanion','ConfigureCollapsibleToolbar','CollapsibleToolbar','PaneMode','Attach','InstallDetached','TryReadPaneRequest','TryTakePaneRequest','CommitPaneDetached','CancelPaneRequest','ConfirmPaneDrawn','RetirePaneDetached','Pump','Close','NeedsTurn','Compact')
     RuneButtonFaces = @('TRuneButtonIconPosition','TRuneButtonFace','TRuneButtonFacePatch','TRuneButtonFacePatches','RuneButtonFaceMaxPatchBytes','None','Make','WithDisabledIcon','ValidateCaption','ToJson','Present','SetFace','SetFaceAndText','RuneButtonFacesPatchJson')
     RuneTableCellPresentation = @('TRuneTableCellAsset','TRuneTableCellAssets','TRuneTableCellRowHeight','TRuneTableCellRowHeights','TRuneTableCellVisualMode','TRuneTableCellHintRegion','TRuneTableCellColorRole','TRuneTableCellColorScope','TRuneTableCellDecoration','TRuneTableCellDecorations','TRuneTableCellPresentation','Make','Text','Blank','IconOnly','IconText','WithAccessibleName','WithHint','WithIconAction','WithCenteredHint','WithLeadingBand','WithColors','None','ValidateFor','ToJson','Present','Assets','RowHeights','Cells','ReadRuneTableCellPresentation')
@@ -176,7 +210,10 @@ $required = [ordered] @{
         'RetireTransportAuthority','CaptureOffer','Wake','DeclinePending','DrainOne','Retire','Mount','Provider','Active','HasFinishDebt'
     )
     RuneApplication = @('TRuneApplication','NewDocument','Run','Count','Documents[Index]')
-    RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','ReadTableJson','PatchTableJson','ReadTableCellJson','IsCurrentOwnerCellEvent','PatchTableCellJson','ClaimTableCellRaw','ReplyTableCellRaw','HasOwnerCellMode','SetImagePng','ClearImage','PatchButtonFaces','PatchButtonFacesAt','SetButtonFace','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','ManagedMenus','DeferManagedMenuWake','RibbonSources','DeferRibbonSourceWake','RibbonSourceClaimBlocked','RibbonSourceNewBusinessBlocked','SourceDeliverySettled','ManagedDeliverySettled','BeginOwnerCellSourceTurn','EndOwnerCellSourceTurn','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng')
+    RuneHostController = @('TRuneHostEvent','TRuneRouteKey','TRuneRouteKeys','TRuneNodeVisibility','TRuneNodeVisibilities','TRuneProjectionDecision','TRuneProjectionEventHandler','TRuneHostEventHandler','TRuneOrdinaryEventHandler','TRuneRichEventHandler','TRuneHostCloseQuery','TRuneHostRibbonHandlerKind','TRuneHostLease','TRuneHostController','LoadTree','LoadProjectedTree','LoadClaimedTree','RefreshProjection','ReadEditJson','PatchEditJson','ReadTableJson','PatchTableJson','ReadTableCellJson','IsCurrentOwnerCellEvent','PatchTableCellJson','ClaimTableCellRaw','ReplyTableCellRaw','HasOwnerCellMode','SetImagePng','ClearImage','PatchButtonFaces','PatchButtonFacesAt','SetButtonFace','PatchListItemsJson','PatchInputJson','SetVisibilityBatch','Close','SetRibbonHandler','SetRibbonProvider','RefreshRibbon','Ribbon','ManagedMenus','DeferManagedMenuWake','RibbonSources','DeferRibbonSourceWake','RibbonSourceClaimBlocked','RibbonSourceNewBusinessBlocked','SourceDeliverySettled','ManagedDeliverySettled','BeginOwnerCellSourceTurn','EndOwnerCellSourceTurn','RegisterHandler','Unregister','BeginAttach','EndAttach','DeferErrorSignal','SetDeferredErrorSignal','CheckCallbackError','SetDetachHandler','RunStandalone','RenderHeadlessPng',
+        'RegisterIntegratedDetailTreeTransport','UnregisterIntegratedDetailTreeTransport','IntegratedDetailTreeTransportCurrent','IntegratedDetailTreeLocalDebt','BeginIntegratedDetailTreeCapture','AbandonIntegratedDetailTreeCapture','PeekIntegratedDetailTreeIgnored','BeginIntegratedDetailTreeIgnored','IntegratedDetailTreeRead','IntegratedDetailTreeStatus','EndIntegratedDetailTreeTerminal',
+        'RegisterIntegratedDetailTreeV2Transport','UnregisterIntegratedDetailTreeV2Transport','IntegratedDetailTreeV2TransportCurrent','BeginIntegratedDetailTreeV2LoadCapture','PeekIntegratedDetailTreeV2IgnoredLoad','BeginIntegratedDetailTreeV2IgnoredLoad','IntegratedDetailTreeV2FamilyState','IntegratedDetailTreeV2ReadChild','IntegratedDetailTreeV2ReadStatus','EndIntegratedDetailTreeV2ReadTerminal','BeginIntegratedDetailTreeV2LeafCapture','BeginIntegratedDetailTreeV2IgnoredLeaf','PeekIntegratedDetailTreeV2IgnoredLeaf','IntegratedDetailTreeV2LeafState','IntegratedDetailTreeV2LeafChild','IntegratedDetailTreeV2LeafStatus','IntegratedDetailTreeV2StableMount','IntegratedDetailTreeV2CollapsedMount','EndIntegratedDetailTreeV2LeafTerminal'
+    )
     RuneControllerQueue = @('IRuneQueuedDelivery','SignalHandler','Cancel','CreateRuneQueuedDelivery')
     RuneControllerBinding = @('TRuneBindingError','TRuneControllerBinding','CreateBinding','Close','WatchErrors','Active')
     RuneControllerVcl = @('TRuneVclBinding','BindRuneVcl')
@@ -341,6 +378,10 @@ $details = $reported | ConvertFrom-Json
 
 # Do not overwrite a previously valid local result with a mixed-source build.
     $sourceAfter = Get-RuneDocSources
+    $docContractAfter = Get-RuneDocContract
+    if (($docContractBefore|ConvertTo-Json -Depth 4 -Compress) -cne ($docContractAfter|ConvertTo-Json -Depth 4 -Compress)) {
+        throw 'The SDK semantic contract or generated inputs changed while DCC XML was compiling.'
+    }
     if (($sourceBefore|ConvertTo-Json -Compress) -cne ($sourceAfter|ConvertTo-Json -Compress)) {
         throw 'Public Pascal inputs changed while DCC XML was compiling.'
     }
@@ -373,7 +414,7 @@ if ($ReceiptOut) {
     foreach ($file in $files) {
         $xmlHashes[$file.Name]=(Get-FileHash -LiteralPath (Join-Path $output $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    $inventory = [ordered]@{format=2;compiler='DCC64';platform='Win64';named_contract_checks=$coverage;coverage=$details;pascal_sources=$sourceAfter;xml=$xmlHashes}
+    $inventory = [ordered]@{format=2;compiler='DCC64';platform='Win64';named_contract_checks=$coverage;coverage=$details;sdk_contract=$docContractAfter;pascal_sources=$sourceAfter;xml=$xmlHashes}
     $r=if ([IO.Path]::IsPathRooted($ReceiptOut)) {[IO.Path]::GetFullPath($ReceiptOut)} else {[IO.Path]::GetFullPath((Join-Path $root $ReceiptOut))}
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $r))
     [IO.File]::WriteAllText($r, ($inventory|ConvertTo-Json -Depth 4)+"`n", [Text.UTF8Encoding]::new($false))

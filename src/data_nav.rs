@@ -861,6 +861,20 @@ pub(crate) mod owner {
                     .checked_add(1)
                     .ok_or(OUT_OF_RANGE)?,
             };
+            n.data_nav = self.prepare_nav(n, prior, next)?;
+            Ok(next)
+        }
+
+        /// Detached same-current readback only; no revision increment, live
+        /// node mutation or stock input. Existing full snapshot validation.
+        #[cfg(any(test,all(windows,target_pointer_width="64")))]
+        pub(crate) fn current_candidate(self,n:&UiNode,expected:Version)->Result<UiNode,Code>{
+            if n.kind!="table"{return Err(INVALID_SCHEMA)}
+            let prior=&n.data_nav.as_ref().ok_or(INVALID_SCHEMA)?.0;
+            if prior.owner_version!=Some(expected){return Err(crate::STALE)}
+            let mut candidate=n.clone();candidate.data_nav=self.prepare_nav(n,prior,expected)?;Ok(candidate)
+        }
+        fn prepare_nav(self,n:&UiNode,prior:&Spec,version:Version)->Result<Option<Nav>,Code>{
             if self.rows.len() > MAX_ROWS || self.columns.len() > MAX_COLUMNS {
                 return Err(OUT_OF_RANGE);
             }
@@ -889,15 +903,14 @@ pub(crate) mod owner {
                 sort,
                 descending,
                 title: prior.title.clone(),
-                owner_version: Some(next),
+                owner_version: Some(version),
                 owner_scope: prior.owner_scope,
                 ..Spec::default()
             })));
             // Reuse the strict existing table validator, including duplicate
             // stable IDs, shape, label lengths, widths, sort and selection.
             validate(&candidate)?;
-            n.data_nav = candidate.data_nav;
-            Ok(next)
+            Ok(candidate.data_nav)
         }
     }
 

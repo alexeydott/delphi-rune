@@ -16,7 +16,7 @@ use std::{sync::Arc,time::{Instant,Duration}};
 struct Owner{h:Header,all:Vec<(String,Vec<String>)>,calls:u32}
 impl Owner{
     fn new(rows:usize)->Self{
-        let column=|key:&str,visible|HeaderColumn{key:key.into(),caption:"Длинное общее имя".into(),visible,mandatory:false,eligible:true,visibility:true,movable:false,sort:true,filter_active:false,filter_summary:String::new(),width_dip:128.,inline_filter:None};
+        let column=|key:&str,visible|HeaderColumn{key:key.into(),caption:"Длинное общее имя".into(),visible,mandatory:false,eligible:true,visibility:true,movable:false,sort:true,filter_active:false,filter_summary:String::new(),width_dip:128.,resize:None,inline_filter:None};
         Self{h:Header{stamp:HeaderStamp{source:1,columns:1,filters:1,order:1,choices:1},columns:vec![column("i:1",true),column("u:1",true),column("opaque-c",false)],
             visible_order:vec!["i:1".into(),"u:1".into()],sort:vec![],presets:vec![Preset{key:"preset:layout".into(),caption:"По умолчанию".into(),enabled:true},Preset{key:"preset:disabled".into(),caption:"По умолчанию".into(),enabled:false}],
             source_total:rows as u64,allow_zero_visible:true,allow_multi_sort:false,owner_summary:String::new(),inline_filter_profile:None},
@@ -44,6 +44,7 @@ impl Owner{
             Action::SetEligibleVisibility{visible}=>{for c in &mut self.h.columns{if c.eligible&&c.visibility&&!c.mandatory{c.visible=*visible}}self.h.stamp.columns+=1;}
             Action::ApplyPreset{preset}=>{assert_eq!(preset,"preset:layout");for c in &mut self.h.columns{c.visible=c.key!="opaque-c"}self.h.stamp.columns+=1;}
             Action::SetSort{sort}=>{self.h.sort=sort.clone();self.h.stamp.order+=1;}
+            Action::SetColumnWidth{column,width_dip}=>{self.h.columns.iter_mut().find(|c|c.key==*column).unwrap().width_dip=width_dip.get();self.h.stamp.columns+=1;}
             Action::ApplyFilter{..}|Action::ClearFilter{..}=>panic!("chooser-only synthetic owner; B1 fixture must provide authoritative filter result"),
         }
         self.h.visible_order=self.h.columns.iter().filter(|c|c.visible).map(|c|c.key.clone()).collect();
@@ -450,12 +451,12 @@ fn b1_policy()->FilterPolicy{
 fn b1_enable(h:&mut Header){
     h.inline_filter_profile=Some(FilterProfile::B1);
     for c in &mut h.columns{
-        c.inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Absent,policy:Some(b1_policy())});
+        c.inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Absent,policy:Some(b1_policy())});
     }
     h.validate().unwrap();
 }
 fn b1_criterion(k:&str,value:&str)->FilterCriterion{
-    FilterCriterion{selection:None,column:k.into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:value.into()}]}
+    FilterCriterion{paged_selection:None,selection:None,column:k.into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Text{value:value.into()}]}
 }
 fn b1_apply(k:&str,value:&str)->Action{Action::ApplyFilter{column:k.into(),criterion:b1_criterion(k,value)}}
 fn b1_set(h:&mut Header,criterion:FilterCriterion){
@@ -662,7 +663,7 @@ fn b1_unchanged_different_apply_or_active_clear_is_not_success(){
 fn b1_opaque_clear_only_exact_owner_transition_without_editor(){
     let mut f=Fixture::new(1);b1_enable(&mut f.owner.h);
     let c=&mut f.owner.h.columns[0];c.filter_active=true;c.filter_summary="Owner expression".into();
-    c.inline_filter=Some(FilterProjection{distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Opaque,policy:None});
+    c.inline_filter=Some(FilterProjection{paged_values:None,distinct_values:None,date_picker:None,clear_allowed:true,committed:FilterCommitted::Opaque,policy:None});
     f.ready();let old=f.actual();
     assert!(b1_apply("i:1","text").validate(&f.owner.h).is_err());
     let r=f.begin(Action::ClearFilter{column:"i:1".into()});f.owner.calls+=1;
@@ -689,7 +690,7 @@ fn b2a_enable(h:&mut Header){
     p.policy=Some(b2a_policy());p.date_picker=Some(b2a_picker());h.validate().unwrap();
 }
 fn b2a_date(day:&str)->FilterCriterion{
-    FilterCriterion{selection:None,column:"i:1".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Date{value:day.into()}]}
+    FilterCriterion{paged_selection:None,selection:None,column:"i:1".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Date{value:day.into()}]}
 }
 #[test]
 fn b2a_date_picker_strict_metadata_locale_and_legacy_omission(){
@@ -739,8 +740,8 @@ fn b2a_picker_only_date_bounds_owner_today_and_clear_only_states(){
     let date_action=|day|Action::ApplyFilter{column:"i:1".into(),criterion:b2a_date(day)};
     assert!(date_action("2024-02-01").validate(&f.owner.h).is_ok());
     assert_eq!(date_action("2024-04-01").validate(&f.owner.h),Err(OUT_OF_RANGE));
-    let null=FilterCriterion{selection:None,column:"i:1".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Null]};
-    let blank=FilterCriterion{selection:None,column:"i:1".into(),operator:FilterOperator::Blanks,values:vec![]};
+    let null=FilterCriterion{paged_selection:None,selection:None,column:"i:1".into(),operator:FilterOperator::Equal,values:vec![FilterScalar::Null]};
+    let blank=FilterCriterion{paged_selection:None,selection:None,column:"i:1".into(),operator:FilterOperator::Blanks,values:vec![]};
     for criterion in [&null,&blank]{
         assert!(Action::ApplyFilter{column:"i:1".into(),criterion:criterion.clone()}.validate(&f.owner.h).is_err());
     }
@@ -765,7 +766,7 @@ fn b2a_picker_only_date_bounds_owner_today_and_clear_only_states(){
     c.inline_filter.as_mut().unwrap().date_picker=None;c.inline_filter.as_mut().unwrap().committed=FilterCommitted::Absent;
     c.filter_active=false;c.filter_summary.clear();f.owner.h.validate().unwrap();
     assert!(date_action("2000-01-01").validate(&f.owner.h).is_ok());
-    assert!(Action::ApplyFilter{column:"i:1".into(),criterion:FilterCriterion{selection:None,column:"i:1".into(),operator:FilterOperator::Blanks,values:vec![]}}.validate(&f.owner.h).is_ok());
+    assert!(Action::ApplyFilter{column:"i:1".into(),criterion:FilterCriterion{paged_selection:None,selection:None,column:"i:1".into(),operator:FilterOperator::Blanks,values:vec![]}}.validate(&f.owner.h).is_ok());
 }
 #[test]
 fn b2a_date_metadata_columns_epoch_and_one_exact_date_owner_commit(){
@@ -837,4 +838,80 @@ fn b2b_match_none_is_explicit_and_requires_actual_zero_total(){
     f.ready();assert_eq!(f.actual().header.filters,1);assert_eq!(f.read()["header"]["source_total"],0);
     assert_eq!(f.read()["header"]["columns"][0]["inline_filter"]["committed"]["criterion"]["selection"]["mode"],"match_none");
     assert!(Action::ClearFilter{column:"i:1".into()}.validate(&f.owner.h).is_ok());
+}
+
+
+#[test]
+fn width_dip_policy_exact_wire_and_paired_only_width_commit(){
+    let w=|x|WidthDip::new(x).unwrap();
+    for raw in ["27.99999999","4096.00000001","null","\"120\"","1e300"]{assert!(serde_json::from_str::<WidthDip>(raw).is_err(),"raw {raw}");}
+    assert_eq!(serde_json::from_str::<WidthDip>("28").unwrap(),w(28.));
+    let action=|column:&str,width:f64|Action::SetColumnWidth{column:column.into(),width_dip:w(width)};
+    let mut f=Fixture::new(0);f.owner.h.columns[0].resize=Some(ColumnResize{min_width_dip:w(64.),max_width_dip:w(200.),pixel_ppi:None});
+    f.owner.h.columns[2].resize=Some(ColumnResize{min_width_dip:w(28.),max_width_dip:w(4096.),pixel_ppi:None});
+    let h=f.owner.h.clone();assert!(h.validate().is_ok());assert_eq!(action("i:1",128.).validate(&h),Err(INVALID_SCHEMA));
+    assert_eq!(action("i:1",63.).validate(&h),Err(INVALID_SCHEMA));assert_eq!(action("u:1",150.).validate(&h),Err(INVALID_SCHEMA));
+    assert!(action("opaque-c",4096.).validate(&h).is_ok());
+    let mut invalid=h.clone();invalid.columns[0].resize=Some(ColumnResize{min_width_dip:w(200.),max_width_dip:w(64.),pixel_ppi:None});assert_eq!(invalid.validate(),Err(INVALID_SCHEMA));
+    let json=serde_json::to_value(action("i:1",166.125)).unwrap();assert_eq!(json,json!({"kind":"set_column_width","column":"i:1","width_dip":166.125}));
+    for extra in [json!({"kind":"set_column_width","column":"i:1","width_dip":166,"visible":true}),json!({"kind":"set_sort","sort":[],"width_dip":166}),json!({"kind":"set_column_width","column":"i:1","width_dip":null})]{assert!(serde_json::from_value::<Action>(extra).is_err());}
+    let p=f.install();f.h.adopt_at(&p).unwrap();let pair=f.actual();let mut passive=f.lease;passive.interactive=false;
+    let now=Instant::now();let a=action("opaque-c",170.);let req=json!({"op":"programmatic_width_at","scope":f.scope,"expected":pair,"action":a});
+    assert!(matches!(wire::parse(&serde_json::to_vec(&req).unwrap()).unwrap(),wire::Request::ProgrammaticWidthAt(_,_,_)));
+    let mut wrong=req.clone();wrong["action"]=json!({"kind":"set_column_visible","column":"opaque-c","visible":true});assert!(wire::parse(&serde_json::to_vec(&wrong).unwrap()).is_err());
+    wrong=req.clone();wrong["receipt"]=json!({});assert!(wire::parse(&serde_json::to_vec(&wrong).unwrap()).is_err());
+    let r=f.h.reserve_programmatic_width(&f.scope,pair,a.clone(),passive,passive.thread,now,None).unwrap();
+    assert_eq!(r.origin,Some(ReceiptOrigin::ProgrammaticWidth));assert_eq!(f.read()["transaction"]["receipt"]["origin"],"programmatic_width");assert_eq!(f.h.reject_undelivered(&r),Err(UNSUPPORTED));
+    assert_eq!(f.read()["enabled"],false);assert_eq!(f.h.check_offer_native(&r,passive,1),Ok(()));
+    assert_eq!(f.h.check_offer_native(&r,f.lease,1),Err(STALE));
+    f.h.claim(&r,passive.thread,now).unwrap();f.h.begin(&r,passive.thread,now,false).unwrap();
+    f.owner.apply(&a);f.h.mark_effect(&r,Effect::Committed).unwrap();
+    // Width action cannot smuggle other source facets, even with a fresh pair.
+    f.owner.h.columns[0].width_dip=144.;assert_eq!(f.publish(&r),Err(STALE));f.owner.h.columns[0].width_dip=128.;
+    f.publish(&r).unwrap();let post=f.actual();assert_eq!(post.header.columns,pair.header.columns+1);assert!(post.body.successor(pair.body));
+    f.h.adopted(&r,post).unwrap();f.h.finish(&r,Effect::Committed,ViewResult::Published).unwrap();assert!(f.h.held());
+    assert!(f.h.reserve_programmatic_width(&f.scope,post,action("i:1",150.),passive,passive.thread,now,None).is_err());
+    f.h.finish(&r,Effect::Committed,ViewResult::Published).unwrap();assert!(!f.h.held());assert_eq!(f.owner.calls,1);
+    assert_eq!(f.owner.h.columns[2].width_dip,170.);assert_eq!(f.read()["body_value"]["snapshot"]["columns"].as_array().unwrap().len(),2);
+    // Later meaningful edge retires exact unspent external reservation, whose
+    // root Get identity stays recoverable until actual ACK (no callback).
+    let r2=f.h.reserve_programmatic_width(&f.scope,post,action("i:1",180.),passive,passive.thread,now,None).unwrap();
+    assert!(f.h.retire_native_pending(passive.session,passive.attachment,passive.thread));assert_eq!(f.read()["transaction"]["receipt"],serde_json::to_value(&r2).unwrap());
+    assert_eq!(f.read()["transaction"]["phase"],"terminal");assert!(f.h.held());
+    assert!(f.h.reserve_programmatic_width(&f.scope,post,action("i:1",160.),passive,passive.thread,now,None).is_err());
+    f.h.finish(&r2,Effect::Rejected,ViewResult::Current).unwrap();assert!(!f.h.held());assert_eq!(f.actual(),post);assert_eq!(f.owner.calls,1);
+}
+
+
+#[test]
+fn width_pixel_lattice_exact_canonical_endpoints_and_stale_policy(){
+    let w=|x|WidthDip::new(x).unwrap();let policy=|min:f64,max:f64,ppi|ColumnResize{min_width_dip:w(min),max_width_dip:w(max),pixel_ppi:ppi};
+    let p=policy(28.,4096.,Some(144));
+    let canonical=|px:u32,ppi:u32|(f64::from(px)*96.0/f64::from(ppi))as f32;
+    // Positive half-up tie and round-trip equality of one stored Single.
+    let offered=p.normalize(101.).unwrap();assert_eq!(offered.get().to_bits(),canonical(152,144).to_bits());assert!(!p.contains(101.));assert!(p.contains(offered.get()));
+    // Canonical rounded-up lower/rounded-down upper boundaries retain their
+    // real integer pixel, unlike naïve ceil(min*ppi/96)/floor(max*ppi/96).
+    let lo=canonical(101,144);let hi=canonical(103,144);let tight=policy(f64::from(lo),f64::from(hi),Some(144));
+    assert!((f64::from(lo)*144./96.).ceil()>101.);assert_eq!(tight.normalize(-100.).unwrap().get().to_bits(),lo.to_bits());
+    assert!((f64::from(hi)*144./96.).floor()<103.);assert_eq!(tight.normalize(8000.).unwrap().get().to_bits(),hi.to_bits());
+    let single=policy(f64::from(lo),f64::from(lo),Some(144));assert!(single.contains(lo));assert!(!single.can_change());
+    assert!(policy(28.1,28.2,Some(48)).normalize(28.15).is_err());
+    for ppi in [0,47,769,u32::MAX]{assert!(policy(28.,4096.,Some(ppi)).normalize(100.).is_err());}
+    for ppi in [48,96,120,144,192,768]{let p=policy(28.,4096.,Some(ppi));let x=p.normalize(173.125).unwrap();let px=(f64::from(x.get())*f64::from(ppi)/96.+0.5).floor()as u32;
+        assert_eq!(x.get().to_bits(),canonical(px,ppi).to_bits());assert!(p.contains(x.get()));assert_eq!(p.normalize(f64::from(x.get())).unwrap(),x);}
+    let continuous=policy(28.,4096.,None);assert_eq!(continuous.normalize(101.).unwrap(),w(101.));assert!(continuous.contains(101.));
+    let mut f=Fixture::new(1);f.owner.h.columns[0].resize=Some(p);f.ready();let pair=f.actual();
+    let a=|width|Action::SetColumnWidth{column:"i:1".into(),width_dip:width};
+    assert_eq!(a(w(101.)).validate(&f.owner.h),Err(INVALID_SCHEMA));assert_eq!(a(p.normalize(128.).unwrap()).validate(&f.owner.h),Err(INVALID_SCHEMA));
+    let r=f.h.reserve_programmatic_width(&f.scope,pair,a(offered),f.lease,f.lease.thread,Instant::now(),None).unwrap();
+    f.h.claim(&r,f.lease.thread,Instant::now()).unwrap();f.h.begin(&r,f.lease.thread,Instant::now(),false).unwrap();f.owner.apply(&a(offered));f.h.mark_effect(&r,Effect::Committed).unwrap();f.publish(&r).unwrap();
+    let post=f.actual();f.h.adopted(&r,post).unwrap();f.h.finish(&r,Effect::Committed,ViewResult::Published).unwrap();f.h.finish(&r,Effect::Committed,ViewResult::Published).unwrap();
+    assert_eq!(f.owner.h.columns[0].width_dip.to_bits(),offered.get().to_bits());assert_eq!(f.owner.calls,1);
+    // Real owner PPI change is a structural Columns/source pair refresh. A
+    // different lattice with new real owner width cannot reuse old stamp.
+    f.owner.h.columns[0].resize=Some(policy(28.,4096.,Some(96)));f.owner.h.columns[0].width_dip=102.;
+    let refresh=|f:&mut Fixture|owner_header_worker::commit(&mut f.cells,&mut f.h,&mut f.node,1,PairRequest::Refresh{scope:f.scope.clone(),expected:post,header:f.owner.h.clone(),body:f.owner.patch(post.body)});
+    assert_eq!(refresh(&mut f),Err(STALE));f.owner.h.stamp.columns+=1;refresh(&mut f).unwrap();let pub_id=f.publication();f.h.adopt_at(&pub_id).unwrap();let actual=f.actual();
+    assert!(actual.body.successor(post.body));assert!(f.h.reserve_programmatic_width(&f.scope,post,a(w(103.)),f.lease,f.lease.thread,Instant::now(),None).is_err());assert_eq!(f.owner.calls,1);
 }

@@ -644,7 +644,7 @@ compile them into XML and check their documented declarations locally, run:
 ```
 
 The check uses the RAD Studio 23.0 Win64 compiler and writes the generated XML
-under `build/local/xmldoc/` by default. Keep this directory on the development
+under `build/local/xmldoc/` by default. The generated contract is checked before and after the fresh compilation; the local `dcc-inputs.json` records the semantic fingerprint, canonical manifest/checker and generated-file hashes, Pascal inputs and XML output hashes. No successful receipt can be published if the contract or sources drift. Keep this directory on the development
 machine. It is ignored by Git and must not appear in demo packages, releases
 or the private SDK. This restriction does **not** apply to authored Ribbon XML
 or to test inputs. The Pascal source comments and the Markdown guides are

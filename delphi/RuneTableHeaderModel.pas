@@ -81,6 +81,9 @@ type
     Capabilities:TRuneHeaderCapabilities;
     HasAssignedWidth:Boolean;
     AssignedWidth,EffectiveWidth,MinWidth,MaxWidth:Single;
+    /// <summary>Optional physical pixel grid: 0 keeps continuous DIP; otherwise exact owner PPI 48..768.</summary>
+    /// <remarks>Owner storage scale, not renderer/monitor DPI. Nonzero requires rhcResize and a canonical effective width in the declared DIP bounds.</remarks>
+    PixelPPI:Cardinal;
     Operators:TRuneHeaderOperators;
     ValueKinds:TRuneHeaderScalarKinds;
     EntryMode:TRuneHeaderEntryMode;
@@ -102,47 +105,112 @@ type
   TRuneHeaderSortTerms=array of TRuneHeaderSortTerm;
   /// <summary>Explicit flat facet predicate. None is only the absent record sentinel.</summary>
   TRuneHeaderFacetMode=(rhfmNone,rhfmInclude,rhfmExclude,rhfmMatchNone);
-  /// <summary>One typed distinct value and its uniform Include or Exclude rule sign.</summary>
+  /// <summary>One exact typed flat facet value and its inclusion or exclusion flag.</summary>
   TRuneHeaderFacetRule=record
     Value:TRuneHeaderScalar;
     Include:Boolean;
   end;
-  /// <summary>Detached canonical ordered flat facet rules; duplicate typed values are not allowed.</summary>
+  /// <summary>Detached ordered flat facet rule array; validation enforces canonical unique values.</summary>
   TRuneHeaderFacetRules=array of TRuneHeaderFacetRule;
-  /// <summary>Durable exact owner flat facet predicate, including explicit MatchNone distinct from absence or Clear.</summary>
+  /// <summary>Detached complete-flat predicate with explicit mode, grouping identity and typed rules; not a page or current owner permission.</summary>
   TRuneHeaderFacetSelection=record
     Present:Boolean;
     Mode:TRuneHeaderFacetMode;
     GroupingId:TRuneTableKey;
     Rules:TRuneHeaderFacetRules;
-    /// <summary>Check that an absent facet selection has no grouping, mode or rule payload.</summary>
+    /// <summary>True only when presence is false, mode is none, grouping identity is invalid and the rule array is empty.</summary>
     function EmptyPayload:Boolean;
-    /// <summary>Deep-copy the detached typed facet rules and grouping identity.</summary>
+    /// <summary>Copy the predicate and detach its mutable rule array.</summary>
     function Clone:TRuneHeaderFacetSelection;
-    /// <summary>Compare exact mode, grouping identity and ordered typed rules.</summary>
+    /// <summary>Compare exact presence, mode, grouping identity and ordered typed rules with their flags.</summary>
     function Matches(const Other:TRuneHeaderFacetSelection):Boolean;
-    /// <summary>Count charged UTF-16 text units for the durable typed selection.</summary>
+    /// <summary>Count grouping wire text and canonical scalar payload text in UTF-16 code units.</summary>
     function TextUnits:Int64;
-    /// <summary>Validate canonical typed rules, uniform signs and the permitted owner mode and rule limit.</summary>
+    /// <summary>Validate presence, grouping, mode, allowed scalar kinds, canonical ordered unique rules, rule flags and text bounds.</summary>
     procedure Validate(AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
+  end;
+  /// <summary>Grouped facet selectors are typed civil periods or exact values, never captions.</summary>
+  TRuneHeaderPagedFacetGrouping=(rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd);
+  /// <summary>Typed selector kind: absent sentinel, exact scalar value, or civil year, month or day.</summary>
+  TRuneHeaderPagedFacetSelectorKind=(rhpsNone,rhpsValue,rhpsYear,rhpsMonth,rhpsDay);
+  /// <summary>Detached typed exact value or civil period selector, independent of page position, caption or owner permission.</summary>
+  TRuneHeaderPagedFacetSelector=record
+    Kind:TRuneHeaderPagedFacetSelectorKind;
+    Value:TRuneHeaderScalar;
+    Year,Month,Day:Word;
+    /// <summary>Construct and validate one exact typed value selector without assuming current grouping permission.</summary>
+    class function FromValue(const AValue:TRuneHeaderScalar):TRuneHeaderPagedFacetSelector;static;
+    /// <summary>Construct a validated civil year selector in the supported 1 through 9999 range.</summary>
+    class function FromYear(AYear:Word):TRuneHeaderPagedFacetSelector;static;
+    /// <summary>Construct a validated civil month selector for the specified year and month.</summary>
+    class function FromMonth(AYear,AMonth:Word):TRuneHeaderPagedFacetSelector;static;
+    /// <summary>Construct a validated civil day selector for the specified calendar date.</summary>
+    class function FromDay(AYear,AMonth,ADay:Word):TRuneHeaderPagedFacetSelector;static;
+    /// <summary>Validate selector kind, payload shape and civil date or grouping compatibility; not an owner authorization check.</summary>
+    procedure Validate(Grouping:TRuneHeaderPagedFacetGrouping);
+    /// <summary>Return the exact scalar kind, or the date kind for a civil period; reject an unsupported selector kind.</summary>
+    function ValueKind:TRuneHeaderScalarKind;
+    /// <summary>Compare exact selector kind, civil fields and typed scalar value without normalizing them.</summary>
+    function Matches(const Other:TRuneHeaderPagedFacetSelector):Boolean;
+    /// <summary>Validate both selectors and compare by kind, canonical scalar ordering or ordered civil date fields.</summary>
+    function Compare(const Other:TRuneHeaderPagedFacetSelector):Integer;
+    /// <summary>Return the containing month for a day or year for a month; otherwise return the absent selector sentinel.</summary>
+    function Parent:TRuneHeaderPagedFacetSelector;
+    /// <summary>True only for a civil year or month selector that can contain descendants.</summary>
+    function Branch:Boolean;
+    /// <summary>True only when the supplied selector is a strict ancestor in this selector parent chain, not this selector itself.</summary>
+    function Under(const Ancestor:TRuneHeaderPagedFacetSelector):Boolean;
+    /// <summary>Validate the selector and count its scalar payload text in UTF-16 code units; civil period fields contribute zero.</summary>
+    function TextUnits:Integer;
+  end;
+  /// <summary>One exact typed selector with a durable include or exclude decision relative to the inherited predicate.</summary>
+  TRuneHeaderPagedFacetRule=record
+    Selector:TRuneHeaderPagedFacetSelector;
+    Include:Boolean;
+  end;
+  /// <summary>Detached ordered paged facet rule array; validation rejects duplicates and redundant inherited rules.</summary>
+  TRuneHeaderPagedFacetRules=array of TRuneHeaderPagedFacetRule;
+  /// <summary>Predicate-derived excluded, included or mixed branch state; not an observation of page or row counts.</summary>
+  TRuneHeaderPagedFacetRuleState=(rhprsExcluded,rhprsIncluded,rhprsMixed);
+  /// <summary>Durable owner predicate. No page, cursor or GUI authority is encoded in it.</summary>
+  TRuneHeaderPagedFacetSelection=record
+    Present:Boolean;
+    Mode:TRuneHeaderFacetMode;
+    GroupingId:TRuneTableKey;
+    Rules:TRuneHeaderPagedFacetRules;
+    /// <summary>True only when presence is false, mode is none, grouping identity is invalid and the rule array is empty.</summary>
+    function EmptyPayload:Boolean;
+    /// <summary>Copy the durable predicate and detach its mutable selector-rule array.</summary>
+    function Clone:TRuneHeaderPagedFacetSelection;
+    /// <summary>Compare exact presence, mode, grouping wire identity and ordered selector rules with their flags.</summary>
+    function Matches(const Other:TRuneHeaderPagedFacetSelection):Boolean;
+    /// <summary>Count grouping wire text and validated selector payload text in UTF-16 code units.</summary>
+    function TextUnits:Int64;
+    /// <summary>Validate present predicate identity, grouping, mode, allowed selector kinds, ordered unique nonredundant rules and text bounds.</summary>
+    procedure Validate(Grouping:TRuneHeaderPagedFacetGrouping;AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
+    /// <summary>Evaluate match-none, an exact rule, the nearest ancestor rule, or the mode default; no page or data-source access.</summary>
+    function Selected(const Selector:TRuneHeaderPagedFacetSelector):Boolean;
+    /// <summary>Evaluate the predicate and report a mixed year or month when a descendant rule has the opposite decision; no row-count query.</summary>
+    function StateOf(const Selector:TRuneHeaderPagedFacetSelector):TRuneHeaderPagedFacetRuleState;
   end;
   /// <summary>Detached typed criterion for one exact owner-authorized column.</summary>
   TRuneHeaderCriterion=record
     Column:TRuneTableKey;
     OperatorKind:TRuneHeaderOperator;
     Values:TRuneHeaderScalars;
-    Facet:TRuneHeaderFacetSelection; // present only for appended rhoFacetSet
+    Facet:TRuneHeaderFacetSelection; // existing complete-flat facet
+    PagedFacet:TRuneHeaderPagedFacetSelection; // exclusive durable paged/grouped facet
     /// <summary>Detach the criterion value array from the original copy.</summary>
     function Clone:TRuneHeaderCriterion;
     /// <summary>Compare exact column, operator and typed ordered operands.</summary>
     function Matches(const Other:TRuneHeaderCriterion):Boolean;
     /// <summary>Validate the criterion against the exact owner column capability and operand policy.</summary>
     procedure ValidateFor(const Col:TRuneHeaderColumn);
-    /// <summary>Validate a stored historical authoritative facet predicate without granting new application permission.</summary>
+    /// <summary>Validate the historical stored facet shape, exclusive flat or paged payload and bounds without granting current owner permission.</summary>
     procedure ValidateStoredFacet; // historical authoritative predicate, no new permission
-    /// <summary>Count ordinary typed operands and facet rules for bounded owner header validation.</summary>
+    /// <summary>Count stored facet rules for a facet-set criterion or scalar value entries for other operators.</summary>
     function OperandCount:Integer;
-    /// <summary>Count charged UTF-16 text units of ordinary operands or the typed facet selection.</summary>
+    /// <summary>Count stored facet text units for a facet-set criterion or the scalar TextValue field lengths for other operators.</summary>
     function OperandTextUnits:Int64;
   end;
   /// <summary>Current detached committed criteria by exact column key.</summary>
@@ -234,11 +302,9 @@ const
   RuneHeaderMaxChoices=512;
   /// <summary>Maximum complete committed choice-key set or criterion-value count.</summary>
   RuneHeaderMaxSelection=4096;
-  /// <summary>Maximum flat facet rules per bounded selection.</summary>
   RuneHeaderMaxFacetRules=512;
-  /// <summary>Maximum UTF-16 text units charged to one bounded facet selection or page.</summary>
   RuneHeaderMaxFacetTextUnits=262144;
-  /// <summary>Scalar kinds supported by complete flat owner facet selection; opaque owner tokens are not facet values.</summary>
+  /// <summary>Scalar kinds supported by detached facet selectors; owner grammar tokens are excluded.</summary>
   RuneHeaderFacetKinds:TRuneHeaderScalarKinds=[rhsNull,rhsText,rhsBoolean,rhsSigned,rhsUnsigned,rhsDecimal,rhsDate];
   /// <summary>Maximum exposed settings presets.</summary>
   RuneHeaderMaxPresets=128;
@@ -249,8 +315,15 @@ const
 
 /// <summary>Exact scalar rank and canonical raw UTF-8 payload ordering for flat facet selectors.</summary>
 function RuneHeaderFacetScalarCompare(const A,B:TRuneHeaderScalar):Integer;
-/// <summary>Count the canonical UTF-16 payload text units of an exact supported facet scalar.</summary>
+/// <summary>Validate a supported facet scalar and count its canonical payload text in UTF-16 code units.</summary>
 function RuneHeaderFacetScalarTextUnits(const Value:TRuneHeaderScalar):Integer;
+
+/// <summary>Normalize one finite requested width to the owner physical pixel lattice when opted in. Continuous DIP is unchanged; existing width limits still apply.</summary>
+/// <remarks>Positive half-up rounding uses Double then canonical Single DIP, bounded to the available integer lattice. This detached helper is not a receipt or source permission; explicit callers must check raw DIP against owner bounds first.</remarks>
+function RuneHeaderNormalizeColumnWidth(const Column:TRuneHeaderColumn;RawWidthDIP:Single):Single;
+/// <summary>Convert an exact canonical opted-in width back to the physical integer pixels; reject absent or noncanonical policy/width.</summary>
+/// <remarks>Use this exact integer for a pixel-backed owner, not another independent rounding of adopted DIP.</remarks>
+function RuneHeaderColumnWidthPixels(const Column:TRuneHeaderColumn;WidthDIP:Single):Integer;
 
 implementation
 uses RuneWireUtf8;
@@ -340,12 +413,65 @@ begin Result:=(Kind=Other.Kind) and (TextValue=Other.TextValue) and (SignedValue
   (UnsignedValue=Other.UnsignedValue) and (BoolValue=Other.BoolValue) end;
 function ValidWidth(W:Single):Boolean;
 begin Result:=not IsNan(W) and not IsInfinite(W) and (W>=28) and (W<=4096) end;
+// Arithmetic is explicit Double -> Single, identical to the native canonical width atom.
+function PixelWidth(Pixels:Integer;PPI:Cardinal):Single;
+var PixelValue,PPIValue,WidthValue:Double;
+begin
+  PixelValue:=Pixels;PPIValue:=PPI;
+  WidthValue:=PixelValue*96.0/PPIValue;
+  Result:=WidthValue
+end;
+
+procedure PixelBounds(const Column:TRuneHeaderColumn;out First,Last:Integer);
+var L,R,M:Integer;
+begin
+  if (Column.PixelPPI<48) or (Column.PixelPPI>768) or not (rhcResize in Column.Capabilities) or
+    not ValidWidth(Column.MinWidth) or not ValidWidth(Column.MaxWidth) or (Column.MinWidth>Column.MaxWidth) then Bad('pixel width policy');
+  // Search the canonical Single lattice, not ceil/floor of scaled Single bounds.
+  // In particular px101 at PPI144 is 67.333336 DIP, slightly above its exact rational.
+  L:=0;R:=32769;
+  while L<R do begin M:=L+(R-L) div 2;
+    if PixelWidth(M,Column.PixelPPI)<Column.MinWidth then L:=M+1 else R:=M
+  end;
+  First:=L;L:=0;R:=32769;
+  while L<R do begin M:=L+(R-L) div 2;
+    if PixelWidth(M,Column.PixelPPI)<=Column.MaxWidth then L:=M+1 else R:=M
+  end;
+  Last:=L-1;
+  if (First>Last) or (First>32768) then Bad('empty pixel width policy')
+end;
+
+function NormalizedPixels(const Column:TRuneHeaderColumn;RawWidthDIP:Single):Integer;
+var First,Last:Integer;Scaled,WidthValue,PPIValue:Double;
+begin
+  if not ValidWidth(RawWidthDIP) then Bad('invalid requested width');
+  PixelBounds(Column,First,Last);
+  WidthValue:=RawWidthDIP;PPIValue:=Column.PixelPPI;
+  Scaled:=WidthValue*PPIValue/96.0;
+  Result:=Floor(Scaled+0.5); // deterministic positive half-up
+  if Result<First then Result:=First else if Result>Last then Result:=Last
+end;
+
+function RuneHeaderNormalizeColumnWidth(const Column:TRuneHeaderColumn;RawWidthDIP:Single):Single;
+begin
+  if not ValidWidth(RawWidthDIP) then Bad('invalid requested width');
+  if Column.PixelPPI=0 then Exit(RawWidthDIP);
+  Result:=PixelWidth(NormalizedPixels(Column,RawWidthDIP),Column.PixelPPI)
+end;
+
+function RuneHeaderColumnWidthPixels(const Column:TRuneHeaderColumn;WidthDIP:Single):Integer;
+begin
+  Result:=NormalizedPixels(Column,WidthDIP);
+  if PixelWidth(Result,Column.PixelPPI)<>WidthDIP then Bad('noncanonical pixel width')
+end;
+
 procedure TRuneHeaderColumn.Validate;
 begin
   if not Key.Valid then Bad('invalid column');BoundText(Caption);BoundText(FilterSummary);
   if (Ord(EntryMode)<Ord(Low(TRuneHeaderEntryMode))) or (Ord(EntryMode)>Ord(High(TRuneHeaderEntryMode))) then Bad('invalid entry mode');
   if not ValidWidth(MinWidth) or not ValidWidth(MaxWidth) or (MinWidth>MaxWidth) then Bad('width limits');
   if not ValidWidth(EffectiveWidth) or (EffectiveWidth<MinWidth) or (EffectiveWidth>MaxWidth) then Bad('effective width');
+  if PixelPPI<>0 then RuneHeaderColumnWidthPixels(Self,EffectiveWidth);
   if HasAssignedWidth then begin
     // Native persisted width may be narrower than effective visual minimum.
     if IsNan(AssignedWidth) or IsInfinite(AssignedWidth) or (AssignedWidth<=0) or (AssignedWidth>4096) then Bad('assigned width')
@@ -422,25 +548,149 @@ begin
   end;
   if TextUnits>RuneHeaderMaxFacetTextUnits then Bad('facet text bound')
 end;
+class function TRuneHeaderPagedFacetSelector.FromValue(const AValue:TRuneHeaderScalar):TRuneHeaderPagedFacetSelector;
+begin Result:=Default(TRuneHeaderPagedFacetSelector);Result.Kind:=rhpsValue;Result.Value:=AValue;Result.Validate(rhpgNone) end;
+class function TRuneHeaderPagedFacetSelector.FromYear(AYear:Word):TRuneHeaderPagedFacetSelector;
+begin Result:=Default(TRuneHeaderPagedFacetSelector);Result.Kind:=rhpsYear;Result.Year:=AYear;Result.Validate(rhpgCivilDateYmd) end;
+class function TRuneHeaderPagedFacetSelector.FromMonth(AYear,AMonth:Word):TRuneHeaderPagedFacetSelector;
+begin Result:=Default(TRuneHeaderPagedFacetSelector);Result.Kind:=rhpsMonth;Result.Year:=AYear;Result.Month:=AMonth;Result.Validate(rhpgCivilDateYmd) end;
+class function TRuneHeaderPagedFacetSelector.FromDay(AYear,AMonth,ADay:Word):TRuneHeaderPagedFacetSelector;
+begin Result:=Default(TRuneHeaderPagedFacetSelector);Result.Kind:=rhpsDay;Result.Year:=AYear;Result.Month:=AMonth;Result.Day:=ADay;Result.Validate(rhpgCivilDateYmd) end;
+procedure TRuneHeaderPagedFacetSelector.Validate(Grouping:TRuneHeaderPagedFacetGrouping);
+var D:TDateTime;
+begin
+  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd]) then Bad('paged facet grouping');
+  if Kind=rhpsValue then begin
+    if (Year<>0) or (Month<>0) or (Day<>0) or not (Value.Kind in RuneHeaderFacetKinds) then Bad('paged facet value selector');
+    Value.Validate;
+    if Pos(#0,Value.TextValue)>0 then Bad('paged facet value NUL');
+    if (Grouping=rhpgCivilDateYmd) and (Value.Kind<>rhsNull) then Bad('civil facet requires typed date periods or null');
+    Exit
+  end;
+  if not (Kind in [rhpsYear,rhpsMonth,rhpsDay]) or (Grouping=rhpgPagedFlat) or not Value.Matches(TRuneHeaderScalar.Null) or (Year<1) or (Year>9999) then Bad('paged facet period selector');
+  case Kind of
+    rhpsYear:if (Month<>0) or (Day<>0) then Bad('year selector shape');
+    rhpsMonth:if (Month<1) or (Month>12) or (Day<>0) then Bad('month selector shape');
+    rhpsDay:if not TryEncodeDate(Year,Month,Day,D) then Bad('day selector date')
+  end
+end;
+function TRuneHeaderPagedFacetSelector.ValueKind:TRuneHeaderScalarKind;
+begin if Kind=rhpsValue then Result:=Value.Kind else if Kind in [rhpsYear,rhpsMonth,rhpsDay] then Result:=rhsDate else begin Bad('paged facet selector kind');Result:=rhsNull end end;
+function TRuneHeaderPagedFacetSelector.Matches(const Other:TRuneHeaderPagedFacetSelector):Boolean;
+begin Result:=(Kind=Other.Kind) and (Year=Other.Year) and (Month=Other.Month) and (Day=Other.Day) and Value.Matches(Other.Value) end;
+function TRuneHeaderPagedFacetSelector.Compare(const Other:TRuneHeaderPagedFacetSelector):Integer;
+begin
+  Validate(rhpgNone);Other.Validate(rhpgNone);
+  if Kind<>Other.Kind then Exit(Ord(Kind)-Ord(Other.Kind));
+  if Kind=rhpsValue then Exit(RuneHeaderFacetScalarCompare(Value,Other.Value));
+  if Year<>Other.Year then Exit(Integer(Year)-Integer(Other.Year));
+  if Month<>Other.Month then Exit(Integer(Month)-Integer(Other.Month));
+  Result:=Integer(Day)-Integer(Other.Day)
+end;
+function TRuneHeaderPagedFacetSelector.Parent:TRuneHeaderPagedFacetSelector;
+begin
+  Result:=Default(TRuneHeaderPagedFacetSelector);
+  case Kind of rhpsMonth:Result:=FromYear(Year);rhpsDay:Result:=FromMonth(Year,Month) end
+end;
+function TRuneHeaderPagedFacetSelector.Branch:Boolean;
+begin Result:=Kind in [rhpsYear,rhpsMonth] end;
+function TRuneHeaderPagedFacetSelector.Under(const Ancestor:TRuneHeaderPagedFacetSelector):Boolean;
+var P:TRuneHeaderPagedFacetSelector;
+begin
+  P:=Parent;
+  while P.Kind<>rhpsNone do begin if P.Matches(Ancestor) then Exit(True);P:=P.Parent end;
+  Result:=False
+end;
+function TRuneHeaderPagedFacetSelector.TextUnits:Integer;
+begin
+  Validate(rhpgNone);
+  // Fixed numeric period fields do not carry owner text payload.
+  if Kind=rhpsValue then Result:=RuneHeaderFacetScalarTextUnits(Value) else Result:=0
+end;
+function PagedInherited(const Rules:TRuneHeaderPagedFacetRules;Mode:TRuneHeaderFacetMode;const Selector:TRuneHeaderPagedFacetSelector):Boolean;
+var I:Integer;P:TRuneHeaderPagedFacetSelector;
+begin
+  P:=Selector.Parent;
+  while P.Kind<>rhpsNone do begin
+    for I:=0 to High(Rules) do if Rules[I].Selector.Matches(P) then Exit(Rules[I].Include);
+    P:=P.Parent
+  end;
+  Result:=Mode=rhfmExclude
+end;
+function TRuneHeaderPagedFacetSelection.EmptyPayload:Boolean;
+begin Result:=not Present and (Mode=rhfmNone) and not GroupingId.Valid and (Length(Rules)=0) end;
+function TRuneHeaderPagedFacetSelection.Clone:TRuneHeaderPagedFacetSelection;
+begin Result:=Self;Result.Rules:=Copy(Rules) end;
+function TRuneHeaderPagedFacetSelection.Matches(const Other:TRuneHeaderPagedFacetSelection):Boolean;
+var I:Integer;
+begin
+  Result:=(Present=Other.Present) and (Mode=Other.Mode) and (GroupingId.Wire=Other.GroupingId.Wire) and (Length(Rules)=Length(Other.Rules));
+  if Result then for I:=0 to High(Rules) do if (Rules[I].Include<>Other.Rules[I].Include) or not Rules[I].Selector.Matches(Other.Rules[I].Selector) then Exit(False)
+end;
+function TRuneHeaderPagedFacetSelection.TextUnits:Int64;
+var I:Integer;
+begin Result:=Length(GroupingId.Wire);for I:=0 to High(Rules) do Inc(Result,Rules[I].Selector.TextUnits) end;
+procedure TRuneHeaderPagedFacetSelection.Validate(Grouping:TRuneHeaderPagedFacetGrouping;AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
+var I:Integer;HasPeriod,HasNonNullValue:Boolean;
+begin
+  if not Present or not GroupingId.Valid or (MaxRules=0) or (MaxRules>RuneHeaderMaxFacetRules) or (Length(Rules)>Integer(MaxRules)) then Bad('paged facet identity/rule bound');
+  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd]) then Bad('paged facet grouping');
+  case Mode of
+    rhfmInclude,rhfmExclude:if Length(Rules)=0 then Bad('empty paged facet rules');
+    rhfmMatchNone:if Length(Rules)<>0 then Bad('paged match-none rules');
+  else Bad('paged facet mode') end;
+  HasPeriod:=False;HasNonNullValue:=False;
+  for I:=0 to High(Rules) do begin
+    Rules[I].Selector.Validate(Grouping);
+    if not (Rules[I].Selector.ValueKind in (AllowedKinds*RuneHeaderFacetKinds)) then Bad('paged facet selector permission');
+    if Rules[I].Selector.Kind=rhpsValue then HasNonNullValue:=HasNonNullValue or (Rules[I].Selector.Value.Kind<>rhsNull)
+    else HasPeriod:=True;
+    if (I>0) and (Rules[I-1].Selector.Compare(Rules[I].Selector)>=0) then Bad('paged facet selector order/duplicate')
+  end;
+  // A historical predicate can be parsed without current grouping metadata, but
+  // it cannot mix civil periods with non-null value selectors.
+  if HasPeriod and HasNonNullValue then Bad('mixed paged facet grouping');
+  for I:=0 to High(Rules) do
+    if Rules[I].Include=PagedInherited(Rules,Mode,Rules[I].Selector) then Bad('redundant paged facet rule');
+  if TextUnits>RuneHeaderMaxTextUnits then Bad('paged facet text bound')
+end;
+function TRuneHeaderPagedFacetSelection.Selected(const Selector:TRuneHeaderPagedFacetSelector):Boolean;
+var I:Integer;
+begin
+  Selector.Validate(rhpgNone);
+  if Mode=rhfmMatchNone then Exit(False);
+  for I:=0 to High(Rules) do if Rules[I].Selector.Matches(Selector) then Exit(Rules[I].Include);
+  Result:=PagedInherited(Rules,Mode,Selector)
+end;
+function TRuneHeaderPagedFacetSelection.StateOf(const Selector:TRuneHeaderPagedFacetSelector):TRuneHeaderPagedFacetRuleState;
+var I:Integer;V:Boolean;
+begin
+  V:=Selected(Selector);
+  if Selector.Branch then
+    for I:=0 to High(Rules) do if Rules[I].Selector.Under(Selector) and (Rules[I].Include<>V) then Exit(rhprsMixed);
+  if V then Result:=rhprsIncluded else Result:=rhprsExcluded
+end;
 function TRuneHeaderCriterion.Clone:TRuneHeaderCriterion;
-begin Result:=Self;Result.Values:=Copy(Values);Result.Facet:=Facet.Clone end;
+begin Result:=Self;Result.Values:=Copy(Values);Result.Facet:=Facet.Clone;Result.PagedFacet:=PagedFacet.Clone end;
 procedure TRuneHeaderCriterion.ValidateStoredFacet;
 begin
   if not Column.Valid or (OperatorKind<>rhoFacetSet) or (Length(Values)<>0) then Bad('facet criterion shape');
-  Facet.Validate(RuneHeaderFacetKinds,RuneHeaderMaxFacetRules)
+  if Facet.Present=PagedFacet.Present then Bad('exclusive facet criterion');
+  if Facet.Present then begin if not PagedFacet.EmptyPayload then Bad('unexpected paged facet payload');Facet.Validate(RuneHeaderFacetKinds,RuneHeaderMaxFacetRules) end
+  else begin if not Facet.EmptyPayload then Bad('unexpected flat facet payload');PagedFacet.Validate(rhpgNone,RuneHeaderFacetKinds,RuneHeaderMaxFacetRules) end
 end;
 function TRuneHeaderCriterion.OperandCount:Integer;
-begin if OperatorKind=rhoFacetSet then Result:=Length(Facet.Rules) else Result:=Length(Values) end;
+begin if OperatorKind=rhoFacetSet then begin if PagedFacet.Present then Result:=Length(PagedFacet.Rules) else Result:=Length(Facet.Rules) end else Result:=Length(Values) end;
 function TRuneHeaderCriterion.OperandTextUnits:Int64;
 var I:Integer;
 begin
-  Result:=0;if OperatorKind=rhoFacetSet then Exit(Facet.TextUnits);
+  Result:=0;if OperatorKind=rhoFacetSet then begin if PagedFacet.Present then Exit(PagedFacet.TextUnits);Exit(Facet.TextUnits) end;
   for I:=0 to High(Values) do Inc(Result,Length(Values[I].TextValue))
 end;
 function TRuneHeaderCriterion.Matches(const Other:TRuneHeaderCriterion):Boolean;
 var I:Integer;
 begin
-  Result:=Column.Matches(Other.Column) and (OperatorKind=Other.OperatorKind) and (Length(Values)=Length(Other.Values)) and Facet.Matches(Other.Facet);
+  Result:=Column.Matches(Other.Column) and (OperatorKind=Other.OperatorKind) and (Length(Values)=Length(Other.Values)) and Facet.Matches(Other.Facet) and PagedFacet.Matches(Other.PagedFacet);
   if Result then for I:=0 to High(Values) do if not Values[I].Matches(Other.Values[I]) then Exit(False)
 end;
 procedure TRuneHeaderCriterion.ValidateFor(const Col:TRuneHeaderColumn);
@@ -451,9 +701,9 @@ begin
   if OperatorKind=rhoFacetSet then begin
     ValidateStoredFacet;
     if not (rhcReadChoices in Col.Capabilities) or Col.ChoiceImmediate or (Col.EntryMode<>rheExplicit) then Bad('facet explicit owner permission');
-    Facet.Validate(Col.ValueKinds,RuneHeaderMaxFacetRules);Exit
+    if PagedFacet.Present then PagedFacet.Validate(rhpgNone,Col.ValueKinds,RuneHeaderMaxFacetRules) else Facet.Validate(Col.ValueKinds,RuneHeaderMaxFacetRules);Exit
   end;
-  if not Facet.EmptyPayload then Bad('unexpected facet payload');
+  if not Facet.EmptyPayload or not PagedFacet.EmptyPayload then Bad('unexpected facet payload');
   N:=Length(Values);
   case OperatorKind of
     rhoBlanks,rhoNonBlanks:if N<>0 then Bad('no operand expected');
@@ -480,7 +730,7 @@ begin
     (A.Mandatory=B.Mandatory) and (A.Eligible=B.Eligible) and (A.FilterActive=B.FilterActive) and
     (A.FilterSummary=B.FilterSummary) and (A.Capabilities=B.Capabilities) and
     (A.HasAssignedWidth=B.HasAssignedWidth) and (A.AssignedWidth=B.AssignedWidth) and
-    (A.EffectiveWidth=B.EffectiveWidth) and (A.MinWidth=B.MinWidth) and (A.MaxWidth=B.MaxWidth) and
+    (A.EffectiveWidth=B.EffectiveWidth) and (A.MinWidth=B.MinWidth) and (A.MaxWidth=B.MaxWidth) and (A.PixelPPI=B.PixelPPI) and
     (A.Operators=B.Operators) and (A.ValueKinds=B.ValueKinds) and (A.EntryMode=B.EntryMode) and
     (A.DelayMs=B.DelayMs) and (A.ChoiceImmediate=B.ChoiceImmediate)
 end;
@@ -581,7 +831,7 @@ begin
   // Only the selected action payload is legal. Prevent cloning unrelated unbounded arrays.
   if (Kind<>rhaMoveColumn) and (Length(Order)<>0) then Bad('unexpected order');
   if (Kind<>rhaSetSort) and (Length(Sort)<>0) then Bad('unexpected sort');
-  if (Kind<>rhaApplyFilter) and ((Length(Criterion.Values)<>0) or Criterion.Column.Valid or not Criterion.Facet.EmptyPayload or (Criterion.OperatorKind=rhoFacetSet)) then Bad('unexpected criterion');
+  if (Kind<>rhaApplyFilter) and ((Length(Criterion.Values)<>0) or Criterion.Column.Valid or not Criterion.Facet.EmptyPayload or not Criterion.PagedFacet.EmptyPayload or (Criterion.OperatorKind=rhoFacetSet)) then Bad('unexpected criterion');
   if (Kind<>rhaSetWidth) and (Width<>0) then Bad('unexpected width');
   if not (Kind in [rhaApplyPreset,rhaChoiceDelta]) and Key.Valid then Bad('unexpected action key');
   if (Kind in [rhaSetEligibleVisibility,rhaMoveColumn,rhaApplyPreset,rhaSetSort]) and Column.Valid then Bad('unexpected column');
@@ -614,8 +864,11 @@ begin
         if not Order[I].Matches(Snapshot.VisibleOrder[I]) and not (rhcMove in Snapshot.Columns[K].Capabilities) then Bad('fixed order key')
       end
     end;
-    rhaSetWidth:if (K<0) or not (rhcResize in C.Capabilities) or not ValidWidth(Width) or
-      (Width<C.MinWidth) or (Width>C.MaxWidth) then Bad('resize denied');
+    rhaSetWidth:begin
+      if (K<0) or not (rhcResize in C.Capabilities) or not ValidWidth(Width) or
+        (Width<C.MinWidth) or (Width>C.MaxWidth) then Bad('resize denied');
+      if C.PixelPPI<>0 then RuneHeaderColumnWidthPixels(C,Width)
+    end;
     rhaAutoFit:if (K<0) or not (rhcAutoFit in C.Capabilities) then Bad('autofit denied');
     rhaApplyPreset:begin
       Found:=False;for I:=0 to High(Snapshot.Presets) do if Snapshot.Presets[I].Key.Matches(Key) and Snapshot.Presets[I].Enabled then Found:=True;

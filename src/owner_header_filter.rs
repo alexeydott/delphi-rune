@@ -3,6 +3,7 @@
 //! Per-column opt-in B1 owner filter wire foundation only. No editor, SQL,
 //! filter evaluation, timer, native input or second source writer.
 use super::{bounded,named,text,MAX_TEXT};
+use super::facet_paged_model::wire::{ProfileWire as PagedProfile,PredicateWire as PagedSelection};
 use crate::{Code,INVALID_SCHEMA,OUT_OF_RANGE,owner_cell::valid_key,owner_cell_wire::Object};
 use serde::{Deserialize,Deserializer,Serialize,Serializer,de};
 
@@ -238,6 +239,7 @@ impl DistinctValues{
 pub(crate) struct FilterCriterion{
     pub column:String,pub operator:FilterOperator,#[serde(deserialize_with="values")]pub values:Vec<FilterScalar>,
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub selection:Option<FacetSelection>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub paged_selection:Option<PagedSelection>,
 }
 impl FilterCriterion{
     pub fn validate_basic(&self)->Result<(),Code>{
@@ -245,9 +247,11 @@ impl FilterCriterion{
         if !valid_key(&self.column){return Err(INVALID_SCHEMA)}
         if self.operator==FacetSet{
             if !self.values.is_empty(){return Err(INVALID_SCHEMA)}
-            return self.selection.as_ref().ok_or(INVALID_SCHEMA)?.validate()
+            return match (&self.selection,&self.paged_selection){
+                (Some(s),None)=>s.validate(),(None,Some(p))=>p.validate_unscoped(),_=>Err(INVALID_SCHEMA)
+            }
         }
-        if self.selection.is_some(){return Err(INVALID_SCHEMA)}
+        if self.selection.is_some()||self.paged_selection.is_some(){return Err(INVALID_SCHEMA)}
         if matches!(self.operator,Blanks|NonBlanks){return if self.values.is_empty(){Ok(())}else{Err(INVALID_SCHEMA)}}
         if self.values.len()!=1{return Err(INVALID_SCHEMA)}
         let v=&self.values[0];v.validate()?;
@@ -265,7 +269,8 @@ impl FilterCriterion{
         Ok(())
     }
     fn count_text(&self,total:&mut usize)->Result<(),Code>{
-        for v in &self.values{v.count_text(total)?}if let Some(s)=&self.selection{s.count_text(total)?}Ok(())
+        for v in &self.values{v.count_text(total)?}if let Some(s)=&self.selection{s.count_text(total)?}
+        if let Some(p)=&self.paged_selection{p.count_text(total)?}Ok(())
     }
 }
 #[derive(Clone,Debug,PartialEq,Eq,Serialize)]
@@ -339,13 +344,16 @@ pub(crate) struct FilterProjection{
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub policy:Option<FilterPolicy>,
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub date_picker:Option<DatePicker>,
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub distinct_values:Option<DistinctValues>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present_named")]pub paged_values:Option<PagedProfile>,
 }
 impl FilterProjection{
     pub fn validate(&self,column:&str,active:bool,summary:&str,total:&mut usize)->Result<(),Code>{
         if let Some(p)=&self.policy{p.validate(self.clear_allowed)?}
-        if self.policy.as_ref().is_some_and(|p|p.editor==FilterEditor::Facet)!=self.distinct_values.is_some()||
-            self.date_picker.is_some()&&self.distinct_values.is_some(){return Err(INVALID_SCHEMA)}
+        let facet=self.distinct_values.is_some()||self.paged_values.is_some();
+        if self.policy.as_ref().is_some_and(|p|p.editor==FilterEditor::Facet)!=facet||
+            self.distinct_values.is_some()&&self.paged_values.is_some()||self.date_picker.is_some()&&facet{return Err(INVALID_SCHEMA)}
         if let Some(d)=&self.distinct_values{d.validate(self.policy.as_ref().ok_or(INVALID_SCHEMA)?,total)?}
+        if let Some(p)=&self.paged_values{p.validate_projection(self.policy.as_ref().ok_or(INVALID_SCHEMA)?,self.clear_allowed,total)?}
         if let Some(picker)=&self.date_picker{picker.validate(self.policy.as_ref().ok_or(INVALID_SCHEMA)?,total)?;}
         match &self.committed{
             FilterCommitted::Absent if !active&&summary.is_empty()=>Ok(()),
@@ -353,8 +361,13 @@ impl FilterProjection{
             FilterCommitted::Exact{criterion} if active=>{
                 criterion.validate_for(column,self.policy.as_ref().ok_or(INVALID_SCHEMA)?,false)?;
                 if let Some(d)=&self.distinct_values{
-                    if !criterion.selection.as_ref().is_some_and(|s|d.accepts(s,self.policy.as_ref().unwrap())){return Err(INVALID_SCHEMA)}
-                }
+                    if !criterion.selection.as_ref().is_some_and(|s|d.accepts(s,self.policy.as_ref().unwrap()))||criterion.paged_selection.is_some(){return Err(INVALID_SCHEMA)}
+                }else if let Some(p)=&self.paged_values{
+                    if criterion.selection.is_some(){return Err(INVALID_SCHEMA)}
+                    // Exact same-group persisted predicates remain readable
+                    // even with later policy-ineligible mode/kinds/cap.
+                    p.readback(criterion.paged_selection.as_ref().ok_or(INVALID_SCHEMA)?)?;
+                }else if criterion.paged_selection.is_some(){return Err(INVALID_SCHEMA)}
                 criterion.count_text(total)
             },
             _=>Err(INVALID_SCHEMA),
@@ -365,7 +378,22 @@ impl FilterProjection{
         let policy=self.policy.as_ref().ok_or(INVALID_SCHEMA)?;
         policy.validate(self.clear_allowed)?;
         criterion.validate_for(column,policy,true)?;
-        if policy.editor==FilterEditor::Facet{
+        if let Some(p)=&self.paged_values{
+            if self.distinct_values.is_some()||self.date_picker.is_some()||policy.editor!=FilterEditor::Facet||criterion.selection.is_some(){return Err(INVALID_SCHEMA)}
+            let selection=criterion.paged_selection.as_ref().ok_or(INVALID_SCHEMA)?;
+            p.applicable(selection,policy,self.clear_allowed)?;
+            let prior=match &self.committed{
+                FilterCommitted::Absent=>FacetMode::Exclude,
+                FilterCommitted::Exact{criterion}=>{
+                    let old=criterion.paged_selection.as_ref().ok_or(INVALID_SCHEMA)?;
+                    // Never silently change policy-ineligible persisted rules.
+                    p.applicable(old,policy,self.clear_allowed)?;
+                    if old.matches_none(){FacetMode::Include}else{old.mode()}
+                },
+                FilterCommitted::Opaque=>return Err(INVALID_SCHEMA),
+            };
+            if !selection.matches_none()&&selection.mode()!=prior{return Err(INVALID_SCHEMA)}
+        }else if policy.editor==FilterEditor::Facet{
             let d=self.distinct_values.as_ref().ok_or(INVALID_SCHEMA)?;
             let mut total=0;d.validate(policy,&mut total)?;
             let s=criterion.selection.as_ref().ok_or(INVALID_SCHEMA)?;
@@ -379,7 +407,7 @@ impl FilterProjection{
                 FilterCommitted::Opaque=>return Err(INVALID_SCHEMA),
             };
             if s.mode!=FacetMode::MatchNone&&s.mode!=prior{return Err(INVALID_SCHEMA)}
-        }else if self.distinct_values.is_some(){return Err(INVALID_SCHEMA)}
+        }else if self.distinct_values.is_some()||criterion.paged_selection.is_some(){return Err(INVALID_SCHEMA)}
         if let Some(picker)=&self.date_picker{
             let mut metadata_text=0;picker.validate(policy,&mut metadata_text)?;
             if !picker.can_open(&self.committed)||!date_comparison(criterion.operator){return Err(INVALID_SCHEMA)}
@@ -390,22 +418,31 @@ impl FilterProjection{
     }
     pub(crate) fn stable_policy_matches(&self,other:&Self)->bool{
         self.policy==other.policy&&self.date_picker==other.date_picker&&self.clear_allowed==other.clear_allowed&&
-        self.distinct_values.as_ref().map(DistinctValues::stable)==other.distinct_values.as_ref().map(DistinctValues::stable)
+        self.distinct_values.as_ref().map(DistinctValues::stable)==other.distinct_values.as_ref().map(DistinctValues::stable)&&
+        match (&self.paged_values,&other.paged_values){(Some(a),Some(b))=>a.stable_matches(b),(None,None)=>true,_=>false}
     }
     pub(crate) fn choices_changed(&self,old:&Self)->Result<bool,Code>{
-        match(&self.distinct_values,&old.distinct_values){
+        let changed=match(&self.distinct_values,&old.distinct_values){
             (Some(a),Some(b)) if a.grouping_id==b.grouping_id=>{
                 if a.catalog_revision<b.catalog_revision||a.catalog_revision==b.catalog_revision&&a.catalog_fingerprint!=b.catalog_fingerprint{return Err(crate::STALE)}
-                Ok(a.catalogue()!=b.catalogue())
+                a.catalogue()!=b.catalogue()
             }
-            (a,b)=>Ok(a.as_ref().map(DistinctValues::catalogue)!=b.as_ref().map(DistinctValues::catalogue)),
-        }
+            (a,b)=>a.as_ref().map(DistinctValues::catalogue)!=b.as_ref().map(DistinctValues::catalogue),
+        };
+        let paged=match(&self.paged_values,&old.paged_values){
+            (Some(a),Some(b))=>{
+                let x=a.catalogue_identity();let y=b.catalogue_identity();
+                if x.1==y.1&&(x.0!=y.0||x.2<y.2||x.2==y.2&&x.3!=y.3){return Err(crate::STALE)}x!=y
+            },
+            (a,b)=>a.is_some()!=b.is_some(),
+        };
+        Ok(changed||paged)
     }
     pub(crate) fn operand_count(&self)->usize{
-        match &self.committed{FilterCommitted::Exact{criterion}=>criterion.values.len()+criterion.selection.as_ref().map_or(0,|s|s.rules.len()),_=>0}
+        match &self.committed{FilterCommitted::Exact{criterion}=>criterion.values.len()+criterion.selection.as_ref().map_or(0,|s|s.rules.len())+criterion.paged_selection.as_ref().map_or(0,|s|s.rule_count()),_=>0}
     }
     pub(crate) fn matches_none(&self)->bool{
-        matches!(&self.committed,FilterCommitted::Exact{criterion} if criterion.selection.as_ref().is_some_and(|s|s.mode==FacetMode::MatchNone))
+        matches!(&self.committed,FilterCommitted::Exact{criterion} if criterion.selection.as_ref().is_some_and(|s|s.mode==FacetMode::MatchNone)||criterion.paged_selection.as_ref().is_some_and(PagedSelection::matches_none))
     }
     pub fn can_clear(&self)->bool{self.clear_allowed&&!matches!(&self.committed,FilterCommitted::Absent)}
 }
@@ -418,7 +455,7 @@ mod flat_facet_tests{
     fn rule(value:FilterScalar,include:bool)->FacetRule{FacetRule{selector:selector(value),include}}
     fn choice(value:&str)->FilterScalar{FilterScalar::Text{value:value.into()}}
     fn selection(mode:FacetMode,rules:Vec<FacetRule>)->FacetSelection{FacetSelection{mode,grouping_id:"s:Z3JvdXA".into(),rules}}
-    fn criterion(s:FacetSelection)->FilterCriterion{FilterCriterion{column:"i:1".into(),operator:FilterOperator::FacetSet,values:vec![],selection:Some(s)}}
+    fn criterion(s:FacetSelection)->FilterCriterion{FilterCriterion{paged_selection:None,column:"i:1".into(),operator:FilterOperator::FacetSet,values:vec![],selection:Some(s)}}
     fn profile()->FilterProjection{serde_json::from_value(json!({
         "clear_allowed":true,"committed":{"kind":"absent"},
         "policy":{"editor":"facet","operators":["facet_set"],"value_kinds":["null","text"],"entry_mode":"explicit","delay_ms":0,"empty_policy":"reject"},
@@ -498,5 +535,40 @@ mod flat_facet_tests{
         assert_eq!(s.validate(),Err(OUT_OF_RANGE));
         let c=criterion(selection(FacetMode::Exclude,vec![rule(FilterScalar::Signed{value:i64::MIN},false)]));
         assert!(q.validate_apply("i:1",&c).is_err());
+    }
+}
+
+#[cfg(test)]
+mod paged_live_projection_tests{
+    use super::*;
+    use serde_json::{json,Value};
+    fn profile()->Value{json!({"clear_allowed":true,"committed":{"kind":"absent"},
+        "policy":{"editor":"facet","operators":["facet_set"],"value_kinds":["null","date"],"entry_mode":"explicit","delay_ms":0,"empty_policy":"reject"},
+        "paged_values":{"grouping":"civil_date_ymd","grouping_id":"s:Z3JvdXA","catalog_revision":37,"catalog_fingerprint":"a".repeat(64),
+            "allow_include":true,"allow_exclude":true,"allow_match_none":true,"max_rules":64,"value_kinds":["null","date"]}})}
+    fn selection(mode:&str,rules:Value)->Value{json!({"column":"i:1","operator":"facet_set","values":[],
+        "paged_selection":{"grouping_id":"s:Z3JvdXA","mode":mode,"rules":rules}})}
+    #[test]
+    fn paged_live_exact_projection_readback_clear_only_and_future_held(){
+        let v=profile();let p:FilterProjection=serde_json::from_value(v.clone()).unwrap();
+        p.validate("i:1",false,"",&mut 0).unwrap();
+        let c=selection("exclude",json!([{"selector":{"kind":"year","year":2026},"include":false}]));
+        let criterion:FilterCriterion=serde_json::from_value(c.clone()).unwrap();criterion.validate_basic().unwrap();p.validate_apply("i:1",&criterion).unwrap();
+        let mut historical=v.clone();historical["committed"]=json!({"kind":"exact","criterion":c});historical["paged_values"]["allow_exclude"]=json!(false);
+        let held:FilterProjection=serde_json::from_value(historical.clone()).unwrap();held.validate("i:1",true,"historical",&mut 0).unwrap();assert!(held.can_clear());
+        let none:FilterCriterion=serde_json::from_value(selection("match_none",json!([]))).unwrap();
+        assert!(held.validate_apply("i:1",&none).is_err()&&held.validate_apply("i:1",&criterion).is_err());
+        let mut changed=historical.clone();changed["paged_values"]["grouping"]="paged_flat".into();
+        let different:FilterProjection=serde_json::from_value(changed).unwrap();assert!(different.validate("i:1",true,"historical",&mut 0).is_err());
+        let mut revision=v.clone();revision["paged_values"]["catalog_revision"]=json!(38);revision["paged_values"]["catalog_fingerprint"]=json!("b".repeat(64));
+        let next:FilterProjection=serde_json::from_value(revision).unwrap();assert!(next.stable_policy_matches(&p)&&next.choices_changed(&p).unwrap());
+        assert_eq!(p.choices_changed(&next),Err(crate::STALE));
+        assert!(!held.stable_policy_matches(&p));
+        let mut alias=criterion.clone();alias.paged_selection=serde_json::from_value(selection("exclude",json!([{"selector":{"kind":"value","value":{"kind":"date","value":"2026-01-01"}},"include":false}]))["paged_selection"].clone()).unwrap();
+        alias.validate_basic().unwrap();assert!(p.validate_apply("i:1",&alias).is_err());
+        let mut both=serde_json::to_value(&criterion).unwrap();both["selection"]=json!({"grouping_id":"s:Z3JvdXA","mode":"exclude","rules":[{"selector":{"kind":"value","value":{"kind":"date","value":"2026-01-01"}},"include":false}]});
+        let both:FilterCriterion=serde_json::from_value(both).unwrap();assert!(both.validate_basic().is_err());
+        let old=json!({"column":"i:1","operator":"equal","values":[{"kind":"text","value":"x"}]});
+        let old_t:FilterCriterion=serde_json::from_value(old.clone()).unwrap();assert_eq!(serde_json::to_value(old_t).unwrap(),old);
     }
 }

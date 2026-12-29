@@ -213,7 +213,7 @@ def write_bundle(directory, payload):
 SUBJECTS={"rune_bridge","rune-compare-native","rune-animation-native","rusigns-native"}
 PASCAL_RETAIL=set("""RuneGuiDemo.exe RuneHeadlessDemo.exe RuneRenderStress.exe RuneCompareFmx.exe
 RuneCompareBridge.exe RuneSignsFmx.exe RuneSignsBridge.exe RuneAnimationFmx.exe RuneAnimationBridge.exe
-RuneRibbonDemo.exe RuneRibbonGallery.exe RuneThemeDemo.exe RuneControlGallery.exe RuneHybridVcl.exe
+RuneGridDemo.exe RuneRibbonDemo.exe RuneRibbonGallery.exe RuneThemeDemo.exe RuneControlGallery.exe RuneHybridVcl.exe
 RuneHybridFmx.exe RuneControllerDemo.exe RuneMvvmExample.exe RuneProjectionVcl.exe MfcRibbonToRibbonX.exe rune-fpc-demo
 rune-theme-demo rune-control-gallery rune-ribbon-demo rune-ribbon-gallery mfc-ribbon-to-ribbonx
 rune-controller-demo rune-mvvm-example RuneHybridLcl RuneProjectionLcl""".split())

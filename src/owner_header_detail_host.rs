@@ -77,6 +77,9 @@ struct Child{token:LoadToken,scope:Scope,node:UiNode,raw:RawBook,publication:Opt
 pub(super) struct DetailHost{registry:Registry,child:Option<Child>,load_started:Option<Instant>,terminal:Option<DetailTerminal>}
 impl DetailHost{
     pub(super) fn can_parent_change(&self)->bool{self.registry.can_parent_change()&&self.child.is_none()&&!self.terminal_debt()}
+    #[cfg(all(windows,target_pointer_width="64"))]pub(super) fn idle_body_permit<'a>(&'a self,root:&Book,scope:&Scope,pair:PairStamp)->Result<crate::owner_header::detail::IdleBodyPermit<'a>,Code>{
+        if !self.can_parent_change(){return Err(BUSY)}self.registry.idle_body_permit(root,scope,pair)
+    }
     fn owner_scope(&self)->&Scope{self.registry.parent_scope()}
     fn catalogue(&self)->DetailCatalogue{self.registry.catalogue(self.child.as_ref().and_then(|c|c.publication.as_ref()),self.terminal_debt())}
     fn state(&self)->DetailStatus{DetailStatus{scope:self.owner_scope().clone(),enabled:true,parent_pair:Some(self.registry.parent_stamp()),
@@ -180,6 +183,13 @@ impl State{
             spec.owner_cell.as_deref()!=Some(&raw){return Err(STALE)}
         Ok(spec)
     }
+    #[cfg(all(windows,target_pointer_width="64"))]pub(super) fn detail_body_preflight(&mut self,scope:&Scope,pair:PairStamp)->Result<(),Code>{
+        if self.owner_detail.is_none(){return Ok(())}
+        if !self.owner_detail.as_ref().is_some_and(DetailHost::can_parent_change){return Err(BUSY)}
+        let spec=self.detail_parent_current(scope)?;
+        if spec.owner_header.as_ref().is_none_or(|r|r.scope!=*scope||r.pair!=pair){return Err(STALE)}
+        Ok(())
+    }
     fn detail_publish_projection(&mut self,scope:&Scope){
         let catalogue=self.owner_detail.as_ref().filter(|d|d.owner_scope()==scope).map(|d|Arc::new(d.catalogue()));
         if let Some(n)=self.tree.as_mut().and_then(|root|root.find(&scope.instance.root,false)){n.owner_detail_catalogue=catalogue;}
@@ -197,6 +207,11 @@ impl State{
     fn detail_dispatch_core(&mut self,r:DetailRequest,thread:ThreadId,callback:bool,now:Instant)->Result<(Result<DetailReply,Code>,bool),Code>{
         if !cfg!(all(windows,target_pointer_width="64")){return Err(UNSUPPORTED)}
         if callback&&!r.read_only(){return Err(BUSY)}
+        // D1 body receipt is the one existing root writer. No detail
+        // mutation (including idle catalogue disable/rebind) is admitted
+        // while its exact receipt or terminal acknowledgement is owed.
+        if !r.read_only()&&self.owner_headers.paged_holds_detail(){return Err(BUSY)}
+        #[cfg(all(windows,target_pointer_width="64"))]if !r.read_only()&&self.owner_headers.body_holds_detail(){return Err(BUSY)}
         use DetailRequest::*;
         match r{
             Enable{scope,expected,relations}=>{
@@ -271,6 +286,10 @@ impl State{
     }
     #[cfg(windows)]fn detail_proof(&mut self,scope:&Scope,origin:ViewStamp,w:Drawn,intent:&DetailIntent)->Result<(),Code>{
         self.detail_scope(scope)?;
+        // Same exclusive root-body receipt debt as the typed detail mutation
+        // dispatch. Do not treat a new native detail gesture as a stale retry.
+        if self.owner_headers.paged_holds_detail(){return Err(BUSY)}
+        #[cfg(target_pointer_width="64")]if self.owner_headers.body_holds_detail(){return Err(BUSY)}
         if self.stamp!=origin{return Err(STALE)}let lease=self.header_live_lease(&scope.instance.root)?;
         if lease!=w.lease||!lease.interactive{return Err(STALE)}
         self.owner_headers.check_bound_native(scope,Some(lease),self.stamp.epoch)?;self.owner_headers.detail_drawn_matches(scope,w)?;

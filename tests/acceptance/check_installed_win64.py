@@ -35,6 +35,7 @@ def main():
         ("projected-vcl","RuneProjectionVcl.exe","VCL DFM projected by Rune",[],True),
         ("hybrid-vcl","RuneHybridVcl.exe","delphi-rune | Hybrid VCL",[],True),
         ("hybrid-fmx","RuneHybridFmx.exe","Delphi / Rune | FMX hybrid document",[],True),
+        ("grid","RuneGridDemo.exe","Rune Grid Demo - owner-backed inventory",[],True),
         ("ribbon","RuneRibbonDemo.exe","Ribbon UI - Delphi / Rune",[],True),
         ("ribbon-gallery","RuneRibbonGallery.exe","Ribbon Gallery - Delphi / Rune",[],True),
         ("font-rune","RuneSignsBridge.exe","Road Signs - Rune Bridge",[],True),

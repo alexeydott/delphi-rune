@@ -13,13 +13,16 @@ uses
   System.SysUtils, System.Classes, Winapi.Windows,
 {$ENDIF}
 {$IF DEFINED(FPC) AND DEFINED(LINUX) AND DEFINED(CPUX86_64)} RuneFpcFloatEnv, {$ENDIF}
-  RuneBridge, RuneRibbon, RuneErrors, RuneTheme, RuneDemoAppearance;
+  RuneBridge, RuneRibbon, RuneRibbonDates, RuneControls, RuneErrors, RuneTheme, RuneDemoAppearance;
 
 const
   MarkerSvg = '<svg xmlns=''http://www.w3.org/2000/svg'' width=''24'' height=''24'' viewBox=''0 0 24 24''>' + '<path fill=''#22B8CF'' d=''M12 1L23 12L12 23L1 12Z''/></svg>';
   Tree = '{"kind":"form","name":"Document","w":920,"h":490,"fmx_layout":true,"children":[@buttons@' + '{"kind":"ribbon","name":"Tools","align":"top","x":0,"y":0,"w":920,"h":132},' +
     '{"kind":"label","name":"Status","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":166,"w":870,"h":36,"text":"Ready: try commands, switch tabs and edit the document."},' +
-    '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":224,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."}]}';
+    '{"kind":"edit","name":"Editor","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":224,"w":820,"h":42,"text":"Notes stay in the document while the ribbon changes."},' +
+    '{"kind":"label","name":"ScheduleHelp","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":328,"w":870,"h":26,"text":"Schedule: edit fields, then Apply plan. Resize the window to explore adaptive groups."},' +
+    '{"kind":"label","name":"ScheduleDraft","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":360,"w":870,"h":32,"text":"Draft: not loaded"},' +
+    '{"kind":"label","name":"ScheduleResult","anchors":{"left":true,"right":true,"top":true,"bottom":false},"x":22,"y":402,"w":870,"h":32,"text":"Applied plan: none"}]}';
   Xml = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>' + '<tab id="home" label="Home" keytip="H"><group id="document" label="Document">' +
     '<button id="save" label="Save" size="large" imageMso="FileSave" keytip="S" onAction="SaveDocument" tag="document"/>' +
     '<toggleButton id="editing" label="Read only" onAction="SetReadOnly" keytip="R"/>' + '<dropDown id="format" label="Format" onAction="PickFormat" getItemCount="FormatCount" ' +
@@ -30,9 +33,35 @@ const
     '<splitButton id="split" size="large"><button id="export" label="Export" imageMso="FileSave" onAction="Export"/>' +
     '<menu id="variants" label="Export as"><button id="export_copy" label="Export copy" size="small" ' +
     'imageSvg="&lt;svg xmlns=&apos;http://www.w3.org/2000/svg&apos; width=&apos;24&apos; height=&apos;24&apos; viewBox=&apos;0 0 24 24&apos;&gt;' +
-    '&lt;path fill=&apos;#22B8CF&apos; d=&apos;M12 1L23 12L12 23L1 12Z&apos;/&gt;&lt;/svg&gt;" onAction="ExportCopy"/></menu></splitButton>' + '</group></tab></tabs></ribbon></customUI>';
+    '&lt;path fill=&apos;#22B8CF&apos; d=&apos;M12 1L23 12L12 23L1 12Z&apos;/&gt;&lt;/svg&gt;" onAction="ExportCopy"/></menu></splitButton>' + '</group></tab>' +
+    '<tab id="schedule" label="Schedule" keytip="P">' +
+    '<group id="schedule_details" label="Plan details">' +
+    '<editBox id="plan_title" label="Title" text="Weekly review" width="176" maxLength="64" keytip="T" onChange="PlanChanged"/>' +
+    '<dateField id="plan_date" label="Date" dateValue="2026-07-01" dateLocale="en-GB" dateMin="2024-01-01" dateMax="2099-12-31" allowEmpty="true" showToday="true" width="188" keytip="D" onChange="PlanChanged"/>' +
+    '</group><group id="schedule_options" label="Options">' +
+    '<comboBox id="plan_channel" label="Format" editable="false" selectedId="brief" width="132" keytip="F" onChange="PlanChanged"><item id="brief" label="Brief"/><item id="full" label="Full agenda"/><item id="checklist" label="Checklist"/></comboBox>' +
+    '<spinBox id="plan_copies" label="Copies" min="1" max="20" step="1" value="2" width="72" keytip="C" onChange="PlanChanged"/>' +
+    '<checkBox id="plan_notes" label="Include notes" pressed="true" keytip="N" onAction="PlanChanged"/>' +
+    '</group><group id="schedule_commands" label="Commands">' +
+    '<button id="plan_apply" label="Apply plan" size="large" imageMso="FileSave" keytip="A" onAction="ApplyPlan"/>' +
+    '<menu id="plan_manage" label="Manage plan" keytip="M"><button id="plan_reset" label="Reset draft" onAction="ResetPlan"/>' +
+    '<button id="plan_restore" label="Restore last applied" onAction="RestorePlan"/></menu>' +
+    '</group></tab></tabs></ribbon></customUI>';
 
 type
+  // An application-owned, in-memory example. Ribbon editors commit locally;
+  // only the explicit Apply command changes the saved plan.
+  TSchedulePlan = record
+    Title, FormatId: string;
+    Day: TRuneCivil;
+    Copies: Integer;
+    IncludeNotes: Boolean;
+    class function Defaults: TSchedulePlan; static;
+    function Same(const Other: TSchedulePlan): Boolean;
+    function Ready: Boolean;
+    function Summary: string;
+  end;
+
   TDemo = class
   private
     Host: PRuneHost;
@@ -42,12 +71,21 @@ type
     ExtraVisible: Boolean;
     SelectedFormat: string;
     ActionCount, ResolveCount, TestVisits: Integer;
+    AppliedPlan: TSchedulePlan;
+    HasAppliedPlan: Boolean;
+    PlanApplyCount: Integer;
     procedure Initialize;
     procedure Resolve(const Current: TRuneRibbonControl; var Delta: TRuneRibbonDelta);
     procedure UnsubscribeDuringRefresh(const Current: TRuneRibbonControl; var Delta: TRuneRibbonDelta);
     procedure ModifyDuringRefresh(const Current: TRuneRibbonControl; var Delta: TRuneRibbonDelta);
     procedure Action(const E: TRuneRibbonEvent);
     procedure SetStatus(const S: string);
+    procedure PutText(const Id, S: string);
+    function ReadPlan(const State: TRuneRibbonSnapshot): TSchedulePlan;
+    procedure ShowPlan(const State: TRuneRibbonSnapshot);
+    procedure SetPlan(const Value: TSchedulePlan; const Expected: TRuneRibbonVersion);
+    procedure PlanAction(const E: TRuneRibbonEvent);
+    procedure TestSchedule;
     procedure TraceAction(const E: TRuneRibbonEvent);
   public
     constructor Create;
@@ -61,6 +99,46 @@ procedure Require(Check: Boolean; const Detail: string);
 begin
   if not Check then
     raise ERuneError.Create(Detail)
+end;
+
+class function TSchedulePlan.Defaults: TSchedulePlan;
+begin
+  Result := Default(TSchedulePlan);
+  Result.Title := 'Weekly review';
+  Result.Day := TRuneCivil.Date(2026, 7, 1);
+  Result.FormatId := 'brief';
+  Result.Copies := 2;
+  Result.IncludeNotes := True
+end;
+
+function TSchedulePlan.Same(const Other: TSchedulePlan): Boolean;
+begin
+  Result := (Title = Other.Title) and (Day.Kind = Other.Day.Kind) and
+    (Day.Text = Other.Day.Text) and (FormatId = Other.FormatId) and
+    (Copies = Other.Copies) and (IncludeNotes = Other.IncludeNotes)
+end;
+
+function TSchedulePlan.Ready: Boolean;
+begin
+  Result := (Trim(Title) <> '') and (Day.Kind = rckCivilDate) and
+    ((FormatId = 'brief') or (FormatId = 'full') or (FormatId = 'checklist')) and
+    (Copies >= 1) and (Copies <= 20)
+end;
+
+function TSchedulePlan.Summary: string;
+var
+  DateText, FormatText, NotesText: string;
+begin
+  DateText := Day.Text;
+  if Day.Kind = rckEmptyCivil then
+    DateText := '(no date)';
+  FormatText := FormatId;
+  if FormatId = 'brief' then FormatText := 'Brief'
+  else if FormatId = 'full' then FormatText := 'Full agenda'
+  else if FormatId = 'checklist' then FormatText := 'Checklist';
+  if IncludeNotes then NotesText := 'with notes' else NotesText := 'no notes';
+  Result := Title + ' | ' + DateText + ' | ' + FormatText + ' | ' +
+    IntToStr(Copies) + ' copies | ' + NotesText
 end;
 
 function EventText(P: PAnsiChar): string;
@@ -147,14 +225,141 @@ begin
   SyncDemoThemeButtons(Host);
   Ribbon.LoadXml(Xml);
   Ribbon.Refresh;
+  ShowPlan(Ribbon.ReadState);
+end;
+
+procedure TDemo.PutText(const Id, S: string);
+var
+  N, U: UTF8String;
+begin
+  N := UTF8Encode(Id);
+  U := UTF8Encode(S);
+  CheckRune('update ' + Id, rune_bridge_push_text(Host, PAnsiChar(N), PAnsiChar(U)));
 end;
 
 procedure TDemo.SetStatus(const S: string);
-var
-  U: UTF8String;
 begin
-  U := UTF8Encode(S);
-  CheckRune('status', rune_bridge_push_text(Host, 'Status', PAnsiChar(U)));
+  PutText('Status', S)
+end;
+
+function TDemo.ReadPlan(const State: TRuneRibbonSnapshot): TSchedulePlan;
+var
+  C: TRuneRibbonControl;
+begin
+  C := State.Control('plan_title');
+  Require((C.EditorKind = rekEdit) and C.HasText, 'Schedule title editor missing');
+  Result.Title := C.Text;
+  C := State.Control('plan_date');
+  Require((C.EditorKind = rekDate) and C.HasDate, 'Schedule date editor missing');
+  C.DateState.Validate;
+  Result.Day := C.DateState.Value;
+  C := State.Control('plan_channel');
+  Require((C.EditorKind = rekCombo) and C.HasEditable and not C.Editable, 'Schedule choice editor missing');
+  Result.FormatId := C.SelectedItemId;
+  C := State.Control('plan_copies');
+  Require((C.EditorKind = rekSpin) and C.HasValue, 'Schedule count editor missing');
+  Result.Copies := C.Value;
+  C := State.Control('plan_notes');
+  Require(C.TogglePresentation = rrtpCheckbox, 'Schedule checkbox missing');
+  Result.IncludeNotes := C.Pressed
+end;
+
+procedure TDemo.ShowPlan(const State: TRuneRibbonSnapshot);
+var
+  P: TSchedulePlan;
+  Marker: string;
+begin
+  P := ReadPlan(State);
+  if not P.Ready then Marker := 'Incomplete draft: '
+  else if HasAppliedPlan and P.Same(AppliedPlan) then Marker := 'Draft matches applied: '
+  else Marker := 'Unapplied draft: ';
+  PutText('ScheduleDraft', Marker + P.Summary);
+  if HasAppliedPlan then
+    PutText('ScheduleResult', 'Applied plan #' + IntToStr(PlanApplyCount) + ': ' + AppliedPlan.Summary)
+  else
+    PutText('ScheduleResult', 'Applied plan: none. No files, reminders or messages are created.')
+end;
+
+procedure TDemo.SetPlan(const Value: TSchedulePlan; const Expected: TRuneRibbonVersion);
+var
+  Batch: TRuneRibbonModelDelta;
+begin
+  // One checked quiet transaction: no intermediate date/title/count or
+  // choice state is exposed, and no editor-change events are manufactured.
+  Batch := Default(TRuneRibbonModelDelta);
+  Batch.Fields := [rmfControls];
+  SetLength(Batch.Controls, 5);
+  Batch.Controls[0].Id := 'plan_title';
+  Batch.Controls[0].Delta.Fields := [rrText];
+  Batch.Controls[0].Delta.Text := Value.Title;
+  Batch.Controls[1].Id := 'plan_date';
+  Batch.Controls[1].Delta.Fields := [rrDate];
+  Batch.Controls[1].Delta.DateDelta := TRuneRibbonDateDelta.SetValue(Value.Day);
+  Batch.Controls[2].Id := 'plan_channel';
+  Batch.Controls[2].Delta.Fields := [rrSelection];
+  Batch.Controls[2].Delta.SelectedId := Value.FormatId;
+  Batch.Controls[3].Id := 'plan_copies';
+  Batch.Controls[3].Delta.Fields := [rrValue];
+  Batch.Controls[3].Delta.Value := Value.Copies;
+  Batch.Controls[4].Id := 'plan_notes';
+  Batch.Controls[4].Delta.Fields := [rrPressed];
+  Batch.Controls[4].Delta.Pressed := Value.IncludeNotes;
+  Ribbon.ApplyModelAt(Batch, Expected)
+end;
+
+procedure TDemo.PlanAction(const E: TRuneRibbonEvent);
+var
+  S: TRuneRibbonSnapshot;
+  P: TSchedulePlan;
+begin
+  S := Ribbon.ReadState;
+  // Work from the actual committed local Ribbon state, not a draft/preview
+  // or a fabricated source-owner receipt.
+  if (E.Generation <> S.Generation) or (E.Revision <> S.Revision) then
+    Exit;
+  P := ReadPlan(S);
+  if E.Callback = 'PlanChanged' then
+  begin
+    if ((E.Id = 'plan_title') and (E.EventKind = 'ribbon_change') and E.HasText and (E.Text = P.Title)) or
+       ((E.Id = 'plan_date') and (E.EventKind = 'ribbon_change') and E.HasDate and
+        (E.DateChange.Value.Kind = P.Day.Kind) and (E.DateChange.Value.Text = P.Day.Text)) or
+       ((E.Id = 'plan_channel') and (E.EventKind = 'ribbon_change') and E.HasText and (E.ItemId = P.FormatId)) or
+       ((E.Id = 'plan_copies') and (E.EventKind = 'ribbon_change') and E.HasValue and (E.Value = P.Copies)) or
+       ((E.Id = 'plan_notes') and (E.EventKind = 'ribbon_action') and E.HasPressed and (E.Pressed = P.IncludeNotes)) then
+    begin
+      SetStatus('Schedule draft changed. Apply plan to save it in this demo.');
+      ShowPlan(S)
+    end;
+    Exit
+  end;
+  if E.EventKind <> 'ribbon_action' then Exit;
+  if (E.Id = 'plan_apply') and (E.Callback = 'ApplyPlan') then
+  begin
+    if not P.Ready then SetStatus('Enter a title, civil date and format before applying.')
+    else if HasAppliedPlan and P.Same(AppliedPlan) then SetStatus('This plan is already applied.')
+    else
+    begin
+      AppliedPlan := P;
+      HasAppliedPlan := True;
+      Inc(PlanApplyCount);
+      SetStatus('Plan applied in memory. No files, reminders or messages are created.')
+    end
+  end
+  else if (E.Id = 'plan_reset') and (E.Callback = 'ResetPlan') then
+  begin
+    SetPlan(TSchedulePlan.Defaults, S.Version);
+    SetStatus('Draft reset; last applied plan is unchanged.')
+  end
+  else if (E.Id = 'plan_restore') and (E.Callback = 'RestorePlan') then
+  begin
+    if HasAppliedPlan then
+    begin
+      SetPlan(AppliedPlan, S.Version);
+      SetStatus('Restored last applied plan without applying again.')
+    end
+    else SetStatus('No plan has been applied yet.')
+  end else Exit;
+  ShowPlan(Ribbon.ReadState)
 end;
 
 procedure TDemo.Resolve(const Current: TRuneRibbonControl; var Delta: TRuneRibbonDelta);
@@ -195,7 +400,13 @@ procedure TDemo.Action(const E: TRuneRibbonEvent);
 begin
   Inc(ActionCount);
   if E.EventKind = 'ribbon_select_tab' then
-    SetStatus('Tab: ' + E.Id)
+  begin
+    SetStatus('Tab: ' + E.Id);
+    if E.Id = 'schedule' then ShowPlan(Ribbon.ReadState)
+  end
+  else if (E.Callback = 'PlanChanged') or (E.Callback = 'ApplyPlan') or
+          (E.Callback = 'ResetPlan') or (E.Callback = 'RestorePlan') then
+    PlanAction(E)
   else if E.Callback = 'SetReadOnly' then
   begin
     CheckRune('editor enabled', rune_bridge_set_enabled(Host, 'Editor', Ord(not E.Pressed)));
@@ -351,7 +562,7 @@ begin
   T := Ribbon.ReadState;
   Require((GetRuneTheme(Host).Requested = rtmSystem) and (S.Generation = T.Generation) and (S.Revision = T.Revision) and (ActionCount = 0) and (ReadRuneEditJson(Host, 'Editor') = BeforeEdit),
     'Appearance changed the ribbon, editor or owner callbacks');
-  Require((S.ActiveTab = 'home') and (Length(S.Tabs) = 2), 'tab order or selection incorrect');
+  Require((S.ActiveTab = 'home') and (Length(S.Tabs) = 3) and (S.Control('schedule').LabelText = 'Schedule'), 'tab order or selection incorrect');
   C := S.Control('format');
   Require((S.Control('export_copy').Icon.Kind = rikSvg) and (S.Control('export_copy').ButtonSize = rrsSmall), 'XML SVG and small size missing');
   Require((ResolveCount = 1) and (C.SelectedIndex = 1) and (Length(C.Items) = 3), 'getter refresh or selection missing');
@@ -556,6 +767,84 @@ begin
   CheckRune('event dispatch', rune_bridge_emit_test_event(Host, 'Tools', 'ribbon_action', PAnsiChar(U)));
 
   Require((Failure = '') and (ActionCount = 1) and (Ribbon.ReadControl('save').LabelText = 'Save draft'), 'Delphi could not patch reentrantly');
+  TestSchedule
+end;
+
+procedure TDemo.TestSchedule;
+var
+  S, T: TRuneRibbonSnapshot;
+  P, Q: TSchedulePlan;
+  BeforeCount: Integer;
+  OriginalEditor: string;
+  Failed: Boolean;
+
+  procedure Click(const Id, Callback, Kind: string);
+  var
+    State: TRuneRibbonSnapshot;
+    U: UTF8String;
+  begin
+    // Synthetic command handoff only, not a physical pointer/calendar test.
+    State := Ribbon.ReadState;
+    U := UTF8Encode('{"generation":' + UIntToStr(State.Generation) +
+      ',"revision":' + UIntToStr(State.Revision) + ',"id":"' + Id +
+      '","kind":"' + Kind + '","callback":"' + Callback + '","tag":""}');
+    CheckRune('schedule command selftest', rune_bridge_emit_test_event(Host, 'Tools', 'ribbon_action', PAnsiChar(U)));
+    Require(Failure = '', 'Schedule callback failed')
+  end;
+
+begin
+  HasAppliedPlan := False;
+  PlanApplyCount := 0;
+  OriginalEditor := ReadRuneEditJson(Host, 'Editor');
+  BeforeCount := ActionCount;
+  Ribbon.SetActiveTab('schedule');
+  S := Ribbon.ReadState;
+  Require(S.ActiveTab = 'schedule', 'Schedule tab not active');
+  P := TSchedulePlan.Defaults;
+  Require(ReadPlan(S).Same(P), 'Schedule XML defaults differ');
+  P.Title := 'Release review';
+  P.Day := TRuneCivil.Date(2028, 2, 29);
+  P.FormatId := 'checklist';
+  P.Copies := 7;
+  P.IncludeNotes := False;
+  SetPlan(P, S.Version);
+  T := Ribbon.ReadState;
+  Require((T.Generation = S.Generation) and (T.Revision > S.Revision) and
+    ReadPlan(T).Same(P) and (ActionCount = BeforeCount), 'Schedule checked quiet transaction failed');
+  // A stale owner transaction cannot overwrite the actual draft.
+  Failed := False;
+  try
+    SetPlan(TSchedulePlan.Defaults, S.Version)
+  except
+    on E: ERuneRibbonError do Failed := E.Status = RUNE_STALE
+  end;
+  Require(Failed and ReadPlan(Ribbon.ReadState).Same(P), 'Schedule accepted a stale batch');
+  Click('plan_apply', 'ApplyPlan', 'button');
+  Require(HasAppliedPlan and AppliedPlan.Same(P) and (PlanApplyCount = 1), 'Schedule apply did not save actual draft');
+  Click('plan_apply', 'ApplyPlan', 'button');
+  Require(PlanApplyCount = 1, 'Schedule repeated unchanged apply');
+  Q := P;
+  Q.Day := TRuneCivil.Empty;
+  Q.Title := '';
+  S := Ribbon.ReadState;
+  SetPlan(Q, S.Version);
+  Click('plan_apply', 'ApplyPlan', 'button');
+  Require((PlanApplyCount = 1) and AppliedPlan.Same(P) and
+    (ReadPlan(Ribbon.ReadState).Day.Kind = rckEmptyCivil), 'Incomplete draft changed last applied plan');
+  Click('plan_restore', 'RestorePlan', 'button');
+  Require(ReadPlan(Ribbon.ReadState).Same(P) and (PlanApplyCount = 1), 'Restore changed applied plan or did not restore');
+  Click('plan_reset', 'ResetPlan', 'button');
+  Q := TSchedulePlan.Defaults;
+  Require(ReadPlan(Ribbon.ReadState).Same(Q) and AppliedPlan.Same(P) and
+    (PlanApplyCount = 1), 'Reset changed saved plan');
+  S := Ribbon.ReadState;
+  CheckRune('appearance during schedule', rune_bridge_emit_test_event(Host, 'ThemeDark', 'press', '{}'));
+  T := Ribbon.ReadState;
+  Require((S.Generation = T.Generation) and (S.Revision = T.Revision) and
+    ReadPlan(T).Same(Q) and (PlanApplyCount = 1) and AppliedPlan.Same(P) and
+    (ReadRuneEditJson(Host, 'Editor') = OriginalEditor), 'Theme changed schedule or document');
+  CheckRune('restore system appearance', rune_bridge_emit_test_event(Host, 'ThemeSystem', 'press', '{}'));
+  Require((ActionCount = BeforeCount + 5) and (Failure = ''), 'Unexpected schedule action echo');
 end;
 
 var

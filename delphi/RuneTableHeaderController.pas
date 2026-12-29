@@ -73,6 +73,10 @@ type
     /// Explicit programmatic origin is a separate intentionally authorized workflow.</summary>
     function AcceptIngress(const Witness:TRuneHeaderIngress;const Action:TRuneHeaderAction;
       const State:TRuneHeaderSnapshot;Dispatching:Boolean):Boolean;virtual;abstract;
+    /// <summary>Certify a previously published exact external owner refresh.
+    /// Default denies. No action, publication or source write is performed here.</summary>
+    function AcceptExternalRefresh(const Previous:TRuneHeaderStamp;
+      const State:TRuneHeaderSnapshot):Boolean;virtual;
     /// <summary>Read-only permission check against the current actual owner state and typed action.</summary>
     function CanApply(const Action:TRuneHeaderAction;const State:TRuneHeaderSnapshot):Boolean;virtual;abstract;
     /// <summary>Settle and independently disarm every affected old view before the single source action.</summary>
@@ -141,6 +145,12 @@ type
     function Close:Boolean;
     /// <summary>Read detached committed state; never authorizes an action.</summary>
     function Snapshot:TRuneHeaderSnapshot;
+    /// <summary>Adopt an already owner-authorized, positively published external refresh.
+    /// Does not call Apply, Publish or Retire, and never creates an input receipt.
+    /// The exact old attachment and local stamp must still be idle and the live
+    /// provider must independently certify the complete actual new state.</summary>
+    function AdoptExternalRefresh(ExpectedAttachment:UInt64;const Previous:TRuneHeaderStamp;
+      const State:TRuneHeaderSnapshot):Boolean;
     /// <summary>Read a bounded typed choice page for the current owner state.
     /// The exact page token binds later choice deltas; a partial page is not
     /// the entire committed criterion. No provider mutation is authorized.</summary>
@@ -225,6 +235,9 @@ procedure TRuneHeaderProvider.EnterCall;
 begin CheckThread;if not FBound or FInCall then Bad('provider busy or unattached');FInCall:=True end;
 procedure TRuneHeaderProvider.LeaveCall;
 begin CheckThread;FInCall:=False end;
+function TRuneHeaderProvider.AcceptExternalRefresh(const Previous:TRuneHeaderStamp;
+  const State:TRuneHeaderSnapshot):Boolean;
+begin Result:=False end;
 procedure TRuneHeaderProvider.BeforeDestruction;
 begin CheckThread;if FBound or FInCall then Bad('close bound header controller first');inherited end;
 procedure TRuneHeaderWatch.Notification(AComponent:TComponent;Operation:TOperation);
@@ -461,6 +474,31 @@ begin
   Result:=Fresh.Valid and (Fresh.Source>=Old.Source);
   if Result and (Fresh.Source=Old.Source) then Result:=(Fresh.Columns>=Old.Columns) and
     (Fresh.Filters>=Old.Filters) and (Fresh.Order>=Old.Order) and (Fresh.Choices>=Old.Choices)
+end;
+function TRuneTableHeaderController.AdoptExternalRefresh(ExpectedAttachment:UInt64;
+ const Previous:TRuneHeaderStamp;const State:TRuneHeaderSnapshot):Boolean;
+var Fresh,Observed:TRuneHeaderSnapshot;
+begin
+ CheckIdle;Result:=False;
+ if not AdmissionReady or FDebt or (FPending.FSerial<>0) or
+   (ExpectedAttachment=0) or (ExpectedAttachment<>FAttachment) or
+   not Previous.Valid or not Previous.Matches(FState.Stamp) then Exit;
+ Fresh:=State.Clone;Fresh.Validate;
+ if not StateNotOlder(Previous,Fresh.Stamp) or
+   (Fresh.Stamp.Matches(Previous) and not FState.SameState(Fresh)) then Exit;
+ BeginProvider;
+ try
+   if not SourceLive or not CurrentLive(Fresh.Stamp) or
+     not ProviderNow.ReadState(Observed) or not SourceLive then Exit;
+   Observed.Validate;
+   if not Fresh.SameState(Observed) or not CurrentLive(Fresh.Stamp) then Exit;
+   if not ProviderNow.AcceptExternalRefresh(Previous,Fresh.Clone) or not SourceLive or
+     not CurrentLive(Fresh.Stamp) or not ProviderNow.ReadState(Observed) or not SourceLive then Exit;
+   Observed.Validate;
+   if not Fresh.SameState(Observed) or not CurrentLive(Fresh.Stamp) then Exit;
+   // Only detached actual owner state changes here; retain all ingress serials.
+   FState:=Fresh;FOptions:=Default(TRuneHeaderOptionPage);Result:=True
+ finally EndProvider end
 end;
 function TRuneTableHeaderController.Dispatch(const Receipt:TRuneHeaderReceipt):TRuneHeaderResult;
 var A:TRuneHeaderAction;W:TRuneHeaderIngress;Old:TRuneHeaderStamp;S:TRuneHeaderSnapshot;

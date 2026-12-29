@@ -351,6 +351,57 @@ def binary_header(archive, name, path_check=None):
         check.check_stream(f, name)
 
 
+def require_advertised_detail_tree_sources(contract, paths):
+    # Older canonical contracts do not advertise the V2 family. Preserve
+    # their existing archive acceptance; do not key this to a release name
+    # or a local diagnostic digest.
+    if "wire" not in contract:
+        return
+    wire = contract["wire"]
+    require(isinstance(wire, dict), "malformed contract wire capability")
+    if "data_navigation" not in wire:
+        return
+    nav = wire["data_navigation"]
+    require(isinstance(nav, dict), "malformed contract data_navigation capability")
+    if "owner_header" not in nav:
+        return
+    owner = nav["owner_header"]
+    require(isinstance(owner, dict), "malformed contract owner_header capability")
+    if "detail_tree_v2" not in owner:
+        return
+    capability = owner["detail_tree_v2"]
+    require(isinstance(capability, dict), "malformed advertised V2 detail-tree contract")
+    bounds = capability.get("bounds")
+    ops = capability.get("operations")
+    required_ops = {
+        "enable", "rebind", "state", "child", "child_current",
+        "begin_read", "returned", "reject", "cancel", "resolve",
+        "adopt", "discard", "collapse", "disable", "ack",
+        "leaf_begin", "leaf_pre_effect_decline", "leaf_effect", "leaf_returned",
+        "leaf_resolve", "leaf_adopt", "leaf_state", "leaf_child",
+    }
+    require(isinstance(bounds, dict) and type(bounds.get("version")) is int
+            and bounds["version"] == 2 and isinstance(ops, dict)
+            and required_ops <= set(ops),
+            "malformed advertised V2 detail-tree lifecycle")
+    require(all(isinstance(alternatives, list) and alternatives
+                and all(isinstance(mask, list) and mask
+                        and all(isinstance(field, str) and field.strip() for field in mask)
+                        and len(set(mask)) == len(mask)
+                        for mask in alternatives)
+                for alternatives in ops.values()),
+            "malformed advertised V2 detail-tree operation field masks")
+    required = {
+        "delphi/RuneIntegratedGridController.pas",
+        "delphi/RuneIntegratedHeaderModel.pas",
+        "delphi/RuneIntegratedDetailTreeLane.pas",
+        "delphi/RuneIntegratedDetailTreeV2Selection.pas",
+        "docs/INTEGRATED-OWNER-HEADER-DEV.md",
+    }
+    missing = required - set(paths)
+    require(not missing, f"advertised V2 detail-tree SDK sources missing: {sorted(missing)}")
+
+
 def read_contract(archive, paths):
     match=[p for p in paths if PurePosixPath(p).name=="rune_bridge_contract.json"]
     require(len(match)==1,"one canonical ABI contract JSON must be in the actual SDK")
@@ -381,6 +432,7 @@ def read_contract(archive, paths):
            "embed_surface":"const RuneEmbedSurfaceV1 *","embed_input":"const RuneEmbedInputV1 *",
            "embed_input_v2":"const RuneEmbedInputV2 *","embed_input_v1_value":"RuneEmbedInputV1",
            "embed_wake":"RuneEmbedWakeV1","embed_popup_snapshot":"RuneEmbedPopupSnapshotV1 *",
+           "ribbon_source_claim":"const RuneRibbonSourceClaimV1 *",
            "table_cell_claim":"RuneTableCellClaimV1 *","table_cell_reply":"RuneTableCellReplyV1 *"}
     prototypes={n:(ret,args) for _,n,ret,args in parsed}
     sig=lambda text: re.sub(r"\s*([*,])\s*",r"\1"," ".join(text.split()))
@@ -397,6 +449,7 @@ def read_contract(archive, paths):
         require(m is not None and digest in contents.casefold() and
                 "".join(re.findall(byte,m[1].casefold()))==digest,
                 f"cross-language canonical ABI identity differs: {path}")
+    require_advertised_detail_tree_sources(obj, paths)
     return digest,declared,match[0]
 
 

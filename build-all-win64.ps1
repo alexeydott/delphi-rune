@@ -19,6 +19,7 @@ try {
     & (Join-Path $root 'build-rune-compare-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-rune-animation-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
     & (Join-Path $root 'build-ru-signs-win64.ps1') -DelphiRoot $DelphiRoot -OutputDir $stage
+    Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneGridDemo\RuneGridDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneGridDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneRibbonDemo\RuneRibbonDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonDemo\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneRibbonGallery\RuneRibbonGallery.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneRibbonGallery\Win64\Release\dcu')
     Invoke-RuneDelphiWin64Build $DelphiRoot (Join-Path $root 'examples\pascal\RuneThemeDemo\RuneThemeDemo.dproj') $stage (Join-Path $root 'target\demo-mcp\RuneThemeDemo\Win64\Release\dcu')
@@ -38,6 +39,8 @@ try {
         & (Join-Path $root 'tests/acceptance/mvvm/Test-RuneMvvmWin64.ps1') -DelphiRoot $DelphiRoot -Library $env:RUNE_BRIDGE_LIB_PATH
         $modelTest=Start-Process -FilePath (Join-Path $stage 'RuneMvvmExample.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($modelTest.ExitCode -ne 0){throw "Delphi MVVM selftest failed: $($modelTest.ExitCode)"}
+        $gridTest=Start-Process -FilePath (Join-Path $stage 'RuneGridDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
+        if($gridTest.ExitCode -ne 0){throw "Grid detached owner selftest failed: $($gridTest.ExitCode)"}
         $ribbonTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonDemo.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
         if($ribbonTest.ExitCode -ne 0){throw "Ribbon Delphi selftest failed: $($ribbonTest.ExitCode)"}
         $galleryTest=Start-Process -FilePath (Join-Path $stage 'RuneRibbonGallery.exe') -ArgumentList '--selftest' -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru

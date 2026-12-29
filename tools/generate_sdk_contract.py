@@ -409,10 +409,15 @@ def source_wire_check(obj, root):
         actions = defs["action"]["oneOf"]
         expected_actions = [x["properties"]["kind"]["const"] for x in actions]
         action_source = (root / "src/owner_header.rs").read_text(encoding="utf-8")
-        actual_actions = re.findall(r'(?m)^\s*\("(set_column_visible|set_eligible_visibility|apply_preset|set_sort|move_column|apply_filter|clear_filter)",',action_source)
+        actual_actions = re.findall(r'(?m)^\s*\("(set_column_visible|set_eligible_visibility|apply_preset|set_sort|move_column|apply_filter|clear_filter|set_column_width)",',action_source)
         compare("owner header action tags",actual_actions,expected_actions)
         compare(hpath+"::ActionWire", _rust_fields(body(hpath,"struct","ActionWire")),
                 set().union(*(x["properties"] for x in actions)))
+        if integrated.get("column_resize"):
+            compare(hpath+"::ColumnResize", _rust_fields(body(hpath,"struct","ColumnResize")), defs["column_resize"]["properties"])
+            compare(hpath+"::ReceiptOrigin", [snake(x) for x in split_commas(body(hpath,"enum","ReceiptOrigin"))], ["programmatic_width"])
+            if defs["detail_child_header"]["allOf"][2]["properties"]["columns"]["items"]["not"] != {"anyOf":[{"required":["inline_filter"]},{"required":["resize"]}]}:
+                raise ValueError("child resize capability must remain absent")
         # B1 optional named records and canonical scalar/action tags are
         # inspected against the actual independent Rust typed wire.
         fpath = "owner_header_filter.rs"
@@ -434,7 +439,14 @@ def source_wire_check(obj, root):
             for file, name, key in ((dpath,"Relation","detail_relation"),(dpath,"LoadToken","detail_load_token"),
                 (hostpath,"DetailTerminal","detail_terminal"),(hostpath,"DetailStatus","detail_state_reply"),
                 (hpath,"Read","detail_child_reply"),(hpath,"PublicationId","detail_publication_id")):
-                compare(file+"::"+name,_rust_fields(body(file,"struct",name)),defs[key]["properties"])
+                actual = _rust_fields(body(file,"struct",name))
+                # D1 profile is omitted from every passive C1 child read;
+                # the shared Serialize record now has one extra root-only optional field.
+                if key == "detail_child_reply" and integrated.get("d1"):
+                    if "body_action_profile" in defs[key]["properties"] or "body_action_profile" not in actual:
+                        raise ValueError("D1 body profile escaped root-only read contract")
+                    actual = [f for f in actual if f != "body_action_profile"]
+                compare(file+"::"+name,actual,defs[key]["properties"])
             compare(hostpath+"::DetailTerminalId",_rust_fields(body(hostpath,"struct","DetailTerminalId")),
                     defs["detail_terminal_identity"]["oneOf"][0]["properties"])
             compare(hostpath+"::DetailTerminalKind",[snake(v) for v in split_commas(body(hostpath,"enum","DetailTerminalKind"))],detail["terminal_kinds"])
@@ -467,7 +479,156 @@ def source_wire_check(obj, root):
             block=lib_source.split("fn rune_bridge_emit_test_event(",1)[1].split("pub unsafe extern",1)[0]
             denied=re.search(r'if\s+matches!\(kind\.as_str\(\),\s*(.*?)\)\s*\{\s*return\s+Err\(STALE\)\s*;?\s*\}',block,re.S)
             if not denied:raise ValueError("absent reserved synthetic-event rejection")
-            compare("reserved synthetic event rejection",re.findall(r'"([a-z_]+)"',denied.group(1)),w["host"]["test_event_reserved"])
+            compare("reserved synthetic event rejection",re.findall(r'"([a-z0-9_]+)"',denied.group(1)),w["host"]["test_event_reserved"])
+        paged = integrated.get("paged_facet")
+        if paged:
+            ppath = "owner_header_facet_paged_wire.rs"
+            for name,key in (
+                ("ProfileWire","paged_values"),("PredicateWire","paged_selection"),
+                ("RuleWire","paged_rule"),("CatalogueWire","paged_catalogue"),
+                ("QueryWire","paged_query"),("TokenWire","paged_token"),("NodeWire","paged_node"),
+                ("PageWire","paged_page"),("PublicationWire","paged_publication_id"),
+                ("PendingWire","paged_pending"),("PublishedWire","paged_publication"),
+                ("TerminalWire","paged_terminal"),("StateWire","paged_state"),
+                ("PageResponseWire","paged_page_reply"),("GestureWire","paged_gesture"),
+                ("WitnessWire","paged_witness"),
+            ):
+                compare(ppath+"::"+name,_rust_fields(body(ppath,"struct",name)),defs[key]["properties"])
+            for name,key in (
+                ("GroupWire","paged_grouping"),("TerminalKind","paged_terminal_kind"),
+                ("ReadPhase","paged_pending_phase"),("PublicationPhase","paged_publication_phase"),
+                ("WitnessIntent","paged_intent"),
+            ):
+                compare(ppath+"::"+name,[snake(v) for v in split_commas(body(ppath,"enum",name))],defs[key]["enum"])
+            compare("paged nested envelope",defs["paged_request"]["properties"],paged["envelope_fields"])
+            compare(ppath+"::Fields",_rust_fields(body(ppath,"struct","Fields")),paged["request_fields"])
+            compare(ppath+"::Envelope",_rust_fields(body(ppath,"struct","Envelope")),paged["envelope_fields"])
+            psrc=(root/"src"/ppath).read_text(encoding="utf-8")
+            compare("paged operation tags",re.findall(r'(?m)^\s*\("([a-z_]+)",',psrc),paged["operations"])
+            for arm in defs["paged_operation"]["oneOf"]:
+                compare("paged kind fields",arm["properties"],paged["operations"][arm["properties"]["kind"]["const"]])
+            if '"paged_facet"' not in wire_source or "paged::parse_fields(" not in wire_source:
+                raise ValueError("absent exact paged typed root wire branch")
+        detail_tree = integrated.get("detail_tree")
+        if detail_tree:
+            mpath = "owner_header_detail_tree_model.rs"
+            twpath = "owner_header_detail_tree_wire.rs"
+            for file,name,key in (
+                (mpath,"BranchScope","detail_tree_branch_scope"),
+                (mpath,"Token","detail_tree_token"),
+                (mpath,"Publication","detail_tree_publication"),
+                (mpath,"Terminal","detail_tree_terminal"),
+                (twpath,"PendingState","detail_tree_pending"),
+                (twpath,"MountedState","detail_tree_mounted"),
+                (twpath,"State","detail_tree_state_reply"),
+                (twpath,"ChildRead","detail_tree_child_reply"),
+            ):
+                compare(file+"::"+name,_rust_fields(body(file,"struct",name)),defs[key]["properties"])
+            parents = defs["detail_tree_parent"]["oneOf"]
+            compare(mpath+"::ParentWire",_rust_fields(body(mpath,"struct","ParentWire")),parents[0]["properties"])
+            compare(mpath+"::ParentScopeWire",_rust_fields(body(mpath,"struct","ParentScopeWire")),
+                    set(defs["scope"]["properties"]) | set(defs["detail_tree_branch_scope"]["properties"]))
+            compare(mpath+"::Parent", [snake(re.match(r"(\w+)",v)[1]) for v in split_commas(body(mpath,"enum","Parent"))],
+                    [arm["properties"]["kind"]["const"] for arm in parents])
+            compare(mpath+"::TerminalKind",[snake(v) for v in split_commas(body(mpath,"enum","TerminalKind"))],detail_tree["terminal_kinds"])
+            compare(twpath+"::Phase",[snake(v) for v in split_commas(body(twpath,"enum","Phase"))],detail_tree["pending_phases"])
+            compare(twpath+"::RequestFields",_rust_fields(body(twpath,"struct","RequestFields")),detail_tree["request_fields"])
+            compare(twpath+"::Envelope",_rust_fields(body(twpath,"struct","Envelope")),detail_tree["envelope_fields"])
+            compare("detail tree nested envelope",defs["detail_tree_request"]["properties"],detail_tree["envelope_fields"])
+            tsource=(root/"src"/twpath).read_text(encoding="utf-8")
+            compare("detail tree operation tags",re.findall(r'(?m)^\s*\("([a-z_]+)",',tsource.split("fn parse_fields(",1)[1].split("impl Request",1)[0]),detail_tree["operations"])
+            actual_variants = {}
+            for variant in split_commas(body(twpath,"enum","Request")):
+                match = re.fullmatch(r"(\w+)\s*\{(.*)\}",variant,flags=re.S)
+                if not match:
+                    raise ValueError("cannot inspect detail tree Request variant " + variant)
+                kind = snake(match[1])
+                if kind in actual_variants:
+                    raise ValueError("duplicate detail tree Request variant " + kind)
+                actual_variants[kind] = _rust_fields(match[2])
+            compare(twpath+"::Request",actual_variants,detail_tree["operations"])
+            for arm in defs["detail_tree_operation"]["oneOf"]:
+                kind = arm["properties"]["kind"]["const"]
+                compare("detail tree operation fields",arm["properties"],detail_tree["operations"][kind])
+                compare(twpath+"::Request::"+kind,actual_variants[kind],
+                        [k for k in arm["properties"] if k!="kind"])
+                if arm["additionalProperties"] is not False or set(arm["required"]) != set(arm["properties"]):
+                    raise ValueError("detail tree mutation/read variant not a closed required record")
+            compare("detail tree state fields",defs["detail_tree_state_reply"]["properties"],detail_tree["state_fields"])
+            compare("detail tree child fields",defs["detail_tree_child_reply"]["properties"],detail_tree["child_fields"])
+            if '"detail_tree"' not in wire_source or "detail_tree::parse_fields(" not in wire_source:
+                raise ValueError("absent explicit nested detail tree root wire branch")
+            if detail_tree["event"] not in w["host"]["test_event_reserved"]:
+                raise ValueError("detail tree actor event must be permanently reserved")
+        live_tree = integrated.get("detail_tree_v2")
+        if live_tree:
+            lwpath = "owner_header_detail_tree_leaf_wire.rs"
+            for name,key in (
+                ("ProviderWitness","witness"),("SelectionV2","selection"),
+                ("LeafReceiptV2","leaf_receipt"),("LeafTerminalV2","leaf_terminal"),
+                ("LeafDebtV2","leaf_debt"),("LiveMountV2","mounted"),
+                ("LiveStateV2","state_reply"),("LiveChildV2","child_reply"),
+                ("LiveLeafStateV2","leaf_state_reply"),("LeafChildV2","leaf_child_reply"),
+            ):
+                compare(lwpath+"::"+name,_rust_fields(body(lwpath,"struct",name)),defs["detail_tree_v2_"+key]["properties"])
+            compare(lwpath+"::FieldsV2",_rust_fields(body(lwpath,"struct","FieldsV2")),live_tree["request_fields"])
+            for name,key in (("LeafViewV2","leaf_view"),("TerminalV2","terminal"),("DebtV2","debt"),("ViewV2","view")):
+                fields=set().union(*(arm["properties"] for arm in defs["detail_tree_v2_"+key]["oneOf"]))
+                compare(lwpath+"::"+name,_rust_fields(body(lwpath,"struct",name)),fields)
+            # Historical detached filter parser is retained for prior tests,
+            # not admitted by this live selection-only schema/worker.
+            compare(lwpath+"::ActionV2",_rust_fields(body(lwpath,"struct","ActionV2")),
+                    set().union(*(arm["properties"] for arm in defs["detail_tree_v2_action"]["oneOf"])) | {"column","criterion"})
+            compare("live detail tree nested envelope",defs["detail_tree_v2_request"]["properties"],live_tree["envelope_fields"])
+            live_src=(root/"src"/lwpath).read_text(encoding="utf-8")
+            tags=re.search(r"tags!\(RequestKind\{(.*?)\}\);",live_src,re.S)
+            if not tags:
+                raise ValueError("absent distinct live versioned detail tree request tags")
+            compare("live detail tree operation tags",re.findall(r'=>\s*"([a-z_]+)"',tags[1]),live_tree["operations"])
+            actual_live_ops={}
+            for arm in defs["detail_tree_v2_operation"]["oneOf"]:
+                kind=arm["properties"]["kind"]["const"]
+                actual_live_ops.setdefault(kind,[]).append(list(arm["properties"]))
+                if arm["additionalProperties"] is not False or set(arm["required"])!=set(arm["properties"]):
+                    raise ValueError("live detail tree request is not a closed required record")
+            if actual_live_ops!=live_tree["operations"] or len(actual_live_ops["ack"])!=4:
+                raise ValueError("live detail tree operation/typed ACK schema drift")
+            if '"detail_tree_v2"' not in wire_source or "detail_tree::leaf_wire::parse_live_fields(" not in wire_source:
+                raise ValueError("absent actual distinct live detail tree root branch")
+            for field,key in (("load_event","load_event"),("leaf_event","leaf_event")):
+                if live_tree[field] not in w["host"]["test_event_reserved"]:
+                    raise ValueError("live detail tree callback must be permanently reserved")
+            compare("live load event",_rust_fields(body("owner_header_detail_tree_host.rs","struct","LiveLoad")),defs["detail_tree_v2_load_event"]["properties"])
+            compare("live leaf event",_rust_fields(body("owner_header_detail_tree_leaf_root_core.rs","struct","EventShape")),defs["detail_tree_v2_leaf_event"]["properties"])
+        d1 = integrated.get("d1")
+        if d1:
+            dpath = "owner_header_body.rs"
+            apath = "owner_header_body_actor.rs"
+            bwpath = "owner_header_body_wire.rs"
+            for file,name,key in (
+                (dpath,"BodySelection","d1_selection"),(dpath,"BodyCommand","d1_command"),
+                (dpath,"BodyBinding","d1_binding"),(dpath,"BodyProjection","d1_body_action_profile"),(dpath,"BodyCopySource","d1_copy_source"),
+                (dpath,"BodyReceipt","d1_body_receipt"),(dpath,"CompleteBodyCurrent","d1_complete_body_current"),
+                (dpath,"CompletedBodyCurrent","d1_completed_body_current"),
+                (apath,"BodyTransaction","d1_transaction"),(apath,"BodyTerminalIdentity","d1_terminal_identity"),
+                (bwpath,"BodyRead","transaction_reply"),
+            ):
+                compare(file+"::"+name,_rust_fields(body(file,"struct",name)),defs[key]["properties"])
+            for file,name,key in (
+                (dpath,"SelectionMode","d1_selection_mode"),(dpath,"BodyDirection","d1_direction"),(dpath,"BodyGesture","d1_gesture"),
+                (dpath,"BodyAnchor","d1_anchor"),(dpath,"BodyCommandKind","d1_command_kind"),
+                (dpath,"SelectionEffect","d1_selection_effect"),(dpath,"BodyCurrentEffect","d1_current_effect"),
+                (apath,"BodyViewResult","d1_view"),
+            ):
+                compare(file+"::"+name,[snake(v) for v in split_commas(body(file,"enum",name))],defs[key]["enum"])
+            for name,tag in (("BodyProfileKind","d1"),("BodyCurrentView","completed_current"),
+                             ("BodyCurrentOp","complete_body_current"),("BodyCurrentPhase","terminal")):
+                compare(dpath+"::"+name,re.findall(r'rename\s*=\s*"([^"]+)"',body(dpath,"enum",name)),[tag])
+            compare("D1 nested envelope",defs["d1_request"]["properties"],d1["envelope_fields"])
+            compare("D1 transaction fields",defs["d1_transaction"]["properties"],d1["transaction_fields"])
+            compare("D1 terminal identity fields",defs["d1_terminal_identity"]["properties"],d1["terminal_fields"])
+            if '"d1"' not in wire_source or "d1::parse(" not in wire_source:
+                raise ValueError("absent exact D1 typed root wire branch")
         preview = presentation["grid_chrome_preview"]
         compare("GridChromePreview",_rust_fields(body("owner_cell_presentation.rs","struct","GridChromePreview")),preview["fields"])
         compare("ChromeColumn",_rust_fields(body("owner_cell_presentation.rs","struct","ChromeColumn")),preview["column_fields"])
@@ -484,6 +645,35 @@ def source_wire_check(obj, root):
         compare(file+"::"+tag, actual, wanted)
         for k,fields in actual.items():
             compare(file+"::"+tag+"::"+k, fields, wanted[k])
+
+    if integrated and integrated.get("paged_facet"):
+        pdefs = integrated["schema"]["$defs"]
+        record_variants("owner_header_facet_paged_wire.rs","SelectorWire",
+                        {arm["properties"]["kind"]["const"]:
+                         [k for k in arm["properties"] if k != "kind"]
+                         for arm in pdefs["paged_selector"]["oneOf"]})
+    if integrated and integrated.get("d1"):
+        ddefs = integrated["schema"]["$defs"]
+        record_variants("owner_header_body_wire.rs","D1Wire",
+                        {arm["properties"]["op"]["const"]:
+                         [k for k in arm["properties"] if k != "op"]
+                         for arm in ddefs["d1_operation"]["oneOf"]})
+        for arm in ddefs["d1_operation"]["oneOf"]:
+            compare("D1 operation fields",arm["properties"],integrated["d1"]["operations"][arm["properties"]["op"]["const"]])
+        record_variants("owner_header_body.rs","BodyTarget",
+                        {arm["properties"]["kind"]["const"]:
+                         [k for k in arm["properties"] if k != "kind"]
+                         for arm in ddefs["d1_target"]["oneOf"]})
+        actual = {}
+        for item in split_commas(body("owner_header_body.rs","enum","BodyAction")):
+            match = re.fullmatch(r'#\[serde\(rename\s*=\s*"([^"]+)"\)\]\s*\w+\s*\{(.*)\}', item, flags=re.S)
+            if not match:
+                raise ValueError("cannot inspect exact D1 body action variant "+item)
+            actual[match[1]] = _rust_fields(match[2])
+        wanted = {arm["properties"]["kind"]["const"]:[k for k in arm["properties"] if k != "kind"]
+                  for arm in ddefs["d1_body_action"]["oneOf"]}
+        compare("D1 action tags",actual,wanted)
+        for tag,fields in actual.items():compare("D1 action "+tag,fields,wanted[tag])
 
     record_variants("owner_window_wire.rs", "Request", window["operations"])
     record_variants("owner_window_wire.rs", "Profile", window["profiles"])

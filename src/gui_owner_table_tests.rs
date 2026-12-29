@@ -437,7 +437,7 @@ fn integrated_owner_zero_visible_renders_recovery_from_actual_paired_host(){
     let header=|visible|Header{stamp:HeaderStamp{source:1,columns:if visible{2}else{1},filters:1,order:1,choices:1},
         columns:vec![HeaderColumn{key:"i:1".into(),caption:"Reference".into(),visible,mandatory:false,
             eligible:true,visibility:true,movable:false,sort:true,filter_active:false,
-            filter_summary:String::new(),width_dip:120.,inline_filter:None}],
+            filter_summary:String::new(),width_dip:120.,resize:None,inline_filter:None}],
         visible_order:if visible{vec!["i:1".into()]}else{vec![]},sort:vec![],presets:vec![],
         source_total:1,allow_zero_visible:true,allow_multi_sort:false,owner_summary:"Owner result retained".into(),inline_filter_profile:None};
     let body=|stamp:BodyStamp,visible|CellPatch::ReplaceData{expected:stamp.version,source_epoch:stamp.source_epoch,

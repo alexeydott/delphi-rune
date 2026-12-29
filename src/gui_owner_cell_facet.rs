@@ -279,7 +279,7 @@ impl Popup{
         }else{true}
     }
     fn criterion(&self,s:FacetSelection)->FilterCriterion{
-        FilterCriterion{column:self.column.clone(),operator:FilterOperator::FacetSet,values:vec![],selection:Some(s)}
+        FilterCriterion{paged_selection:None,column:self.column.clone(),operator:FilterOperator::FacetSet,values:vec![],selection:Some(s)}
     }
     pub fn token_match(&self,t:&Target,h:&HeaderRender)->bool{
         if self.closing||!self.current(h){return false}
@@ -472,7 +472,7 @@ mod tests{
         assert!(!d.global_allowed(&pg,Some(&none))); // disabled selected null cannot be silently changed
         assert!(d.toggle(&pg.nodes[0])&&d.toggle(&pg.nodes[2]));assert!(d.selection().is_none());assert!(d.touched.is_empty());
         let mut prior=p.clone();let hidden=FacetSelector{kind:pg.nodes[0].selector.kind,value:FilterScalar::Text{value:"not in current domain".into()}};
-        prior.committed=FilterCommitted::Exact{criterion:FilterCriterion{column:"i:1".into(),operator:FilterOperator::FacetSet,values:vec![],
+        prior.committed=FilterCommitted::Exact{criterion:FilterCriterion{paged_selection:None,column:"i:1".into(),operator:FilterOperator::FacetSet,values:vec![],
             selection:Some(FacetSelection{mode:FacetMode::Include,grouping_id:m.grouping_id.clone(),rules:vec![FacetRule{selector:hidden.clone(),include:true}]})}};
         let mut d=Draft::new(&prior,m).unwrap();assert_eq!(d.value.mode,FacetMode::Include);assert!(d.toggle(&pg.nodes[0]));
         assert!(d.selection().unwrap().rules.iter().any(|r|r.selector==hidden));assert!(!d.global_allowed(&pg,None)); // disabled null prior false

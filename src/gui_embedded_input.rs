@@ -241,6 +241,7 @@ pub(super) fn next_native_tag()->Result<u64,Code>{
 /// retained CPU/real-worker test. No test-only decision branch.
 pub(super) fn cell_header_boundary_stage(rt:&mut rune::Runtime<super::super::WindowState>,e:&RuneEmbedInputV2,session:u64,attachment:u64,sent:bool)->Result<(),Code>{
     rt.state.owner_cell_ui.cancel_header_on_discrete(e.input.kind);
+    #[cfg(windows)]super::super::data_nav::owner_cell::cancel_stale_resize(rt,e.input.kind==5);
     if sent&&rt.state.owner_cell_ui.header_native_tracking()&&matches!(e.input.kind,3|4|8|11|12|13|14){
         rt.state.client.owner_cell_header_boundary(session,attachment)?;
     }
@@ -255,9 +256,9 @@ pub(super) fn cell_native_boundary_stage(rt:&mut rune::Runtime<super::super::Win
     let permit=if strict{super::super::data_nav::owner_cell::take_header_source_release(rt,e,tag)}else{None};
     let client=rt.state.client.clone();
     if let Some(permit)=permit{
-        let retained=client.owner_cell_native_boundary_with_header_release(session,attachment,keep,Some(permit))?;
+        let retained=client.owner_cell_native_boundary_with_header_release(session,attachment,keep,Some(permit.clone()))?;
         if retained{
-            super::super::data_nav::owner_cell::complete_header_source_release(rt);
+            super::super::data_nav::owner_cell::complete_header_source_release(rt,&permit);
             return Ok(true)
         }
         return Ok(false)
@@ -268,10 +269,12 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     let observed_at=std::time::Instant::now();
     if e.flags&(NATIVE_DOUBLE_DOWN|REQUEST_B1_ADMISSION)!=0&&!s.cell_strict{return Err(BAD_ARGUMENT)}
     if let Err(code)=s.native_input.accept(s.generation,e){
-        #[cfg(windows)]super::super::data_nav::owner_cell::clear_header_source_release(s.ui.runtime_mut());
+        #[cfg(all(windows,target_pointer_width="64"))]s.ui.runtime_mut().state.owner_cell_ui.cancel_header_on_discrete(14);
+        #[cfg(windows)]{super::super::data_nav::owner_cell::clear_header_source_release(s.ui.runtime_mut());super::super::data_nav::owner_cell::cancel_stale_resize(s.ui.runtime_mut(),false);}
         return Err(code)
     }
     let tag=next_native_tag()?;
+    #[cfg(all(windows,target_pointer_width="64"))]if s.cell_sent&&s.cell_strict&&s.live()&&super::super::data_nav::owner_cell::c2_live_edge_needed(s.ui.runtime()){s.ui.runtime().state.client.c2_live_native_edge(s.gate.id,u64::from(s.generation),tag,e)?;}
     #[cfg(windows)]if e.input.kind!=5||!s.cell_strict||!s.cell_sent||!s.live(){
         super::super::data_nav::owner_cell::clear_header_source_release(s.ui.runtime_mut());
     }
@@ -280,6 +283,7 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     // an exact focused/current B1 field it returns false without retiring
     // unrelated existing owners or dispatching any stock path.
     if e.input.kind==15{
+        #[cfg(windows)]{s.ui.runtime_mut().state.owner_cell_ui.cancel_header_on_discrete(15);super::super::data_nav::owner_cell::cancel_stale_resize(s.ui.runtime_mut(),false);}
         #[cfg(windows)]if s.cell_enabled()&&s.live()&&super::super::data_nav::owner_cell::filter_start_current(s.ui.runtime()){
             if s.cell_sent{
                 s.cell_window_input=tag;s.ui.runtime_mut().state.owner_cell_ui.clear_window_receipts();
@@ -337,6 +341,12 @@ pub(super) fn dispatch_v2(s:&mut Session,e:&RuneEmbedInputV2,text:&str)->Result<
     // consumes the native packet completely or returns native fallback;
     // neither result goes through stock/Ribbon/body routing again.
     #[cfg(windows)]if s.cell_enabled()&&s.live(){
+        if let Some((handled,frame))=super::super::data_nav::owner_cell::paged_input(s.ui.runtime_mut(),e,text,tag){
+            if frame{s.draw_frame();}s.gate.notify();return Ok(NativeInputResult::ordinary(handled))
+        }
+        #[cfg(all(windows,target_pointer_width="64"))]if let Some(frame)=super::super::data_nav::owner_cell::body_copy_input(s.ui.runtime_mut(),e,text,tag){
+            if frame{s.draw_frame();}s.gate.notify();return Ok(NativeInputResult::ordinary(true))
+        }
         if let Some(frame)=super::super::data_nav::owner_cell::facet_input(s.ui.runtime_mut(),e,text,tag){
             if frame{s.draw_frame();}s.gate.notify();return Ok(NativeInputResult::ordinary(true))
         }

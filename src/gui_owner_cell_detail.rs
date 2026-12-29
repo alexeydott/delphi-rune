@@ -62,6 +62,7 @@ pub(super) fn catalogue(n:&UiNode,spec:&Spec)->Option<Arc<DetailCatalogue>>{
 }
 pub(super) fn root_busy_scope(s:&WindowState,scope:&Scope)->bool{
     if !scope.instance.path.is_empty(){return false}
+    #[cfg(all(windows,target_pointer_width="64"))]if super::detail_tree::root_busy(s,scope){return true}
     locate(&s.snapshot.tree,&scope.instance.root).and_then(|n|catalogue(n,&n.data_nav.as_ref()?.0)).is_some_and(|c|c.scope==*scope&&c.busy())
 }
 #[cfg(windows)]pub(super) fn current_intent(s:&WindowState,scope:&Scope,pair:PairStamp,intent:&DetailIntent)->bool{

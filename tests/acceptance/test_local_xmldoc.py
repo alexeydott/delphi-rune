@@ -102,6 +102,26 @@ class LocalHelpTests(unittest.TestCase):
                 self.compile_shape(method.format(bad))
         self.assertEqual((1,0), self.compile_shape(method.format('<param name="Owner">Recipient.</param>')))
 
+    def test_detail_family_help_and_semantic_receipt_are_in_current_build(self):
+        script = (ROOT / "build-delphi-docs.ps1").read_text(encoding="utf-8-sig")
+        required = {
+            "RuneIntegratedDetailTreeLane": ("TRuneIntegratedDetailTreeLane", "Pump", "RequestClose"),
+            "RuneIntegratedDetailTreeV2Selection": ("TRuneDetailTreeV2Selection", "TRuneDetailTreeV2Family", "AddSettledMount"),
+            "RuneIntegratedHeaderModel": ("TRuneDetailTreeV2Witness", "TRuneDetailTreeV2Snapshot", "TRuneDetailTreeV2FamilyState"),
+            "RuneIntegratedGridController": ("AttachCustodialPagedFacetFilters", "EnableDetailTree", "EnableDetailTreeV2", "ReadDetailTreeV2SelectionAfter"),
+            "RuneHostController": ("RegisterIntegratedDetailTreeV2Transport", "EndIntegratedDetailTreeV2LeafTerminal"),
+        }
+        for unit, names in required.items():
+            block = re.search(r"(?ms)^    " + unit + r" = @\((.*?)\)(?=\s*(?:\n    [A-Za-z_]|\n}))", script)
+            self.assertIsNotNone(block, unit)
+            for name in names:
+                self.assertIn("'" + name + "'", block[1], unit)
+        self.assertIn("tools/generate_sdk_contract.py", script)
+        self.assertIn("RUNE_SDK_CONTRACT_HEX", script)
+        self.assertIn("sdk_contract=$docContractAfter", script)
+        self.assertLess(script.index("$docContractBefore = Get-RuneDocContract"), script.index("Invoke-RuneDelphiWin64Build"))
+        self.assertLess(script.index("$docContractAfter = Get-RuneDocContract"), script.index("Copy-Item -LiteralPath $file.FullName"))
+
     def test_actual_index_contains_no_compiler_help_or_local_receipt(self):
         data=subprocess.check_output(["git","-C",str(ROOT),"ls-files","-z"]).split(b"\x00")
         for raw in filter(None,data):
