@@ -225,7 +225,29 @@ begin
   Check(G.Close and(P.Calls=0),'unbound denied opt-in closes without provider work')
  finally G.Free;P.Free;H.Free end
 end;
+procedure RunFiniteCustody;
+var P,Q:TRuneIntegratedPagedValues;F,G:TRuneIntegratedFilterProfile;C:TRuneIntegratedFilterColumnProfile;S:TRuneHeaderPagedFacetSelection;
 begin
- Run;
+ P:=Default(TRuneIntegratedPagedValues);P.Present:=True;P.Grouping:=rhpgCivilDateYmdFinite;
+ P.GroupingId:=TRuneTableKey.Text('finite-custody');P.CatalogRevision:=1;P.CatalogFingerprint:=StringOfChar('a',64);
+ P.AllowInclude:=True;P.AllowMatchNone:=True;P.MaxRules:=2;P.ValueKinds:=[rhsNull,rhsDate];P.HasFiniteUniverse:=True;
+ SetLength(P.FiniteUniverse,2);P.FiniteUniverse[0]:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Null);
+ P.FiniteUniverse[1]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,29);
+ Q:=P.Clone;Q.FiniteUniverse[1]:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,1);
+ Check(not Q.MatchesChoices(P)and P.FiniteUniverse[1].Matches(TRuneHeaderPagedFacetSelector.FromDay(2024,2,29)),'finite direct retained profile clone detached');
+ F:=Default(TRuneIntegratedFilterProfile);F.Enabled:=True;SetLength(F.Columns,1);
+ F.Columns[0].Column:=TRuneTableKey.Signed(1);F.Columns[0].PagedValues:=P.Clone;
+ G:=F.Clone;G.Columns[0].PagedValues.FiniteUniverse[1]:=Q.FiniteUniverse[1];
+ Check(F.Columns[0].PagedValues.MatchesChoices(P)and not G.Columns[0].PagedValues.MatchesChoices(P),'finite full retained profile deep clone');
+ C:=F.ForColumn(F.Columns[0].Column);C.PagedValues.FiniteUniverse[1]:=Q.FiniteUniverse[1];
+ Check(F.Columns[0].PagedValues.MatchesChoices(P)and not C.PagedValues.MatchesChoices(P),'finite per column projection detached');
+ S:=Default(TRuneHeaderPagedFacetSelection);S.Present:=True;S.Mode:=rhfmInclude;S.GroupingId:=P.GroupingId;SetLength(S.Rules,1);
+ S.Rules[0].Selector:=P.FiniteUniverse[1];S.Rules[0].Include:=True;
+ Check(P.SupportsApply(S)and Q.SupportsReadback(S)and not Q.SupportsApply(S),'finite retained old exact criterion not silently trimmed');
+ Check((P.FiniteAllocatedBytes>=2*SizeOf(TRuneHeaderPagedFacetSelector))and(P.FiniteEncodedBytes>0),'finite real allocated and encoded universe budget')
+end;
+
+begin
+ Run;RunFiniteCustody;
  WriteLn('PASS ',Count,' checks')
 end.

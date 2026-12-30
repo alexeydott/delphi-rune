@@ -83,6 +83,61 @@ def digest(obj: dict) -> bytes:
     return hashlib.sha256(raw).digest()
 
 
+def validate_finite_civil(obj: dict):
+    # Preserve the closed old profile/intent shapes; this extra audit is
+    # independent of the Rust field/enum source check below.
+    owner = obj["wire"]["data_navigation"]["owner_header"]
+    defs = owner["schema"]["$defs"]
+    finite = "civil_date_ymd_finite"
+    pv = defs["paged_values"]
+    old = {"grouping", "grouping_id", "catalog_revision", "catalog_fingerprint",
+           "allow_include", "allow_exclude", "allow_match_none", "max_rules", "value_kinds"}
+    expected_field = {"type": "array", "items": {"$ref": "#/$defs/paged_finite_leaf"},
+                      "maxItems": 256, "uniqueItems": True}
+    def obj_fields(properties):
+        return {"properties": properties, "required": list(properties), "type": "object"}
+    profile_guard = {
+        "if": obj_fields({"grouping": {"const": finite}}),
+        "then": obj_fields({"allow_include": {"const": True}, "allow_exclude": {"const": False},
+                            "max_rules": {"type": "integer", "minimum": 1, "maximum": 256},
+                            "value_kinds": {"enum": [["date"], ["null", "date"]]}, "finite_universe": {}}),
+        "else": {"not": {"required": ["finite_universe"]}},
+    }
+    null_leaf = {"type": "object", "properties": {"kind": {"const": "value"},
+                 "value": {"type": "object", "properties": {"kind": {"const": "null"}},
+                           "required": ["kind"], "additionalProperties": False}},
+                 "required": ["kind", "value"], "additionalProperties": False}
+    day = next(a for a in defs["paged_selector"]["oneOf"] if a["properties"]["kind"]["const"] == "day")
+    witness_guard = {"if": obj_fields({"intent": {"const": "all_current"}}),
+                     "then": obj_fields({"catalogue": obj_fields({"grouping": {"const": finite}}),
+                                         "gestures": {"maxItems": 0}})}
+    intent_guard = {"if": obj_fields({"paged_facet_witness": obj_fields({"intent": {"const": "all_current"}})}),
+                    "then": obj_fields({"action": obj_fields({"kind": {"const": "apply_filter"},
+                     "criterion": obj_fields({"paged_selection": obj_fields({"mode": {"const": "include"}})})})})}
+    finite_receipt_guard = {
+        "if": obj_fields({"paged_facet_witness": obj_fields({"catalogue": obj_fields({"grouping": {"const": finite}})}),
+                          "action": obj_fields({"kind": {"const": "apply_filter"}})}),
+        "then": obj_fields({"action": obj_fields({"criterion": obj_fields({"paged_selection": obj_fields({
+                 "mode": {"enum": ["include", "match_none"]},
+                 "rules": {"type": "array", "maxItems": 256, "items": obj_fields({
+                     "selector": {"$ref": "#/$defs/paged_finite_leaf"}, "include": {"const": True}})}})})})})}
+    if (defs["paged_grouping"]["enum"] != ["paged_flat", "civil_date_ymd", finite] or
+            set(pv["properties"]) != old | {"finite_universe"} or set(pv["required"]) != old or
+            pv["additionalProperties"] is not False or pv["properties"]["finite_universe"] != expected_field or
+            pv["allOf"].count(profile_guard) != 1 or defs["paged_finite_leaf"]["oneOf"] != [null_leaf, day] or
+            defs["paged_intent"]["enum"] != ["selection", "match_none", "clear", "all_current"] or
+            defs["paged_witness"]["allOf"].count(witness_guard) != 1 or
+            defs["receipt"]["allOf"].count(intent_guard) != 1 or
+            defs["receipt"]["allOf"].count(finite_receipt_guard) != 1 or
+            defs["receipt"]["allOf"][7]["then"]["properties"]["paged_facet_witness"]["properties"]["intent"] !=
+                {"enum": ["selection", "all_current"]} or
+            owner["paged_facet"]["bounds"]["finite_universe_leaves"] != 256):
+        raise ValueError("finite civil grouping/profile/intent schema drift")
+    # Separate raw flat intent must never acquire the new reset-style tag.
+    if "all_current" in defs["facet_intent"]["enum"]:
+        raise ValueError("finite all_current escaped paged witness")
+
+
 def validate(obj: dict):
     if type(obj["schema_version"]) is not int or obj["schema_version"] != 1 or not obj["wire"]:
         raise ValueError("unsupported contract schema or absent wire semantics")
@@ -106,6 +161,7 @@ def validate(obj: dict):
                 "args": [["digest32", "bytes_out"], ["capacity", "u32"]]}
     if required not in obj["exports"]:
         raise ValueError("bootstrap missing or incompatible")
+    validate_finite_civil(obj)
 
 
 def split_commas(s):

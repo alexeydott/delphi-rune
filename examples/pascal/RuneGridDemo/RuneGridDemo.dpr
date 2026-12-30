@@ -115,7 +115,7 @@ begin
   FSetWidth:=Button('Set width',487,90,SetWidthClick);
   FExternalWidth:=Button('Owner update + refresh',585,164,OwnerWidthClick);
   FRetry:=Button('Retry cleanup',757,95,RetryCleanupClick);
-  FTips:=LabelAt('Column menu: corner  |  Drag header edges  |  Click header to sort  |  Filter row: text, quantity, date  |  Category: distinct values  |  Ctrl+C: copy pressed cell',8,39);
+  FTips:=LabelAt('Column menu: corner  |  Drag header edges  |  Click header to sort  |  Filter row: text, quantity, date  |  Category: distinct values  |  Show Grouped date in column menu  |  Ctrl+C: copy pressed cell',8,39);
   FTips.AutoSize:=False;FTips.WordWrap:=True;FTips.Width:=Px(1000);FTips.Height:=Px(36);FTips.Anchors:=[akLeft,akTop,akRight];
   FStatus:=TLabel.Create(Self);FStatus.Parent:=Self;FStatus.Align:=alBottom;
   FStatus.AutoSize:=False;FStatus.WordWrap:=True;FStatus.Height:=Px(34);
@@ -436,7 +436,7 @@ begin
   if (ParamCount=1)and(ParamStr(1)='--selftest')then begin
     try
       SelfTestCount:=RunGridDemoOwnerSelfTest;
-      Need(SelfTestCount=17,'detached owner assertion count');
+      Need(SelfTestCount=28,'detached owner assertion count');
       SelfTestMessage(STD_OUTPUT_HANDLE,Format('PASS %d checks',[SelfTestCount]));
       Halt(0)
     except on E:Exception do begin

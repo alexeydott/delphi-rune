@@ -37,6 +37,40 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(gen.files(self.current)["include/rune_bridge_exports.inc"],
                          gen.files(edit)["include/rune_bridge_exports.inc"])
 
+    def test_finite_civil_schema_and_exact_raw_boundary(self):
+        gen.validate_finite_civil(self.current)
+        known = {
+            "abi": "07627E9963FCBA477A8FFFEDEB621C58F88CA760B14B148EE4F38C1730FC60BD",
+            "callbacks": "BFF0A70A7FB68E5871275478C399E8C4885CFBBCC0EE42C320041485C094DD4A",
+            "structs": "5BB8E4687C3CD9C0CAE33B71CD3E548B1314F13EFA1D857C07EEBDE6E43F6AB4",
+            "status": "9CC09145A10DDF80A9F75A3E010E7302C80F7E1B3B062B25B8AB1D2FE1DBDF95",
+            "exports": "F997C5B64E5BB0FA1692552EA3A239B1A97D98CA34029DB2C5DC2818310AE1AD",
+        }
+        self.assertEqual(len(self.current["exports"]), 69)
+        for k, expected in known.items():
+            self.assertEqual(gen.digest(self.current[k]).hex().upper(), expected)
+        self.assertNotEqual(gen.digest(self.current).hex(), "408d81a1ad327eafd3d0bd20fb387621d011fb5c2c67ab8cc460985a118f12ea")
+        def defs(j):
+            return j["wire"]["data_navigation"]["owner_header"]["schema"]["$defs"]
+        for mutate in (
+            lambda d: d["paged_grouping"]["enum"].pop(),
+            lambda d: d["paged_values"]["properties"].pop("finite_universe"),
+            lambda d: d["paged_values"]["required"].append("finite_universe"),
+            lambda d: d["paged_values"]["properties"]["finite_universe"].update(maxItems=257),
+            lambda d: d["paged_values"]["allOf"].pop(),
+            lambda d: d["paged_finite_leaf"]["oneOf"].append({"type": "string"}),
+            lambda d: d["paged_intent"]["enum"].pop(),
+            lambda d: d["facet_intent"]["enum"].append("all_current"),
+            lambda d: d["paged_witness"]["allOf"].pop(),
+            lambda d: d["receipt"]["allOf"].pop(),
+            lambda d: d["receipt"]["allOf"].pop(-2),
+            lambda d: d["receipt"]["allOf"][7]["then"]["properties"]["paged_facet_witness"]["properties"]["intent"].update(enum=["selection"]),
+        ):
+            bad = copy.deepcopy(self.current)
+            mutate(defs(bad))
+            with self.assertRaises((ValueError, KeyError)):
+                gen.validate_finite_civil(bad)
+
     def test_all_pascal_function_types_and_status_codes_match_manifest(self):
         import sdk_pascal_contract as pas
         src = pas.sources(ROOT)

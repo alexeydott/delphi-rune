@@ -284,6 +284,7 @@ type
     FBodyEffect:TRuneHeaderEffect;FLastBodyResult:TRuneIntegratedBodyTransaction;
     FPublication:TRuneIntegratedPublicationId;FReceipt:TRuneIntegratedReceipt;
     FRegistered,FRegisterKnown,FInstallAttempted,FAbortAttempted,FHeaderAttached,FHavePair,FReady,FRetired,FNativeAbsent,FDebt,FBusy:Boolean;
+    FFiniteReceiptExtra:Int64;
     FHasReceipt,FDispatchStarted,FExecuting,FApplyStarted,FMarkAttempted,FMarked,
     FPublishAttempted,FAdoptAttempted,FAdopted,FFinishAttempted,FRetireAttempted:Boolean;
     FEffect:TRuneHeaderEffect;FLastResult:TRuneHeaderResult;FLastFailure:string;FLastStatus:Integer;
@@ -334,12 +335,12 @@ type
     procedure ResetExternalRefresh;
     procedure ResetProgrammaticWidth;
     function NativeProjectionMatches(const R:TRuneIntegratedReadState;const H:TRuneHeaderSnapshot;
-      const P:TRuneIntegratedFilterProfile;const B:TRuneIntegratedBodyValue;const BP:TRuneIntegratedBodyActionProfile):Boolean;
+      const P:TRuneIntegratedFilterProfile;const B:TRuneIntegratedBodyValue;const BP:TRuneIntegratedBodyActionProfile;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     function ReadCompleteOwner(out H:TRuneHeaderSnapshot;out P:TRuneIntegratedFilterProfile;
       out B:TRuneIntegratedBodyValue;out BP:TRuneIntegratedBodyActionProfile):Boolean;
     function CurrentFullOwnerPair:Boolean;
-    function OwnerMutationIdle(const H:TRuneHeaderSnapshot):Boolean;
-    function RefreshCandidateCurrent:Boolean;
+    function OwnerMutationIdle(const H:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
+    function RefreshCandidateCurrent(AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     function ExactRefreshPublication(const R:TRuneIntegratedReadState):Boolean;
     function AcceptExternalRefresh(const Previous:TRuneHeaderStamp;const State:TRuneHeaderSnapshot):Boolean;
     function FinishExternalRefresh:Boolean;
@@ -365,7 +366,7 @@ type
     function TryPagedFacetState(out State:TRuneIntegratedPagedState):Boolean;
     function TryPagedFacetPage(const Publication:TRuneIntegratedPagedPublication;out Page:TRuneIntegratedPagedPage):Boolean;
     function PagedFacetStatus(const Request,Where:string):Boolean;
-    function FreshPagedFacetParent(out Parent:TRuneHeaderSnapshot):Boolean;
+    function FreshPagedFacetParent(out Parent:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     function FinishPagedFacetTerminal(const State:TRuneIntegratedPagedState;ExplicitCleanup:Boolean):Boolean;
     function RecoverReplacedPagedFacetAck(const State:TRuneIntegratedPagedState;ExplicitCleanup:Boolean):Boolean;
     function PumpPagedFacetCore(CloseRequested,ExplicitCleanup:Boolean):TRuneIntegratedFacetDrain;
@@ -397,9 +398,13 @@ type
     function CurrentAdoptedHeader:Boolean;
     function ReadOwnerBody(const Header:TRuneHeaderSnapshot;out Body:TRuneIntegratedBodyValue):Boolean;
     function ReadOwnerProfile(const Header:TRuneHeaderSnapshot;out Profile:TRuneIntegratedFilterProfile):Boolean;
+    function FiniteRetainedProfileBytes:Int64;
+    function FiniteOtherProfileBytes(RefreshInput:Boolean=False):Int64;
+    function FiniteAdditionalReadbackBytes(const State:TRuneIntegratedReadState):Int64;
+    function FinitePairOtherBytes(const State:TRuneIntegratedReadState;RefreshInput:Boolean=False):Int64;
     procedure ValidateAction(const Action:TRuneHeaderAction;const State:TRuneHeaderSnapshot);
     function CurrentB1Receipt(const Action:TRuneHeaderAction;const State:TRuneHeaderSnapshot):Boolean;
-    function CurrentPagedWitness(const Parent:TRuneHeaderSnapshot):Boolean;
+    function CurrentPagedWitness(const Parent:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     function MarkEffectOnce(Effect:TRuneHeaderEffect):Boolean;
     function PublishPair(const Previous:TRuneHeaderStamp;const State:TRuneHeaderSnapshot):Boolean;
     function RetireTransaction(ExplicitRetry:Boolean):Boolean;
@@ -418,7 +423,7 @@ type
     function DetailStatusOnce(const Request,Where:string;var Attempted:Boolean):Boolean;
     function TryDetailState(out State:TRuneIntegratedDetailRegistryRead):Boolean;
     function TryDetailChild(out Child:TRuneIntegratedDetailChildRead):Boolean;
-    function FreshDetailParent(out State:TRuneHeaderSnapshot):Boolean;
+    function FreshDetailParent(out State:TRuneHeaderSnapshot;AccountPagedFinite:Boolean=False;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     function FreshDetailRelations(const Parent:TRuneHeaderSnapshot;out Relations:TRuneIntegratedDetailRelations):Boolean;
     function ReconcileDetailCatalogue(const State:TRuneIntegratedDetailRegistryRead):Boolean;
     function StartDetailCatalogue(Op:TRuneIntegratedDetailCatalogueOp):Boolean;
@@ -689,7 +694,7 @@ begin
  try
   S:=FHeader.Snapshot;Result:=S.Stamp.Matches(FPair.Header) and CurrentOwner(S.Stamp);
   if Result and FInlineB1 then Result:=ReadOwnerProfile(S,P) and
-   (RuneIntegratedB1HeaderJson(S,P)=RuneIntegratedB1HeaderJson(S,FProfile));
+   RuneIntegratedB1HeaderMatches(S,S,P,FProfile,FiniteOtherProfileBytes);
   if Result and FBodyOptIn then Result:=FSource.ReadState(Fresh)and S.SameState(Fresh)and ReadOwnerBody(Fresh,Body)and
    FBody.SameContent(Body)and ReadOwnerBodyActionProfile(Fresh,Body,BP)and BP.Matches(FBodyProfile)
  except FlagFailure('current adopted owner',ExceptObject) end
@@ -704,8 +709,38 @@ begin Result:=False;for I:=0 to High(Profile.Columns) do if Profile.Columns[I].D
 function ProfileHasPagedFacets(const Profile:TRuneIntegratedFilterProfile):Boolean;
 var I:Integer;
 begin Result:=False;for I:=0 to High(Profile.Columns) do if Profile.Columns[I].PagedValues.Present then Exit(True) end;
+function TRuneIntegratedGridController.FiniteRetainedProfileBytes:Int64;
+begin
+ Result:=FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes+FPagedPolicy.FiniteAllocatedBytes;
+ if FPagedChain<>nil then Inc(Result,FPagedChain.FinitePolicyAllocatedBytes)
+end;
+function TRuneIntegratedGridController.FiniteOtherProfileBytes(RefreshInput:Boolean):Int64;
+begin
+ // One of the live controller profiles is already the actual comparison argument.
+ Result:=FPagedPolicy.FiniteAllocatedBytes+FFiniteReceiptExtra+RuneIntegratedFiniteReceiptBytes(FReceipt);
+ if RefreshInput then Inc(Result,FProfile.FiniteAllocatedBytes)else Inc(Result,RuneIntegratedFiniteHeaderBytes(FRefreshHeader,FRefreshProfile));
+ if FPagedChain<>nil then Inc(Result,FPagedChain.FinitePolicyAllocatedBytes)
+end;
+function TRuneIntegratedGridController.FiniteAdditionalReadbackBytes(const State:TRuneIntegratedReadState):Int64;
+begin
+ // The reserved receipt phases include the exact matching independently parsed
+ // receipt in readback; not its separately re-encoded projected header string.
+ if (FFiniteReceiptExtra>0)and State.Transaction.MatchesReceipt(FReceipt)then begin
+  Result:=0;if State.ProjectedHeader<>''then Result:=Int64(Length(State.ProjectedHeader)+1)*SizeOf(Char)
+ end else Result:=RuneIntegratedFiniteReadbackBytes(State)
+end;
+function TRuneIntegratedGridController.FinitePairOtherBytes(const State:TRuneIntegratedReadState;RefreshInput:Boolean):Int64;
+begin
+ Result:=FiniteOtherProfileBytes(RefreshInput);
+ // The exact readback receipt was one named reserve slot. MatchesPair measures
+ // its independently decoded actual bytes itself; replace that slot, never
+ // discount the receipt or a differently identified live record.
+ if (FFiniteReceiptExtra>0)and State.Transaction.MatchesReceipt(FReceipt)then
+  Dec(Result,RuneIntegratedFiniteReceiptBytes(State.Transaction.Receipt))
+end;
 function TRuneIntegratedGridController.ReadOwnerProfile(const Header:TRuneHeaderSnapshot;
  out Profile:TRuneIntegratedFilterProfile):Boolean;
+var FiniteBytes:Int64;
 begin
  Profile:=Default(TRuneIntegratedFilterProfile);Result:=False;
  if not FInlineB1 or not CurrentOwner(Header.Stamp) then Exit;
@@ -713,7 +748,10 @@ begin
  Profile.ValidateFor(Header);
   // Existing active flat/B1 transport must never admit the held paged profile.
   if not Profile.Enabled or (not FPagedOptIn and ProfileHasPagedFacets(Profile)) or
-   (not FFacetOptIn and ProfileHasFacets(Profile)) or (FPagedOptIn and ProfileHasFacets(Profile)) then Exit;Profile:=Profile.Clone;Result:=True
+   (not FFacetOptIn and ProfileHasFacets(Profile)) or (FPagedOptIn and ProfileHasFacets(Profile)) then Exit;
+ FiniteBytes:=FiniteRetainedProfileBytes+FFiniteReceiptExtra+RuneIntegratedFiniteReceiptBytes(FReceipt)+Profile.FiniteAllocatedBytes+Profile.FiniteAllocatedBytes;
+ if FiniteBytes>16*1024*1024 then Bad('finite civil borrowed/profile copy bound');
+ Profile:=Profile.Clone;Result:=True
 end;
 function RuneIntegratedHeldPagedMutationAllowed(const Action:TRuneHeaderAction;const Profile:TRuneIntegratedFilterProfile):Boolean;
 var P:TRuneIntegratedFilterColumnProfile;
@@ -730,7 +768,9 @@ begin
    // accept a plain action or a detached witness as an independent writer.
    if not FPagedOptIn or not FPagedRegistered or not FHasReceipt or not FReceipt.HasPagedWitness or
     (RuneIntegratedB1ActionJson(Action)<>RuneIntegratedB1ActionJson(FReceipt.Action))then Bad('exact paged facet mutation witness required');
-   ValidateRuneIntegratedPagedActionWitness(FReceipt.PagedWitness,Action,State,FProfile,FPagedChain)
+   ValidateRuneIntegratedPagedActionWitness(FReceipt.PagedWitness,Action,State,FProfile,FPagedChain,
+    FRefreshProfile.FiniteAllocatedBytes+FPagedPolicy.FiniteAllocatedBytes+FFiniteReceiptExtra+
+    RuneIntegratedFiniteHeaderRuleBytes(State,FProfile)+RuneIntegratedFiniteHeaderRuleBytes(FBefore,FProfile))
   end else if FHasReceipt and FReceipt.HasPagedWitness then Bad('paged witness on nonpaged column');
   ValidateRuneIntegratedFilterAction(Action,State,FProfile)
  end else ValidateRuneIntegratedAction(Action,State)
@@ -752,17 +792,21 @@ begin
  if not FSource.ReadState(Fresh) or not CurrentOwner(State.Stamp) then Exit;
  Fresh.Validate;if not State.SameState(Fresh) then Exit;Fresh:=Fresh.Clone;
  if not ReadOwnerProfile(Fresh,P) or not ReadOwnerBody(Fresh,FreshBody) or
-  not RuneIntegratedB1OwnerContentCurrent(State,Fresh,FProfile,P,FBody,FreshBody) then Exit;
+  not RuneIntegratedB1OwnerContentCurrent(State,Fresh,FProfile,P,FBody,FreshBody,FiniteOtherProfileBytes) then Exit;
  if FBodyOptIn and(not ReadOwnerBodyActionProfile(Fresh,FreshBody,BP)or not BP.Matches(FBodyProfile))then Exit;
  // Read actual executing pair/receipt, not an enabled or Drawn guess. The host callback has already returned.
- Result:=TryRead(R) and RuneIntegratedB1ExecutionMatches(R,FScope,FPair,FReceipt,State,FProfile,FBody) and CurrentOwner(State.Stamp);
+ Result:=TryRead(R) and RuneIntegratedB1ExecutionMatches(R,FScope,FPair,FReceipt,State,FProfile,FBody,
+  FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderBytes(Fresh,P)+RuneIntegratedFiniteHeaderRuleBytes(State,FProfile)+
+  RuneIntegratedFiniteHeaderRuleBytes(FBefore,FProfile)) and CurrentOwner(State.Stamp);
  if Result and FBodyOptIn then Result:=R.BodyActionProfile.Matches(FBodyProfile);
  if Result and FReceipt.FacetWitness.Present then
   Result:=CurrentFacetWitness(Fresh) and CurrentOwner(State.Stamp);
  if Result and FReceipt.HasPagedWitness then
-  Result:=CurrentPagedWitness(Fresh) and CurrentOwner(State.Stamp)
+  Result:=CurrentPagedWitness(Fresh,P.FiniteAllocatedBytes+FiniteAdditionalReadbackBytes(R)+
+   RuneIntegratedFiniteHeaderRuleBytes(State,FProfile)+RuneIntegratedFiniteHeaderRuleBytes(FBefore,FProfile)+
+   RuneIntegratedFiniteHeaderRuleBytes(Fresh,FProfile)) and CurrentOwner(State.Stamp)
 end;
-function TRuneIntegratedGridController.CurrentPagedWitness(const Parent:TRuneHeaderSnapshot):Boolean;
+function TRuneIntegratedGridController.CurrentPagedWitness(const Parent:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64):Boolean;
 var S:TRuneIntegratedPagedState;R:TRuneIntegratedReadState;
 begin
  Result:=False;
@@ -775,10 +819,10 @@ begin
  // Finish ACK. No new provider read or visual-cache assumption.
  if not TryPagedFacetState(S)or not FPagedChain.AcknowledgedMatches(S)or
   not S.Catalogue.Matches(FReceipt.PagedWitness.Catalogue)then Exit;
- ValidateRuneIntegratedPagedActionWitness(FReceipt.PagedWitness,FReceipt.Action,Parent,FProfile,FPagedChain);
+ ValidateRuneIntegratedPagedActionWitness(FReceipt.PagedWitness,FReceipt.Action,Parent,FProfile,FPagedChain,FRefreshProfile.FiniteAllocatedBytes+FPagedPolicy.FiniteAllocatedBytes+FFiniteReceiptExtra+AdditionalFiniteOwnedBytes);
  Result:=TryPagedFacetState(S)and FPagedChain.AcknowledgedMatches(S)and
   S.Catalogue.Matches(FReceipt.PagedWitness.Catalogue)and TryRead(R)and
-  RuneIntegratedB1ExecutionMatches(R,FScope,FPair,FReceipt,Parent,FProfile,FBody);
+  RuneIntegratedB1ExecutionMatches(R,FScope,FPair,FReceipt,Parent,FProfile,FBody,FinitePairOtherBytes(R)+AdditionalFiniteOwnedBytes);
  if Result and FBodyOptIn then Result:=R.BodyActionProfile.Matches(FBodyProfile)
 end;
 function TRuneIntegratedGridController.IsCustodialPagedReceipt:Boolean;
@@ -873,11 +917,13 @@ begin
  if not TryTransaction(Tx)or(Tx.Phase<>ritClaimed)or Tx.HasEffect or Tx.HasActual or Tx.HasView or
   not TryRead(R)or not OwnScope(R)or not R.HasPair or R.Retired or R.SourceUncertain or
   not R.Actual.Matches(FPair)or not R.Transaction.MatchesReceipt(Receipt)or(R.Transaction.Phase<>ritClaimed)or
-  not RuneIntegratedB1MatchesPair(R,FScope,S,P,B)or
+  not RuneIntegratedB1MatchesPair(R,FScope,S,P,B,FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderBytes(S,FProfile))or
   (FBodyOptIn and not R.BodyActionProfile.Matches(FBodyProfile))or
   not TryPagedFacetState(Native)or not FPagedChain.AcknowledgedMatches(Native)or
   not Native.Catalogue.Matches(Receipt.PagedWitness.Catalogue) then Exit;
- ValidateRuneIntegratedPagedActionWitness(Receipt.PagedWitness,Receipt.Action,S,P,FPagedChain);
+ ValidateRuneIntegratedPagedActionWitness(Receipt.PagedWitness,Receipt.Action,S,P,FPagedChain,
+  FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes+FPagedPolicy.FiniteAllocatedBytes+FFiniteReceiptExtra+
+  FiniteAdditionalReadbackBytes(R)+RuneIntegratedFiniteHeaderRuleBytes(S,FProfile));
  if not FPagedOwnerCustody.BeginAttempt(Receipt)then begin HoldUnboundCustodialNoCall;Exit end;
  // Before any provider hook, actual Host Arm must positively succeed.
  // A false or exceptional Arm is not a native/local binding proof.
@@ -926,10 +972,10 @@ begin
  Result:=True
 end;
 procedure TRuneIntegratedGridController.ResetReceipt;
-begin if FPagedOwnerCustody.Active then Bad('custodial paged receipt still held');FHasReceipt:=False;FReceipt:=Default(TRuneIntegratedReceipt);FBefore:=Default(TRuneHeaderSnapshot);FDispatchStarted:=False;FExecuting:=False;FApplyStarted:=False;
+begin if FPagedOwnerCustody.Active then Bad('custodial paged receipt still held');FHasReceipt:=False;FFiniteReceiptExtra:=0;FReceipt:=Default(TRuneIntegratedReceipt);FBefore:=Default(TRuneHeaderSnapshot);FDispatchStarted:=False;FExecuting:=False;FApplyStarted:=False;
  FMarkAttempted:=False;FMarked:=False;FPublishAttempted:=False;FAdoptAttempted:=False;FAdopted:=False;FFinishAttempted:=False;FRetireAttempted:=False;FEffect:=rheIndeterminate;FPagedCustodyLocalReleaseStarted:=False;FPagedCustodyNoCallUnbound:=False end;
 procedure TRuneIntegratedGridController.CaptureEvent(Sender:TObject;const Event:TRuneHostEvent);
-var R:TRuneIntegratedReceipt;BR:TRuneIntegratedBodyReceipt;D:TRuneBindingJson;IsBody:Boolean;
+var R:TRuneIntegratedReceipt;BR:TRuneIntegratedBodyReceipt;D:TRuneBindingJson;IsBody:Boolean;ReceiptExtra:Int64;
 begin
  OwnerOnly;if not RuneHostCallbackActive or not FReady or FBusy or FPagedCustodyLocalReleaseStarted or FPagedOwnerCustody.Active or FHasReceipt or FBodyHasReceipt or FDebt or FDetailTreeRegistered or FDetailTreeStarting or FDetailHasToken or FDetailDebt or FFacetReadInFlight or FPagedLease.InFlight or not Live or
  (Sender<>FHost) or (Event.ControlId<>FId) or (Event.Kind<>'table_header_offer') then Exit;
@@ -944,7 +990,9 @@ begin
   end;
   R:=ReadRuneIntegratedReceipt(Event.Payload,FInlineB1);
   if (R.Origin<>rihroNative) or not R.Scope.Matches(FScope) or not R.Expected.Matches(FPair) then Exit;
-  ResetReceipt;FReceipt:=R; // retain full detached identity before acquiring the host gate
+  ReceiptExtra:=RuneIntegratedFiniteCustodyReserve(R,FPagedCustodyOptIn);
+  if (ReceiptExtra>0)and(FiniteRetainedProfileBytes+RuneIntegratedFiniteReceiptBytes(R)+ReceiptExtra>4194304)then Exit;
+  ResetReceipt;FReceipt:=R;FFiniteReceiptExtra:=ReceiptExtra; // reserve before exact host gate; cleanup does not requalify
   if not FHost.BeginIntegratedHeaderReceipt(Self,R.Serial) then begin ResetReceipt;Exit end;
   FHasReceipt:=True;FReady:=False;
   if Assigned(FOnWake) then FOnWake(Self) // post only; Pump rejects actual callback
@@ -971,13 +1019,13 @@ begin Result:=False;
   if not FBefore.Stamp.Matches(Previous) or not ReadOwnerProfile(State,NewProfile) then Exit;
   if FEffect in [rheRejected,rheUnchanged] then begin
    if not FBefore.SameState(State) or
-    (RuneIntegratedB1HeaderJson(FBefore,FProfile)<>RuneIntegratedB1HeaderJson(State,NewProfile)) then Exit
+    not RuneIntegratedB1HeaderMatches(FBefore,State,FProfile,NewProfile,FiniteOtherProfileBytes) then Exit
   end else ValidateRuneIntegratedB1HeaderTransition(FBefore,State,FProfile,NewProfile);
   if FilterAction then case FEffect of
    rheCommitted:ValidateRuneIntegratedFilterCommitContent(FReceipt.Action,FBefore,State,FProfile,NewProfile,Body);
    rheUnchanged:ValidateRuneIntegratedFilterUnchangedContent(FReceipt.Action,FBefore,State,FProfile,NewProfile,FBody,Body)
   end;
-  Request:=RuneIntegratedB1PublishJson(FReceipt,State,NewProfile,Body)
+  Request:=RuneIntegratedB1PublishJson(FReceipt,State,NewProfile,Body,FiniteOtherProfileBytes+RuneIntegratedFiniteHeaderBytes(FBefore,FProfile))
  end else begin
   if FilterAction then Exit;
   Request:=RuneIntegratedPublishJson(FReceipt,State,Body)
@@ -991,7 +1039,7 @@ begin Result:=False;
   NewBodyProfile.ValidateTransition(FBodyProfile);
   if WidthAction and not NewBodyProfile.Matches(FBodyProfile)then Exit;
   if(FEffect in [rheRejected,rheUnchanged])and not NewBodyProfile.Matches(FBodyProfile)then Exit;
-  Request:=RuneIntegratedD1PublishHeaderJson(FReceipt,State,NewProfile,NewBodyProfile,Body)
+  Request:=RuneIntegratedD1PublishHeaderJson(FReceipt,State,NewProfile,NewBodyProfile,Body,FiniteOtherProfileBytes+RuneIntegratedFiniteHeaderBytes(FBefore,FProfile))
  end;
  FPublishAttempted:=True;StatusOnce(Request,'publish_pair');
  // Never replay the CAS; an ambiguous return can be recovered only from exact actual readback.
@@ -1005,6 +1053,7 @@ begin Result:=False;
    rheCommitted:ValidateRuneIntegratedFilterCommit(FReceipt.Action,FBefore,State,FProfile,NewProfile,FReceipt.Expected.Body,R.Actual.Body,R.Body);
    rheUnchanged:ValidateRuneIntegratedFilterUnchanged(FReceipt.Action,FBefore,State,FProfile,NewProfile,FReceipt.Expected.Body,R.Actual.Body,FBody,R.Body)
   end;
+  if FiniteRetainedProfileBytes+NewProfile.FiniteAllocatedBytes+NewProfile.FiniteAllocatedBytes>16*1024*1024 then Bad('finite civil adopted profile copy bound');
   FProfile:=NewProfile.Clone
  end else if not R.MatchesPair(FScope,State,Body) then Exit;
  if FBodyOptIn then begin if not R.BodyActionProfile.Matches(NewBodyProfile)then Exit;FBodyProfile:=NewBodyProfile.Clone end
@@ -1325,6 +1374,7 @@ begin
      if not R.Actual.Body.SuccessorOf(ExistingBody) or not CurrentOwner(S.Stamp) then Exit;
      if FInlineB1 then begin
       if not RuneIntegratedB1MatchesPair(R,FScope,S,Profile,Body) then Exit;
+      if FiniteRetainedProfileBytes+Profile.FiniteAllocatedBytes+Profile.FiniteAllocatedBytes>16*1024*1024 then Bad('finite civil install profile copy bound');
       FProfile:=Profile.Clone
      end else if not R.MatchesPair(FScope,S,Body) then Exit;
      if FBodyOptIn then begin if not R.BodyActionProfile.Matches(BodyProfile)then Exit;FBodyProfile:=BodyProfile.Clone end
@@ -1387,7 +1437,7 @@ begin
  if not CurrentOwner(Before.Stamp)or not FSource.ReadState(H)or not H.SameState(Before)or
   not ReadOwnerBody(H,B)or not FBody.SameContent(B)then Exit;
  if FInlineB1 then begin
-  if not ReadOwnerProfile(H,P)or(RuneIntegratedB1HeaderJson(H,P)<>RuneIntegratedB1HeaderJson(Before,FProfile))then Exit
+  if not ReadOwnerProfile(H,P) or not RuneIntegratedB1HeaderMatches(H,Before,P,FProfile,FiniteOtherProfileBytes)then Exit
  end;
  Result:=ReadOwnerBodyActionProfile(H,B,Profile)and CurrentOwner(H.Stamp)
 end;
@@ -1404,7 +1454,7 @@ begin
  if not TryRead(R)or not OwnScope(R)or not R.Actual.Matches(FPair)or not R.BodyActionProfile.Matches(FBodyProfile)or
   not R.BodyTransaction.Receipt.Matches(FBodyReceipt)or(R.BodyTransaction.Phase<>ritExecuting)or
   R.BodyTransaction.HasEffect then Exit;
- if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,FProfile,FBody)
+ if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,FProfile,FBody,FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderRuleBytes(H,FProfile))
  else Result:=R.MatchesPair(FScope,H,FBody);
  Result:=Result and CurrentOwner(H.Stamp)
 end;
@@ -1415,7 +1465,8 @@ begin
  Result:=FHasReceipt and ReadBodyAfter(H,P)and P.Matches(FBodyProfile)and TryRead(R)and OwnScope(R)and
   R.Actual.Matches(FPair)and R.BodyActionProfile.Matches(FBodyProfile)and R.Transaction.MatchesReceipt(FReceipt)and
   (R.Transaction.Phase=ritExecuting)and not R.Transaction.HasEffect and CurrentOwner(H.Stamp);
- if Result then begin if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,FProfile,FBody)
+ if Result then begin if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,FProfile,FBody,
+  FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderRuleBytes(H,FProfile)+RuneIntegratedFiniteHeaderRuleBytes(FBefore,FProfile))
   else Result:=R.MatchesPair(FScope,H,FBody)end
 end;
 function TRuneIntegratedGridController.MarkBodyEffectOnce(Effect:TRuneHeaderEffect):Boolean;
@@ -1708,11 +1759,11 @@ begin FProgrammaticAwait:=False;FProgrammaticPrior:=Default(TRuneIntegratedPairS
 end;
 function TRuneIntegratedGridController.NativeProjectionMatches(const R:TRuneIntegratedReadState;
  const H:TRuneHeaderSnapshot;const P:TRuneIntegratedFilterProfile;const B:TRuneIntegratedBodyValue;
- const BP:TRuneIntegratedBodyActionProfile):Boolean;
+ const BP:TRuneIntegratedBodyActionProfile;AdditionalFiniteOwnedBytes:Int64):Boolean;
 begin
  Result:=OwnScope(R)and R.HasPair and not R.Retired and not R.SourceUncertain;
  if Result then begin
-  if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,P,B)
+  if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,H,P,B,AdditionalFiniteOwnedBytes)
   else Result:=R.MatchesPair(FScope,H,B);
   if Result then begin
    if FBodyOptIn then Result:=R.BodyActionProfile.Matches(BP)
@@ -1740,11 +1791,11 @@ var H,S:TRuneHeaderSnapshot;P:TRuneIntegratedFilterProfile;B:TRuneIntegratedBody
 begin
  Result:=False;if not FHavePair or not FHeader.Active then Exit;S:=FHeader.Snapshot;
  Result:=ReadCompleteOwner(H,P,B,BP)and H.SameState(S)and B.SameContent(FBody)and
-  TryRead(R)and R.Actual.Matches(FPair)and NativeProjectionMatches(R,H,P,B,BP);
- if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderJson(H,P)=RuneIntegratedB1HeaderJson(S,FProfile);
+  TryRead(R)and R.Actual.Matches(FPair)and NativeProjectionMatches(R,H,P,B,BP,FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderBytes(S,FProfile));
+ if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderMatches(H,S,P,FProfile,FiniteOtherProfileBytes+FiniteAdditionalReadbackBytes(R));
  if Result and FBodyOptIn then Result:=BP.Matches(FBodyProfile)
 end;
-function TRuneIntegratedGridController.OwnerMutationIdle(const H:TRuneHeaderSnapshot):Boolean;
+function TRuneIntegratedGridController.OwnerMutationIdle(const H:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64):Boolean;
 var R:TRuneIntegratedReadState;FS:TRuneIntegratedFacetRegistryRead;
 begin
  Result:=False;
@@ -1754,15 +1805,16 @@ begin
   if not TryFacetState(FS)or not FS.Scope.Matches(FScope)or not FS.Pair.Matches(FPair)or
     (FS.PendingPhase<>rifppNone)or(FS.PublicationPhase<>rifpubNone)or FS.HasTerminal then Exit
  end;
- Result:=TryRead(R)and R.Actual.Matches(FPair)and NativeProjectionMatches(R,H,FProfile,FBody,FBodyProfile)and
+ Result:=TryRead(R)and R.Actual.Matches(FPair)and NativeProjectionMatches(R,H,FProfile,FBody,FBodyProfile,
+  FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderRuleBytes(H,FProfile)+AdditionalFiniteOwnedBytes)and
   (R.Transaction.Phase in [ritNone,ritTerminal])and(R.BodyTransaction.Phase in [ritNone,ritTerminal])and
   (R.Publication.Phase<>rippPendingAdoption)
 end;
-function TRuneIntegratedGridController.RefreshCandidateCurrent:Boolean;
+function TRuneIntegratedGridController.RefreshCandidateCurrent(AdditionalFiniteOwnedBytes:Int64):Boolean;
 var H:TRuneHeaderSnapshot;P:TRuneIntegratedFilterProfile;B:TRuneIntegratedBodyValue;BP:TRuneIntegratedBodyActionProfile;
 begin
  Result:=ReadCompleteOwner(H,P,B,BP)and H.SameState(FRefreshHeader)and B.SameContent(FRefreshBody);
- if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderJson(H,P)=RuneIntegratedB1HeaderJson(FRefreshHeader,FRefreshProfile);
+ if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderMatches(H,FRefreshHeader,P,FRefreshProfile,FiniteOtherProfileBytes(True)+AdditionalFiniteOwnedBytes);
  if Result and FBodyOptIn then Result:=BP.Matches(FRefreshBodyProfile)
 end;
 function TRuneIntegratedGridController.ExactRefreshPublication(const R:TRuneIntegratedReadState):Boolean;
@@ -1812,7 +1864,7 @@ begin
 end;
 function TRuneIntegratedGridController.RefreshFromOwner:Boolean;
 var Old,H:TRuneHeaderSnapshot;P:TRuneIntegratedFilterProfile;B:TRuneIntegratedBodyValue;
- BP:TRuneIntegratedBodyActionProfile;Request:string;
+ BP:TRuneIntegratedBodyActionProfile;Request:string;RefreshOwned,OldRuleBytes,NewOwned:Int64;
 begin
  OwnerOnly;Result:=False;if RuneHostCallbackActive or not Active then Exit;
  FBusy:=True;FLastFailure:='';FLastStatus:=0;
@@ -1825,15 +1877,28 @@ begin
    else if H.Stamp.Matches(Old.Stamp)and not H.SameState(Old)then Exit;
    if FBodyOptIn then BP.ValidateTransition(FBodyProfile);
    if H.SameState(Old)and B.SameContent(FBody)and
-      (not FInlineB1 or(RuneIntegratedB1HeaderJson(H,P)=RuneIntegratedB1HeaderJson(Old,FProfile)))and
+      (not FInlineB1 or RuneIntegratedB1HeaderMatches(H,Old,P,FProfile,FiniteOtherProfileBytes))and
       (not FBodyOptIn or BP.Matches(FBodyProfile))then Exit(CurrentFullOwnerPair);
-   if FBodyOptIn then Request:=RuneIntegratedD1RefreshJson(FScope,FPair,H,P,BP,B)
-   else if FInlineB1 then Request:=RuneIntegratedB1RefreshJson(FScope,FPair,H,P,B)
+   OldRuleBytes:=RuneIntegratedFiniteHeaderRuleBytes(Old,FProfile);NewOwned:=RuneIntegratedFiniteHeaderBytes(H,P);
+   // Old is a detached snapshot of the still-retained controller header; both
+   // old rule vectors and all other retained profiles survive request encoding.
+   if FBodyOptIn then Request:=RuneIntegratedD1RefreshJson(FScope,FPair,H,P,BP,B,FiniteRetainedProfileBytes+OldRuleBytes+OldRuleBytes)
+   else if FInlineB1 then Request:=RuneIntegratedB1RefreshJson(FScope,FPair,H,P,B,FiniteRetainedProfileBytes+OldRuleBytes+OldRuleBytes)
    else Request:=RuneIntegratedRefreshJson(FScope,FPair,H,B);
+   RefreshOwned:=0;
+   if (FiniteRetainedProfileBytes>0)or(NewOwned>0)then begin
+    // Actual UTF-16 Request and original H/P survive the detached refresh clone.
+    RefreshOwned:=NewOwned+Int64(Length(Request)+1)*SizeOf(Char);
+    if FiniteRetainedProfileBytes+OldRuleBytes+OldRuleBytes+RefreshOwned+NewOwned>16*1024*1024 then Bad('finite civil external refresh copy/request bound')
+   end;
    FRefreshPrior:=FPair;FRefreshHeader:=H.Clone;FRefreshProfile:=P.Clone;FRefreshBody:=B.Clone;FRefreshBodyProfile:=BP.Clone;
-   if not RefreshCandidateCurrent or not OwnerMutationIdle(Old)then begin ResetExternalRefresh;Exit end;
+   if not RefreshCandidateCurrent(RefreshOwned+OldRuleBytes+OldRuleBytes)or not OwnerMutationIdle(Old,RefreshOwned)then begin ResetExternalRefresh;Exit end;
    FReady:=False;FDebt:=True;FRefreshAttempted:=True;
    StatusOnce(Request,'external refresh_at'); // one CAS; only readback and exact adoption may follow
+   // No later use of these independent source/request locals. FRefresh* owns the
+   // detached candidate needed for terminal readback, not another source effect.
+   Request:='';H:=Default(TRuneHeaderSnapshot);Old:=Default(TRuneHeaderSnapshot);P:=Default(TRuneIntegratedFilterProfile);
+   B:=Default(TRuneIntegratedBodyValue);BP:=Default(TRuneIntegratedBodyActionProfile);
    Result:=FinishExternalRefresh
   except if not FRefreshAttempted then ResetExternalRefresh;FlagFailure('external owner refresh',ExceptObject)end
  finally
@@ -1873,8 +1938,8 @@ begin
   FReceipt.Expected.Matches(FPair)and FBefore.SameState(State)and ReadCompleteOwner(H,P,B,BP)and
   H.SameState(State)and B.SameContent(FBody)and TryRead(R)and R.Actual.Matches(FPair)and
   R.Transaction.MatchesReceipt(FReceipt)and(R.Transaction.Phase=ritExecuting)and not R.Transaction.HasEffect and
-  NativeProjectionMatches(R,H,P,B,BP);
- if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderJson(H,P)=RuneIntegratedB1HeaderJson(State,FProfile);
+  NativeProjectionMatches(R,H,P,B,BP,FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderBytes(State,FProfile));
+ if Result and FInlineB1 then Result:=RuneIntegratedB1HeaderMatches(H,State,P,FProfile,FiniteOtherProfileBytes+FiniteAdditionalReadbackBytes(R));
  if Result and FBodyOptIn then Result:=BP.Matches(FBodyProfile)
 end;
 function RuneIntegratedPrepareProgrammaticWidth(const State:TRuneHeaderSnapshot;
@@ -1905,8 +1970,9 @@ begin
  try
   try
    S:=FHeader.Snapshot;if not OwnerMutationIdle(S)or not ReadCompleteOwner(H,P,B,BP)or
-    not S.SameState(H)or not TryRead(R)or not R.Actual.Matches(FPair)or not NativeProjectionMatches(R,H,P,B,BP)then Exit;
-   if FInlineB1 and(RuneIntegratedB1HeaderJson(H,P)<>RuneIntegratedB1HeaderJson(S,FProfile))then Exit;
+    not S.SameState(H)or not TryRead(R)or not R.Actual.Matches(FPair)or not NativeProjectionMatches(R,H,P,B,BP,
+     FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderBytes(S,FProfile))then Exit;
+   if FInlineB1 and not RuneIntegratedB1HeaderMatches(H,S,P,FProfile,FiniteOtherProfileBytes+FiniteAdditionalReadbackBytes(R))then Exit;
    if FBodyOptIn and not BP.Matches(FBodyProfile)then Exit;
    if not RuneIntegratedPrepareProgrammaticWidth(S,Column,WidthDIP,A,NoChange)then Exit;
    if NoChange then begin
@@ -2072,7 +2138,7 @@ begin
  FreeAndNil(FPagedChain);FPagedChainCatalogue:=Default(TRuneIntegratedPagedCatalogue)
 end;
 procedure TRuneIntegratedGridController.CapturePagedFacet(Sender:TObject;const Event:TRuneHostEvent);
-var T:TRuneIntegratedPagedToken;P:TRuneIntegratedFilterColumnProfile;Observed:UInt64;
+var T:TRuneIntegratedPagedToken;P:TRuneIntegratedFilterColumnProfile;Captured:TRuneIntegratedPagedValues;Observed:UInt64;
 begin
  OwnerOnly;
  if not RuneHostCallbackActive or FBusy or not FReady or FHasReceipt or FBodyHasReceipt or FDebt or FPagedDebt or FPagedLease.HasToken or
@@ -2082,7 +2148,10 @@ begin
   Observed:=DetailClockStamp;T:=ReadRuneIntegratedPagedToken(Event.Payload);
   if not T.Catalogue.Scope.Matches(FScope)or not T.Catalogue.Pair.Matches(FPair)then Exit;
   P:=FProfile.ForColumn(T.Catalogue.Column);if not T.Catalogue.MatchesProfile(P.PagedValues)then Exit;
-  ResetPagedFacetToken;FPagedRawToken:=Event.Payload;FPagedObserved:=Observed;FPagedPolicy:=P.PagedValues;
+  if (P.PagedValues.Grouping=rhpgCivilDateYmdFinite)and
+   (FiniteRetainedProfileBytes+P.PagedValues.FiniteAllocatedBytes+P.PagedValues.FiniteAllocatedBytes+P.PagedValues.FiniteEncodedBytes>4194304)then Exit;
+  Captured:=P.PagedValues.Clone;
+  ResetPagedFacetToken;FPagedRawToken:=Event.Payload;FPagedObserved:=Observed;FPagedPolicy:=Captured;
   if not FPagedLease.Capture(T)then begin ResetPagedFacetToken;Exit end;
   // Only the exact native callback may reserve this token; no Begin/provider work here.
   if not FHost.BeginIntegratedPagedFacetReceipt(Self,FPagedRawToken)then begin
@@ -2091,13 +2160,13 @@ begin
   if Assigned(FOnWake)then FOnWake(Self)
  except FPagedDebt:=FPagedLease.HasToken;FlagFailure('capture paged facet',ExceptObject) end
 end;
-function TRuneIntegratedGridController.FreshPagedFacetParent(out Parent:TRuneHeaderSnapshot):Boolean;
+function TRuneIntegratedGridController.FreshPagedFacetParent(out Parent:TRuneHeaderSnapshot;AdditionalFiniteOwnedBytes:Int64):Boolean;
 var T:TRuneIntegratedPagedToken;I:Integer;P:TRuneIntegratedFilterColumnProjection;
 begin
  Result:=False;Parent:=Default(TRuneHeaderSnapshot);
  if not FPagedLease.HasToken or FPagedLease.InFlight or not PagedFacetLive or not DetailIdleForPagedOrBody then Exit;
  T:=FPagedLease.Token;
- if not T.Catalogue.Scope.Matches(FScope)or not T.Catalogue.Pair.Matches(FPair)or not FreshDetailParent(Parent)then Exit;
+ if not T.Catalogue.Scope.Matches(FScope)or not T.Catalogue.Pair.Matches(FPair)or not FreshDetailParent(Parent,True,AdditionalFiniteOwnedBytes)then Exit;
  I:=Parent.ColumnIndex(T.Catalogue.Column);if(I<0)or not Parent.Columns[I].Visible then Exit;
  P:=RuneIntegratedProjectFilter(Parent,FProfile,T.Catalogue.Column);
  Result:=P.PagedFacetAvailable and T.Catalogue.MatchesProfile(P.Profile.PagedValues)and
@@ -2124,9 +2193,9 @@ begin
   if T.Kind=rippgtResolved then begin
    if not S.Retired and not FPagedCloseRequested then begin
     if not FPagedPageKnown or not T.Publication.Matches(FPagedPublication)or
-     not FPagedChain.AcceptAfterAck(S,T,FPagedPage,FPagedPolicy)then Exit
+     not FPagedChain.AcceptAfterAck(S,T,FPagedPage,FPagedPolicy,FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes)then Exit
    end else ResetPagedFacetChain
-  end else if not FPagedChain.AcceptNegativeAfterAck(S,T,FPagedPolicy)then begin
+  end else if not FPagedChain.AcceptNegativeAfterAck(S,T,FPagedPolicy,FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes)then begin
    if not (S.Retired or FPagedCloseRequested)then Exit;ResetPagedFacetChain
   end
  end;
@@ -2179,6 +2248,9 @@ begin
   if S.Retired or not RuneIntegratedDetailReadWithinAge(FPagedObserved,DetailClockStamp,DetailClockFrequency)then FPagedCloseRequested:=True;
   if S.MatchesPending(T)then begin
    if FPagedCloseRequested or (S.PendingPhase=rippgRetiring)then begin if not CancelCurrent then Exit(Debt);Continue end;
+   // Earlier turn-local recheck/request is finished; neither is used in the
+   // next exact parent proof, which obtains a new Parent through an out argument.
+   Fresh:=Default(TRuneHeaderSnapshot);Request:='';
    if not FreshPagedFacetParent(Parent)or not TryPagedFacetState(S)or not S.MatchesPending(T)or S.Retired then begin FPagedCloseRequested:=True;Continue end;
    if S.PendingPhase=rippgIssued then begin
     Request:=RuneIntegratedPagedTokenJson(ripgBegin,T);
@@ -2195,17 +2267,17 @@ begin
    if (FPagedChain=nil)or not FPagedChainCatalogue.Matches(T.Catalogue)then begin
     ResetPagedFacetChain;FPagedChain:=TRuneIntegratedPagedChain.Create;FPagedChainCatalogue:=T.Catalogue
    end;
-   try FPagedChain.ValidateRequest(T,FPagedPolicy)
+   try FPagedChain.ValidateRequest(T,FPagedPolicy,FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes)
    except FPagedCloseRequested:=True;FlagFailure('paged facet request before provider',ExceptObject);Continue end;
    Provider:=FSource;Page:=Default(TRuneIntegratedPagedPage);ReadOK:=False;
    try ReadOK:=RuneIntegratedReadPagedProviderOnce(Provider,FPagedLease,S,Parent,FBody,FPagedObserved,Page)
    except FlagFailure('paged facet provider',ExceptObject) end;
    if not FPagedLease.ReadAttempted then begin FPagedCloseRequested:=True;Continue end;
    if not FPagedLease.Returned or FPagedLease.InFlight then Exit(Debt);
-   if not Live or (Provider<>FSource)or not FreshPagedFacetParent(Fresh)or not Parent.SameState(Fresh)or
+   if not Live or (Provider<>FSource)or not FreshPagedFacetParent(Fresh,RuneIntegratedFiniteHeaderRuleBytes(Parent,FProfile))or not Parent.SameState(Fresh)or
     not TryPagedFacetState(S)or not S.MatchesPending(T)or(S.PendingPhase<>rippgBegun)or S.Retired then begin FPagedCloseRequested:=True;Continue end;
    if not RuneIntegratedDetailReadWithinAge(FPagedObserved,DetailClockStamp,DetailClockFrequency)then begin FPagedCloseRequested:=True;Continue end;
-   if ReadOK then try FPagedChain.ValidatePage(T,Page,FPagedPolicy);FPagedPage:=Page.Clone;FPagedPageKnown:=True
+   if ReadOK then try FPagedChain.ValidatePage(T,Page,FPagedPolicy,FProfile.FiniteAllocatedBytes+FRefreshProfile.FiniteAllocatedBytes);FPagedPage:=Page.Clone;FPagedPageKnown:=True
     except ReadOK:=False;FlagFailure('paged facet invalid provider page',ExceptObject) end;
    if not ReadOK then begin
     if FPagedRejectAttempted then Exit(Debt);
@@ -2219,6 +2291,7 @@ begin
   if(S.PublicationPhase=rippgpPendingAdoption)and S.Publication.Token.Matches(T)then begin
    if FPagedCloseRequested or not FPagedPageKnown then begin if not CancelCurrent then Exit(Debt);Continue end;
    if not FPagedLease.LearnPublication(S)then Exit(Debt);FPagedPublication:=S.Publication;
+   Fresh:=Default(TRuneHeaderSnapshot);Request:='';
    if not TryPagedFacetPage(FPagedPublication,Actual)or not Actual.Matches(FPagedPage)or
     not FreshPagedFacetParent(Parent)or not TryPagedFacetState(S)or(S.PublicationPhase<>rippgpPendingAdoption)or
     not S.Publication.Matches(FPagedPublication)or not RuneIntegratedDetailReadWithinAge(FPagedObserved,DetailClockStamp,DetailClockFrequency)then begin
@@ -2563,8 +2636,9 @@ begin
   Result:=Child.Scope.MatchesToken(FDetailToken)
  except FlagFailure('detail child read',ExceptObject) end
 end;
-function TRuneIntegratedGridController.FreshDetailParent(out State:TRuneHeaderSnapshot):Boolean;
+function TRuneIntegratedGridController.FreshDetailParent(out State:TRuneHeaderSnapshot;AccountPagedFinite:Boolean;AdditionalFiniteOwnedBytes:Int64):Boolean;
 var Held:TRuneHeaderSnapshot;Body:TRuneIntegratedBodyValue;P:TRuneIntegratedFilterProfile;R:TRuneIntegratedReadState;BP:TRuneIntegratedBodyActionProfile;
+ OtherOwned:Int64;
 begin
  State:=Default(TRuneHeaderSnapshot);Result:=False;
  if not Live or RuneHostCallbackActive or FHasReceipt or not FHavePair or FRetired or not FHeader.Active then Exit;
@@ -2572,10 +2646,23 @@ begin
  if not FSource.ReadState(State) or not CurrentOwner(Held.Stamp) then Exit;
  State.Validate;if not Held.SameState(State) then Exit;State:=State.Clone;P:=Default(TRuneIntegratedFilterProfile);
  if FInlineB1 and not ReadOwnerProfile(State,P) then Exit;
- if not ReadOwnerBody(State,Body) or not RuneIntegratedDetailParentContentCurrent(Held,State,FBody,Body,FInlineB1,FProfile,P) then Exit;
+ OtherOwned:=0;
+ if AccountPagedFinite and FInlineB1 then
+  // Both Held/FProfile and State/P are the comparison's own arguments. The
+  // original FHeader state, captured read policy, acknowledged chain and any
+  // caller-owned earlier parent remain distinct owners across the comparison.
+  OtherOwned:=FiniteOtherProfileBytes+RuneIntegratedFiniteHeaderRuleBytes(Held,FProfile)+AdditionalFiniteOwnedBytes;
+ if not ReadOwnerBody(State,Body) or not RuneIntegratedDetailParentContentCurrent(Held,State,FBody,Body,FInlineB1,FProfile,P,OtherOwned) then Exit;
+ if AccountPagedFinite then begin
+  // The fresh profile and earlier detached snapshot have completed their exact
+  // comparison. Neither is used again; release before the actual native read.
+  P:=Default(TRuneIntegratedFilterProfile);Held:=Default(TRuneHeaderSnapshot)
+ end;
  if FBodyOptIn and(not ReadOwnerBodyActionProfile(State,Body,BP)or not BP.Matches(FBodyProfile))then Exit;
  if not TryRead(R) or not OwnScope(R) or not R.HasPair or R.Retired or R.SourceUncertain or not R.Actual.Matches(FPair) then Exit;
- if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,State,FProfile,FBody)
+ if AccountPagedFinite and FInlineB1 then
+  OtherOwned:=FinitePairOtherBytes(R)+RuneIntegratedFiniteHeaderRuleBytes(State,FProfile)+AdditionalFiniteOwnedBytes;
+ if FInlineB1 then Result:=RuneIntegratedB1MatchesPair(R,FScope,State,FProfile,FBody,OtherOwned)
  else Result:=R.MatchesPair(FScope,State,FBody);
  if Result and FBodyOptIn then Result:=R.BodyActionProfile.Matches(FBodyProfile);
  Result:=Result and CurrentOwner(State.Stamp)

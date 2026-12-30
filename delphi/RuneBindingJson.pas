@@ -41,6 +41,7 @@ type
     procedure Add(Child: TRuneJsonValue);
     procedure SetScalar(const Name, Encoded: string);
     procedure Emit(const Source: string; B: TRuneJsonBuilder);
+    function OwnedTreeBytes: Int64;
   public
     /// <summary>Free owned child nodes and the field index.</summary>
     destructor Destroy; override;
@@ -71,17 +72,22 @@ type
   /// <summary>Strict duplicate-rejecting document with bounded nesting and no number coercion.</summary>
   TRuneBindingJson = class
   private
-    FSource: string;
-    FPos, FNodes: Integer;
+    FSource, FBoundedArrayName: string;
+    FPos, FNodes, FBoundedArrayLimit: Integer;
+    FHasBoundedArray: Boolean;
     FRoot: TRuneJsonValue;
     procedure SkipWS;
     function StrToken: string;
     function NumberToken: string;
     procedure Take(C: Char);
-    function ParseValue(Depth: Integer): TRuneJsonValue;
+    function ParseValue(Depth: Integer; ArrayLimit: Integer = -1): TRuneJsonValue;
   public
-    /// <summary>Read strictly bounded JSON, preserving untouched token data and rejecting duplicate object keys.</summary>
-    constructor Create(const Source: string);
+    /// <summary>Read strictly bounded JSON, preserving untouched token data and rejecting duplicate object keys; an explicit named array limit is checked before decoding each additional element.</summary>
+    constructor Create(const Source: string; const BoundedArrayName: string = ''; BoundedArrayLimit: Integer = 0);
+    /// <summary>Return a conservative owned document descriptor, decoded strings and collection slot budget.</summary>
+    function OwnedDocumentBytes: Int64;
+    /// <summary>Return that budget when the opt-in bounded field actually occurred; otherwise zero.</summary>
+    function BoundedDocumentBytes: Int64;
     /// <summary>Dispose the parsed document and all borrowed values.</summary>
     destructor Destroy; override;
     /// <summary>Serialize the document without any floating-point round trips.</summary>
@@ -388,9 +394,13 @@ begin
   end
 end;
 
-constructor TRuneBindingJson.Create(const Source: string);
+constructor TRuneBindingJson.Create(const Source: string; const BoundedArrayName: string; BoundedArrayLimit: Integer);
 begin
   inherited Create;
+  if ((BoundedArrayName = '') <> (BoundedArrayLimit = 0)) or (BoundedArrayLimit < 0) or (BoundedArrayLimit > 1048576) then
+    Invalid;
+  FBoundedArrayName := BoundedArrayName;
+  FBoundedArrayLimit := BoundedArrayLimit;
   if (Length(Source) = 0) or (Length(Source) > 16 * 1024 * 1024) or (Length(WireEncode(Source)) > 16 * 1024 * 1024) then
     Invalid;
   FSource := Source;
@@ -398,7 +408,46 @@ begin
   FRoot := ParseValue(1);
   SkipWS;
   if FPos <= Length(FSource) then
-    Invalid
+    Invalid;
+  if FHasBoundedArray and (BoundedDocumentBytes > 16 * 1024 * 1024) then Invalid
+end;
+
+// Payload reservation for each actual dictionary slot: the key/value descriptors,
+ // plus space for the hash and index metadata used by the collection. This is
+ // deliberately a conservative slot budget, not a measurement of allocator overhead.
+type
+  TRuneJsonDictionarySlotBudget = record
+    Key: string;
+    Value: TRuneJsonValue;
+    Hash, Index: NativeInt;
+  end;
+
+function TRuneJsonValue.OwnedTreeBytes: Int64;
+var I: Integer;
+begin
+  Result := InstanceSize;
+  // FFields references the same FName string as its owning child; count its
+  // UTF-16 storage once, and count the separate key pointer in the slot budget.
+  if FName <> '' then Inc(Result, Int64(System.Length(FName)+1)*SizeOf(Char));
+  if FText <> '' then Inc(Result, Int64(System.Length(FText)+1)*SizeOf(Char));
+  if FReplacement <> '' then Inc(Result, Int64(System.Length(FReplacement)+1)*SizeOf(Char));
+  if FChildren <> nil then begin
+    Inc(Result,FChildren.InstanceSize+Int64(FChildren.Capacity)*SizeOf(TRuneJsonValue));
+    for I:=0 to FChildren.Count-1 do Inc(Result,FChildren[I].OwnedTreeBytes)
+  end;
+  if FFields <> nil then Inc(Result,FFields.InstanceSize+Int64(FFields.Capacity)*SizeOf(TRuneJsonDictionarySlotBudget));
+end;
+
+function TRuneBindingJson.OwnedDocumentBytes: Int64;
+begin
+  Result:=InstanceSize+Int64(System.Length(FSource)+1)*SizeOf(Char)+
+    Int64(System.Length(FBoundedArrayName)+1)*SizeOf(Char);
+  if FRoot<>nil then Inc(Result,FRoot.OwnedTreeBytes)
+end;
+
+function TRuneBindingJson.BoundedDocumentBytes: Int64;
+begin
+  if FHasBoundedArray then Result:=OwnedDocumentBytes else Result:=0
 end;
 
 destructor TRuneBindingJson.Destroy;
@@ -565,11 +614,12 @@ begin
   Result := Copy(FSource, Start, FPos - Start)
 end;
 
-function TRuneBindingJson.ParseValue(Depth: Integer): TRuneJsonValue;
+function TRuneBindingJson.ParseValue(Depth: Integer; ArrayLimit: Integer): TRuneJsonValue;
 var
   K, LiteralValue: string;
   Close, C: Char;
   ChildNode: TRuneJsonValue;
+  ChildLimit: Integer;
 begin
   SkipWS;
   Inc(FNodes);
@@ -579,6 +629,7 @@ begin
   try
     Result.FStart := FPos;
     C := FSource[FPos];
+    if (ArrayLimit >= 0) and (C <> '[') then Invalid;
     case C of
       '{', '[':
         begin
@@ -596,13 +647,20 @@ begin
           SkipWS;
           if (FPos > Length(FSource)) or (FSource[FPos] <> Close) then
             repeat
+              ChildLimit := -1;
               if Result.Kind = jkObject then
               begin
                 K := StrToken;
                 SkipWS;
-                Take(':')
-              end;
-              ChildNode := ParseValue(Depth + 1);
+                Take(':');
+                if (FBoundedArrayName <> '') and (K = FBoundedArrayName) then begin
+                  FHasBoundedArray := True;
+                  ChildLimit := FBoundedArrayLimit
+                end
+              end
+              else if (ArrayLimit >= 0) and (Result.Count >= ArrayLimit) then Invalid;
+              // This guard is before the recursive value decoder and its allocation.
+              ChildNode := ParseValue(Depth + 1, ChildLimit);
               try
                 ChildNode.FName := K;
                 Result.Add(ChildNode)

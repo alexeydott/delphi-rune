@@ -383,7 +383,7 @@ impl FilterProjection{
             let selection=criterion.paged_selection.as_ref().ok_or(INVALID_SCHEMA)?;
             p.applicable(selection,policy,self.clear_allowed)?;
             let prior=match &self.committed{
-                FilterCommitted::Absent=>FacetMode::Exclude,
+                FilterCommitted::Absent=>if p.is_finite(){FacetMode::Include}else{FacetMode::Exclude},
                 FilterCommitted::Exact{criterion}=>{
                     let old=criterion.paged_selection.as_ref().ok_or(INVALID_SCHEMA)?;
                     // Never silently change policy-ineligible persisted rules.
@@ -432,7 +432,9 @@ impl FilterProjection{
         let paged=match(&self.paged_values,&old.paged_values){
             (Some(a),Some(b))=>{
                 let x=a.catalogue_identity();let y=b.catalogue_identity();
-                if x.1==y.1&&(x.0!=y.0||x.2<y.2||x.2==y.2&&x.3!=y.3){return Err(crate::STALE)}x!=y
+                let finite_changed=!a.finite_universe_matches(b);
+                if x.1==y.1&&(x.0!=y.0||x.2<y.2||x.2==y.2&&(x.3!=y.3||finite_changed)||
+                    finite_changed&&x.3==y.3){return Err(crate::STALE)}x!=y||finite_changed
             },
             (a,b)=>a.is_some()!=b.is_some(),
         };
@@ -571,4 +573,29 @@ mod paged_live_projection_tests{
         let old=json!({"column":"i:1","operator":"equal","values":[{"kind":"text","value":"x"}]});
         let old_t:FilterCriterion=serde_json::from_value(old.clone()).unwrap();assert_eq!(serde_json::to_value(old_t).unwrap(),old);
     }
+    #[test]
+    fn finite_civil_choice_successor_and_contextual_leaf_only(){
+        let mut v=profile();v["paged_values"]["grouping"]="civil_date_ymd_finite".into();
+        v["paged_values"]["allow_exclude"]=false.into();
+        let day=json!({"kind":"day","year":2024,"month":2,"day":29});
+        v["paged_values"]["finite_universe"]=json!([day.clone()]);
+        let p:FilterProjection=serde_json::from_value(v.clone()).unwrap();p.validate("i:1",false,"",&mut 0).unwrap();
+        let c:FilterCriterion=serde_json::from_value(selection("include",json!([{"selector":day,"include":true}]))).unwrap();
+        p.validate_apply("i:1",&c).unwrap();
+        let bad:FilterCriterion=serde_json::from_value(selection("include",json!([{"selector":{"kind":"year","year":2024},"include":true}]))).unwrap();
+        assert!(p.validate_apply("i:1",&bad).is_err());
+        let mut next=v.clone();next["paged_values"]["finite_universe"]=json!([{"kind":"day","year":2024,"month":3,"day":1}]);
+        let same:FilterProjection=serde_json::from_value(next.clone()).unwrap();assert_eq!(same.choices_changed(&p),Err(crate::STALE));
+        next["paged_values"]["catalog_revision"]=38.into();
+        let unchanged_fp:FilterProjection=serde_json::from_value(next.clone()).unwrap();assert_eq!(unchanged_fp.choices_changed(&p),Err(crate::STALE));
+        next["paged_values"]["catalog_fingerprint"]="b".repeat(64).into();
+        let new:FilterProjection=serde_json::from_value(next.clone()).unwrap();assert!(new.stable_policy_matches(&p)&&new.choices_changed(&p).unwrap());
+        next["committed"]=json!({"kind":"exact","criterion":c});
+        let historical:FilterProjection=serde_json::from_value(next).unwrap();
+        historical.validate("i:1",true,"old exact",&mut 0).unwrap();
+        assert!(historical.can_clear());
+        let wanted:FilterCriterion=serde_json::from_value(selection("include",json!([{"selector":{"kind":"day","year":2024,"month":3,"day":1},"include":true}]))).unwrap();
+        assert!(historical.validate_apply("i:1",&wanted).is_err());
+    }
+
 }

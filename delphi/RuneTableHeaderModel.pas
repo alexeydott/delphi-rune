@@ -130,7 +130,7 @@ type
     procedure Validate(AllowedKinds:TRuneHeaderScalarKinds;MaxRules:Cardinal);
   end;
   /// <summary>Grouped facet selectors are typed civil periods or exact values, never captions.</summary>
-  TRuneHeaderPagedFacetGrouping=(rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd);
+  TRuneHeaderPagedFacetGrouping=(rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd,rhpgCivilDateYmdFinite);
   /// <summary>Typed selector kind: absent sentinel, exact scalar value, or civil year, month or day.</summary>
   TRuneHeaderPagedFacetSelectorKind=(rhpsNone,rhpsValue,rhpsYear,rhpsMonth,rhpsDay);
   /// <summary>Detached typed exact value or civil period selector, independent of page position, caption or owner permission.</summary>
@@ -163,6 +163,8 @@ type
     /// <summary>Validate the selector and count its scalar payload text in UTF-16 code units; civil period fields contribute zero.</summary>
     function TextUnits:Integer;
   end;
+  /// <summary>Canonical detached array of typed selectors; finite profiles admit only day or null leaves.</summary>
+  TRuneHeaderPagedFacetSelectors=array of TRuneHeaderPagedFacetSelector;
   /// <summary>One exact typed selector with a durable include or exclude decision relative to the inherited predicate.</summary>
   TRuneHeaderPagedFacetRule=record
     Selector:TRuneHeaderPagedFacetSelector;
@@ -192,6 +194,8 @@ type
     function Selected(const Selector:TRuneHeaderPagedFacetSelector):Boolean;
     /// <summary>Evaluate the predicate and report a mixed year or month when a descendant rule has the opposite decision; no row-count query.</summary>
     function StateOf(const Selector:TRuneHeaderPagedFacetSelector):TRuneHeaderPagedFacetRuleState;
+    /// <summary>Evaluate the current finite leaf or branch intersection, preserving any historical absent rule unchanged; also accepts an empty provisional include draft.</summary>
+    function FiniteStateOf(const Selector:TRuneHeaderPagedFacetSelector;const Universe:TRuneHeaderPagedFacetSelectors):TRuneHeaderPagedFacetRuleState;
   end;
   /// <summary>Detached typed criterion for one exact owner-authorized column.</summary>
   TRuneHeaderCriterion=record
@@ -303,6 +307,8 @@ const
   /// <summary>Maximum complete committed choice-key set or criterion-value count.</summary>
   RuneHeaderMaxSelection=4096;
   RuneHeaderMaxFacetRules=512;
+  /// <summary>Absolute finite civil-date leaf bound, not a claim of packet or allocation fit.</summary>
+  RuneHeaderMaxFiniteFacetLeaves=256;
   RuneHeaderMaxFacetTextUnits=262144;
   /// <summary>Scalar kinds supported by detached facet selectors; owner grammar tokens are excluded.</summary>
   RuneHeaderFacetKinds:TRuneHeaderScalarKinds=[rhsNull,rhsText,rhsBoolean,rhsSigned,rhsUnsigned,rhsDecimal,rhsDate];
@@ -559,12 +565,12 @@ begin Result:=Default(TRuneHeaderPagedFacetSelector);Result.Kind:=rhpsDay;Result
 procedure TRuneHeaderPagedFacetSelector.Validate(Grouping:TRuneHeaderPagedFacetGrouping);
 var D:TDateTime;
 begin
-  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd]) then Bad('paged facet grouping');
+  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) then Bad('paged facet grouping');
   if Kind=rhpsValue then begin
     if (Year<>0) or (Month<>0) or (Day<>0) or not (Value.Kind in RuneHeaderFacetKinds) then Bad('paged facet value selector');
     Value.Validate;
     if Pos(#0,Value.TextValue)>0 then Bad('paged facet value NUL');
-    if (Grouping=rhpgCivilDateYmd) and (Value.Kind<>rhsNull) then Bad('civil facet requires typed date periods or null');
+    if (Grouping in [rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) and (Value.Kind<>rhsNull) then Bad('civil facet requires typed date periods or null');
     Exit
   end;
   if not (Kind in [rhpsYear,rhpsMonth,rhpsDay]) or (Grouping=rhpgPagedFlat) or not Value.Matches(TRuneHeaderScalar.Null) or (Year<1) or (Year>9999) then Bad('paged facet period selector');
@@ -634,14 +640,16 @@ procedure TRuneHeaderPagedFacetSelection.Validate(Grouping:TRuneHeaderPagedFacet
 var I:Integer;HasPeriod,HasNonNullValue:Boolean;
 begin
   if not Present or not GroupingId.Valid or (MaxRules=0) or (MaxRules>RuneHeaderMaxFacetRules) or (Length(Rules)>Integer(MaxRules)) then Bad('paged facet identity/rule bound');
-  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd]) then Bad('paged facet grouping');
+  if not (Grouping in [rhpgNone,rhpgPagedFlat,rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) then Bad('paged facet grouping');
   case Mode of
     rhfmInclude,rhfmExclude:if Length(Rules)=0 then Bad('empty paged facet rules');
     rhfmMatchNone:if Length(Rules)<>0 then Bad('paged match-none rules');
   else Bad('paged facet mode') end;
+  if (Grouping=rhpgCivilDateYmdFinite) and ((Mode=rhfmExclude) or (Length(Rules)>RuneHeaderMaxFiniteFacetLeaves)) then Bad('finite civil durable mode/rule bound');
   HasPeriod:=False;HasNonNullValue:=False;
   for I:=0 to High(Rules) do begin
     Rules[I].Selector.Validate(Grouping);
+    if (Grouping=rhpgCivilDateYmdFinite) and (Rules[I].Selector.Branch or not Rules[I].Include) then Bad('finite civil durable leaf include only');
     if not (Rules[I].Selector.ValueKind in (AllowedKinds*RuneHeaderFacetKinds)) then Bad('paged facet selector permission');
     if Rules[I].Selector.Kind=rhpsValue then HasNonNullValue:=HasNonNullValue or (Rules[I].Selector.Value.Kind<>rhsNull)
     else HasPeriod:=True;
@@ -669,6 +677,34 @@ begin
   if Selector.Branch then
     for I:=0 to High(Rules) do if Rules[I].Selector.Under(Selector) and (Rules[I].Include<>V) then Exit(rhprsMixed);
   if V then Result:=rhprsIncluded else Result:=rhprsExcluded
+end;
+function TRuneHeaderPagedFacetSelection.FiniteStateOf(const Selector:TRuneHeaderPagedFacetSelector;
+ const Universe:TRuneHeaderPagedFacetSelectors):TRuneHeaderPagedFacetRuleState;
+var I,J,Eligible,Chosen:Integer;HasRule:Boolean;
+begin
+  Selector.Validate(rhpgCivilDateYmdFinite);
+  if (Length(Universe)>RuneHeaderMaxFiniteFacetLeaves) or (Length(Rules)>RuneHeaderMaxFiniteFacetLeaves) or
+     not (Mode in [rhfmInclude,rhfmMatchNone]) or ((Mode=rhfmMatchNone) and (Length(Rules)<>0)) then Bad('finite civil state bound/mode');
+  for I:=0 to High(Universe) do begin
+    Universe[I].Validate(rhpgCivilDateYmdFinite);
+    if Universe[I].Branch or ((I>0) and (Universe[I-1].Compare(Universe[I])>=0)) then Bad('finite civil universe canonical leaf order')
+  end;
+  for I:=0 to High(Rules) do begin
+    Rules[I].Selector.Validate(rhpgCivilDateYmdFinite);
+    if Rules[I].Selector.Branch or not Rules[I].Include or ((I>0) and (Rules[I-1].Selector.Compare(Rules[I].Selector)>=0)) then Bad('finite civil state rule')
+    // Historical selected leaves outside the current universe remain in Rules.
+    // Only the displayed current intersection is evaluated; SupportsApply is separate.
+  end;
+  Eligible:=0;Chosen:=0;
+  for I:=0 to High(Universe) do if Universe[I].Matches(Selector) or (Selector.Branch and Universe[I].Under(Selector)) then begin
+    Inc(Eligible);HasRule:=False;
+    for J:=0 to High(Rules) do if Rules[J].Selector.Matches(Universe[I]) then begin HasRule:=True;Break end;
+    if HasRule then Inc(Chosen)
+  end;
+  if Eligible=0 then Bad('finite civil selector outside universe');
+  if Chosen=0 then Exit(rhprsExcluded);
+  if Chosen=Eligible then Exit(rhprsIncluded);
+  Result:=rhprsMixed
 end;
 function TRuneHeaderCriterion.Clone:TRuneHeaderCriterion;
 begin Result:=Self;Result.Values:=Copy(Values);Result.Facet:=Facet.Clone;Result.PagedFacet:=PagedFacet.Clone end;

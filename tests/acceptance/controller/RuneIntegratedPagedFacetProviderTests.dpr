@@ -198,6 +198,54 @@ begin
   Chain.Free;Grid.Free;Provider.Free
  end
 end;
-begin try Run;WriteLn('PASS paged facet provider checks='+IntToStr(Count))
+procedure RunFinitePages;
+var T,U:TRuneIntegratedPagedToken;V:TRuneIntegratedPagedValues;P,Q:TRuneIntegratedPagedPage;
+ C:TRuneIntegratedPagedChain;A:TRuneIntegratedPagedState;Term:TRuneIntegratedPagedTerminal;
+ function PageOK(const X:TRuneIntegratedPagedToken;const Page:TRuneIntegratedPagedPage):Boolean;
+ begin try C.ValidatePage(X,Page,V);Result:=True except on ERuneError do Result:=False end end;
+ procedure Ack(const X:TRuneIntegratedPagedToken;Serial:UInt64);
+ begin
+  Term:=Default(TRuneIntegratedPagedTerminal);Term.Token:=X;Term.Kind:=rippgtResolved;Term.HasPublication:=True;
+  Term.Publication.Token:=X;Term.Publication.Serial:=Serial;
+  A:=Default(TRuneIntegratedPagedState);A.Scope:=X.Catalogue.Scope;A.HasCatalogue:=True;A.Catalogue:=X.Catalogue;A.HasLastAck:=True;A.LastAck:=Term
+ end;
+begin
+ T:=ReadRuneIntegratedPagedToken(TokenWire);T.Catalogue.Grouping:=rhpgCivilDateYmdFinite;
+ V:=Default(TRuneIntegratedPagedValues);V.Present:=True;V.Grouping:=T.Catalogue.Grouping;V.GroupingId:=T.Catalogue.GroupingId;
+ V.CatalogRevision:=T.Catalogue.CatalogRevision;V.CatalogFingerprint:=T.Catalogue.CatalogFingerprint;
+ V.MaxRules:=4;V.AllowInclude:=True;V.AllowMatchNone:=True;V.ValueKinds:=[rhsNull,rhsDate];V.HasFiniteUniverse:=True;
+ SetLength(V.FiniteUniverse,4);V.FiniteUniverse[0]:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Null);
+ V.FiniteUniverse[1]:=TRuneHeaderPagedFacetSelector.FromDay(2023,12,31);
+ V.FiniteUniverse[2]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,28);V.FiniteUniverse[3]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,29);
+ P:=Default(TRuneIntegratedPagedPage);P.HasTotal:=True;P.Total:=3;P.HasNext:=True;P.NextCursor:='finite-next';SetLength(P.Nodes,2);
+ P.Nodes[0].Key:=TRuneTableKey.Text('blank');P.Nodes[0].Selector:=V.FiniteUniverse[0];P.Nodes[0].Enabled:=True;P.Nodes[0].Caption:='Blank';
+ P.Nodes[1].Key:=TRuneTableKey.Text('2023');P.Nodes[1].Selector:=TRuneHeaderPagedFacetSelector.FromYear(2023);
+ P.Nodes[1].Enabled:=True;P.Nodes[1].WholeSubtree:=True;P.Nodes[1].Caption:='2023';
+ C:=TRuneIntegratedPagedChain.Create;
+ try
+  Check(PageOK(T,P)and(C.Loaded=0),'finite complete first slice pre ACK not advanced');
+  Q:=P.Clone;Q.HasTotal:=False;Q.Total:=0;Check(not PageOK(T,Q),'finite missing total denied');
+  Q:=P.Clone;Q.Nodes[0].Enabled:=False;Check(not PageOK(T,Q),'finite disabled leaf denied');
+  Q:=P.Clone;Q.Nodes[1].Selector:=TRuneHeaderPagedFacetSelector.FromYear(2025);Check(not PageOK(T,Q),'finite unknown branch denied');
+  Q:=P.Clone;Q.Complete:=True;Q.HasNext:=False;Q.NextCursor:='';Q.Total:=2;Check(not PageOK(T,Q),'finite false complete total denied');
+  Ack(T,1);Check(C.AcceptAfterAck(A,Term,P,V)and(C.Loaded=2),'finite exact first ACK');
+  U:=T;Inc(U.Nonce);U.HasCursor:=True;U.Cursor:=P.NextCursor;
+  Q:=Default(TRuneIntegratedPagedPage);Q.HasTotal:=True;Q.Total:=3;Q.Complete:=True;SetLength(Q.Nodes,1);
+  Q.Nodes[0].Key:=TRuneTableKey.Text('2024');Q.Nodes[0].Selector:=TRuneHeaderPagedFacetSelector.FromYear(2024);
+  Q.Nodes[0].Caption:='2024';Q.Nodes[0].Enabled:=True;Q.Nodes[0].WholeSubtree:=True;
+  Check(PageOK(U,Q),'finite exact next slice');
+  Ack(U,2);Check(C.AcceptAfterAck(A,Term,Q,V)and C.Complete and(C.Loaded=3),'finite exact second ACK');
+  U:=T;U.Nonce:=3;U.Query.Search:='2024';Q.Total:=1;
+  Check(PageOK(U,Q),'finite searched subset explicit total');
+  Ack(U,3);Check(C.AcceptAfterAck(A,Term,Q,V)and(C.Loaded=1),'finite searched read retains whole branch authority');
+  U:=T;U.Nonce:=4;U.Query.HasParent:=True;U.Query.Parent:=TRuneHeaderPagedFacetSelector.FromYear(2024);
+  Q.Nodes[0].Key:=TRuneTableKey.Text('2024-02');Q.Nodes[0].Selector:=TRuneHeaderPagedFacetSelector.FromMonth(2024,2);Q.Nodes[0].Caption:='2024-02';
+  Check(PageOK(U,Q),'finite branch derives exact child from whole universe');
+  Q.Nodes[0].Selector:=TRuneHeaderPagedFacetSelector.FromMonth(2024,3);
+  Check(not PageOK(U,Q),'finite unknown child denied')
+ finally C.Free end
+end;
+
+begin try Run;RunFinitePages;WriteLn('PASS paged facet provider checks='+IntToStr(Count))
  except on E:Exception do begin WriteLn(ErrOutput,E.ClassName+': '+E.Message);Halt(1) end end
 end.

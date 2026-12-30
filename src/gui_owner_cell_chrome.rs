@@ -197,7 +197,7 @@ fn filter_cell(s:&WindowState,h:&HeaderRender,root:&str,c:&Column,style:TextStyl
     let inner=(c.width-6.-clear_w).max(0.);
     let mut body=row().absolute(3.,3.).size((c.width-6.).max(0.),FILTER_H-6.).gap(0.);
     let field_key=format!("{root}-b1-filter-{}",stable_suffix(&c.key));
-    if let Some(_p)=paged_popup::projection(&h.header,&c.key).filter(|_|inner>=40.&&paged_popup::can_fit(host_size)){
+    if let Some(_p)=paged_popup::projection(&h.header,&c.key).filter(|p|inner>=40.&&paged_popup::can_fit(host_size,paged_popup::finite_profile(p))){
         let v=h.header.column(&c.key).map_or("",|x|x.filter_summary.as_str());
         let label=if v.is_empty(){format!("Choose filter values: {}",c.label)}else{format!("Choose filter values: {} ({v})",c.label)};
         let field=row().key(field_key.clone()).size(inner,FILTER_H-6.).radius(2.).center_y().gap(0.)
@@ -571,7 +571,7 @@ pub(super) fn facet_header(s:&WindowState,h:&HeaderRender,root:&str,c:&Column,la
     let e=el().key(fk.clone()).absolute(inset,inset).size(fw-2.*inset,target_h).fill(Color::srgb(bg)).clip_rounded(0.).center()
         .role("button").label(title.clone()).help(title).expanded(s.owner_cell_ui.chooser_native.facet().is_some_and(|p|p.current(h)&&p.column==c.key)||s.owner_cell_ui.chooser_native.paged().is_some_and(|p|p.current(h)&&p.column==c.key))
         .child(facet_funnel(ink));
-    let glyph=if paged&&paged_popup::can_fit(host){mark_target(e,h,fk.clone(),Target::Paged(paged_popup::Target::Open{column:c.key.clone(),field:fk,root:root.into()})).focusable(true)}
+    let glyph=if paged&&paged_popup::can_fit(host,paged_popup::finite_profile(p)){mark_target(e,h,fk.clone(),Target::Paged(paged_popup::Target::Open{column:c.key.clone(),field:fk,root:root.into()})).focusable(true)}
     else if !paged&&facet_popup::can_fit(host){mark_target(e,h,fk.clone(),Target::Facet(facet_popup::Target::Open{
         column:c.key.clone(),field:fk,root:root.into()})).focusable(true)}else{e.read_only(true).disabled(true).focusable(false)};
     let left=el().absolute(inset,inset).size((lw-2.*inset).max(0.),target_h).padding(3.).clip_rounded(0.).help(c.label.clone())
@@ -1974,7 +1974,8 @@ mod native{
             paged_popup::Target::Open{column,field,root}=>{
                 let Some((root_rect,o))=rt.presented(&root)else{return false};if o<=0.{return false}
                 let Some((anchor_rect,ao))=rt.presented(&field)else{return false};
-                if ao<=0.||!paged_popup::Popup::fits(root_rect,anchor_rect)||
+                let Some(profile)=paged_popup::projection(&header.header,&column)else{return false};
+                if ao<=0.||!paged_popup::Popup::fits(root_rect,anchor_rect,paged_popup::finite_profile(profile))||
                     !rt.elements().iter().any(|e|!e.exiting&&e.key.as_deref()==Some(field.as_str())&&e.rect==anchor_rect&&same_aperture(e.visible,e.rect)){return false}
                 let l=&mut rt.state.owner_cell_ui.chooser_native;
                 l.cancel_draft();if l.retired_tail.blocked()||l.facet_popup.is_some()||l.date_popup.is_some()||l.paged_popup.is_some(){return false}
@@ -1993,7 +1994,7 @@ mod native{
             },
             t=>{
                 let submission=matches!(&t,paged_popup::Target::Local{item:paged_popup::Item::Control(
-                    paged_popup::Control::Apply|paged_popup::Control::Clear|paged_popup::Control::None),..})
+                    paged_popup::Control::Apply|paged_popup::Control::Clear|paged_popup::Control::None|paged_popup::Control::AllCurrent),..})
                     .then(||SubmittedPaint::prepare(rt,&header,w,&t)).flatten();
                 let l=&mut rt.state.owner_cell_ui.chooser_native;
                 let Some(p)=l.paged_popup.as_mut()else{return false};
@@ -3285,7 +3286,10 @@ mod native{
             }
         }
         #[test]
-        fn paged_actual_native_popup_group_page_selection_one_owner_apply(){
+        fn paged_actual_native_popup_group_page_selection_one_owner_apply(){paged_actual_native_popup_impl(false)}
+        #[test]
+        fn finite_civil_actual_native_popup_all_current_one_owner_apply(){paged_actual_native_popup_impl(true)}
+        fn paged_actual_native_popup_impl(finite:bool){
             use crate::{host::{RuneHost,NativeCellScope,WINDOW_TEST_LOCK},owner_cell::Capabilities,
                 data_nav::{Column,Row,owner::{self,Selection}},owner_cell_wire::{Patch as CellPatch,Snapshot as CellSnapshot},
                 owner_header::{BodyStamp,Header,Instance,PairStamp,Scope,FilterCommitted,Receipt,Effect,ViewResult},
@@ -3369,6 +3373,13 @@ mod native{
                                 "allow_include":true,"allow_exclude":true,"allow_match_none":true,"max_rules":64,"value_kinds":["null","date"]}}}],
                     "visible_order":["i:1"],"sort":[],"presets":[],"source_total":1,"allow_zero_visible":true,"allow_multi_sort":false,
                     "owner_summary":"","inline_filter_profile":"b1"})).unwrap();
+                if finite{
+                    let mut fp=serde_json::to_value(header.columns[0].inline_filter.as_ref().unwrap()).unwrap();
+                    fp["paged_values"]["grouping"]="civil_date_ymd_finite".into();fp["paged_values"]["allow_exclude"]=false.into();
+                    fp["paged_values"]["finite_universe"]=json!([{"kind":"day","year":2025,"month":1,"day":1},
+                        {"kind":"day","year":2026,"month":1,"day":1},{"kind":"day","year":2026,"month":2,"day":1}]);
+                    header.columns[0].inline_filter=Some(serde_json::from_value(fp).unwrap());header.validate().unwrap();
+                }
                 let body=|prior:BodyStamp,empty:bool|CellPatch::ReplaceData{expected:prior.version,source_epoch:prior.source_epoch,
                     snapshot:CellSnapshot{columns:vec![column()],rows:if empty{vec![]}else{vec![row()]},sort:None,active:None,presentation:None},caps:Some(Capabilities::default())};
                 host.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:header.clone(),body:body(expected,false)})).unwrap();
@@ -3462,29 +3473,46 @@ mod native{
                 assert_eq!(search["query"]["search"],"x");
                 deliver(&search,json!([]),None,0,&mut rt,&mut frame);
                 assert!(rt.state.owner_cell_ui.chooser_native.hits.contains_key(&format!("{pk}-apply")));
-                source_click(&mut rt,&format!("{pk}-apply"),&mut seq);source_release(&mut rt,&mut seq);
+                let submit=if finite{format!("{pk}-all-current")}else{format!("{pk}-apply")};
+                if finite{assert!(rt.state.owner_cell_ui.chooser_native.hits.contains_key(&submit));}
+                source_click(&mut rt,&submit,&mut seq);source_release(&mut rt,&mut seq);
                 let receipt:Receipt=serde_json::from_str(&event_at(&events,4,"table_header_offer")).unwrap();
                 assert!(receipt.valid()&&receipt.facet_witness.is_none()&&receipt.paged_facet_witness.is_some());
                 let payload=serde_json::to_value(&receipt).unwrap();
-                assert_eq!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().len(),1);
-                assert_eq!(payload["paged_facet_witness"]["gestures"][0]["key"],"month:2026-01");
-                assert_eq!(payload["paged_facet_witness"]["gestures"][0]["desired"],false);
+                if finite{
+                    assert_eq!(payload["paged_facet_witness"]["intent"],"all_current");
+                    assert_eq!(payload["paged_facet_witness"]["draft_revision"],1);
+                    assert!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().is_empty());
+                    assert_eq!(payload["action"]["criterion"]["paged_selection"]["mode"],"include");
+                    assert_eq!(payload["action"]["criterion"]["paged_selection"]["rules"],json!([
+                        {"selector":{"kind":"day","year":2025,"month":1,"day":1},"include":true},
+                        {"selector":{"kind":"day","year":2026,"month":1,"day":1},"include":true},
+                        {"selector":{"kind":"day","year":2026,"month":2,"day":1},"include":true}]));
+                }else{
+                    assert_eq!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().len(),1);
+                    assert_eq!(payload["paged_facet_witness"]["gestures"][0]["key"],"month:2026-01");
+                    assert_eq!(payload["paged_facet_witness"]["gestures"][0]["desired"],false);
+                }
                 let Action::ApplyFilter{criterion,..}=receipt.action.clone()else{panic!("typed source filter")};
                 host.owner_header_exchange(Request::Claim(receipt.clone())).unwrap();
                 host.owner_header_exchange(Request::Begin(receipt.clone())).unwrap();
                 header.columns[0].filter_active=true;header.columns[0].filter_summary="Grouped owner selection".into();
                 header.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion};
-                header.stamp.filters+=1;header.source_total=0;
+                header.stamp.filters+=1;header.source_total=if finite{1}else{0};
                 host.owner_header_exchange(Request::Mark(receipt.clone(),Effect::Committed)).unwrap();
-                host.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:receipt.clone(),header:header.clone(),body:body(pair.body,true)})).unwrap();
+                host.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:receipt.clone(),header:header.clone(),body:body(pair.body,!finite)})).unwrap();
                 let zero:PairStamp=serde_json::from_value(read()["actual"].clone()).unwrap();
                 host.owner_header_exchange(Request::Adopted(receipt.clone(),zero)).unwrap();
                 host.owner_header_exchange(Request::Finish(receipt.clone(),Effect::Committed,ViewResult::Published)).unwrap();
                 host.owner_header_exchange(Request::Finish(receipt,Effect::Committed,ViewResult::Published)).unwrap();
                 observe(&mut rt,&mut frame);observe(&mut rt,&mut frame);
                 assert!(rt.state.owner_cell_ui.chooser_native.paged().is_none());
-                assert_eq!(read()["header"]["source_total"],0);
+                assert_eq!(read()["header"]["source_total"],if finite{1}else{0});
                 assert_eq!(events.0.lock().unwrap().len(),5);
+                if finite{
+                    host.owner_header_exchange(Request::RetireAt(scope,zero)).unwrap();
+                    client.owner_cell_native_detach(1,2).unwrap();
+                }
             }
         }
         #[test]

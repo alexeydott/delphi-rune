@@ -1028,4 +1028,531 @@ mod tests{
         assert_eq!(calls.lock().unwrap().len(),4);assert!(!client.owner_paged_visual(scope.clone()).unwrap().action_held);
         h.owner_header_exchange(Request::RetireAt(scope,restored)).unwrap();assert!(!h.owner_header_close_pending());
     }
+
+    fn finite_pressure_header(copies:usize,above:bool)->Header{
+        use serde_json::json;
+        use crate::owner_header::facet_paged_model::wire::{finite_header_memory,finite_budget};
+        let mut h=paged_profile();
+        let mut fp=serde_json::to_value(h.columns[1].inline_filter.as_ref().unwrap()).unwrap();
+        fp["paged_values"]["grouping"]="civil_date_ymd_finite".into();
+        fp["paged_values"]["allow_exclude"]=false.into();fp["paged_values"]["max_rules"]=256.into();
+        let leaves=|n:usize|(1..=n).map(|year|json!({"kind":"day","year":year,"month":1,"day":1})).collect::<Vec<_>>();
+        fp["paged_values"]["finite_universe"]=json!(leaves(256));
+        h.columns[1].inline_filter=Some(serde_json::from_value(fp.clone()).unwrap());
+        let template=h.columns[1].clone();let mut found=false;
+        for n in 3..=256{
+            let mut c=template.clone();c.key=format!("i:{n}");
+            h.columns.push(c);
+            let normalized=h.clone();let bytes=finite_header_memory(&normalized).unwrap();
+            if finite_budget(bytes.saturating_mul(copies)).is_err(){
+                found=true;
+                if above{h=normalized;break}
+                h.columns.pop();
+                // Tune only last typed finite vector to the actual capacity
+                // lattice, not an assumed x64 sizeof. Clone normalizes the
+                // same exact Vec copy boundary used by real Pair/Spec.
+                let mut best=None;
+                for k in 1..=256{
+                    fp["paged_values"]["finite_universe"]=json!(leaves(k));
+                    let mut c=template.clone();c.key=format!("i:{n}");
+                    c.inline_filter=Some(serde_json::from_value(fp.clone()).unwrap());
+                    let mut candidate=h.clone();candidate.columns.push(c);let candidate=candidate.clone();
+                    let bytes=finite_header_memory(&candidate).unwrap();
+                    if finite_budget(bytes.saturating_mul(copies)).is_ok(){best=Some(candidate)}else{break}
+                }
+                if let Some(x)=best{h=x}
+                break
+            }
+        }
+        assert!(found);h.validate().unwrap();h
+    }
+    #[test]
+    fn finite_root_width_reserves_third_successor_before_offer(){
+        use crate::owner_header::{ColumnResize,WidthDip};
+        use crate::owner_header::facet_paged_model::wire::{finite_header_memory,finite_budget};
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);let mut owner=finite_pressure_header(5,true);
+        let charge=finite_header_memory(&owner).unwrap();
+        // Real source-derived pressure: old+new two stored copies fit with
+        // headroom, but the third successor/view cannot possibly fit.
+        assert!(finite_budget(charge.saturating_mul(4).saturating_add(65536)).is_ok());
+        assert_eq!(finite_budget(charge.saturating_mul(5)),Err(crate::OUT_OF_RANGE));
+        owner.columns[0].resize=Some(ColumnResize{min_width_dip:WidthDip::new(48.).unwrap(),max_width_dip:WidthDip::new(480.).unwrap(),pixel_ppi:None});
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:owner,body:body(expected,false)})).unwrap();
+        let get=host_read(&h);
+        let p=serde_json::from_value(get["publication"]["identity"].clone()).unwrap();let actual:PairStamp=serde_json::from_value(get["actual"].clone()).unwrap();
+        h.owner_header_exchange(Request::AdoptAt(p)).unwrap();
+        let before=host_read(&h);
+        let sc=scope.clone();let id=h.run(move|s|s.owner_headers.finite_test_read_identity(&sc)).unwrap();
+        let sc=scope.clone();
+        let result=h.run(move|s|{let lease=s.owner_cells.lease("Grid").ok_or(STALE)?;
+            s.owner_headers.reserve_programmatic_width(&sc,actual,Action::SetColumnWidth{column:"i:1".into(),width_dip:WidthDip::new(140.)?},lease,lease.thread,Instant::now(),None)});
+        assert_eq!(result.err(),Some(crate::OUT_OF_RANGE));assert_eq!(host_read(&h),before);
+        let sc=scope.clone();assert_eq!(h.run(move|s|s.owner_headers.finite_test_read_identity(&sc)).unwrap(),id);
+        assert!(calls.lock().unwrap().is_empty());assert!(before["transaction"].is_null());
+        h.owner_header_exchange(Request::RetireAt(scope,actual)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+    #[test]
+    fn finite_root_read_near_cap_denies_before_token_and_callback(){
+        use serde_json::json;
+        use crate::owner_header::facet_paged_model::wire::{finite_header_memory,finite_budget};
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);let owner=finite_pressure_header(3,false);
+        let charge=finite_header_memory(&owner).unwrap();
+        assert!(finite_budget(charge.saturating_mul(3)).is_ok());
+        assert_eq!(finite_budget(charge.saturating_mul(3).saturating_add(4096)),Err(crate::OUT_OF_RANGE));
+        let mut small=owner.clone();small.columns.truncate(2);
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:owner,body:body(expected,false)})).unwrap();
+        let get=host_read(&h);let p=serde_json::from_value(get["publication"]["identity"].clone()).unwrap();
+        let actual:PairStamp=serde_json::from_value(get["actual"].clone()).unwrap();h.owner_header_exchange(Request::AdoptAt(p)).unwrap();
+        let draw=|frame,pair|{let sc=scope.clone();h.run(move|s|{let w=Drawn{lease:s.owner_cells.lease("Grid").unwrap(),frame,pair};
+            let origin=s.stamp;s.header_drawn(&sc,origin,w)?;Ok((w,origin))}).unwrap()};
+        let(w,origin)=draw(1,actual);let (_endpoint,client)=client(&h);
+        let sc=scope.clone();let before=h.run(move|s|s.owner_headers.finite_test_read_identity(&sc)).unwrap();
+        assert_eq!(before.1,(0,None));
+        assert_eq!(client.owner_paged_open(scope.clone(),origin,w,"i:1".into()),Err(crate::OUT_OF_RANGE));
+        let sc=scope.clone();assert_eq!(h.run(move|s|s.owner_headers.finite_test_read_identity(&sc)).unwrap(),before);
+        assert!(calls.lock().unwrap().is_empty());
+        assert!(paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap()["pending"].is_null());
+        // Genuine fresh authoritative smaller pair; the failed read did
+        // not consume either session or nonce, so the next actual first
+        // provider callback is exactly session1,nonce1.
+        small.stamp.columns+=1;small.stamp.choices+=1;
+        h.owner_header_exchange(Request::Pair(PairRequest::Refresh{scope:scope.clone(),expected:actual,header:small,body:body(actual.body,false)})).unwrap();
+        let get=host_read(&h);let p=serde_json::from_value(get["publication"]["identity"].clone()).unwrap();
+        let next:PairStamp=serde_json::from_value(get["actual"].clone()).unwrap();h.owner_header_exchange(Request::AdoptAt(p)).unwrap();
+        let(w,origin)=draw(2,next);client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token:Value={let tape=calls.lock().unwrap();assert_eq!(tape.len(),1);serde_json::from_str(&tape[0].2).unwrap()};
+        assert_eq!(token["catalogue"]["session"],1);assert_eq!(token["nonce"],1);
+        let sc=scope.clone();let id=h.run(move|s|s.owner_headers.finite_test_read_identity(&sc)).unwrap();assert_eq!(id.1,(1,Some((1,1,true))));
+        client.owner_paged_close(scope.clone(),1).unwrap();paged_exchange(&h,"cancel",json!({"token":token})).unwrap();
+        let terminal=paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap()["terminal"].clone();
+        paged_exchange(&h,"ack",json!({"terminal":terminal})).unwrap();
+        h.owner_header_exchange(Request::RetireAt(scope,next)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+    #[test]
+    fn finite_root_aggregate_admission_and_mixed_wildcard_actual_worker(){
+        use serde_json::json;
+        use crate::owner_header::facet_paged_model::wire::{finite_header_memory,finite_budget};
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);
+        let mut small=paged_profile(); // visible wildcard; hidden finite date profile
+        let mut fp=serde_json::to_value(small.columns[1].inline_filter.as_ref().unwrap()).unwrap();
+        fp["paged_values"]["grouping"]="civil_date_ymd_finite".into();
+        fp["paged_values"]["allow_exclude"]=false.into();fp["paged_values"]["max_rules"]=256.into();
+        fp["paged_values"]["finite_universe"]=json!((1..=256).map(|year|json!({"kind":"day","year":year,"month":1,"day":1})).collect::<Vec<_>>());
+        small.columns[1].inline_filter=Some(serde_json::from_value(fp).unwrap());small.validate().unwrap();
+        // Construct actual Header vectors with two independently owned stored
+        // copies and a future render clone. Find a real typed allocation
+        // crossing the common bound, not an ABI/architecture guessed count.
+        let mut large=small.clone();let mut found=false;
+        for n in 3..=256 {
+            let mut c=small.columns[1].clone();c.key=format!("i:{n}");large.columns.push(c);
+            let charge=finite_header_memory(&large).unwrap();
+            if finite_budget(charge.saturating_mul(2)).is_ok()&&finite_budget(charge.saturating_mul(3)).is_err(){found=true;break}
+        }
+        assert!(found);large.validate().unwrap();
+        let before=host_read(&h);
+        assert_eq!(h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,
+            header:large,body:body(expected,false)})).err(),Some(crate::OUT_OF_RANGE));
+        assert_eq!(host_read(&h),before);assert!(calls.lock().unwrap().is_empty());
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,
+            header:small.clone(),body:body(expected,false)})).unwrap();
+        let get=host_read(&h);
+        let actual:PairStamp=serde_json::from_value(get["actual"].clone()).unwrap();
+        let publication=serde_json::from_value(get["publication"]["identity"].clone()).unwrap();
+        h.owner_header_exchange(Request::AdoptAt(publication)).unwrap();
+        let sc=scope.clone();let (w,origin)=h.run(move|s|{let w=Drawn{lease:s.owner_cells.lease("Grid").unwrap(),frame:1,pair:actual};
+            let origin=s.stamp;s.header_drawn(&sc,origin,w)?;Ok((w,origin))}).unwrap();
+        let (_endpoint,client)=client(&h);
+        client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token:Value={let tape=calls.lock().unwrap();assert_eq!(tape.len(),1);assert_eq!(tape[0].1,"table_paged_filter_choices_load");serde_json::from_str(&tape[0].2).unwrap()};
+        assert_eq!(token["catalogue"]["grouping"],"civil_date_ymd");assert_eq!(token["catalogue"]["column"],"i:1");
+        let session=token["catalogue"]["session"].as_u64().unwrap();
+        client.owner_paged_close(scope.clone(),session).unwrap();
+        paged_exchange(&h,"cancel",json!({"token":token})).unwrap();
+        let terminal=paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap()["terminal"].clone();
+        paged_exchange(&h,"ack",json!({"terminal":terminal})).unwrap();
+        assert_eq!(calls.lock().unwrap().len(),1);
+        assert_eq!(host_read(&h)["header"]["columns"][1]["inline_filter"]["paged_values"]["finite_universe"].as_array().unwrap().len(),256);
+        h.owner_header_exchange(Request::RetireAt(scope,actual)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+    #[test]
+    fn finite_civil_live_worker_draft_all_current_exact_paired_owner_and_clear(){
+        use serde_json::json;
+        use crate::owner_header::facet_paged_model::wire::{PagedGesture,WitnessIntent};
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);let mut owner=paged_profile();
+        let mut fp=serde_json::to_value(owner.columns[0].inline_filter.as_ref().unwrap()).unwrap();
+        fp["paged_values"]["grouping"]="civil_date_ymd_finite".into();fp["paged_values"]["allow_exclude"]=false.into();
+        fp["paged_values"]["finite_universe"]=json!([{"kind":"value","value":{"kind":"null"}},{"kind":"day","year":2026,"month":12,"day":28}]);
+        owner.columns[0].inline_filter=Some(serde_json::from_value(fp).unwrap());owner.validate().unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:owner.clone(),body:body(expected,false)})).unwrap();
+        let p=serde_json::from_value(host_read(&h)["publication"]["identity"].clone()).unwrap();
+        let first:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();h.owner_header_exchange(Request::AdoptAt(p)).unwrap();
+        let draw=|frame:u64,pair:PairStamp|{let sc=scope.clone();h.run(move|s|{let w=Drawn{lease:s.owner_cells.lease("Grid").unwrap(),frame,pair};let origin=s.stamp;s.header_drawn(&sc,origin,w)?;Ok((w,origin))}).unwrap()};
+        let state=||paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap();
+        let event=|i:usize,kind:&str|{
+            let tape=calls.lock().unwrap();assert_eq!(tape[i].0,"Grid");assert_eq!(tape[i].1,kind);serde_json::from_str::<Value>(&tape[i].2).unwrap()
+        };
+        let owner_page=|token:&Value|{
+            paged_exchange(&h,"begin",json!({"token":token})).unwrap();
+            let data=json!({"nodes":[{"key":"null","selector":{"kind":"value","value":{"kind":"null"}},"caption":"Empty","enabled":true,"whole_subtree":false,"row_count":0},
+                {"key":"year:2026","selector":{"kind":"year","year":2026},"caption":"2026","enabled":true,"whole_subtree":true,"row_count":1}],
+                "total":2,"next_cursor":null,"complete":true});
+            paged_exchange(&h,"resolve",json!({"token":token,"page":data})).unwrap();let p=state()["publication"]["identity"].clone();
+            paged_exchange(&h,"adopt",json!({"publication":p})).unwrap();let terminal=state()["terminal"].clone();paged_exchange(&h,"ack",json!({"terminal":terminal})).unwrap();p
+        };
+        let (_endpoint,client)=client(&h);let(w,origin)=draw(1,first);
+        client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();let token=event(0,"table_paged_filter_choices_load");
+        let session=token["catalogue"]["session"].as_u64().unwrap();let pubid=owner_page(&token);
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert!(v.page.is_some()&&!v.action_held&&v.panel.as_ref().unwrap().all_current);
+        let(w,origin)=draw(2,first);client.owner_paged_toggle(scope.clone(),origin,w,session,PagedGesture{page:serde_json::from_value(pubid).unwrap(),
+            key:"year:2026".into(),desired:false,revision:v.revision}).unwrap();
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert_eq!(v.draft_revision,1);
+        assert!(v.panel.as_ref().unwrap().all_current);
+        assert_eq!(calls.lock().unwrap().len(),1); // real branch was local draft only
+        let(w,origin)=draw(3,first);
+        assert!(client.owner_paged_action(scope.clone(),origin,w,session,v.revision-1,WitnessIntent::AllCurrent,Instant::now(),true).is_err());
+        let permit=client.owner_paged_action(scope.clone(),origin,w,session,v.revision,WitnessIntent::AllCurrent,Instant::now(),true).unwrap().unwrap();
+        let event_receipt=event(1,"table_header_offer");let r:Receipt=serde_json::from_value(event_receipt.clone()).unwrap();assert!(r.valid()&&r.paged_facet_witness.is_some()&&r.facet_witness.is_none());
+        assert_eq!(event_receipt["paged_facet_witness"]["intent"],"all_current");
+        assert_eq!(event_receipt["paged_facet_witness"]["draft_revision"],1);
+        assert!(event_receipt["paged_facet_witness"]["gestures"].as_array().unwrap().is_empty());
+        assert_eq!(event_receipt["action"]["criterion"]["paged_selection"]["mode"],"include");
+        assert_eq!(event_receipt["action"]["criterion"]["paged_selection"]["rules"],json!([
+            {"selector":{"kind":"value","value":{"kind":"null"}},"include":true},
+            {"selector":{"kind":"day","year":2026,"month":12,"day":28},"include":true}]));
+        assert_eq!(host_read(&h)["transaction"]["receipt"],event_receipt);
+        let mut wrong=r.clone();wrong.serial+=1;assert!(h.owner_header_exchange(Request::Claim(wrong)).is_err());
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        h.owner_header_exchange(Request::Claim(r.clone())).unwrap();h.owner_header_exchange(Request::Begin(r.clone())).unwrap();
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        let criterion=match &r.action{Action::ApplyFilter{criterion,..}=>criterion.clone(),_=>panic!("one typed Apply")};
+        owner.columns[0].filter_active=true;owner.columns[0].filter_summary="Owner applied finite all current".into();
+        owner.columns[0].inline_filter.as_mut().unwrap().committed=crate::owner_header::FilterCommitted::Exact{criterion};
+        owner.stamp.filters+=1;owner.source_total=1;
+        let same_rows=body(first.body,false);
+        h.owner_header_exchange(Request::Mark(r.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:r.clone(),header:owner.clone(),body:same_rows})).unwrap();
+        let zero:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();assert!(zero.body.successor(first.body));assert_eq!(zero.header.filters,first.header.filters+1);
+        assert_eq!(host_read(&h)["header"]["source_total"],1);assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        h.owner_header_exchange(Request::Adopted(r.clone(),zero)).unwrap();h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held&&h.owner_header_close_pending());
+        h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(!client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        // Finite All current differs durably from the absent predicate
+        // despite unchanged row membership. Fresh exact Clear removes it.
+        let(w,origin)=draw(4,zero);client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token=event(2,"table_paged_filter_choices_load");let session=token["catalogue"]["session"].as_u64().unwrap();owner_page(&token);
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert_eq!(v.draft_revision,0);
+        assert!(!v.panel.as_ref().unwrap().all_current); // exact finite prior no-op
+        let(w,origin)=draw(5,zero);
+        let permit=client.owner_paged_action(scope.clone(),origin,w,session,v.revision,WitnessIntent::Clear,Instant::now(),true).unwrap().unwrap();
+        let payload=event(3,"table_header_offer");let clear:Receipt=serde_json::from_value(payload.clone()).unwrap();assert!(clear.valid());
+        assert!(matches!(&clear.action,Action::ClearFilter{column}if column=="i:1"));
+        assert_eq!(payload["paged_facet_witness"]["intent"],"clear");assert!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().is_empty());
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        let _=h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published));
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held); // history cannot release new Clear
+        h.owner_header_exchange(Request::Claim(clear.clone())).unwrap();h.owner_header_exchange(Request::Begin(clear.clone())).unwrap();
+        owner.columns[0].filter_active=false;owner.columns[0].filter_summary.clear();owner.columns[0].inline_filter.as_mut().unwrap().committed=crate::owner_header::FilterCommitted::Absent;
+        owner.stamp.filters+=1;owner.source_total=1;
+        h.owner_header_exchange(Request::Mark(clear.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:clear.clone(),header:owner,body:body(zero.body,false)})).unwrap();
+        let restored:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();
+        assert_eq!(restored.header.filters,zero.header.filters+1);assert_eq!(host_read(&h)["header"]["source_total"],1);
+        h.owner_header_exchange(Request::Adopted(clear.clone(),restored)).unwrap();h.owner_header_exchange(Request::Finish(clear.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        h.owner_header_exchange(Request::Finish(clear,Effect::Committed,ViewResult::Published)).unwrap();
+        assert_eq!(calls.lock().unwrap().len(),4);assert!(!client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        h.owner_header_exchange(Request::RetireAt(scope,restored)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+
+
+    #[test]
+    fn finite_root_long_live_receipt_successor_and_old_ack_actual_worker(){
+        use serde_json::json;
+        use crate::owner_header::facet_paged_model::wire::{PagedGesture,PagedQuery,WitnessIntent};
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);let mut owner=paged_profile();
+        let mut fp=serde_json::to_value(owner.columns[0].inline_filter.as_ref().unwrap()).unwrap();
+        fp["paged_values"]["grouping"]="civil_date_ymd_finite".into();fp["paged_values"]["allow_exclude"]=false.into();
+        fp["paged_values"]["finite_universe"]=json!([{"kind":"value","value":{"kind":"null"}},{"kind":"day","year":2026,"month":12,"day":28}]);
+        owner.columns[0].inline_filter=Some(serde_json::from_value(fp).unwrap());owner.validate().unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:owner.clone(),body:body(expected,false)})).unwrap();
+        let p=serde_json::from_value(host_read(&h)["publication"]["identity"].clone()).unwrap();
+        let first:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();h.owner_header_exchange(Request::AdoptAt(p)).unwrap();
+        let draw=|frame:u64,pair:PairStamp|{let sc=scope.clone();h.run(move|s|{let w=Drawn{lease:s.owner_cells.lease("Grid").unwrap(),frame,pair};let origin=s.stamp;s.header_drawn(&sc,origin,w)?;Ok((w,origin))}).unwrap()};
+        let state=||paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap();
+        let event=|i:usize,kind:&str|{
+            let tape=calls.lock().unwrap();assert_eq!(tape[i].0,"Grid");assert_eq!(tape[i].1,kind);serde_json::from_str::<Value>(&tape[i].2).unwrap()
+        };
+        let key="k".repeat(64);let search="\u{6c49}".repeat(100);
+        let owner_page=|token:&Value,search_only:bool|{
+            paged_exchange(&h,"begin",json!({"token":token})).unwrap();
+            let year=json!({"key":key,"selector":{"kind":"year","year":2026},"caption":search,"enabled":true,"whole_subtree":true,"row_count":0});
+            let nodes=if search_only{vec![year]}else{vec![json!({"key":"null","selector":{"kind":"value","value":{"kind":"null"}},"caption":"Empty","enabled":true,"whole_subtree":false,"row_count":1}),year]};
+            let data=json!({"total":nodes.len(),"nodes":nodes,"next_cursor":null,"complete":true});
+            paged_exchange(&h,"resolve",json!({"token":token,"page":data})).unwrap();let p=state()["publication"]["identity"].clone();
+            paged_exchange(&h,"adopt",json!({"publication":p})).unwrap();let terminal=state()["terminal"].clone();paged_exchange(&h,"ack",json!({"terminal":terminal})).unwrap();p
+        };
+        let (_endpoint,client)=client(&h);let(w,origin)=draw(1,first);
+        client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();let token=event(0,"table_paged_filter_choices_load");
+        let session=token["catalogue"]["session"].as_u64().unwrap();owner_page(&token,false);
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert!(v.page.is_some()&&!v.action_held&&v.panel.as_ref().unwrap().all_current);
+        let(w,origin)=draw(2,first);client.owner_paged_query(scope.clone(),origin,w,session,v.revision,PagedQuery::Search(search.clone())).unwrap();
+        let searched=event(1,"table_paged_filter_choices_load");assert_eq!(searched["query"]["search"],search);
+        let pubid=owner_page(&searched,true);
+        let v=client.owner_paged_visual(scope.clone()).unwrap();let(w,origin)=draw(3,first);
+        client.owner_paged_toggle(scope.clone(),origin,w,session,PagedGesture{page:serde_json::from_value(pubid).unwrap(),
+            key:key.clone(),desired:false,revision:v.revision}).unwrap();
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert_eq!(v.draft_revision,1);
+        assert!(v.panel.as_ref().unwrap().all_current);
+        assert_eq!(calls.lock().unwrap().len(),2); // real branch was local draft only
+        let(w,origin)=draw(4,first);
+        assert!(client.owner_paged_action(scope.clone(),origin,w,session,v.revision-1,WitnessIntent::Selection,Instant::now(),true).is_err());
+        let permit=client.owner_paged_action(scope.clone(),origin,w,session,v.revision,WitnessIntent::Selection,Instant::now(),true).unwrap().unwrap();
+        let event_receipt=event(2,"table_header_offer");let r:Receipt=serde_json::from_value(event_receipt.clone()).unwrap();assert!(r.valid()&&r.paged_facet_witness.is_some()&&r.facet_witness.is_none());
+        assert_eq!(event_receipt["paged_facet_witness"]["intent"],"selection");
+        assert_eq!(event_receipt["paged_facet_witness"]["draft_revision"],1);
+        let gestures=event_receipt["paged_facet_witness"]["gestures"].as_array().unwrap();assert_eq!(gestures.len(),1);
+        assert_eq!(gestures[0]["key"],key);assert_eq!(gestures[0]["publication"]["token"]["query"]["search"],search);
+        assert_eq!(event_receipt["action"]["criterion"]["paged_selection"]["mode"],"include");
+        assert_eq!(event_receipt["action"]["criterion"]["paged_selection"]["rules"],json!([
+            {"selector":{"kind":"value","value":{"kind":"null"}},"include":true}]));
+        assert_eq!(host_read(&h)["transaction"]["receipt"],event_receipt);
+        let mut wrong=r.clone();wrong.serial+=1;assert!(h.owner_header_exchange(Request::Claim(wrong)).is_err());
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        h.owner_header_exchange(Request::Claim(r.clone())).unwrap();h.owner_header_exchange(Request::Begin(r.clone())).unwrap();
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        let criterion=match &r.action{Action::ApplyFilter{criterion,..}=>criterion.clone(),_=>panic!("one typed Apply")};
+        owner.columns[0].filter_active=true;owner.columns[0].filter_summary="Owner applied finite blank".into();
+        owner.columns[0].inline_filter.as_mut().unwrap().committed=crate::owner_header::FilterCommitted::Exact{criterion};
+        // Same stable finite profile, legitimately grown U under a new
+        // Choices revision/fingerprint while the old exact held proof lives.
+        // Both 2026 Days share the existing year marker. Only the blank
+        // was selected by the old exact owner receipt.
+        let mut next_profile=serde_json::to_value(owner.columns[0].inline_filter.as_ref().unwrap()).unwrap();
+        next_profile["paged_values"]["finite_universe"].as_array_mut().unwrap().push(json!({"kind":"day","year":2026,"month":12,"day":29}));
+        next_profile["paged_values"]["catalog_revision"]=38.into();next_profile["paged_values"]["catalog_fingerprint"]="b".repeat(64).into();
+        owner.columns[0].inline_filter=Some(serde_json::from_value(next_profile).unwrap());
+        owner.stamp.filters+=1;owner.stamp.choices+=1;owner.source_total=1;
+        let same_rows=body(first.body,false);
+        h.owner_header_exchange(Request::Mark(r.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:r.clone(),header:owner.clone(),body:same_rows})).unwrap();
+        let zero:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();assert!(zero.body.successor(first.body));assert_eq!(zero.header.filters,first.header.filters+1);
+        assert_eq!(host_read(&h)["header"]["source_total"],1);assert_eq!(zero.header.choices,first.header.choices+1);
+        assert_eq!(host_read(&h)["header"]["columns"][0]["inline_filter"]["paged_values"]["finite_universe"].as_array().unwrap().len(),3);
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        h.owner_header_exchange(Request::Adopted(r.clone(),zero)).unwrap();h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held&&h.owner_header_close_pending());
+        h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(!client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        // The new pair was published while retaining the actual long proof.
+        // Its old terminal cannot release a distinct fresh Clear receipt.
+        let(w,origin)=draw(5,zero);client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token=event(3,"table_paged_filter_choices_load");let session=token["catalogue"]["session"].as_u64().unwrap();owner_page(&token,false);
+        let v=client.owner_paged_visual(scope.clone()).unwrap();assert_eq!(v.draft_revision,0);
+        assert!(v.panel.as_ref().unwrap().all_current); // blank-only prior differs from finite all
+        let(w,origin)=draw(6,zero);
+        let permit=client.owner_paged_action(scope.clone(),origin,w,session,v.revision,WitnessIntent::Clear,Instant::now(),true).unwrap().unwrap();
+        let payload=event(4,"table_header_offer");let clear:Receipt=serde_json::from_value(payload.clone()).unwrap();assert!(clear.valid());
+        assert!(matches!(&clear.action,Action::ClearFilter{column}if column=="i:1"));
+        assert_eq!(payload["paged_facet_witness"]["intent"],"clear");assert!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().is_empty());
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        let _=h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published));
+        assert!(client.owner_paged_visual(scope.clone()).unwrap().action_held); // history cannot release new Clear
+        let sc=scope.clone();let (pair_heap,current_heap,old_heap,held_heap)=h.run(move|s|s.owner_headers.finite_test_retained(&sc)).unwrap();
+        assert!(pair_heap>0&&old_heap>current_heap&&held_heap>0);
+        h.owner_header_exchange(Request::Claim(clear.clone())).unwrap();h.owner_header_exchange(Request::Begin(clear.clone())).unwrap();
+        owner.columns[0].filter_active=false;owner.columns[0].filter_summary.clear();owner.columns[0].inline_filter.as_mut().unwrap().committed=crate::owner_header::FilterCommitted::Absent;
+        owner.stamp.filters+=1;owner.source_total=1;
+        h.owner_header_exchange(Request::Mark(clear.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:clear.clone(),header:owner,body:body(zero.body,false)})).unwrap();
+        let restored:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();
+        assert_eq!(restored.header.filters,zero.header.filters+1);assert_eq!(host_read(&h)["header"]["source_total"],1);
+        h.owner_header_exchange(Request::Adopted(clear.clone(),restored)).unwrap();h.owner_header_exchange(Request::Finish(clear.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        h.owner_header_exchange(Request::Finish(clear,Effect::Committed,ViewResult::Published)).unwrap();
+        assert_eq!(calls.lock().unwrap().len(),5);assert!(!client.owner_paged_visual(scope.clone()).unwrap().action_held);
+        h.owner_header_exchange(Request::RetireAt(scope,restored)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+
+    // Test-only synthetic owner. Its independent typed row domain models the
+    // external owner; popup leaves come from the complete protected catalogue,
+    // not the target-filtered output rows or currently visible page.
+    #[test]
+    fn finite_civil_month_refresh_duplicate_and_new_sibling_actual_worker(){
+        use serde_json::json;
+        use crate::owner_header::FilterCommitted;
+        use crate::owner_header::facet_paged_model::{RuleState,wire::{PagedGesture,PagedQuery,WitnessIntent}};
+        type SourceRow=(&'static str,u8,u8,&'static str);
+        let mut rows:Vec<SourceRow>=vec![("p1",2,28,"Keep"),("p2",2,29,"Keep"),
+            ("p3",3,1,"Keep"),("foreign",2,28,"Other")];
+        let date=|month:u8,day:u8|json!({"kind":"day","year":2024,"month":month,"day":day});
+        let year=json!({"kind":"year","year":2024});
+        let month=|m:u8|json!({"kind":"month","year":2024,"month":m});
+        let universe=|source:&[SourceRow]|{
+            let mut keys:Vec<(u8,u8)>=source.iter().filter(|r|r.3=="Keep").map(|r|(r.1,r.2)).collect();
+            keys.sort_unstable();keys.dedup();keys.into_iter().map(|(m,d)|date(m,d)).collect::<Vec<_>>()
+        };
+        // Explicit independent owner membership: only typed, positive, exact
+        // Day keys from the admitted receipt; no production replay helper.
+        let visible=|source:&[SourceRow],selected:Option<&[(u8,u8)]>|source.iter()
+            .filter(|r|r.3=="Keep"&&selected.is_none_or(|days|days.contains(&(r.1,r.2)))).copied().collect::<Vec<_>>();
+        let make_body=|stamp:BodyStamp,selected:&[SourceRow]|{
+            let (columns,_)=data(true);
+            let rows=selected.iter().map(|r|Row{key:r.0.into(),cells:vec![format!("2024-{:02}-{:02}",r.1,r.2),r.3.into()]}).collect();
+            Patch::ReplaceData{expected:stamp.version,source_epoch:stamp.source_epoch,
+                snapshot:Snapshot{columns,rows,sort:None,active:None,presentation:None},caps:Some(Capabilities::default())}
+        };
+        let calls=std::sync::Mutex::new(Vec::<(String,String,String)>::new());
+        let h=RuneHost::start(Some(paged_event),&calls as *const _ as *mut std::ffi::c_void).unwrap();
+        let (scope,expected)=host_register(&h);let mut owner=header(true);
+        owner.inline_filter_profile=Some(crate::owner_header::FilterProfile::B1);
+        owner.columns[0].inline_filter=Some(serde_json::from_value(json!({
+            "clear_allowed":true,"committed":{"kind":"absent"},
+            "policy":{"editor":"facet","operators":["facet_set"],"value_kinds":["null","date"],"entry_mode":"explicit","delay_ms":0,"empty_policy":"reject"},
+            "paged_values":{"grouping":"civil_date_ymd_finite","grouping_id":"s:Z3JvdXA","catalog_revision":37,"catalog_fingerprint":"a".repeat(64),
+            "allow_include":true,"allow_exclude":false,"allow_match_none":true,"max_rules":64,"value_kinds":["null","date"],"finite_universe":universe(&rows)}})).unwrap());
+        owner.columns[1].filter_active=true;owner.columns[1].filter_summary="Keep".into();
+        owner.columns[1].inline_filter=Some(serde_json::from_value(json!({"clear_allowed":true,
+            "committed":{"kind":"exact","criterion":{"column":"u:1","operator":"equal","values":[{"kind":"text","value":"Keep"}]}},
+            "policy":{"editor":"text","operators":["equal"],"value_kinds":["text"],"entry_mode":"explicit","delay_ms":0,"empty_policy":"reject"}})).unwrap());
+        let protected=serde_json::to_value(&owner.columns[1]).unwrap();
+        let check_rows=|ids:&[&str]|{
+            // Read the actual current worker-owned immutable body, not the
+            // caller's list used to construct the proposed owner's snapshot.
+            let actual=h.run(move|s|{let node=s.tree.as_mut().and_then(|t|t.find("Grid",false)).ok_or(crate::UNKNOWN_CONTROL)?;
+                let nav=node.data_nav.as_ref().ok_or(crate::UNKNOWN_CONTROL)?;
+                Ok(nav.0.rows.iter().map(|r|r.key.clone()).collect::<Vec<_>>())}).unwrap();
+            assert_eq!(actual,ids.iter().map(|x|x.to_string()).collect::<Vec<_>>());
+            let root=host_read(&h);assert_eq!(root["header"]["source_total"],json!(ids.len()));
+            assert_eq!(root["header"]["columns"][1],protected);
+            assert_eq!(root["body_value"]["snapshot"]["rows"].as_array().unwrap().iter().map(|r|r["key"].as_str().unwrap()).collect::<Vec<_>>(),ids.to_vec());
+        };
+        let initial=visible(&rows,None);owner.source_total=initial.len() as u64;owner.validate().unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Install{scope:scope.clone(),expected,header:owner.clone(),body:make_body(expected,&initial)})).unwrap();
+        let adopt=||{let root=host_read(&h);let pair:PairStamp=serde_json::from_value(root["actual"].clone()).unwrap();
+            h.owner_header_exchange(Request::AdoptAt(serde_json::from_value(root["publication"]["identity"].clone()).unwrap())).unwrap();pair};
+        let first=adopt();check_rows(&["p1","p2","p3"]);assert!(host_read(&h)["transaction"].is_null());
+        let draw=|frame:u64,pair:PairStamp|{let sc=scope.clone();h.run(move|s|{let w=Drawn{lease:s.owner_cells.lease("Grid").unwrap(),frame,pair};
+            let origin=s.stamp;s.header_drawn(&sc,origin,w)?;Ok((w,origin))}).unwrap()};
+        let state=||paged_exchange(&h,"state",json!({"scope":scope})).unwrap().unwrap();
+        let event=|i:usize,kind:&str|{let tape=calls.lock().unwrap();assert_eq!(tape.len(),i+1);assert_eq!(tape[i].0,"Grid");assert_eq!(tape[i].1,kind);
+            serde_json::from_str::<Value>(&tape[i].2).unwrap()};
+        let make_node=|key:&str,selector:Value,count:usize,branch:bool|json!({"key":key,"selector":selector,
+            "caption":key,"enabled":true,"whole_subtree":branch,"row_count":count});
+        let owner_page=|token:&Value,parent:&Value,source:&[SourceRow]|{
+            assert_eq!(&token["query"]["parent"],parent);assert_eq!(token["query"]["search"],"");assert!(token["cursor"].is_null());
+            let count=|m:Option<u8>,d:Option<u8>|source.iter().filter(|r|r.3=="Keep"&&m.is_none_or(|m|r.1==m)&&d.is_none_or(|d|r.2==d)).count();
+            let nodes=if parent.is_null(){vec![make_node("year:2024",year.clone(),count(None,None),true)]}
+                else if parent==&year{vec![make_node("feb",month(2),count(Some(2),None),true),make_node("mar",month(3),count(Some(3),None),true)]}
+                else{assert_eq!(*parent,month(2));[27u8,28,29].into_iter().filter_map(|day|{let n=count(Some(2),Some(day));
+                    (n>0).then(||make_node(&format!("day:{day}"),date(2,day),n,false))}).collect()};
+            paged_exchange(&h,"begin",json!({"token":token})).unwrap();
+            let total=nodes.len();paged_exchange(&h,"resolve",json!({"token":token,"page":{"nodes":nodes,"total":total,"next_cursor":null,"complete":true}})).unwrap();
+            let p=state()["publication"]["identity"].clone();paged_exchange(&h,"adopt",json!({"publication":p})).unwrap();
+            let terminal=state()["terminal"].clone();paged_exchange(&h,"ack",json!({"terminal":terminal})).unwrap();
+            assert!(state()["pending"].is_null()&&state()["terminal"].is_null());p
+        };
+        let (_endpoint,client)=client(&h);
+        let visual=||client.owner_paged_visual(scope.clone()).unwrap();
+        let(w,origin)=draw(1,first);client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token=event(0,"table_paged_filter_choices_load");assert_eq!(token["catalogue"]["catalog_revision"],37);
+        let session=token["catalogue"]["session"].as_u64().unwrap();let p=owner_page(&token,&Value::Null,&rows);
+        let v=visual();assert_eq!(v.states,vec![("year:2024".to_owned(),RuleState::Included)]);
+        let(w,origin)=draw(2,first);client.owner_paged_toggle(scope.clone(),origin,w,session,PagedGesture{page:serde_json::from_value(p.clone()).unwrap(),
+            key:"year:2024".into(),desired:false,revision:v.revision}).unwrap();
+        let v=visual();assert_eq!(v.states,vec![("year:2024".to_owned(),RuleState::Excluded)]);
+        let(w,origin)=draw(3,first);client.owner_paged_query(scope.clone(),origin,w,session,v.revision,PagedQuery::Expand{page:serde_json::from_value(p).unwrap(),key:"year:2024".into()}).unwrap();
+        let p=owner_page(&event(1,"table_paged_filter_choices_load"),&year,&rows);
+        let v=visual();assert_eq!(v.states,vec![("feb".to_owned(),RuleState::Excluded),("mar".to_owned(),RuleState::Excluded)]);
+        let(w,origin)=draw(4,first);client.owner_paged_toggle(scope.clone(),origin,w,session,PagedGesture{page:serde_json::from_value(p).unwrap(),
+            key:"feb".into(),desired:true,revision:v.revision}).unwrap();
+        let v=visual();assert_eq!(v.states,vec![("feb".to_owned(),RuleState::Included),("mar".to_owned(),RuleState::Excluded)]);
+        assert_eq!(v.draft_revision,2);assert_eq!(calls.lock().unwrap().len(),2);check_rows(&["p1","p2","p3"]);assert!(host_read(&h)["transaction"].is_null());
+        let(w,origin)=draw(5,first);let permit=client.owner_paged_action(scope.clone(),origin,w,session,v.revision,WitnessIntent::Selection,Instant::now(),true).unwrap().unwrap();
+        let payload=event(2,"table_header_offer");let r:Receipt=serde_json::from_value(payload.clone()).unwrap();assert!(r.valid());
+        assert_eq!(payload["paged_facet_witness"]["intent"],"selection");
+        assert_eq!(payload["paged_facet_witness"]["draft_revision"],2);
+        let g=payload["paged_facet_witness"]["gestures"].as_array().unwrap();assert_eq!(g.len(),2);
+        assert_eq!(g[0]["key"],"year:2024");assert_eq!(g[0]["desired"],false);assert_eq!(g[1]["key"],"feb");assert_eq!(g[1]["desired"],true);
+        let predicate=&payload["action"]["criterion"]["paged_selection"];
+        assert_eq!(predicate["mode"],"include");
+        assert_eq!(predicate["rules"],json!([{"selector":date(2,28),"include":true},{"selector":date(2,29),"include":true}]));
+        let selected=predicate["rules"].as_array().unwrap().iter().map(|rule|{
+            let s=&rule["selector"];assert_eq!(s["kind"],"day");assert_eq!(s["year"],2024);assert_eq!(rule["include"],true);
+            (u8::try_from(s["month"].as_u64().unwrap()).unwrap(),u8::try_from(s["day"].as_u64().unwrap()).unwrap())
+        }).collect::<Vec<_>>();
+        assert_eq!(host_read(&h)["transaction"]["receipt"],payload);
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        h.owner_header_exchange(Request::Claim(r.clone())).unwrap();h.owner_header_exchange(Request::Begin(r.clone())).unwrap();
+        let criterion=match &r.action{Action::ApplyFilter{column,criterion}=>{assert_eq!(column,"i:1");criterion.clone()},_=>panic!("month Apply")};
+        owner.columns[0].filter_active=true;owner.columns[0].filter_summary="February exact".into();
+        owner.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Exact{criterion};
+        let committed=serde_json::to_value(&owner.columns[0].inline_filter.as_ref().unwrap().committed).unwrap();
+        owner.stamp.filters+=1;let eligible=visible(&rows,Some(&selected));owner.source_total=eligible.len() as u64;
+        h.owner_header_exchange(Request::Mark(r.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:r.clone(),header:owner.clone(),body:make_body(first.body,&eligible)})).unwrap();
+        let applied:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();
+        h.owner_header_exchange(Request::Adopted(r.clone(),applied)).unwrap();h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(visual().action_held);h.owner_header_exchange(Request::Finish(r.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        assert!(!visual().action_held);check_rows(&["p1","p2"]);
+        let retained=host_read(&h)["transaction"].clone();assert_eq!(retained["phase"],"terminal");assert_eq!(retained["receipt"],payload);
+        assert_eq!(calls.lock().unwrap().len(),3);
+        // Independent later owner data refresh (not an Apply side effect):
+        // same selected day p4 survives; new distinct neighbor p5 does not.
+        rows.extend([("p4",2,28,"Keep"),("p5",2,27,"Keep")]);
+        let mut profile=serde_json::to_value(owner.columns[0].inline_filter.as_ref().unwrap()).unwrap();
+        assert_eq!(profile["committed"],committed);
+        profile["paged_values"]["finite_universe"]=json!(universe(&rows));
+        profile["paged_values"]["catalog_revision"]=38.into();profile["paged_values"]["catalog_fingerprint"]="b".repeat(64).into();
+        owner.columns[0].inline_filter=Some(serde_json::from_value(profile).unwrap());
+        owner.stamp.choices+=1;let eligible=visible(&rows,Some(&selected));owner.source_total=eligible.len() as u64;
+        h.owner_header_exchange(Request::Pair(PairRequest::Refresh{scope:scope.clone(),expected:applied,header:owner.clone(),body:make_body(applied.body,&eligible)})).unwrap();
+        let fresh=adopt();assert_eq!(fresh.header.filters,applied.header.filters);assert_eq!(fresh.header.choices,applied.header.choices+1);
+        assert!(fresh.body.successor(applied.body));assert_eq!(fresh.header.source,applied.header.source);assert_eq!(fresh.header.columns,applied.header.columns);assert_eq!(fresh.header.order,applied.header.order);assert_eq!(host_read(&h)["header"]["columns"][0]["inline_filter"]["committed"],committed);
+        assert_eq!(host_read(&h)["header"]["columns"][0]["inline_filter"]["paged_values"]["finite_universe"],json!([date(2,27),date(2,28),date(2,29),date(3,1)]));
+        check_rows(&["p1","p2","p4"]);assert_eq!(calls.lock().unwrap().len(),3);assert_eq!(host_read(&h)["transaction"],retained);
+        let(w,origin)=draw(6,fresh);client.owner_paged_open(scope.clone(),origin,w,"i:1".into()).unwrap();
+        let token=event(3,"table_paged_filter_choices_load");assert_eq!(token["catalogue"]["catalog_revision"],38);
+        assert_eq!(token["catalogue"]["catalog_fingerprint"],"b".repeat(64));let next=token["catalogue"]["session"].as_u64().unwrap();assert_ne!(next,session);
+        let p=owner_page(&token,&Value::Null,&rows);let v=visual();
+        assert_eq!(v.draft_revision,0);assert_eq!(v.states,vec![("year:2024".to_owned(),RuleState::Mixed)]);
+        let(w,origin)=draw(7,fresh);client.owner_paged_query(scope.clone(),origin,w,next,v.revision,PagedQuery::Expand{page:serde_json::from_value(p).unwrap(),key:"year:2024".into()}).unwrap();
+        let p=owner_page(&event(4,"table_paged_filter_choices_load"),&year,&rows);let v=visual();
+        assert_eq!(v.states,vec![("feb".to_owned(),RuleState::Mixed),("mar".to_owned(),RuleState::Excluded)]);
+        let(w,origin)=draw(8,fresh);client.owner_paged_query(scope.clone(),origin,w,next,v.revision,PagedQuery::Expand{page:serde_json::from_value(p).unwrap(),key:"feb".into()}).unwrap();
+        owner_page(&event(5,"table_paged_filter_choices_load"),&month(2),&rows);let v=visual();
+        assert_eq!(v.states,vec![("day:27".to_owned(),RuleState::Excluded),("day:28".to_owned(),RuleState::Included),("day:29".to_owned(),RuleState::Included)]);
+        let panel=v.panel.as_ref().unwrap();assert!(panel.clear&&v.draft_revision==0);
+        assert_eq!(panel.nodes.iter().map(|n|(n.key.as_str(),n.count)).collect::<Vec<_>>(),vec![("day:27",Some(1)),("day:28",Some(2)),("day:29",Some(1))]);
+        check_rows(&["p1","p2","p4"]);assert_eq!(calls.lock().unwrap().len(),6);assert_eq!(host_read(&h)["transaction"],retained);
+        let(w,origin)=draw(9,fresh);let permit=client.owner_paged_action(scope.clone(),origin,w,next,v.revision,WitnessIntent::Clear,Instant::now(),true).unwrap().unwrap();
+        let payload=event(6,"table_header_offer");let clear:Receipt=serde_json::from_value(payload.clone()).unwrap();
+        assert!(clear.valid()&&matches!(&clear.action,Action::ClearFilter{column}if column=="i:1"));
+        assert_eq!(payload["paged_facet_witness"]["intent"],"clear");assert!(payload["paged_facet_witness"]["gestures"].as_array().unwrap().is_empty());
+        assert!(client.owner_cell_native_boundary_with_header_release(w.lease.session,w.lease.attachment,None,Some(permit)).unwrap());
+        h.owner_header_exchange(Request::Claim(clear.clone())).unwrap();h.owner_header_exchange(Request::Begin(clear.clone())).unwrap();
+        owner.columns[0].filter_active=false;owner.columns[0].filter_summary.clear();
+        owner.columns[0].inline_filter.as_mut().unwrap().committed=FilterCommitted::Absent;
+        owner.stamp.filters+=1;let restored_rows=visible(&rows,None);owner.source_total=restored_rows.len() as u64;
+        h.owner_header_exchange(Request::Mark(clear.clone(),Effect::Committed)).unwrap();
+        h.owner_header_exchange(Request::Pair(PairRequest::Publish{receipt:clear.clone(),header:owner,body:make_body(fresh.body,&restored_rows)})).unwrap();
+        let restored:PairStamp=serde_json::from_value(host_read(&h)["actual"].clone()).unwrap();
+        assert_eq!(restored.header.filters,fresh.header.filters+1);assert_eq!(restored.header.choices,fresh.header.choices);assert!(restored.body.successor(fresh.body));
+        h.owner_header_exchange(Request::Adopted(clear.clone(),restored)).unwrap();h.owner_header_exchange(Request::Finish(clear.clone(),Effect::Committed,ViewResult::Published)).unwrap();
+        h.owner_header_exchange(Request::Finish(clear,Effect::Committed,ViewResult::Published)).unwrap();
+        assert_eq!(host_read(&h)["header"]["columns"][0]["inline_filter"]["committed"],json!({"kind":"absent"}));
+        check_rows(&["p1","p2","p3","p4","p5"]);assert_eq!(calls.lock().unwrap().len(),7);
+        let terminal=host_read(&h)["transaction"].clone();assert_eq!(terminal["phase"],"terminal");assert_eq!(terminal["receipt"],payload);
+        assert!(!visual().action_held);let _=draw(10,restored);assert_eq!(host_read(&h)["actual"],json!(restored));
+        h.owner_header_exchange(Request::RetireAt(scope,restored)).unwrap();assert!(!h.owner_header_close_pending());
+    }
+
 }

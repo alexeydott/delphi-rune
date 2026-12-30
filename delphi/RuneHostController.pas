@@ -3018,7 +3018,7 @@ end;
 function ReadProgrammaticWidthState(const Json:string):TRuneIntegratedReadState;
 var D:TRuneBindingJson;H:TRuneJsonValue;InlineB1:Boolean;
 begin
- D:=TRuneBindingJson.Create(Json);
+ D:=TRuneBindingJson.Create(Json,'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
  try
   H:=D.Root.Field('header');InlineB1:=(H<>nil)and(H.Kind=jkObject)and(H.Field('inline_filter_profile')<>nil)
  finally D.Free end;
@@ -3185,7 +3185,7 @@ end;
 function TRuneHostController.MatchIntegratedHeaderScope(const Reply:string;Capture:Boolean;out Retired:Boolean;AbortRequest:Boolean):Boolean;
 var D:TRuneBindingJson;S,I,V:TRuneJsonValue;L,C,A,G:UInt64;
 begin
-  Result:=False;Retired:=False;D:=TRuneBindingJson.Create(Reply);
+  Result:=False;Retired:=False;D:=TRuneBindingJson.Create(Reply,'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
   try
     S:=D.Root.Field('scope');
     if(S=nil)or(S.Kind<>jkObject)or(S.Count<>5)then Exit;
@@ -3537,7 +3537,7 @@ var D:TRuneBindingJson;Op,N,K,V:TRuneJsonValue;Kind:string;
   Scope:TRuneIntegratedScope;BR,CurrentBody:TRuneIntegratedBodyReceipt;
   HR,CurrentHeader:TRuneIntegratedReceipt;
 begin
-  Result:=RUNE_BAD_ARGUMENT;D:=TRuneBindingJson.Create(Request);
+  Result:=RUNE_BAD_ARGUMENT;D:=TRuneBindingJson.Create(Request,'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
   try
     if(D.Root.Kind<>jkObject)or(D.Root.Count<>2)then Exit;
     Op:=D.Root.Field('op');N:=D.Root.Field('d1');
@@ -3585,7 +3585,7 @@ begin
 end;
 
 function TRuneHostController.IntegratedHeaderRead(Receiver:TComponent;const Request:string):string;
-var D:TRuneBindingJson;V:TRuneJsonValue;Retired:Boolean;
+var D:TRuneBindingJson;V:TRuneJsonValue;Retired,HasScope,PairObserved,ProvisionalFields:Boolean;
   function NullField(const Name:string):Boolean;
   var N:TRuneJsonValue;
   begin N:=D.Root.Field(Name);Result:=(N<>nil)and(N.Kind=jkNull) end;
@@ -3605,79 +3605,90 @@ begin
       CheckRune('D1 root read admission',D1RequestAdmission(Request,True));
   finally D.Free end;
   CheckRune('read integrated header',ReadIntegratedHeaderRaw(Request,Result));
-  D:=TRuneBindingJson.Create(Result);
+  D:=TRuneBindingJson.Create(Result,'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
+  // Copy only observational scalars while the bounded tree is borrowed. Result
+  // remains the same immutable text for MatchIntegratedHeaderScope; no node survives.
+  PairObserved:=False;ProvisionalFields:=False;
   try
-    if D.Root.Field('scope')<>nil then
-    begin
-      if not MatchIntegratedHeaderScope(Result,True,Retired)then raise ERuneProtocolError.Create('Integrated header native scope changed');
+    HasScope:=D.Root.Field('scope')<>nil;
+    if HasScope then begin
       V:=D.Root.Field('actual');
-      // Only exact observed native readback can prove an attempted install
-      // did not publish. Once any pair/publication was observed, never learn
-      // provisional status again or infer retirement from missing get.
-      if((V<>nil)and(V.Kind<>jkNull))or
-        ((D.Root.Field('publication')<>nil)and(D.Root.Field('publication').Kind<>jkNull))then
-        FIntegratedHeaderPairObserved:=True;
-      FIntegratedHeaderProvisionalProof:=not FIntegratedHeaderPairObserved and not Retired and
-        NullField('actual')and NullField('publication')and NullField('transaction')and
+      PairObserved:=((V<>nil)and(V.Kind<>jkNull))or
+        ((D.Root.Field('publication')<>nil)and(D.Root.Field('publication').Kind<>jkNull));
+      ProvisionalFields:=NullField('actual')and NullField('publication')and NullField('transaction')and
         NullField('header')and NullField('body_value')and FalseField('source_uncertain')and
-        FalseField('presented')and FalseField('enabled');
-      if not FIntegratedHeaderProvisionalProof then FIntegratedHeaderAbortAttempted:=False;
-      if FIntegratedHeaderPairObserved or not FIntegratedHeaderProvisionalProof then FIntegratedHeaderPairPossible:=True
+        FalseField('presented')and FalseField('enabled')
     end
-  finally D.Free end
+  finally D.Free end;
+  if HasScope then begin
+    if not MatchIntegratedHeaderScope(Result,True,Retired)then raise ERuneProtocolError.Create('Integrated header native scope changed');
+    // Only exact observed native readback can prove an attempted install
+    // did not publish. Once any pair/publication was observed, never learn
+    // provisional status again or infer retirement from missing get.
+    if PairObserved then FIntegratedHeaderPairObserved:=True;
+    FIntegratedHeaderProvisionalProof:=not FIntegratedHeaderPairObserved and not Retired and ProvisionalFields;
+    if not FIntegratedHeaderProvisionalProof then FIntegratedHeaderAbortAttempted:=False;
+    if FIntegratedHeaderPairObserved or not FIntegratedHeaderProvisionalProof then FIntegratedHeaderPairPossible:=True
+  end
 end;
 
 function TRuneHostController.IntegratedHeaderStatus(Receiver:TComponent;const Request:string):Integer;
-var D:TRuneBindingJson;V,N,K:TRuneJsonValue;Retired:Boolean;
+var D:TRuneBindingJson;V,N,K:TRuneJsonValue;Retired,HasOp:Boolean;OpText,D1OpText:string;
 begin
   OwnerOnly('integrated header status');
   if IntegratedPagedOwnerNativeBlocked or not IntegratedHeaderTransportCurrent(Receiver)or RuneHostCallbackActive or IntegratedHeaderProgrammaticHeld then Exit(RUNE_BUSY);
   if CustodialPagedDeniedNoHold then Exit(HeaderStatusRaw(Request)); // exact decline only; do not drain other receipts
-  D:=TRuneBindingJson.Create(Request);
+  D:=TRuneBindingJson.Create(Request,'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
+  OpText:='';D1OpText:='';
+  // Only immutable operation names survive the first decode. Detailed D1
+  // admission below still validates the same exact Request, after this tree is freed.
   try
-    V:=D.Root.Field('op');
-    if(V<>nil)and(V.Kind=jkString)and((V.Text='detail')or(V.Text='detail_tree')or(V.Text='detail_tree_v2')or(V.Text='facet')or(V.Text='paged_facet')or(V.Text='programmatic_width_at'))then Exit(RUNE_BAD_ARGUMENT);
-    if(V<>nil)and(V.Kind=jkString)and(V.Text='d1')then
-    begin
-      Result:=D1RequestAdmission(Request,False);if Result<>RUNE_OK then Exit;
-    end;
+    V:=D.Root.Field('op');HasOp:=(V<>nil)and(V.Kind=jkString);
+    if HasOp then begin
+      OpText:=V.Text;
+      if OpText='d1' then begin
+        N:=D.Root.Field('d1');
+        if(N<>nil)and(N.Kind=jkObject)then begin K:=N.Field('op');if(K<>nil)and(K.Kind=jkString)then D1OpText:=K.Text end
+      end
+    end
+  finally D.Free end;
+  if HasOp and((OpText='detail')or(OpText='detail_tree')or(OpText='detail_tree_v2')or(OpText='facet')or(OpText='paged_facet')or(OpText='programmatic_width_at'))then Exit(RUNE_BAD_ARGUMENT);
+  if HasOp and(OpText='d1')then begin Result:=D1RequestAdmission(Request,False);if Result<>RUNE_OK then Exit end;
     if(FIntegratedDetailTokenJson='')and(Length(FIntegratedDetailIgnored)<>0)and not DrainIgnoredDetails then Exit(RUNE_BUSY);
     if IntegratedDetailDebt then Exit(RUNE_BUSY);
     if(FIntegratedPagedFacetTokenJson='')and(Length(FIntegratedPagedFacetIgnored)<>0)and not DrainIgnoredPagedFacets then Exit(RUNE_BUSY);
     if IntegratedPagedFacetDebt then Exit(RUNE_BUSY);
     if(FIntegratedHeaderSerial=0)and not IntegratedHeaderProgrammaticHeld and(Length(FIntegratedHeaderIgnored)<>0)and not DrainIgnoredHeaders then Exit(RUNE_BUSY);
-    if(V<>nil)and(V.Kind=jkString)then
+    if HasOp then
     begin
-      if FIntegratedDetailRegistered and((V.Text='retire_at')or(V.Text='retire_publication')or(V.Text='abort_registration'))then Exit(RUNE_BUSY);
+      if FIntegratedDetailRegistered and((OpText='retire_at')or(OpText='retire_publication')or(OpText='abort_registration'))then Exit(RUNE_BUSY);
       if (FIntegratedFacetRegistered or FIntegratedFacetUnknown)and
-        ((V.Text='retire_at')or(V.Text='retire_publication')or(V.Text='abort_registration'))then
+        ((OpText='retire_at')or(OpText='retire_publication')or(OpText='abort_registration'))then
       begin
         // Exact root terminal cleanup may need RetireAt before local End.
         // Positive native terminal ACK first; no idle wrong-order retirement.
-        if(V.Text<>'retire_at')or not FacetTerminalRetireAllowed(Request)then Exit(RUNE_BUSY)
+        if(OpText<>'retire_at')or not FacetTerminalRetireAllowed(Request)then Exit(RUNE_BUSY)
       end;
       if(FIntegratedPagedFacetRegistered or FIntegratedPagedFacetUnknown)and
-        ((V.Text='retire_at')or(V.Text='retire_publication')or(V.Text='abort_registration'))then
-        if(V.Text<>'retire_at')or not PagedFacetTerminalRetireAllowed(Request)then Exit(RUNE_BUSY);
-      if V.Text='d1' then
+        ((OpText='retire_at')or(OpText='retire_publication')or(OpText='abort_registration'))then
+        if(OpText<>'retire_at')or not PagedFacetTerminalRetireAllowed(Request)then Exit(RUNE_BUSY);
+      if OpText='d1' then
       begin
-        N:=D.Root.Field('d1');K:=N.Field('op');
-        if(K.Text='install_at')or(K.Text='refresh_at')or(K.Text='publish_header_pair')or(K.Text='publish_body_pair')then
+        if(D1OpText='install_at')or(D1OpText='refresh_at')or(D1OpText='publish_header_pair')or(D1OpText='publish_body_pair')then
         begin FIntegratedHeaderPairPossible:=True;FIntegratedHeaderProvisionalProof:=False;FIntegratedHeaderAbortAttempted:=False end
       end
-      else if(V.Text='install_at')or(V.Text='refresh_at')or(V.Text='publish_pair')then
+      else if(OpText='install_at')or(OpText='refresh_at')or(OpText='publish_pair')then
       begin
         FIntegratedHeaderPairPossible:=True;FIntegratedHeaderProvisionalProof:=False;FIntegratedHeaderAbortAttempted:=False
       end
-      else if(V.Text='abort_registration')and not FIntegratedHeaderPairObserved and
+      else if(OpText='abort_registration')and not FIntegratedHeaderPairObserved and
           FIntegratedHeaderProvisionalProof and MatchIntegratedHeaderScope(Request,False,Retired,True)then
         FIntegratedHeaderAbortAttempted:=True
     end;
     // Ordinary Finish may only create this exact adopted terminal. A second
     // Finish on a terminal is its ACK, and must never bypass the custodial latch.
-    if FIntegratedPagedOwnerAck.Armed and(V<>nil)and(V.Kind=jkString)and(V.Text='finish')and
-      not CustodialPagedInitialFinishAllowed(Request)then Exit(RUNE_BUSY)
-  finally D.Free end;
+    if FIntegratedPagedOwnerAck.Armed and HasOp and(OpText='finish')and
+      not CustodialPagedInitialFinishAllowed(Request)then Exit(RUNE_BUSY);
   Result:=HeaderStatusRaw(Request)
 end;
 

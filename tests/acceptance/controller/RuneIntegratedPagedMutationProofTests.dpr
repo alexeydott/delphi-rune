@@ -167,7 +167,159 @@ begin
   Check(not PageOK(U,Big)and(Chain.ObservationCount=Accepted*128),'byte overflow rejected before marker admission')
  finally Chain.Free end
 end;
+procedure MakeFinite(var T:TRuneIntegratedPagedToken;out H:TRuneHeaderSnapshot;out F:TRuneIntegratedFilterProfile;out P:TRuneIntegratedPagedValues);
 begin
- try Run;WriteLn('PASS paged mutation proof checks='+IntToStr(Count))
+ MakeBaseline(T,H,F,P);T.Catalogue.Grouping:=rhpgCivilDateYmdFinite;
+ P.Grouping:=T.Catalogue.Grouping;P.AllowExclude:=False;P.MaxRules:=7;P.HasFiniteUniverse:=True;
+ SetLength(P.FiniteUniverse,7);
+ P.FiniteUniverse[0]:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Null);
+ P.FiniteUniverse[1]:=TRuneHeaderPagedFacetSelector.FromDay(2023,12,31);
+ P.FiniteUniverse[2]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,28);
+ P.FiniteUniverse[3]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,29);
+ P.FiniteUniverse[4]:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,1);
+ P.FiniteUniverse[5]:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,31);
+ P.FiniteUniverse[6]:=TRuneHeaderPagedFacetSelector.FromDay(2025,1,1);
+ F.Columns[0].PagedValues:=P.Clone;
+ F.ValidateFor(H)
+end;
+procedure RunFiniteReplay;
+var T:TRuneIntegratedPagedToken;H,H2:TRuneHeaderSnapshot;F:TRuneIntegratedFilterProfile;P:TRuneIntegratedPagedValues;
+ Page:TRuneIntegratedPagedPage;Ack:TRuneIntegratedPagedState;Term:TRuneIntegratedPagedTerminal;Chain:TRuneIntegratedPagedChain;
+ W,W2:TRuneIntegratedPagedWitness;A,A2:TRuneHeaderAction;I,J:Integer;
+ LargePolicy:TRuneIntegratedPagedValues;LargeHeader:TRuneHeaderSnapshot;LargeProfile,OtherOwned:TRuneIntegratedFilterProfile;OwnedBytes,SmallReceiptBytes:Int64;
+ ExtraProfiles:array[0..7]of TRuneIntegratedFilterProfile;SmallReceipt,LargeReceipt:TRuneIntegratedReceipt;Denied:Boolean;
+ DetachedPair:TRuneIntegratedReadState;DetachedBody:TRuneIntegratedBodyValue;
+ function ProofOK(const X:TRuneIntegratedPagedWitness;const Act:TRuneHeaderAction;const Header:TRuneHeaderSnapshot):Boolean;
+ begin try ValidateRuneIntegratedPagedActionWitness(X,Act,Header,F,Chain);Result:=True except on ERuneError do Result:=False end end;
+begin
+ T:=ReadRuneIntegratedPagedToken(TokenWire);MakeFinite(T,H,F,P);
+ Page:=Default(TRuneIntegratedPagedPage);Page.HasTotal:=True;Page.Total:=4;Page.Complete:=True;SetLength(Page.Nodes,4);
+ Page.Nodes[0].Selector:=P.FiniteUniverse[0];Page.Nodes[0].Caption:='Blank';Page.Nodes[0].Key:=TRuneTableKey.Text('blank');Page.Nodes[0].Enabled:=True;
+ for I:=1 to 3 do begin
+  Page.Nodes[I].Selector:=TRuneHeaderPagedFacetSelector.FromYear(2022+I);
+  Page.Nodes[I].Caption:=IntToStr(2022+I);Page.Nodes[I].Key:=TRuneTableKey.Text('year:'+IntToStr(2022+I));
+  Page.Nodes[I].Enabled:=True;Page.Nodes[I].WholeSubtree:=True
+ end;
+ Term:=Default(TRuneIntegratedPagedTerminal);Term.Token:=T;Term.Kind:=rippgtResolved;Term.HasPublication:=True;
+ Term.Publication.Token:=T;Term.Publication.Serial:=1;
+ Ack:=Default(TRuneIntegratedPagedState);Ack.Scope:=T.Catalogue.Scope;Ack.HasCatalogue:=True;Ack.Catalogue:=T.Catalogue;Ack.HasLastAck:=True;Ack.LastAck:=Term;
+ W:=Default(TRuneIntegratedPagedWitness);W.Catalogue:=T.Catalogue;W.Intent:=rifiAllCurrent;
+ A:=Default(TRuneHeaderAction);A.Kind:=rhaApplyFilter;A.Column:=T.Catalogue.Column;
+ A.Criterion.Column:=A.Column;A.Criterion.OperatorKind:=rhoFacetSet;A.Criterion.PagedFacet.Present:=True;A.Criterion.PagedFacet.Mode:=rhfmInclude;
+ A.Criterion.PagedFacet.GroupingId:=P.GroupingId;SetLength(A.Criterion.PagedFacet.Rules,7);
+ for I:=0 to 6 do begin A.Criterion.PagedFacet.Rules[I].Selector:=P.FiniteUniverse[I];A.Criterion.PagedFacet.Rules[I].Include:=True end;
+ Chain:=TRuneIntegratedPagedChain.Create;
+ try
+  Check(W.Valid and not ProofOK(W,A,H),'finite AllCurrent before exact ACK denied');
+  Check(not Chain.AcceptAfterAck(Ack,Term,Page,P,4194304)and(Chain.Loaded=0),'finite competing retained ownership denies before ACK advancement');
+  Check(Chain.AcceptAfterAck(Ack,Term,Page,P),'finite exact acknowledged root');
+  Check(ProofOK(W,A,H),'finite AllCurrent exact entire domain from absence');
+  LargePolicy:=P.Clone;LargePolicy.MaxRules:=256;SetLength(LargePolicy.FiniteUniverse,256);
+  for I:=0 to 255 do LargePolicy.FiniteUniverse[I]:=TRuneHeaderPagedFacetSelector.FromDay(2000+I,1,1);
+  LargeProfile:=F.Clone;SetLength(LargeProfile.Columns,256);LargeHeader:=H.Clone;SetLength(LargeHeader.Columns,256);
+  for J:=0 to 255 do begin
+   LargeProfile.Columns[J]:=F.Columns[0].Clone;LargeProfile.Columns[J].Column:=TRuneTableKey.Signed(J+1);
+   LargeProfile.Columns[J].PagedValues:=LargePolicy.Clone;
+   LargeHeader.Columns[J]:=H.Columns[0];LargeHeader.Columns[J].Key:=LargeProfile.Columns[J].Column;
+   LargeHeader.Columns[J].Visible:=J=0
+  end;
+  LargeProfile.ValidateFor(LargeHeader);OtherOwned:=LargeProfile.Clone;OwnedBytes:=LargeProfile.FiniteAllocatedBytes+OtherOwned.FiniteAllocatedBytes;
+  Check((OwnedBytes>4194304)and OtherOwned.Columns[255].PagedValues.MatchesChoices(LargePolicy),'finite actual competing profile arrays cross replay byte cap');
+  try ValidateRuneIntegratedPagedActionWitness(W,A,H,F,Chain,OwnedBytes);raise Exception.Create('finite competing proof accepted')
+  except on ERuneError do begin end end;
+  Check(Chain.Loaded=4,'finite competing retained proof denied without page mutation');
+  // Measure additional actually detached arrays, rather than assuming a fixed platform record width.
+  for J:=Low(ExtraProfiles)to High(ExtraProfiles)do begin
+   ExtraProfiles[J]:=LargeProfile.Clone;Inc(OwnedBytes,ExtraProfiles[J].FiniteAllocatedBytes);
+   if OwnedBytes>16*1024*1024 then Break
+  end;
+  Check(OwnedBytes>16*1024*1024,'finite multiple actual retained profiles cross full header cap');
+  Denied:=False;
+  try RuneIntegratedB1HeaderMatches(H,H,F,F,OwnedBytes)
+  except on ERuneError do Denied:=True end;
+  Check(Denied and(Chain.Loaded=4),'finite full header coexistence denied without page advancement');
+  SmallReceipt:=Default(TRuneIntegratedReceipt);SmallReceipt.Serial:=11;SmallReceipt.Scope:=T.Catalogue.Scope;
+  SmallReceipt.Expected:=T.Catalogue.Pair;SmallReceipt.Action:=A;SmallReceipt.HasPagedWitness:=True;SmallReceipt.PagedWitness:=W;
+  SmallReceiptBytes:=RuneIntegratedFiniteReceiptBytes(SmallReceipt);
+  Check(SmallReceipt.Valid and(SmallReceiptBytes>SizeOf(TRuneIntegratedReceipt))and
+   (RuneIntegratedFiniteCustodyReserve(SmallReceipt,True)>RuneIntegratedFiniteCustodyReserve(SmallReceipt,False)),'finite exact receipt distinct custodial copy reservation');
+  // Detached protocol values only, not a real native observation. The same
+  // valid pair/executing receipt must fail when the actual extra owned arrays
+  // cross the existing combined header budget.
+  DetachedBody:=Default(TRuneIntegratedBodyValue);DetachedBody.Data.Selection:=TRuneTableSelection.Clear;DetachedBody.Data.Sort:=TRuneTableSort.None;
+  SetLength(DetachedBody.Data.Columns,1);DetachedBody.Data.Columns[0]:=TRuneTableColumn.Make(T.Catalogue.Column,'Date',120);
+  SetLength(DetachedBody.Data.Rows,2);DetachedBody.Data.Rows[0]:=TRuneTableRow.Make(TRuneTableKey.Unsigned(1),['2024-02-28']);
+  DetachedBody.Data.Rows[1]:=TRuneTableRow.Make(TRuneTableKey.Unsigned(2),['2024-02-29']);DetachedBody.ValidateFor(H);
+  DetachedPair:=Default(TRuneIntegratedReadState);DetachedPair.Scope:=T.Catalogue.Scope;DetachedPair.HasPair:=True;
+  DetachedPair.Actual:=T.Catalogue.Pair;DetachedPair.BodyStamp:=T.Catalogue.Pair.Body;
+  DetachedPair.ProjectedHeader:=RuneIntegratedB1HeaderJson(H,F);DetachedPair.Body:=DetachedBody.Clone;
+  DetachedPair.Transaction.Phase:=ritExecuting;DetachedPair.Transaction.Receipt:=SmallReceipt;
+  Check(RuneIntegratedB1MatchesPair(DetachedPair,T.Catalogue.Scope,H,F,DetachedBody)and
+   RuneIntegratedB1ExecutionMatches(DetachedPair,T.Catalogue.Scope,T.Catalogue.Pair,SmallReceipt,H,F,DetachedBody),'finite exact detached pair and executing receipt bounded');
+  Denied:=False;try RuneIntegratedB1MatchesPair(DetachedPair,T.Catalogue.Scope,H,F,DetachedBody,OwnedBytes)
+  except on ERuneError do Denied:=True end;
+  Check(Denied,'finite actual extra owned arrays denied through pair serialization');
+  Denied:=False;try RuneIntegratedB1ExecutionMatches(DetachedPair,T.Catalogue.Scope,T.Catalogue.Pair,SmallReceipt,H,F,DetachedBody,OwnedBytes)
+  except on ERuneError do Denied:=True end;
+  Check(Denied and(DetachedPair.Transaction.Phase=ritExecuting),'finite actual extra arrays forwarded through execution match with no mutation');
+  Check(RuneIntegratedDetailParentContentCurrent(H,H,DetachedBody,DetachedBody,True,F,F),
+   'finite detached fresh parent exact content with ordinary ownership');
+  Denied:=False;try RuneIntegratedDetailParentContentCurrent(H,H,DetachedBody,DetachedBody,True,F,F,OwnedBytes)
+  except on ERuneError do Denied:=True end;
+  Check(Denied and RuneIntegratedDetailParentContentCurrent(H,H,DetachedBody,DetachedBody,False,F,F,OwnedBytes),
+   'finite fresh parent extra actual arrays denied in B1 only without passive path change');
+  W2:=ReadRuneIntegratedPagedWitness(W.ToJson);Check(W2.Matches(W),'finite AllCurrent strict wire roundtrip');
+  W2:=W;W2.Catalogue.Grouping:=rhpgCivilDateYmd;Check(not W2.Valid,'wildcard AllCurrent invalid');
+  H2:=H.Clone;H2.Columns[0].FilterActive:=True;H2.Columns[0].FilterSummary:='exact full finite';SetLength(H2.Criteria,1);H2.Criteria[0]:=A.Criterion.Clone;
+  Check(not ProofOK(W,A,H2),'finite same prior AllCurrent no-op rejected');
+  A2:=A;A2.Criterion:=A.Criterion.Clone;SetLength(A2.Criterion.PagedFacet.Rules,6);
+  Check(not ProofOK(W,A2,H),'finite AllCurrent subset denied');
+  W2:=W;W2.Intent:=rifiSelection;W2.DraftRevision:=1;SetLength(W2.Gestures,1);
+  W2.Gestures[0].Publication:=Term.Publication;W2.Gestures[0].Key:=Page.Nodes[2].Key;
+  W2.Gestures[0].Selector:=Page.Nodes[2].Selector;W2.Gestures[0].Revision:=1;W2.Gestures[0].Desired:=False;
+  SetLength(A2.Criterion.PagedFacet.Rules,3);A2.Criterion.PagedFacet.Rules[2]:=A.Criterion.PagedFacet.Rules[6];
+  Check(ProofOK(W2,A2,H),'finite acknowledged year deselect replays all enumerated descendants');
+  LargeReceipt:=SmallReceipt;LargeReceipt.Action:=A2;LargeReceipt.PagedWitness:=W2;
+  SmallReceiptBytes:=RuneIntegratedFiniteReceiptBytes(LargeReceipt);
+  LargeReceipt.PagedWitness.Gestures:=Copy(W2.Gestures);SetLength(LargeReceipt.PagedWitness.Gestures,512);
+  for I:=1 to 511 do begin
+   LargeReceipt.PagedWitness.Gestures[I]:=W2.Gestures[0];LargeReceipt.PagedWitness.Gestures[I].Revision:=I+1;
+   LargeReceipt.PagedWitness.Gestures[I].Desired:=Odd(I)
+  end;
+  LargeReceipt.PagedWitness.DraftRevision:=512;
+  Check(LargeReceipt.Valid and
+   (RuneIntegratedFiniteReceiptBytes(LargeReceipt)>=SmallReceiptBytes+511*SizeOf(TRuneIntegratedPagedGesture)),
+   'finite actual independently allocated witness gesture descriptors charged');
+  A2.Criterion.PagedFacet.Rules[2].Selector:=P.FiniteUniverse[2];
+  Check(not ProofOK(W2,A2,H),'finite altered final leaves denied');
+  A2.Criterion.PagedFacet.Rules[2]:=A.Criterion.PagedFacet.Rules[6];Inc(W2.Gestures[0].Publication.Serial);
+  Check(not ProofOK(W2,A2,H),'finite foreign marker denied');
+  W2:=W;W2.Intent:=rifiMatchNone;A2.Criterion.PagedFacet.Mode:=rhfmMatchNone;A2.Criterion.PagedFacet.Rules:=nil;
+  Check(ProofOK(W2,A2,H),'finite explicit MatchNone not empty Include');
+  W2:=W;W2.Intent:=rifiClear;A2:=Default(TRuneHeaderAction);A2.Kind:=rhaClearFilter;A2.Column:=A.Column;
+  Check(not ProofOK(W2,A2,H)and ProofOK(W2,A2,H2),'finite Clear exact present predicate only')
+ finally Chain.Free end;
+ // Separate fresh empty-domain catalogue: rejected ACK has no display authority;
+ // a genuine positive empty page retains the historical exact predicate for Clear.
+ P.FiniteUniverse:=nil;Inc(P.CatalogRevision);P.CatalogFingerprint:=StringOfChar('b',64);
+ F.Columns[0].PagedValues:=P.Clone;T.Catalogue.CatalogRevision:=P.CatalogRevision;
+ T.Catalogue.CatalogFingerprint:=P.CatalogFingerprint;Inc(T.Catalogue.Session);
+ W2.Catalogue:=T.Catalogue;Term.Token:=T;Term.Kind:=rippgtRejected;Term.HasPublication:=False;Term.Publication:=Default(TRuneIntegratedPagedPublication);
+ Ack.Catalogue:=T.Catalogue;Ack.LastAck:=Term;
+ Chain:=TRuneIntegratedPagedChain.Create;
+ try
+  Check(Chain.AcceptNegativeAfterAck(Ack,Term,P)and not ProofOK(W2,A2,H2),'finite Clear denied after exact negative ACK')
+ finally Chain.Free end;
+ Chain:=TRuneIntegratedPagedChain.Create;
+ try
+  Term.Kind:=rippgtResolved;Term.HasPublication:=True;Term.Publication.Token:=T;Term.Publication.Serial:=2;Ack.LastAck:=Term;
+  Page:=Default(TRuneIntegratedPagedPage);Page.HasTotal:=True;Page.Complete:=True;
+  Check(Chain.AcceptAfterAck(Ack,Term,Page,P)and ProofOK(W2,A2,H2),'finite known empty positive page Clear only');
+  W.Catalogue:=T.Catalogue;Check(not ProofOK(W,A,H2),'finite known empty positive page AllCurrent denied')
+ finally Chain.Free end
+end;
+
+begin
+ try Run;RunFiniteReplay;WriteLn('PASS paged mutation proof checks='+IntToStr(Count))
  except on E:Exception do begin WriteLn(ErrOutput,E.ClassName+': '+E.Message);Halt(1)end end
 end.

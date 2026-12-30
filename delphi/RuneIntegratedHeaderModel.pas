@@ -98,8 +98,8 @@ type
     /// <summary>Check whether the exact page publication is the acknowledged ready page.</summary>
     function MatchesReadyPage(const Id:TRuneIntegratedFacetPublicationId):Boolean;
   end;
-  /// <summary>Named facet intent alternatives; interpret them within the corresponding typed owner or wire contract.</summary>
-  TRuneIntegratedFacetIntent=(rifiNone,rifiSelection,rifiMatchNone,rifiClear);
+  /// <summary>Named facet intent alternatives; AllCurrent is valid only for the finite civil paged witness, not the flat witness.</summary>
+  TRuneIntegratedFacetIntent=(rifiNone,rifiSelection,rifiMatchNone,rifiClear,rifiAllCurrent);
   /// <summary>Detached facet action witness bound to exact originating page and selection intent.</summary>
   TRuneIntegratedFacetWitness=record
     Present:Boolean;Publication:TRuneIntegratedFacetPublicationId;DraftRevision:UInt64;
@@ -220,6 +220,22 @@ type
     CatalogFingerprint:string;
     MaxRules:Cardinal;
     ValueKinds:TRuneHeaderScalarKinds;
+    /// <summary>True only for the required finite grouping universe field; distinguishes presence from a known empty array.</summary>
+    HasFiniteUniverse:Boolean;
+    /// <summary>Canonical complete typed owner leaf domain; detach before retaining this mutable array.</summary>
+    FiniteUniverse:TRuneHeaderPagedFacetSelectors;
+    /// <summary>Detach the complete finite typed leaf array before retaining or returning this profile.</summary>
+    function Clone:TRuneIntegratedPagedValues;
+    /// <summary>Compare the exact complete universe, including the presence flag.</summary>
+    function MatchesUniverse(const Other:TRuneIntegratedPagedValues):Boolean;
+    /// <summary>True only for the exact current finite leaf; never accepts an ancestor as a durable member.</summary>
+    function FiniteContains(const Selector:TRuneHeaderPagedFacetSelector):Boolean;
+    /// <summary>Return a detached canonical immediate-child array derived from the complete finite universe.</summary>
+    function FiniteChildren(HasParent:Boolean;const Parent:TRuneHeaderPagedFacetSelector):TRuneHeaderPagedFacetSelectors;
+    /// <summary>Count this actual finite universe array allocation; numeric day and null leaves have no additional text payload.</summary>
+    function FiniteAllocatedBytes:Int64;
+    /// <summary>Count the exact encoded finite universe array, without treating its numeric fields as free.</summary>
+    function FiniteEncodedBytes:Int64;
     /// <summary>Validate this paged values against its declared structural contract; reject invalid values.</summary>
     procedure Validate;
     /// <summary>Validate this paged values against the supplied filter policy.</summary>
@@ -719,19 +735,21 @@ type
     function SeenIndex(const Node:TRuneIntegratedPagedNode):Integer;
   public
     /// <summary>Validate the exact session, acknowledged parent and cursor before an owner read.</summary>
-    procedure ValidateRequest(const Token:TRuneIntegratedPagedToken;const Policy:TRuneIntegratedPagedValues);
+    procedure ValidateRequest(const Token:TRuneIntegratedPagedToken;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64=0);
     /// <summary>Validate a new detached page against the exact current retained chain before acceptance.</summary>
-    procedure ValidatePage(const Token:TRuneIntegratedPagedToken;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues);
+    procedure ValidatePage(const Token:TRuneIntegratedPagedToken;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64=0);
     /// <summary>Retain a page in the local chain only after the matching terminal acknowledgement.</summary>
-    function AcceptAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues):Boolean;
+    function AcceptAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     /// <summary>Record the exact negative read disposition after matching acknowledgement without adopting a page.</summary>
-    function AcceptNegativeAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Policy:TRuneIntegratedPagedValues):Boolean;
+    function AcceptNegativeAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
     /// <summary>Return the number of distinct retained node identities in the local chain.</summary>
     function SeenCount:Integer;
     /// <summary>Return the number of retained page observations.</summary>
     function ObservationCount:Integer;
     /// <summary>Return the locally accounted bytes of retained observations.</summary>
     function ObservationBytes:Int64;
+    /// <summary>Return actual allocated bytes of the detached finite policy held by this chain.</summary>
+    function FinitePolicyAllocatedBytes:Int64;
     /// <summary>Check acknowledgement identity against the retained page-chain proof.</summary>
     function AcknowledgedMatches(const State:TRuneIntegratedPagedState):Boolean;
     /// <summary>Return the exact acknowledged marker when present in the retained chain.</summary>
@@ -749,6 +767,8 @@ type
     DatePicker:TRuneIntegratedDatePickerPresentation;
     DistinctValues:TRuneIntegratedDistinctValues;
     PagedValues:TRuneIntegratedPagedValues;
+    /// <summary>Detach the mutable finite universe in this column profile.</summary>
+    function Clone:TRuneIntegratedFilterColumnProfile;
     /// <summary>Check whether this filter column profile admits the supplied typed value or criterion.</summary>
     function Supports(const Criterion:TRuneHeaderCriterion):Boolean;
     /// <summary>Check supplied columns match the declared filter projection.</summary>
@@ -768,6 +788,8 @@ type
     Columns:TRuneIntegratedFilterColumnProfiles;
     /// <summary>Return a detached copy of this filter profile, preserving its typed content.</summary>
     function Clone:TRuneIntegratedFilterProfile;
+    /// <summary>Count actual finite universe array allocations across this profile.</summary>
+    function FiniteAllocatedBytes:Int64;
     /// <summary>Validate this filter profile against the supplied authoritative snapshot or token.</summary>
     procedure ValidateFor(const State:TRuneHeaderSnapshot);
     /// <summary>Return detached filter profile for the exact column key.</summary>
@@ -1509,10 +1531,10 @@ function RuneIntegratedD1InstallJson(const Scope:TRuneIntegratedScope;const Expe
 /// <summary>Build the typed D1 refresh JSON packet bound to its supplied identity; does not dispatch it.</summary>
 function RuneIntegratedD1RefreshJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedPairStamp;
  const Header:TRuneHeaderSnapshot;const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;
- const Body:TRuneIntegratedBodyValue):string;
+ const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):string;
 /// <summary>Build the typed D1 publish header JSON packet bound to its supplied identity; does not dispatch it.</summary>
 function RuneIntegratedD1PublishHeaderJson(const Receipt:TRuneIntegratedReceipt;const Header:TRuneHeaderSnapshot;
- const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue):string;
+ const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):string;
 /// <summary>Build the typed D1 publish body JSON packet bound to its supplied identity; does not dispatch it.</summary>
 function RuneIntegratedD1PublishBodyJson(const Receipt:TRuneIntegratedBodyReceipt;const Header:TRuneHeaderSnapshot;
  const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue):string;
@@ -1685,7 +1707,7 @@ function RuneIntegratedDetailReadWithinAge(Observed,NowTick,TicksPerSecond:UInt6
 /// <summary>Compare fresh complete owner content (not just a header stamp) after a read-only relation callback.</summary>
 function RuneIntegratedDetailParentContentCurrent(const Retained,Fresh:TRuneHeaderSnapshot;
  const RetainedBody,FreshBody:TRuneIntegratedBodyValue;InlineB1:Boolean;
- const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile):Boolean;
+ const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
 
 /// <summary>Derive exact/absent/opaque from actual owner state; do not infer from captions.</summary>
 function RuneIntegratedProjectFilter(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;
@@ -1693,9 +1715,19 @@ function RuneIntegratedProjectFilter(const State:TRuneHeaderSnapshot;const Profi
 /// <summary>Validate only a proposed B1 action; the existing header controller still owns source admission and Apply.</summary>
 procedure ValidateRuneIntegratedFilterAction(const Action:TRuneHeaderAction;const State:TRuneHeaderSnapshot;
  const Profile:TRuneIntegratedFilterProfile);
+/// <summary>Count the allocated finite-mode receipt descriptor, rule and gesture arrays and managed text payload; no source authority.</summary>
+function RuneIntegratedFiniteReceiptBytes(const Receipt:TRuneIntegratedReceipt):Int64;
+/// <summary>Reserve additional exact finite receipt controller/host decode and retained-copy phases, beyond one primary receipt and separately from the profile graph.</summary>
+function RuneIntegratedFiniteCustodyReserve(const Receipt:TRuneIntegratedReceipt;Custodial:Boolean=True):Int64;
+/// <summary>Count finite profile arrays and finite durable criteria in one detached header/profile pair.</summary>
+function RuneIntegratedFiniteHeaderBytes(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):Int64;
+/// <summary>Count only finite durable rule arrays in a detached header; no policy copies or other snapshots.</summary>
+function RuneIntegratedFiniteHeaderRuleBytes(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):Int64;
+/// <summary>Count retained canonical finite header text and separately decoded finite receipt in native readback, not live owner authority.</summary>
+function RuneIntegratedFiniteReadbackBytes(const State:TRuneIntegratedReadState):Int64;
 /// <summary>Exact local ACKed marker ledger and deterministic typed predicate replay; no native mint/Apply authority.</summary>
 procedure ValidateRuneIntegratedPagedActionWitness(const Witness:TRuneIntegratedPagedWitness;const Action:TRuneHeaderAction;
- const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;Chain:TRuneIntegratedPagedChain);
+ const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;Chain:TRuneIntegratedPagedChain;AdditionalFiniteOwnedBytes:Int64=0);
 /// <summary>Pure typed candidate; never creates a receipt or dispatches a source action.</summary>
 function TryRuneIntegratedFilterText(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;
  const Column:TRuneTableKey;OperatorKind:TRuneHeaderOperator;const Value:string;out Action:TRuneHeaderAction):Boolean;
@@ -1704,7 +1736,9 @@ function RuneIntegratedB1ActionJson(const Action:TRuneHeaderAction):string;
 /// <summary>Parse and validate the typed B1 action wire reply or request.</summary>
 function ReadRuneIntegratedB1Action(const Json:string):TRuneHeaderAction;
 /// <summary>Explicit B1 projection or exact original chooser JSON when the profile is disabled.</summary>
-function RuneIntegratedB1HeaderJson(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):string;
+function RuneIntegratedB1HeaderJson(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64=0):string;
+/// <summary>Compare two projected headers without discounting their coexisting finite owner arrays and serialized comparison values.</summary>
+function RuneIntegratedB1HeaderMatches(const Left,Right:TRuneHeaderSnapshot;const LeftProfile,RightProfile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
 /// <summary>Parse and validate the typed B1 header wire reply or request.</summary>
 function ReadRuneIntegratedB1Header(const Json:string):TRuneIntegratedFilterHeaderProjection;
 /// <summary>Check exact projected B1 header readback against expected owner state and profile.</summary>
@@ -1715,7 +1749,7 @@ function RuneIntegratedB1InstallJson(const Scope:TRuneIntegratedScope;const Expe
  const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
 /// <summary>Same owner-origin authoritative refresh, preserving the explicit B1 profile.</summary>
 function RuneIntegratedB1RefreshJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedPairStamp;
- const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
+ const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):string;
 /// <summary>Verify a committed width changes only the intended owner column and its paired visible body width.</summary>
 /// <remarks>Columns advances strictly; source, filters, order, choices, other owner metadata and body content are retained. The owner must expose the exact requested effective width.</remarks>
 procedure ValidateRuneIntegratedWidthCommitContent(const Action:TRuneHeaderAction;
@@ -1723,19 +1757,19 @@ procedure ValidateRuneIntegratedWidthCommitContent(const Action:TRuneHeaderActio
  const BeforeBody,AfterBody:TRuneIntegratedBodyValue);
 /// <summary>Build the typed B1 publish JSON packet bound to its supplied identity; does not dispatch it.</summary>
 function RuneIntegratedB1PublishJson(const Receipt:TRuneIntegratedReceipt;const Header:TRuneHeaderSnapshot;
- const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
+ const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):string;
 /// <summary>Actual versioned detached B1 readback, not a prediction of Drawn or permission.</summary>
 function RuneIntegratedB1MatchesPair(const Readback:TRuneIntegratedReadState;const Scope:TRuneIntegratedScope;
  const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;
- const Body:TRuneIntegratedBodyValue):Boolean;
+ const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
 /// <summary>Fresh complete owner values must still equal the retained pair, independent of the header stamp alone.</summary>
 function RuneIntegratedB1OwnerContentCurrent(const Retained,Fresh:TRuneHeaderSnapshot;
  const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile;
- const RetainedBody,FreshBody:TRuneIntegratedBodyValue):Boolean;
+ const RetainedBody,FreshBody:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
 /// <summary>Exact pre-effect native transaction and complete current adopted pair, outside a callback.</summary>
 function RuneIntegratedB1ExecutionMatches(const Readback:TRuneIntegratedReadState;
  const Scope:TRuneIntegratedScope;const Pair:TRuneIntegratedPairStamp;const Receipt:TRuneIntegratedReceipt;
- const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):Boolean;
+ const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64=0):Boolean;
 /// <summary>Validate changed exposed facets independently; count-only data refresh is not a filter change.</summary>
 procedure ValidateRuneIntegratedB1HeaderTransition(const Before,After:TRuneHeaderSnapshot;
  const BeforeProfile,AfterProfile:TRuneIntegratedFilterProfile);
@@ -1973,9 +2007,14 @@ begin
     Action.Criterion.PagedFacet.Present and Action.Criterion.Facet.EmptyPayload and(Length(Action.Criterion.Values)=0)and
     Action.Criterion.PagedFacet.GroupingId.Matches(PagedWitness.Catalogue.GroupingId)and
     (((PagedWitness.Intent=rifiSelection)and(Action.Criterion.PagedFacet.Mode in [rhfmInclude,rhfmExclude]))or
+     ((PagedWitness.Intent=rifiAllCurrent)and(Action.Criterion.PagedFacet.Mode=rhfmInclude))or
      ((PagedWitness.Intent=rifiMatchNone)and(Action.Criterion.PagedFacet.Mode=rhfmMatchNone)));
    rhaClearFilter:Result:=(PagedWitness.Intent=rifiClear)and Action.Criterion.PagedFacet.EmptyPayload and Action.Criterion.Facet.EmptyPayload;
-  end;Exit
+  end;
+  if Result and (Action.Kind=rhaApplyFilter)and(PagedWitness.Catalogue.Grouping=rhpgCivilDateYmdFinite)then try
+   Action.Criterion.PagedFacet.Validate(rhpgCivilDateYmdFinite,RuneHeaderFacetKinds,RuneHeaderMaxFiniteFacetLeaves)
+  except on ERuneHeaderError do Result:=False;on ERuneProtocolError do Result:=False end;
+  Exit
  end;
  if not PagedWitness.EmptyPayload or not Action.Criterion.PagedFacet.EmptyPayload then Exit(False);
  if not FacetWitness.Present then Exit(FacetWitness.EmptyPayload and (Action.Criterion.OperatorKind<>rhoFacetSet) and Action.Criterion.Facet.EmptyPayload);
@@ -2229,10 +2268,10 @@ begin
   ((Projection.Criterion.Facet.Mode=rhfmMatchNone) or (Projection.Criterion.PagedFacet.Mode=rhfmMatchNone)) and (LogicalCount<>0) then Bad('facet match-none logical result')
 end;
 procedure ValidateB1ProjectionText(const State:TRuneHeaderSnapshot;const InlineColumns:TRuneIntegratedFilterColumns);
-var I:Integer;Units:Int64;Operands:Integer;
+var I:Integer;Units,FiniteBytes:Int64;Operands:Integer;
 begin
  if Length(InlineColumns)<>Length(State.Columns) then Bad('B1 projection count');
- Units:=Length(State.OpaqueOwnerSummary);Operands:=0;
+ Units:=Length(State.OpaqueOwnerSummary);Operands:=0;FiniteBytes:=0;
  for I:=0 to High(State.Presets) do Inc(Units,Length(State.Presets[I].Caption));
  for I:=0 to High(InlineColumns) do begin
   ValidateExactFacetCount(InlineColumns[I],State.SourceTotal);
@@ -2241,6 +2280,8 @@ begin
   Inc(Units,Length(InlineColumns[I].Profile.DatePicker.MaxISO));Inc(Units,Length(InlineColumns[I].Profile.DatePicker.TodayISO));
    Inc(Units,Length(InlineColumns[I].Profile.DistinctValues.GroupingId.Wire));Inc(Units,Length(InlineColumns[I].Profile.DistinctValues.CatalogFingerprint));
     Inc(Units,Length(InlineColumns[I].Profile.PagedValues.GroupingId.Wire));Inc(Units,Length(InlineColumns[I].Profile.PagedValues.CatalogFingerprint));
+     Inc(FiniteBytes,InlineColumns[I].Profile.PagedValues.FiniteAllocatedBytes+InlineColumns[I].Profile.PagedValues.FiniteEncodedBytes);
+     if FiniteBytes>MaxWire then Bad('finite civil projection allocation/encoded bound');
    if InlineColumns[I].Criterion.OperandCount>RuneHeaderMaxSelection-Operands then Bad('facet/header aggregate operand bound');
    Inc(Operands,InlineColumns[I].Criterion.OperandCount);Inc(Units,InlineColumns[I].Criterion.OperandTextUnits)
  end;
@@ -2576,14 +2617,17 @@ function ReadRuneIntegratedReceiptValue(N:TRuneJsonValue;InlineB1:Boolean):TRune
 begin Result:=ReadReceipt(N,InlineB1)end;
 function ReadRuneIntegratedReceipt(const Json:string;InlineB1:Boolean):TRuneIntegratedReceipt;
 var D:TRuneBindingJson;
-begin D:=TRuneBindingJson.Create(Bound(Json));try Result:=ReadReceipt(D.Root,InlineB1) finally D.Free end end;
+begin D:=TRuneBindingJson.Create(Bound(Json));try Result:=ReadReceipt(D.Root,InlineB1);
+ if Result.HasPagedWitness and(Result.PagedWitness.Catalogue.Grouping=rhpgCivilDateYmdFinite)and
+  (D.OwnedDocumentBytes+RuneIntegratedFiniteReceiptBytes(Result)>4194304)then Bad('finite civil detached receipt decoder bound')
+ finally D.Free end end;
 function ReadRuneIntegratedTransaction(const Json:string;InlineB1:Boolean):TRuneIntegratedTransaction;
 var D:TRuneBindingJson;
 begin D:=TRuneBindingJson.Create(Bound(Json));try Shape(D.Root,jkObject,1);Result:=ReadTransaction(Field(D.Root,'transaction'),InlineB1) finally D.Free end end;
 function ReadRuneIntegratedPublication(const Json:string):TRuneIntegratedPublication;
 var D:TRuneBindingJson;
 begin D:=TRuneBindingJson.Create(Bound(Json));try Shape(D.Root,jkObject,1);Result:=ReadPublication(Field(D.Root,'publication')) finally D.Free end end;
-function ReadB1HeaderValue(N:TRuneJsonValue):TRuneIntegratedFilterHeaderProjection;forward;
+function ReadB1HeaderValue(N:TRuneJsonValue;DecoderBytes:Int64):TRuneIntegratedFilterHeaderProjection;forward;
 function BodyModeName(V:TRuneIntegratedBodySelectionMode):string;
 const Names:array[TRuneIntegratedBodySelectionMode]of string=('none','row','cell');
 begin Result:=Names[V]end;
@@ -3004,11 +3048,11 @@ begin if not Actual.Valid or not Actual.Body.SuccessorOf(Receipt.Expected.Body)t
 function RuneIntegratedBodyAckJson(const Terminal:TRuneIntegratedBodyTransaction):string;
 begin Result:=D1Op('"op":"ack_body_transaction","terminal":'+Terminal.ToTerminalJson)end;
 function D1PairContent(const Header:TRuneHeaderSnapshot;const InlineProfile:TRuneIntegratedFilterProfile;
- const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue;const Expected:TRuneIntegratedBodyStamp):string;
+ const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue;const Expected:TRuneIntegratedBodyStamp;AdditionalFiniteOwnedBytes:Int64=0):string;
 var S:string;
 begin
  if not BodyProfile.Present then Bad('D1 profile required');BodyProfile.ValidateFor(Header,Body);
- if InlineProfile.Enabled then S:=RuneIntegratedB1HeaderJson(Header,InlineProfile)else S:=RuneIntegratedHeaderJson(Header);
+ if InlineProfile.Enabled then S:=RuneIntegratedB1HeaderJson(Header,InlineProfile,AdditionalFiniteOwnedBytes)else S:=RuneIntegratedHeaderJson(Header);
  Result:=',"header":'+S+',"body_action_profile":'+BodyProfile.ToJson+',"body":'+Body.ReplaceJson(Expected)
 end;
 function RuneIntegratedD1InstallJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedBodyStamp;
@@ -3018,12 +3062,12 @@ begin if not Scope.Valid or not Expected.Valid or(Expected.SourceEpoch<>Scope.Ow
  Result:=D1Op('"op":"install_at","scope":'+Scope.ToJson+',"expected_body":'+Expected.ToJson+D1PairContent(Header,InlineProfile,BodyProfile,Body,Expected))end;
 function RuneIntegratedD1RefreshJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedPairStamp;
  const Header:TRuneHeaderSnapshot;const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;
- const Body:TRuneIntegratedBodyValue):string;
+ const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):string;
 begin if not Scope.Valid or not Expected.Valid or(Expected.Body.SourceEpoch<>Scope.OwnerIncarnation)then Bad('D1 refresh scope');
- Result:=D1Op('"op":"refresh_at","scope":'+Scope.ToJson+',"expected":'+Expected.ToJson+D1PairContent(Header,InlineProfile,BodyProfile,Body,Expected.Body))end;
+ Result:=D1Op('"op":"refresh_at","scope":'+Scope.ToJson+',"expected":'+Expected.ToJson+D1PairContent(Header,InlineProfile,BodyProfile,Body,Expected.Body,AdditionalFiniteOwnedBytes))end;
 function RuneIntegratedD1PublishHeaderJson(const Receipt:TRuneIntegratedReceipt;const Header:TRuneHeaderSnapshot;
- const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue):string;
-begin Result:=D1Op('"op":"publish_header_pair","receipt":'+Receipt.ToJson+D1PairContent(Header,InlineProfile,BodyProfile,Body,Receipt.Expected.Body))end;
+ const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):string;
+begin Result:=D1Op('"op":"publish_header_pair","receipt":'+Receipt.ToJson+D1PairContent(Header,InlineProfile,BodyProfile,Body,Receipt.Expected.Body,AdditionalFiniteOwnedBytes))end;
 function RuneIntegratedD1PublishBodyJson(const Receipt:TRuneIntegratedBodyReceipt;const Header:TRuneHeaderSnapshot;
  const InlineProfile:TRuneIntegratedFilterProfile;const BodyProfile:TRuneIntegratedBodyActionProfile;const Body:TRuneIntegratedBodyValue):string;
 begin if not Header.Stamp.Matches(Receipt.Expected.Header)then Bad('D1 selection-only header');
@@ -3036,16 +3080,29 @@ begin
  Result:=D1Op('"op":"complete_body_current","receipt":'+Receipt.ToJson+',"effect":'+Q(EffectName(Effect))+D1PairContent(Header,InlineProfile,BodyProfile,Body,Receipt.Expected.Body))
 end;
 
+function FiniteProjectionOwnedBytes(const P:TRuneIntegratedFilterColumns):Int64;
+var I:Integer;
+begin
+ Result:=0;
+ for I:=0 to High(P)do if P[I].Profile.PagedValues.Grouping=rhpgCivilDateYmdFinite then begin
+  Inc(Result,P[I].Profile.PagedValues.FiniteAllocatedBytes+P[I].Profile.PagedValues.FiniteEncodedBytes);
+  Inc(Result,Int64(Length(P[I].Criterion.PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule))
+ end
+end;
 function ReadRuneIntegratedState(const Json:string;InlineB1:Boolean):TRuneIntegratedReadState;
-var D:TRuneBindingJson;N,V,H,A,DP,Tx:TRuneJsonValue;Projected:TRuneHeaderSnapshot;B1:TRuneIntegratedFilterHeaderProjection;
-begin Result:=Default(TRuneIntegratedReadState);D:=TRuneBindingJson.Create(Bound(Json));try N:=D.Root;Shape(N,jkObject);DP:=N.Field('body_action_profile');
+var D:TRuneBindingJson;N,V,H,A,DP,Tx:TRuneJsonValue;Projected:TRuneHeaderSnapshot;B1:TRuneIntegratedFilterHeaderProjection;FiniteBytes:Int64;
+begin
+ Result:=Default(TRuneIntegratedReadState);B1:=Default(TRuneIntegratedFilterHeaderProjection);
+ if InlineB1 then D:=TRuneBindingJson.Create(Bound(Json),'finite_universe',RuneHeaderMaxFiniteFacetLeaves)
+ else D:=TRuneBindingJson.Create(Bound(Json));
+ try N:=D.Root;Shape(N,jkObject);DP:=N.Field('body_action_profile');
  if DP=nil then Shape(N,jkObject,11)else Shape(N,jkObject,12);
  Result.Scope:=ReadScope(Field(N,'scope'));Result.BodyStamp:=ReadBodyStamp(Field(N,'body'));
  if Result.BodyStamp.SourceEpoch<>Result.Scope.OwnerIncarnation then Bad('body scope');
  Result.SourceUncertain:=Flag(N,'source_uncertain');Result.Retired:=Flag(N,'retired');Result.Presented:=Flag(N,'presented');Result.Enabled:=Flag(N,'enabled');
  V:=Field(N,'actual');H:=Field(N,'header');A:=Field(N,'body_value');Result.HasPair:=V.Kind<>jkNull;
  if Result.HasPair then begin Result.Actual:=ReadPair(V);
-  if InlineB1 then begin B1:=ReadB1HeaderValue(H);Projected:=B1.Base;Result.ProjectedHeader:=BuildIntegratedHeaderJson(B1.Base,B1.Columns,True) end
+  if InlineB1 then begin B1:=ReadB1HeaderValue(H,D.BoundedDocumentBytes);Projected:=B1.Base;Result.ProjectedHeader:=BuildIntegratedHeaderJson(B1.Base,B1.Columns,True) end
   else begin Projected:=ReadProjectedHeader(H);Result.ProjectedHeader:=RuneIntegratedHeaderJson(Projected) end;
   Result.Body:=ReadBody(A);Result.Body.ValidateFor(Projected);if not Result.Actual.Header.Matches(Projected.Stamp) or not Result.Actual.Body.Matches(Result.BodyStamp) then Bad('paired readback mismatch') end
  else begin Shape(H,jkNull);Shape(A,jkNull) end;
@@ -3057,7 +3114,10 @@ begin Result:=Default(TRuneIntegratedReadState);D:=TRuneBindingJson.Create(Bound
  end else Result.Transaction:=ReadTransaction(Tx,InlineB1);Result.Publication:=ReadPublication(Field(N,'publication'));
  if (Result.Transaction.Phase<>ritNone) and not Result.Transaction.Receipt.Scope.Matches(Result.Scope) then Bad('transaction scope');
  if (Result.Publication.Phase<>rippNone) and not Result.Publication.Identity.Scope.Matches(Result.Scope) then Bad('publication scope');
- if Result.Enabled and (not Result.Presented or not Result.HasPair or Result.SourceUncertain or Result.Retired) then Bad('invalid input readiness')
+ if Result.Enabled and (not Result.Presented or not Result.HasPair or Result.SourceUncertain or Result.Retired) then Bad('invalid input readiness');
+ FiniteBytes:=FiniteProjectionOwnedBytes(B1.Columns)+RuneIntegratedFiniteReadbackBytes(Result);
+ if FiniteBytes>0 then
+  if D.OwnedDocumentBytes+FiniteBytes>MaxWire then Bad('finite civil paired read decoder/projection/receipt bound')
  finally D.Free end
 end;
 
@@ -3240,16 +3300,86 @@ begin
   if (Other.CatalogRevision=CatalogRevision) and (Other.CatalogFingerprint<>CatalogFingerprint) then Bad('same revision changed distinct fingerprint')
  end
 end;
+function PagedSelectorJson(const S:TRuneHeaderPagedFacetSelector):string;forward;
+function TRuneIntegratedPagedValues.FiniteAllocatedBytes:Int64;
+begin
+ if Length(FiniteUniverse)>RuneHeaderMaxFiniteFacetLeaves then Bad('finite civil allocation bound');
+ Result:=Int64(Length(FiniteUniverse))*SizeOf(TRuneHeaderPagedFacetSelector);
+ if HasFiniteUniverse then Inc(Result,SizeOf(TRuneHeaderPagedFacetSelectors)+SizeOf(Boolean))
+end;
+function TRuneIntegratedPagedValues.FiniteEncodedBytes:Int64;
+var I:Integer;
+begin
+ Validate;Result:=0;if not HasFiniteUniverse then Exit;
+ Result:=2;for I:=0 to High(FiniteUniverse)do begin
+  if I>0 then Inc(Result);Inc(Result,Length(WireEncode(PagedSelectorJson(FiniteUniverse[I]))))
+ end
+end;
+function TRuneIntegratedPagedValues.Clone:TRuneIntegratedPagedValues;
+var Bytes:Int64;
+begin
+ Bytes:=FiniteAllocatedBytes;
+ // Source and detached destination are both live; do not discount either.
+ if Bytes+Bytes>4194304 then Bad('finite civil clone allocation bound');
+ Result:=Self;Result.FiniteUniverse:=Copy(FiniteUniverse)
+end;
+function TRuneIntegratedPagedValues.MatchesUniverse(const Other:TRuneIntegratedPagedValues):Boolean;
+var I:Integer;
+begin
+ Result:=(HasFiniteUniverse=Other.HasFiniteUniverse)and(Length(FiniteUniverse)=Length(Other.FiniteUniverse));
+ if Result then for I:=0 to High(FiniteUniverse)do if not FiniteUniverse[I].Matches(Other.FiniteUniverse[I])then Exit(False)
+end;
+function TRuneIntegratedPagedValues.FiniteContains(const Selector:TRuneHeaderPagedFacetSelector):Boolean;
+var I:Integer;
+begin
+ Result:=False;if Grouping<>rhpgCivilDateYmdFinite then Exit;
+ Validate;Selector.Validate(Grouping);if Selector.Branch then Exit;
+ for I:=0 to High(FiniteUniverse)do if FiniteUniverse[I].Matches(Selector)then Exit(True)
+end;
+function TRuneIntegratedPagedValues.FiniteChildren(HasParent:Boolean;const Parent:TRuneHeaderPagedFacetSelector):TRuneHeaderPagedFacetSelectors;
+var I,N,Pass:Integer;S,L,Previous:TRuneHeaderPagedFacetSelector;
+begin
+ Validate;if Grouping<>rhpgCivilDateYmdFinite then Bad('finite civil children profile');
+ if HasParent then begin Parent.Validate(Grouping);if not Parent.Branch then Bad('finite civil parent')end
+ else if not Parent.Matches(Default(TRuneHeaderPagedFacetSelector))then Bad('finite civil absent parent');
+ // One bounded derived vector can coexist with its immutable source universe.
+ if FiniteAllocatedBytes+Int64(Length(FiniteUniverse))*SizeOf(TRuneHeaderPagedFacetSelector)>4194304 then Bad('finite civil children allocation bound');
+ Result:=nil;N:=0;
+ for Pass:=0 to 1 do begin
+  if Pass=1 then begin SetLength(Result,N);N:=0 end;
+  Previous:=Default(TRuneHeaderPagedFacetSelector);
+  for I:=0 to High(FiniteUniverse)do begin
+   L:=FiniteUniverse[I];
+   if not HasParent then begin if L.Kind=rhpsValue then S:=L else S:=TRuneHeaderPagedFacetSelector.FromYear(L.Year)end
+   else begin
+    if not L.Under(Parent)then Continue;
+    if Parent.Kind=rhpsYear then S:=TRuneHeaderPagedFacetSelector.FromMonth(L.Year,L.Month)else S:=L
+   end;
+   if (N=0)or not Previous.Matches(S)then begin if Pass=1 then Result[N]:=S;Previous:=S;Inc(N)end
+  end
+ end
+end;
 procedure TRuneIntegratedPagedValues.Validate;
+var I:Integer;
 begin
  if not Present then begin
   if AllowInclude or AllowExclude or AllowMatchNone or (Grouping<>rhpgNone) or GroupingId.Valid or
-   (CatalogRevision<>0) or (CatalogFingerprint<>'') or (MaxRules<>0) or (ValueKinds<>[]) then Bad('absent paged metadata payload');Exit
+   (CatalogRevision<>0) or (CatalogFingerprint<>'') or (MaxRules<>0) or (ValueKinds<>[]) or HasFiniteUniverse or (Length(FiniteUniverse)<>0) then Bad('absent paged metadata payload');Exit
  end;
- if not (Grouping in [rhpgPagedFlat,rhpgCivilDateYmd]) or not GroupingId.Valid or (CatalogRevision=0) or
+ if not (Grouping in [rhpgPagedFlat,rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) or not GroupingId.Valid or (CatalogRevision=0) or
   not FacetFingerprintValid(CatalogFingerprint) or (MaxRules=0) or (MaxRules>RuneHeaderMaxFacetRules) or
   not (AllowInclude or AllowExclude or AllowMatchNone) or (ValueKinds=[]) or (ValueKinds-RuneHeaderFacetKinds<>[]) then Bad('paged metadata identity/cap');
- if (Grouping=rhpgCivilDateYmd) and (not (rhsDate in ValueKinds) or (ValueKinds-[rhsDate,rhsNull]<>[])) then Bad('civil facet value kinds')
+ if (Grouping in [rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) and (not (rhsDate in ValueKinds) or (ValueKinds-[rhsDate,rhsNull]<>[])) then Bad('civil facet value kinds');
+ if Grouping=rhpgCivilDateYmdFinite then begin
+  if not HasFiniteUniverse or not AllowInclude or AllowExclude or (MaxRules>RuneHeaderMaxFiniteFacetLeaves) or
+   (Length(FiniteUniverse)>Integer(MaxRules))then Bad('finite civil metadata mode/universe bound');
+  for I:=0 to High(FiniteUniverse)do begin
+   FiniteUniverse[I].Validate(Grouping);
+   if FiniteUniverse[I].Branch or not(FiniteUniverse[I].ValueKind in ValueKinds)or
+    ((I>0)and(FiniteUniverse[I-1].Compare(FiniteUniverse[I])>=0))then Bad('finite civil universe canonical typed leaf set')
+  end;
+  if FiniteAllocatedBytes>4194304 then Bad('finite civil allocation bound')
+ end else if HasFiniteUniverse or (Length(FiniteUniverse)<>0)then Bad('unexpected finite universe')
 end;
 procedure TRuneIntegratedPagedValues.ValidateForPolicy(HasPolicy:Boolean;const Policy:TRuneIntegratedFilterPolicy);
 begin
@@ -3266,11 +3396,16 @@ begin
  except on ERuneHeaderError do Result:=False;on ERuneProtocolError do Result:=False end
 end;
 function TRuneIntegratedPagedValues.SupportsApply(const Selection:TRuneHeaderPagedFacetSelection):Boolean;
+var I:Integer;
 begin
  Result:=False;
  try
   if not SupportsReadback(Selection) then Exit;
   Selection.Validate(Grouping,ValueKinds,MaxRules);
+  if Grouping=rhpgCivilDateYmdFinite then begin
+   if Length(FiniteUniverse)=0 then Exit;
+   for I:=0 to High(Selection.Rules)do if not FiniteContains(Selection.Rules[I].Selector)then Exit
+  end;
   case Selection.Mode of rhfmInclude:Result:=AllowInclude;rhfmExclude:Result:=AllowExclude;rhfmMatchNone:Result:=AllowMatchNone end
  except on ERuneHeaderError do Result:=False;on ERuneProtocolError do Result:=False end
 end;
@@ -3280,13 +3415,17 @@ begin Result:=(Present=Other.Present) and (Grouping=Other.Grouping) and (Groupin
  (MaxRules=Other.MaxRules) and (ValueKinds=Other.ValueKinds) end;
 function TRuneIntegratedPagedValues.MatchesChoices(const Other:TRuneIntegratedPagedValues):Boolean;
 begin Result:=(Present=Other.Present) and (Grouping=Other.Grouping) and (GroupingId.Wire=Other.GroupingId.Wire) and
- (CatalogRevision=Other.CatalogRevision) and (CatalogFingerprint=Other.CatalogFingerprint) end;
+ (CatalogRevision=Other.CatalogRevision) and (CatalogFingerprint=Other.CatalogFingerprint) and MatchesUniverse(Other) end;
 procedure TRuneIntegratedPagedValues.ValidateChoiceSuccessor(const Other:TRuneIntegratedPagedValues);
 begin
  Validate;Other.Validate;
  if Present and Other.Present and GroupingId.Matches(Other.GroupingId) then begin
   if Other.CatalogRevision<CatalogRevision then Bad('stale paged catalogue revision');
-  if (Other.CatalogRevision=CatalogRevision) and ((Other.CatalogFingerprint<>CatalogFingerprint) or (Grouping<>Other.Grouping)) then Bad('same revision changed paged catalogue')
+  if (Grouping=rhpgCivilDateYmdFinite)or(Other.Grouping=rhpgCivilDateYmdFinite)then begin
+   if Grouping<>Other.Grouping then Bad('finite civil grouping identity cannot change');
+   if not MatchesUniverse(Other)and(Other.CatalogFingerprint=CatalogFingerprint)then Bad('changed finite universe requires new fingerprint')
+  end;
+  if (Other.CatalogRevision=CatalogRevision) and ((Other.CatalogFingerprint<>CatalogFingerprint) or (Grouping<>Other.Grouping)or not MatchesUniverse(Other)) then Bad('same revision changed paged catalogue')
  end
 end;
 procedure ValidateFacetProfile(const P:TRuneIntegratedFilterColumnProfile);
@@ -3297,6 +3436,8 @@ begin
  end else P.DistinctValues.ValidateForPolicy(P.HasPolicy,P.Policy);
  if P.DatePicker.Present and (P.DistinctValues.Present or P.PagedValues.Present) then Bad('date picker/facet exclusive')
 end;
+function TRuneIntegratedFilterColumnProfile.Clone:TRuneIntegratedFilterColumnProfile;
+begin Result:=Self;Result.PagedValues:=PagedValues.Clone end;
 function TRuneIntegratedFilterColumnProfile.Supports(const Criterion:TRuneHeaderCriterion):Boolean;
 begin
  // Same-group persisted predicate stays exact readable even under reduced current policy.
@@ -3322,26 +3463,40 @@ begin
  DatePicker.ValidateForPolicy(HasPolicy,Policy);ValidateFacetProfile(Self)
 end;
 procedure TRuneIntegratedFilterProfile.ValidateFor(const State:TRuneHeaderSnapshot);
-var I,J,K:Integer;
+var I,J,K:Integer;FiniteBytes:Int64;
 begin
  State.Validate;
  if not Enabled then begin if Length(Columns)<>0 then Bad('B1 disabled profile payload');Exit end;
  if State.SourceTotal>4096 then Bad('B1 finite source result bound');
  if Length(Columns)>RuneHeaderMaxColumns then Bad('B1 profile bound');
+ FiniteBytes:=0;
  for I:=0 to High(Columns) do begin
   K:=State.ColumnIndex(Columns[I].Column);if K<0 then Bad('B1 unknown profile column');
   Columns[I].ValidateFor(State.Columns[K]);
+  Inc(FiniteBytes,Columns[I].PagedValues.FiniteAllocatedBytes+Columns[I].PagedValues.FiniteEncodedBytes);
+  if FiniteBytes>MaxWire then Bad('finite civil aggregate profile bound');
   if not (Columns[I].HasPolicy or Columns[I].ClearAllowed) then Bad('B1 redundant empty profile');
   for J:=0 to I-1 do if Columns[I].Column.Matches(Columns[J].Column) then Bad('B1 duplicate profile')
  end
 end;
+function TRuneIntegratedFilterProfile.FiniteAllocatedBytes:Int64;
+var I:Integer;
+begin
+ if Length(Columns)>RuneHeaderMaxColumns then Bad('finite civil profile column bound');
+ Result:=0;for I:=0 to High(Columns)do Inc(Result,Columns[I].PagedValues.FiniteAllocatedBytes)
+end;
 function TRuneIntegratedFilterProfile.Clone:TRuneIntegratedFilterProfile;
-begin Result:=Self;Result.Columns:=Copy(Columns) end;
+var I:Integer;Bytes:Int64;
+begin
+ Bytes:=FiniteAllocatedBytes;if Bytes+Bytes>MaxWire then Bad('finite civil profile clone bound');
+ Result:=Self;Result.Columns:=Copy(Columns);
+ for I:=0 to High(Columns)do Result.Columns[I].PagedValues:=Columns[I].PagedValues.Clone
+end;
 function TRuneIntegratedFilterProfile.ForColumn(const Key:TRuneTableKey):TRuneIntegratedFilterColumnProfile;
 var I:Integer;
 begin
  Result:=Default(TRuneIntegratedFilterColumnProfile);Result.Column:=Key;
- if Enabled then for I:=0 to High(Columns) do if Columns[I].Column.Matches(Key) then Exit(Columns[I])
+ if Enabled then for I:=0 to High(Columns) do if Columns[I].Column.Matches(Key) then Exit(Columns[I].Clone)
 end;
 function B1EmptyCriterion(const C:TRuneHeaderCriterion):Boolean;
 begin Result:=not C.Column.Valid and (C.OperatorKind=rhoEqual) and (Length(C.Values)=0) and C.Facet.EmptyPayload and C.PagedFacet.EmptyPayload end;
@@ -3430,7 +3585,9 @@ begin
      if not P.PagedFacetAvailable or not P.Profile.PagedValues.SupportsApply(Action.Criterion.PagedFacet) or
       ((P.Kind=rifckExact) and not P.Profile.PagedValues.SupportsApply(P.Criterion.PagedFacet)) then Bad('paged facet apply denied');
      if Action.Criterion.PagedFacet.Mode<>rhfmMatchNone then begin
-      if P.Kind=rifckAbsent then begin if Action.Criterion.PagedFacet.Mode<>rhfmExclude then Bad('paged absent mode') end
+      if P.Kind=rifckAbsent then begin
+        if P.Profile.PagedValues.Grouping=rhpgCivilDateYmdFinite then begin if Action.Criterion.PagedFacet.Mode<>rhfmInclude then Bad('finite civil absent mode')end
+        else if Action.Criterion.PagedFacet.Mode<>rhfmExclude then Bad('paged absent mode') end
       else if P.Criterion.PagedFacet.Mode=rhfmMatchNone then begin if Action.Criterion.PagedFacet.Mode<>rhfmInclude then Bad('paged none mode') end
       else if Action.Criterion.PagedFacet.Mode<>P.Criterion.PagedFacet.Mode then Bad('paged selection mode inversion')
      end
@@ -3477,23 +3634,148 @@ begin
  end else begin if N>UInt64(High(Int64)) then Exit;Value:=Int64(N) end;
  Result:=True
 end;
+function FiniteTextBytes(const S:string):Int64;
+begin Result:=0;if S<>''then Result:=Int64(Length(S)+1)*SizeOf(Char)end;
+function FiniteCatalogueTextBytes(const C:TRuneIntegratedPagedCatalogue):Int64;
+begin
+ Result:=FiniteTextBytes(C.Scope.Root)+FiniteTextBytes(C.Column.Wire)+FiniteTextBytes(C.GroupingId.Wire)+FiniteTextBytes(C.CatalogFingerprint)
+end;
+function FiniteWitnessDynamicBytes(const W:TRuneIntegratedPagedWitness):Int64;
+var I:Integer;G:TRuneIntegratedPagedGesture;
+begin
+ if W.Catalogue.Grouping<>rhpgCivilDateYmdFinite then Exit(0);
+ if not W.Valid then Bad('finite civil witness allocation shape');
+ Result:=Int64(Length(W.Gestures))*SizeOf(TRuneIntegratedPagedGesture)+FiniteCatalogueTextBytes(W.Catalogue);
+ for I:=0 to High(W.Gestures)do begin
+  G:=W.Gestures[I];
+  Inc(Result,FiniteCatalogueTextBytes(G.Publication.Token.Catalogue)+FiniteTextBytes(G.Publication.Token.Query.Search)+
+   FiniteTextBytes(G.Publication.Token.Cursor)+FiniteTextBytes(G.Key.Wire))
+ end
+end;
+function FiniteActionDynamicBytes(const A:TRuneHeaderAction):Int64;
+begin
+ Result:=FiniteTextBytes(A.Column.Wire)+FiniteTextBytes(A.Criterion.Column.Wire)+FiniteTextBytes(A.Criterion.PagedFacet.GroupingId.Wire)+
+  Int64(Length(A.Criterion.PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule)
+end;
+function RuneIntegratedFiniteReceiptBytes(const Receipt:TRuneIntegratedReceipt):Int64;
+begin
+ Result:=0;if not Receipt.HasPagedWitness or(Receipt.PagedWitness.Catalogue.Grouping<>rhpgCivilDateYmdFinite)then Exit;
+ if not Receipt.Valid then Bad('finite civil receipt allocation shape');
+ Result:=SizeOf(TRuneIntegratedReceipt)+FiniteTextBytes(Receipt.Scope.Root)+FiniteActionDynamicBytes(Receipt.Action)+
+  FiniteWitnessDynamicBytes(Receipt.PagedWitness)
+end;
+function RuneIntegratedFiniteCustodyReserve(const Receipt:TRuneIntegratedReceipt;Custodial:Boolean):Int64;
+var Owned,Raw,ControllerRetained,OrdinaryPhase,AdmissionPhase,HostAckPhase,CompletionPhase,ActionCopy:Int64;J:string;D:TRuneBindingJson;
+begin
+ Owned:=RuneIntegratedFiniteReceiptBytes(Receipt);if Owned=0 then Exit(0);
+ J:=Receipt.ToJson;Raw:=Length(WireEncode(J));D:=TRuneBindingJson.Create(J);
+ try
+  // One decoder tree plus independent native callback raw payload can coexist
+  // while an exact separately allocated typed clone is being retained.
+  ControllerRetained:=Raw+D.OwnedDocumentBytes+FiniteTextBytes(J)
+ finally D.Free end;
+ // Controller retained receipt. Host retained raw receipt and each distinct decoded
+ // receipt are separate allocations; the raw UTF-8 encode/UTF-16 decode during
+ // one transport/clone is an existing transient, not one per retained alias.
+ // The primary receipt is explicitly accounted by the caller, not repeated here.
+ // Generic header Dispatch owns its detached A and a separate argument clone for
+ // CanApply/Settle/Apply; this is independent of the receipt's action.
+ ActionCopy:=SizeOf(TRuneHeaderAction)+FiniteActionDynamicBytes(Receipt.Action);
+ OrdinaryPhase:=ControllerRetained+Owned{outer Pump Tx}+Owned{CurrentB1Receipt R}+Owned{nested CurrentPagedWitness R}+ActionCopy{dispatch A}+ActionCopy{provider argument};
+ if not Custodial then Exit(OrdinaryPhase);
+ // BeginCustodialPagedReceipt: local Receipt, Tx, R.Transaction; model custody FReceipt;
+ // Host Arm's Current and AckLatch.FReceipt. The outer Pump Tx can coexist.
+ AdmissionPhase:=ControllerRetained+Owned{local Receipt}+Owned{Tx}+Owned{R.Transaction}+Owned{custody}+Owned{Host Current}+Owned{Host latch}+Owned{outer Tx};
+ // Release path: controller receipt, outer/EndReceiptFromRead terminal read, model
+ // FReceipt, Host FReceipt, Host Ack local Tx/R.Transaction and prepared FTerminal.
+ // FPagedCustodyExpectedAck aliases the incoming terminal and is not another deep clone.
+ HostAckPhase:=ControllerRetained+Owned{outer Tx}+Owned{terminal}+Owned{custody}+Owned{Host latch}+Owned{Host Tx}+Owned{Host R.Transaction}+Owned{Host prepared terminal};
+ // After Host Ack: actual independently decoded Host Observe, model FAck and
+ // ForProvider completion copy coexist with retained model/Host receipt and terminal.
+ CompletionPhase:=ControllerRetained+Owned{outer Tx}+Owned{terminal}+Owned{custody}+Owned{Host latch}+Owned{Host terminal}+Owned{Actual}+Owned{model FAck}+Owned{ForProvider};
+ Inc(OrdinaryPhase,Owned{model retained receipt}+Owned{host retained receipt});
+ Result:=AdmissionPhase;if HostAckPhase>Result then Result:=HostAckPhase;if CompletionPhase>Result then Result:=CompletionPhase;
+ if OrdinaryPhase>Result then Result:=OrdinaryPhase
+end;
+function RuneIntegratedFiniteHeaderBytes(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):Int64;
+begin Result:=Profile.FiniteAllocatedBytes+RuneIntegratedFiniteHeaderRuleBytes(State,Profile)end;
+function RuneIntegratedFiniteHeaderRuleBytes(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):Int64;
+var I,J:Integer;
+begin
+ Result:=0;
+ for I:=0 to High(Profile.Columns)do if Profile.Columns[I].PagedValues.Grouping=rhpgCivilDateYmdFinite then
+  for J:=0 to High(State.Criteria)do if State.Criteria[J].Column.Matches(Profile.Columns[I].Column)and State.Criteria[J].PagedFacet.Present then begin
+   Inc(Result,Int64(Length(State.Criteria[J].PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule));Break
+  end
+end;
+function FiniteColumnOwnedBytes(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Key:TRuneTableKey):Int64;
+var I,J:Integer;
+begin
+ Result:=0;
+ for I:=0 to High(Profile.Columns)do if Profile.Columns[I].Column.Matches(Key)then begin
+  if Profile.Columns[I].PagedValues.Grouping=rhpgCivilDateYmdFinite then begin
+   Result:=Profile.Columns[I].PagedValues.FiniteAllocatedBytes;
+   for J:=0 to High(State.Criteria)do if State.Criteria[J].Column.Matches(Key)and State.Criteria[J].PagedFacet.Present then begin
+    Inc(Result,Int64(Length(State.Criteria[J].PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule));Break
+   end
+  end;Exit
+ end
+end;
+function RuneIntegratedFiniteReadbackBytes(const State:TRuneIntegratedReadState):Int64;
+begin
+ Result:=RuneIntegratedFiniteReceiptBytes(State.Transaction.Receipt);
+ // ProjectedHeader is the actual canonical typed reader's value, not raw input.
+ // The string is owned by State while the typed parser's temporary arrays have exited.
+ if (Result>0)or(Pos(',"finite_universe":[',State.ProjectedHeader)>0)then Inc(Result,FiniteTextBytes(State.ProjectedHeader))
+end;
 function PagedRulesMatch(const A,B:TRuneHeaderPagedFacetRules):Boolean;
 var I:Integer;
 begin Result:=Length(A)=Length(B);if Result then for I:=0 to High(A)do if not A[I].Selector.Matches(B[I].Selector)or(A[I].Include<>B[I].Include)then Exit(False)end;
 procedure ValidateRuneIntegratedPagedActionWitness(const Witness:TRuneIntegratedPagedWitness;const Action:TRuneHeaderAction;
- const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;Chain:TRuneIntegratedPagedChain);
+ const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;Chain:TRuneIntegratedPagedChain;AdditionalFiniteOwnedBytes:Int64);
 var C:TRuneIntegratedFilterColumnProjection;P:TRuneIntegratedPagedValues;Prior,Working,Next:TRuneHeaderPagedFacetSelection;
- I,J,K,N:Integer;Node:TRuneIntegratedPagedNode;G:TRuneIntegratedPagedGesture;Rule:TRuneHeaderPagedFacetRule;
+ I,J,K,N,M:Integer;Node:TRuneIntegratedPagedNode;G:TRuneIntegratedPagedGesture;Rule:TRuneHeaderPagedFacetRule;
+ ProofBytes,FiniteBytes:Int64;SelectLeaf,InBranch,Found:Boolean;
+ procedure FiniteReplayBudget(NewCount:Integer);
+ var Bytes:Int64;
+ begin
+  if (NewCount<0)or(NewCount>Integer(P.MaxRules))then Bad('finite civil replay rule count');
+  // Distinct live arrays: profile, projected column, acknowledged chain; old,
+  // candidate action, working and replacement rule vectors. P aliases C only.
+  Bytes:=ProofBytes+FiniteBytes+Int64(Length(C.Criterion.PagedFacet.Rules)+Length(Action.Criterion.PagedFacet.Rules)+Length(Working.Rules)+NewCount)*SizeOf(TRuneHeaderPagedFacetRule);
+  if Bytes>4194304 then Bad('finite civil combined replay allocation bound')
+ end;
+ procedure BuildFiniteAll;
+ var L:Integer;
+ begin
+  Working:=Default(TRuneHeaderPagedFacetSelection);Working.Present:=True;Working.Mode:=rhfmInclude;Working.GroupingId:=P.GroupingId;
+  FiniteReplayBudget(Length(P.FiniteUniverse));SetLength(Working.Rules,Length(P.FiniteUniverse));
+  for L:=0 to High(P.FiniteUniverse)do begin Working.Rules[L].Selector:=P.FiniteUniverse[L];Working.Rules[L].Include:=True end
+ end;
 begin
  if (Chain=nil)or not Witness.Valid or not Chain.FHasCatalogue or not Chain.FHasLastAck or
   not Chain.FCatalogue.Matches(Witness.Catalogue)or not Witness.Catalogue.Pair.Header.Matches(State.Stamp)or
   not Witness.Catalogue.Column.Matches(Action.Column)then Bad('paged exact acknowledged catalogue required');
+ if (Witness.Catalogue.Grouping=rhpgCivilDateYmdFinite)and
+  ((AdditionalFiniteOwnedBytes<0)or(AdditionalFiniteOwnedBytes>4194304)or
+   (AdditionalFiniteOwnedBytes+Profile.FiniteAllocatedBytes+Chain.FPolicy.FiniteAllocatedBytes>4194304))then Bad('finite civil retained preflight bound');
  ValidateRuneIntegratedFilterAction(Action,State,Profile);C:=RuneIntegratedProjectFilter(State,Profile,Action.Column);P:=C.Profile.PagedValues;
  if not P.Present or not Witness.Catalogue.MatchesProfile(P)or not Chain.FPolicy.MatchesPolicy(P)or
   not Chain.FPolicy.MatchesChoices(P)or(C.Kind=rifckOpaque)then Bad('paged current projected policy');
- if Length(WireEncode(Witness.ToJson))+Length(WireEncode(RuneIntegratedB1ActionJson(Action)))>4194304 then Bad('paged combined proof bound');
+ ProofBytes:=Int64(Length(WireEncode(Witness.ToJson)))+Length(WireEncode(RuneIntegratedB1ActionJson(Action)));
+ if ProofBytes>4194304 then Bad('paged combined proof bound');
+ FiniteBytes:=0;
+ if P.Grouping=rhpgCivilDateYmdFinite then begin
+  if (AdditionalFiniteOwnedBytes<0)or(AdditionalFiniteOwnedBytes>4194304)then Bad('finite civil caller allocation bound');
+  FiniteBytes:=AdditionalFiniteOwnedBytes+RuneIntegratedFiniteHeaderBytes(State,Profile)+P.FiniteAllocatedBytes+Chain.FPolicy.FiniteAllocatedBytes+P.FiniteEncodedBytes+
+   SizeOf(TRuneIntegratedPagedWitness)+FiniteWitnessDynamicBytes(Witness)+SizeOf(TRuneHeaderAction)+
+   FiniteTextBytes(Action.Column.Wire)+FiniteTextBytes(Action.Criterion.Column.Wire)+FiniteTextBytes(Action.Criterion.PagedFacet.GroupingId.Wire);
+  if ProofBytes+FiniteBytes>4194304 then Bad('finite civil proof allocation bound');
+  if (Chain.FLastAck.Kind<>rippgtResolved)or((Witness.Intent<>rifiClear)and(Length(P.FiniteUniverse)=0))then Bad('finite civil positive current acknowledgement / nonempty apply')
+ end;
  Prior:=Default(TRuneHeaderPagedFacetSelection);
- if C.Kind=rifckExact then begin Prior:=C.Criterion.PagedFacet.Clone;if not P.SupportsReadback(Prior)then Bad('paged old exact predicate')end;
+ if C.Kind=rifckExact then begin Prior:=C.Criterion.PagedFacet;if not P.SupportsReadback(Prior)then Bad('paged old exact predicate')end;
+ if P.Grouping=rhpgCivilDateYmdFinite then FiniteReplayBudget(0);
  case Witness.Intent of
   rifiClear:begin
    if (Action.Kind<>rhaClearFilter)or not C.Profile.ClearAllowed or not Prior.Present then Bad('paged clear exact prior');Exit
@@ -3502,6 +3784,12 @@ begin
    if (Action.Kind<>rhaApplyFilter)or(Action.Criterion.PagedFacet.Mode<>rhfmMatchNone)or not P.AllowMatchNone or
     (Prior.Present and((Prior.Mode=rhfmMatchNone)or not P.SupportsApply(Prior)))then Bad('paged exact match-none');Exit
   end;
+  rifiAllCurrent:begin
+   if (P.Grouping<>rhpgCivilDateYmdFinite)or(Action.Kind<>rhaApplyFilter)or not P.SupportsApply(Action.Criterion.PagedFacet)or
+    (Action.Criterion.PagedFacet.Mode<>rhfmInclude)or(Prior.Present and not P.SupportsApply(Prior))then Bad('finite civil all-current action');
+   BuildFiniteAll;
+   if (Prior.Present and Prior.Matches(Working))or not Working.Matches(Action.Criterion.PagedFacet)then Bad('finite civil all-current exact universe/no-op');Exit
+  end;
   rifiSelection:begin
    if(Action.Kind<>rhaApplyFilter)or not Action.Criterion.PagedFacet.Present or
     not(Action.Criterion.PagedFacet.Mode in [rhfmInclude,rhfmExclude])or not P.SupportsApply(Action.Criterion.PagedFacet)then Bad('paged selection action');
@@ -3509,15 +3797,36 @@ begin
   else Bad('paged witness intent')
  end;
  Working:=Default(TRuneHeaderPagedFacetSelection);Working.Present:=True;Working.GroupingId:=P.GroupingId;
- if not Prior.Present then Working.Mode:=rhfmExclude
+ if not Prior.Present then begin if P.Grouping=rhpgCivilDateYmdFinite then BuildFiniteAll else Working.Mode:=rhfmExclude end
  else begin
   if not P.SupportsApply(Prior)then Bad('paged historical clear-only');
-  if Prior.Mode=rhfmMatchNone then Working.Mode:=rhfmInclude else Working:=Prior.Clone
+  if Prior.Mode=rhfmMatchNone then Working.Mode:=rhfmInclude else begin
+   if P.Grouping=rhpgCivilDateYmdFinite then FiniteReplayBudget(Length(Prior.Rules));
+   Working:=Prior.Clone
+  end
  end;
  if ((Working.Mode=rhfmInclude)and not P.AllowInclude)or((Working.Mode=rhfmExclude)and not P.AllowExclude)then Bad('paged mode not authorized');
  for I:=0 to High(Witness.Gestures)do begin
   G:=Witness.Gestures[I];
   if not Chain.TryAcknowledgedMarker(G,Node)or not Node.Enabled or(Node.Selector.Branch and not Node.WholeSubtree)then Bad('paged exact enabled acknowledged marker');
+  if P.Grouping=rhpgCivilDateYmdFinite then begin
+   Next:=Default(TRuneHeaderPagedFacetSelection);Next.Present:=True;Next.Mode:=rhfmInclude;Next.GroupingId:=P.GroupingId;
+   N:=0;Found:=False;
+   // Two passes count then fill the exact prospective rule vector; no published draft mutation on denial.
+   for M:=0 to 1 do begin
+    if M=1 then begin FiniteReplayBudget(N);SetLength(Next.Rules,N);N:=0 end;
+    for J:=0 to High(P.FiniteUniverse)do begin
+     InBranch:=P.FiniteUniverse[J].Matches(Node.Selector)or(Node.Selector.Branch and P.FiniteUniverse[J].Under(Node.Selector));
+     SelectLeaf:=Working.Selected(P.FiniteUniverse[J]);
+     if InBranch then begin Found:=True;SelectLeaf:=G.Desired end;
+     if SelectLeaf then begin
+      if M=1 then begin Next.Rules[N].Selector:=P.FiniteUniverse[J];Next.Rules[N].Include:=True end;Inc(N)
+     end
+    end
+   end;
+   if not Found or PagedRulesMatch(Working.Rules,Next.Rules)then Bad('finite civil empty/stale gesture');
+   Working:=Next;Continue
+  end;
   Next:=Working.Clone;Next.Rules:=nil;
   for J:=0 to High(Working.Rules)do
    if not Working.Rules[J].Selector.Matches(Node.Selector)and
@@ -3699,7 +4008,7 @@ begin
  finally J.Free end
 end;
 function PagedGroupingName(G:TRuneHeaderPagedFacetGrouping):string;
-begin case G of rhpgPagedFlat:Result:='paged_flat';rhpgCivilDateYmd:Result:='civil_date_ymd';else Bad('paged grouping');Result:='' end end;
+begin case G of rhpgPagedFlat:Result:='paged_flat';rhpgCivilDateYmd:Result:='civil_date_ymd';rhpgCivilDateYmdFinite:Result:='civil_date_ymd_finite';else Bad('paged grouping');Result:='' end end;
 function PagedSelectorJson(const S:TRuneHeaderPagedFacetSelector):string;
 begin
  S.Validate(rhpgNone);
@@ -3782,7 +4091,7 @@ begin
  Result.Validate(RuneHeaderFacetKinds,RuneHeaderMaxFacetRules)
 end;
 function ReadPagedGrouping(const V:string):TRuneHeaderPagedFacetGrouping;
-begin if V='paged_flat' then Exit(rhpgPagedFlat);if V='civil_date_ymd' then Exit(rhpgCivilDateYmd);Bad('paged grouping');Result:=rhpgNone end;
+begin if V='paged_flat' then Exit(rhpgPagedFlat);if V='civil_date_ymd' then Exit(rhpgCivilDateYmd);if V='civil_date_ymd_finite' then Exit(rhpgCivilDateYmdFinite);Bad('paged grouping');Result:=rhpgNone end;
 function ReadPagedPeriod(N:TRuneJsonValue;const Name:string;Max:Word):Word;
 var V:UInt64;
 begin V:=ReadUInt(N,Name);if V>Max then Bad('paged period range');Result:=Word(V) end;
@@ -3877,14 +4186,20 @@ begin
   ',"grouping":"flat","allow_include":'+B(D.AllowInclude)+',"allow_exclude":'+B(D.AllowExclude)+',"allow_match_none":'+B(D.AllowMatchNone)+',"max_rules":'+U(D.MaxRules)+'}'
 end;
 function PagedValuesJson(const V:TRuneIntegratedPagedValues):string;
-var K:TRuneHeaderScalarKind;First:Boolean;
+var K:TRuneHeaderScalarKind;First:Boolean;I:Integer;
 begin
  V.Validate;if not V.Present then Bad('absent paged serialization');
  Result:='{"grouping":'+Q(PagedGroupingName(V.Grouping))+',"grouping_id":'+Q(V.GroupingId.Wire)+',"catalog_revision":'+U(V.CatalogRevision)+
   ',"catalog_fingerprint":'+Q(V.CatalogFingerprint)+',"allow_include":'+B(V.AllowInclude)+',"allow_exclude":'+B(V.AllowExclude)+
   ',"allow_match_none":'+B(V.AllowMatchNone)+',"max_rules":'+U(V.MaxRules)+',"value_kinds":[';
  First:=True;for K:=Low(K) to High(K) do if K in V.ValueKinds then begin if not First then Result:=Result+',';First:=False;Result:=Result+Q(B1KindNames[K]) end;
- Result:=Result+']}'
+ Result:=Result+']';
+ if V.HasFiniteUniverse then begin
+  Result:=Result+',"finite_universe":[';
+  for I:=0 to High(V.FiniteUniverse)do begin if I>0 then Result:=Result+',';Result:=Result+PagedSelectorJson(V.FiniteUniverse[I])end;
+  Result:=Result+']'
+ end;
+ Result:=Result+'}'
 end;
 function B1ColumnJson(const Col:TRuneIntegratedFilterColumnProjection;const Key:TRuneTableKey;Active:Boolean;const Summary:string):string;
 begin
@@ -3931,21 +4246,40 @@ begin
  Result.AllowInclude:=Flag(N,'allow_include');Result.AllowExclude:=Flag(N,'allow_exclude');Result.AllowMatchNone:=Flag(N,'allow_match_none');
  M:=ReadUInt(N,'max_rules');if M>RuneHeaderMaxFacetRules then Bad('facet max rules');Result.MaxRules:=Cardinal(M);Result.Validate
 end;
-function ReadPagedValues(N:TRuneJsonValue):TRuneIntegratedPagedValues;
+function ReadPagedValues(N:TRuneJsonValue;RemainingFiniteBytes:Int64):TRuneIntegratedPagedValues;
 var M:UInt64;A,V:TRuneJsonValue;K:TRuneHeaderScalarKind;I,J:Integer;
+ S,Previous:TRuneHeaderPagedFacetSelector;Bytes:Int64;
 begin
- Result:=Default(TRuneIntegratedPagedValues);Shape(N,jkObject,9);Result.Present:=True;
- Result.Grouping:=ReadPagedGrouping(Text(N,'grouping'));Result.GroupingId:=Key(N,'grouping_id');Result.CatalogRevision:=ReadUInt(N,'catalog_revision');
+ Result:=Default(TRuneIntegratedPagedValues);Shape(N,jkObject);Result.Present:=True;
+ Result.Grouping:=ReadPagedGrouping(Text(N,'grouping'));
+ if Result.Grouping=rhpgCivilDateYmdFinite then Shape(N,jkObject,10)else Shape(N,jkObject,9);
+ Result.GroupingId:=Key(N,'grouping_id');Result.CatalogRevision:=ReadUInt(N,'catalog_revision');
  Result.CatalogFingerprint:=Text(N,'catalog_fingerprint');Result.AllowInclude:=Flag(N,'allow_include');Result.AllowExclude:=Flag(N,'allow_exclude');Result.AllowMatchNone:=Flag(N,'allow_match_none');
  M:=ReadUInt(N,'max_rules');if M>RuneHeaderMaxFacetRules then Bad('paged max rules');Result.MaxRules:=Cardinal(M);
  A:=Field(N,'value_kinds');Shape(A,jkArray);if A.Count>7 then Bad('paged value kind count');J:=-1;
  for I:=0 to A.Count-1 do begin V:=A.Child(I);Shape(V,jkString);K:=B1Kind(V.Text);if Ord(K)<=J then Bad('paged value kind order');J:=Ord(K);Include(Result.ValueKinds,K) end;
+ if Result.Grouping=rhpgCivilDateYmdFinite then begin
+  A:=Field(N,'finite_universe');Shape(A,jkArray);Result.HasFiniteUniverse:=True;
+  if (A.Count>RuneHeaderMaxFiniteFacetLeaves)or(A.Count>Integer(Result.MaxRules))then Bad('finite civil universe array bound');
+  // The JSON reader already owns the bounded input tree. Prove actual typed array and canonical
+  // encoding cost before allocating the detached finite array, using one local typed selector.
+  Bytes:=Int64(A.Count)*SizeOf(TRuneHeaderPagedFacetSelector)+2;Previous:=Default(TRuneHeaderPagedFacetSelector);
+  if Bytes>RemainingFiniteBytes then Bad('finite civil decoded allocation bound');
+  for I:=0 to A.Count-1 do begin
+   S:=ReadPagedSelector(A.Child(I));S.Validate(Result.Grouping);
+   if S.Branch or not(S.ValueKind in Result.ValueKinds)or((I>0)and(Previous.Compare(S)>=0))then Bad('finite civil decoded canonical universe');
+   if I>0 then Inc(Bytes);Inc(Bytes,Length(WireEncode(PagedSelectorJson(S))));
+   if Bytes>RemainingFiniteBytes then Bad('finite civil decoded aggregate bound');Previous:=S
+  end;
+  SetLength(Result.FiniteUniverse,A.Count);
+  for I:=0 to A.Count-1 do Result.FiniteUniverse[I]:=ReadPagedSelector(A.Child(I))
+ end else if N.Field('finite_universe')<>nil then Bad('unexpected finite universe field');
  Result.Validate
 end;
 function TRuneIntegratedPagedCatalogue.Valid:Boolean;
 begin
  Result:=Scope.Valid and Pair.Valid and (Pair.Body.SourceEpoch=Scope.OwnerIncarnation) and Column.Valid and GroupingId.Valid and
-  (Grouping in [rhpgPagedFlat,rhpgCivilDateYmd]) and (ChoicesRevision<>0) and (ChoicesRevision=Pair.Header.Choices) and
+  (Grouping in [rhpgPagedFlat,rhpgCivilDateYmd,rhpgCivilDateYmdFinite]) and (ChoicesRevision<>0) and (ChoicesRevision=Pair.Header.Choices) and
   (CatalogRevision<>0) and (Session<>0) and FacetFingerprintValid(CatalogFingerprint)
 end;
 function TRuneIntegratedPagedCatalogue.Matches(const Other:TRuneIntegratedPagedCatalogue):Boolean;
@@ -4017,6 +4351,7 @@ begin
  if not (Selector.ValueKind in AllowedKinds) or (Token.Query.HasParent<>(P.Kind<>rhpsNone)) or
   not P.Matches(Token.Query.Parent) then Bad('paged node grouping/parent/policy');
  if WholeSubtree and (not Enabled or not Selector.Branch) then Bad('paged subtree permission');
+ if (Token.Catalogue.Grouping=rhpgCivilDateYmdFinite)and not Selector.Branch and not Enabled then Bad('finite civil leaf disabled');
  if not HasRowCount and (RowCount<>0) then Bad('absent paged row count payload');
  CheckPagedText(Caption,512,2048,512)
 end;
@@ -4149,7 +4484,8 @@ begin Result:=Catalogue.Matches(Default(TRuneIntegratedPagedCatalogue))and(Draft
 function TRuneIntegratedPagedWitness.Valid:Boolean;
 var I:Integer;
 begin
- Result:=False;if not Catalogue.Valid or not (Intent in [rifiSelection,rifiMatchNone,rifiClear]) or (DraftRevision>512)or(Length(Gestures)>512) then Exit;
+ Result:=False;if not Catalogue.Valid or not (Intent in [rifiSelection,rifiMatchNone,rifiClear,rifiAllCurrent]) or (DraftRevision>512)or(Length(Gestures)>512) then Exit;
+  if (Intent=rifiAllCurrent)and(Catalogue.Grouping<>rhpgCivilDateYmdFinite)then Exit;
  if Intent=rifiSelection then begin
   if (Length(Gestures)=0) or (DraftRevision<>UInt64(Length(Gestures))) then Exit;
   for I:=0 to High(Gestures) do if (Gestures[I].Revision<>UInt64(I)+1) or not Gestures[I].ValidFor(Catalogue) then Exit
@@ -4169,7 +4505,7 @@ end;
 function TRuneIntegratedPagedWitness.ToJson:string;
 var J:TRuneJsonBuilder;I:Integer;K:string;
 begin
- if not Valid then Bad('paged witness');case Intent of rifiSelection:K:='selection';rifiMatchNone:K:='match_none';rifiClear:K:='clear';else Bad('paged witness intent');K:='' end;
+ if not Valid then Bad('paged witness');case Intent of rifiSelection:K:='selection';rifiMatchNone:K:='match_none';rifiClear:K:='clear';rifiAllCurrent:K:='all_current';else Bad('paged witness intent');K:='' end;
  J:=TRuneJsonBuilder.Create;try
   J.Append('{"catalogue":'+Catalogue.ToJson+',"draft_revision":'+U(DraftRevision)+',"intent":'+Q(K)+',"gestures":[');
   for I:=0 to High(Gestures) do begin if I>0 then J.Append(',');J.Append(Gestures[I].ToJson) end;
@@ -4227,10 +4563,16 @@ end;
 function TRuneIntegratedPagedChain.SeenIndex(const Node:TRuneIntegratedPagedNode):Integer;
 var I:Integer;
 begin for I:=0 to High(FSeen) do if FSeen[I].Key.Matches(Node.Key) or FSeen[I].Selector.Matches(Node.Selector) then Exit(I);Result:=-1 end;
-procedure TRuneIntegratedPagedChain.ValidateRequest(const Token:TRuneIntegratedPagedToken;const Policy:TRuneIntegratedPagedValues);
+procedure TRuneIntegratedPagedChain.ValidateRequest(const Token:TRuneIntegratedPagedToken;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64);
 var I:Integer;Known:Boolean;
 begin
  if not Token.Valid or not Token.Catalogue.MatchesProfile(Policy) then Bad('paged chain catalogue');
+ if Policy.Grouping=rhpgCivilDateYmdFinite then begin
+  if (AdditionalFiniteOwnedBytes<0)or(AdditionalFiniteOwnedBytes>4194304)then Bad('finite civil caller page allocation bound');
+  // Reserve a prospective detached policy at the ACK boundary and the possible derived child slice.
+  if AdditionalFiniteOwnedBytes+FPolicy.FiniteAllocatedBytes+Policy.FiniteAllocatedBytes+Policy.FiniteEncodedBytes+
+   Policy.FiniteAllocatedBytes+Int64(Length(Policy.FiniteUniverse))*SizeOf(TRuneHeaderPagedFacetSelector)>4194304 then Bad('finite civil read allocation bound')
+ end;
  if FHasCatalogue then begin
   if not FCatalogue.Matches(Token.Catalogue) or not FPolicy.MatchesPolicy(Policy) or not FPolicy.MatchesChoices(Policy) then Bad('paged chain session/policy changed');
   if FHasLastAck and (Token.Nonce<=FLastAck.Token.Nonce) then Bad('paged stale token');
@@ -4261,10 +4603,29 @@ begin
   Inc(Result,512+6*Units)
  end
 end;
-procedure TRuneIntegratedPagedChain.ValidatePage(const Token:TRuneIntegratedPagedToken;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues);
-var I,J,N,NewCount:Integer;Bytes:Int64;
+procedure TRuneIntegratedPagedChain.ValidatePage(const Token:TRuneIntegratedPagedToken;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64);
+var I,J,N,NewCount,Offset:Integer;Bytes:Int64;Expected:TRuneHeaderPagedFacetSelectors;Found:Boolean;
 begin
- ValidateRequest(Token,Policy);Page.ValidateFor(Token,Policy.ValueKinds);
+ ValidateRequest(Token,Policy,AdditionalFiniteOwnedBytes);Page.ValidateFor(Token,Policy.ValueKinds);
+ if Policy.Grouping=rhpgCivilDateYmdFinite then begin
+  // The captured policy, supplied current policy and bounded derived slice can coexist.
+  if AdditionalFiniteOwnedBytes+FPolicy.FiniteAllocatedBytes+Policy.FiniteAllocatedBytes+Policy.FiniteEncodedBytes+Int64(Length(Policy.FiniteUniverse))*SizeOf(TRuneHeaderPagedFacetSelector)>4194304 then Bad('finite civil page allocation bound');
+  Expected:=Policy.FiniteChildren(Token.Query.HasParent,Token.Query.Parent);Offset:=0;
+  if Token.HasCursor then begin if FLoaded>UInt64(Length(Expected))then Bad('finite civil loaded offset');Offset:=Integer(FLoaded)end;
+  if not Page.HasTotal or (Page.Total>UInt64(Length(Expected)))then Bad('finite civil explicit total');
+  if Token.Query.Search='' then begin
+   if (Page.Total<>UInt64(Length(Expected)))or(Offset+Length(Page.Nodes)>Length(Expected))then Bad('finite civil exact page slice bound');
+   for I:=0 to High(Page.Nodes)do if not Page.Nodes[I].Selector.Matches(Expected[Offset+I])then Bad('finite civil exact canonical page slice')
+  end else begin
+   for I:=0 to High(Page.Nodes)do begin
+    Found:=False;for J:=0 to High(Expected)do if Expected[J].Matches(Page.Nodes[I].Selector)then begin Found:=True;Break end;
+    if not Found then Bad('finite civil searched child outside universe');
+    if (I>0)and(Page.Nodes[I-1].Selector.Compare(Page.Nodes[I].Selector)>=0)then Bad('finite civil searched canonical order')
+   end;
+   if Token.HasCursor and(Length(Page.Nodes)>0)and(Length(FLastPage.Nodes)>0)and
+    (FLastPage.Nodes[High(FLastPage.Nodes)].Selector.Compare(Page.Nodes[0].Selector)>=0)then Bad('finite civil searched continuation order')
+  end
+ end;
  if (FObservationCount+Length(Page.Nodes)>4096)or
   (FObservationBytes+PagedObservationCost(Token,Page)>4194304)then Bad('paged acknowledgement observation bound');
  if Token.HasCursor then begin
@@ -4284,16 +4645,18 @@ begin
  end;
  if (Length(FSeen)+NewCount>4096) or (Bytes>4194304) then Bad('paged seen catalogue bound')
 end;
-function TRuneIntegratedPagedChain.AcceptAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues):Boolean;
+function TRuneIntegratedPagedChain.AcceptAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Page:TRuneIntegratedPagedPage;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64):Boolean;
 var T:TRuneIntegratedPagedToken;I,N:Integer;Bytes:Int64;
  NewSeen:TRuneIntegratedPagedNodes;NewKeys:TRuneHeaderKeys;NewCursors:TRuneIntegratedPagedCursors;NewPage:TRuneIntegratedPagedPage;Loaded:UInt64;
- NewObservations:TRuneIntegratedPagedAckPages;NewObservationBytes:Int64;NewObservationCount:Integer;
+ NewObservations:TRuneIntegratedPagedAckPages;NewObservationBytes:Int64;NewObservationCount:Integer;NewPolicy:TRuneIntegratedPagedValues;
 begin
  Result:=False;try
   if not State.Acknowledged(Terminal) or (Terminal.Kind<>rippgtResolved) or State.Retired then Exit;
   T:=Terminal.Token;
   if FHasLastAck and FLastAck.Matches(Terminal) then Exit(T.Catalogue.MatchesProfile(Policy) and FLastPage.Matches(Page) and FPolicy.MatchesPolicy(Policy) and FPolicy.MatchesChoices(Policy));
-  ValidatePage(T,Page,Policy);
+  ValidatePage(T,Page,Policy,AdditionalFiniteOwnedBytes);
+  if (Policy.Grouping=rhpgCivilDateYmdFinite)and(AdditionalFiniteOwnedBytes+FPolicy.FiniteAllocatedBytes+Policy.FiniteAllocatedBytes+Policy.FiniteEncodedBytes+Policy.FiniteAllocatedBytes>4194304) then Bad('finite civil ACK allocation bound');
+  NewPolicy:=Policy.Clone;
   // Allocate detached new state before publishing the ACK mirror: no partial
   // advancement if a validation or allocation raises.
   NewSeen:=Copy(FSeen);Bytes:=FSeenBytes;
@@ -4309,19 +4672,22 @@ begin
    N:=Length(NewObservations);SetLength(NewObservations,N+1);NewObservations[N].Publication:=Terminal.Publication;
    NewObservations[N].Nodes:=Copy(Page.Nodes);Inc(NewObservationCount,Length(Page.Nodes));Inc(NewObservationBytes,PagedObservationCost(T,Page))
   end;
-  FCatalogue:=T.Catalogue;FPolicy:=Policy;FHasCatalogue:=True;FQuery:=T.Query;FStarted:=True;FLoaded:=Loaded+UInt64(Length(Page.Nodes));
+  FCatalogue:=T.Catalogue;FPolicy:=NewPolicy;FHasCatalogue:=True;FQuery:=T.Query;FStarted:=True;FLoaded:=Loaded+UInt64(Length(Page.Nodes));
   FHasTotal:=Page.HasTotal;FTotal:=Page.Total;FHasNext:=Page.HasNext;FNext:=Page.NextCursor;FComplete:=Page.Complete;
   FSeen:=NewSeen;FSeenBytes:=Bytes;FKeys:=NewKeys;FCursors:=NewCursors;FLastPage:=NewPage;FLastAck:=Terminal;FHasLastAck:=True;
   FObservations:=NewObservations;FObservationBytes:=NewObservationBytes;FObservationCount:=NewObservationCount;Result:=True
  except on ERuneHeaderError do Result:=False;on ERuneProtocolError do Result:=False end
 end;
-function TRuneIntegratedPagedChain.AcceptNegativeAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Policy:TRuneIntegratedPagedValues):Boolean;
+function TRuneIntegratedPagedChain.AcceptNegativeAfterAck(const State:TRuneIntegratedPagedState;const Terminal:TRuneIntegratedPagedTerminal;const Policy:TRuneIntegratedPagedValues;AdditionalFiniteOwnedBytes:Int64):Boolean;
+var NewPolicy:TRuneIntegratedPagedValues;
 begin
  Result:=False;try
   if not State.Acknowledged(Terminal) or not (Terminal.Kind in [rippgtRejected,rippgtCancelled]) then Exit;
   if FHasLastAck and FLastAck.Matches(Terminal) then Exit(FPolicy.MatchesPolicy(Policy) and FPolicy.MatchesChoices(Policy));
-  ValidateRequest(Terminal.Token,Policy);
-  FCatalogue:=Terminal.Token.Catalogue;FPolicy:=Policy;FHasCatalogue:=True;
+  ValidateRequest(Terminal.Token,Policy,AdditionalFiniteOwnedBytes);
+  if (Policy.Grouping=rhpgCivilDateYmdFinite)and(AdditionalFiniteOwnedBytes+FPolicy.FiniteAllocatedBytes+Policy.FiniteAllocatedBytes+Policy.FiniteEncodedBytes+Policy.FiniteAllocatedBytes>4194304) then Bad('finite civil negative ACK allocation bound');
+  NewPolicy:=Policy.Clone;
+  FCatalogue:=Terminal.Token.Catalogue;FPolicy:=NewPolicy;FHasCatalogue:=True;
   FLastPage:=Default(TRuneIntegratedPagedPage);FLastAck:=Terminal;FHasLastAck:=True;Result:=True
  except on ERuneHeaderError do Result:=False;on ERuneProtocolError do Result:=False end
 end;
@@ -4331,6 +4697,8 @@ function TRuneIntegratedPagedChain.ObservationCount:Integer;
 begin Result:=FObservationCount end;
 function TRuneIntegratedPagedChain.ObservationBytes:Int64;
 begin Result:=FObservationBytes end;
+function TRuneIntegratedPagedChain.FinitePolicyAllocatedBytes:Int64;
+begin Result:=FPolicy.FiniteAllocatedBytes end;
 function TRuneIntegratedPagedChain.AcknowledgedMatches(const State:TRuneIntegratedPagedState):Boolean;
 begin Result:=FHasCatalogue and FHasLastAck and not State.Retired and State.HasCatalogue and
  FCatalogue.Matches(State.Catalogue)and(State.PendingPhase=rippgNone)and(State.PublicationPhase=rippgpNone)and
@@ -4416,7 +4784,7 @@ function ReadRuneIntegratedPagedWitnessValue(N:TRuneJsonValue):TRuneIntegratedPa
 var A,V:TRuneJsonValue;K,S:string;I:Integer;
 begin
  Shape(N,jkObject,4);Result:=Default(TRuneIntegratedPagedWitness);Result.Catalogue:=ReadRuneIntegratedPagedCatalogueValue(Field(N,'catalogue'));Result.DraftRevision:=ReadUInt(N,'draft_revision',False);K:=Text(N,'intent');
- if K='selection' then Result.Intent:=rifiSelection else if K='match_none' then Result.Intent:=rifiMatchNone else if K='clear' then Result.Intent:=rifiClear else Bad('paged witness intent');
+ if K='selection' then Result.Intent:=rifiSelection else if K='match_none' then Result.Intent:=rifiMatchNone else if K='clear' then Result.Intent:=rifiClear else if K='all_current' then Result.Intent:=rifiAllCurrent else Bad('paged witness intent');
  A:=Field(N,'gestures');Shape(A,jkArray);if A.Count>512 then Bad('paged gesture count');SetLength(Result.Gestures,A.Count);
  for I:=0 to A.Count-1 do begin
   V:=A.Child(I);Shape(V,jkObject,5);Result.Gestures[I].Publication:=ReadRuneIntegratedPagedPublicationValue(Field(V,'publication'));Result.Gestures[I].Key:=Key(V,'key');
@@ -4444,14 +4812,14 @@ begin Result:=State.Valid and Terminal.Valid and State.Scope.Matches(Terminal.To
  State.HasCatalogue and not State.Catalogue.Matches(Terminal.Token.Catalogue)and not State.Acknowledged(Terminal)end;
 function RuneIntegratedPagedAckJson(const Terminal:TRuneIntegratedPagedTerminal):string;
 begin Result:=PagedOp('"kind":"ack","terminal":'+Terminal.ToJson) end;
-function ReadB1Column(N:TRuneJsonValue;const C:TRuneHeaderColumn):TRuneIntegratedFilterColumnProjection;
+function ReadB1Column(N:TRuneJsonValue;const C:TRuneHeaderColumn;RemainingFiniteBytes:Int64):TRuneIntegratedFilterColumnProjection;
 var P,V,D,F,G:TRuneJsonValue;K:string;Count:Integer;
 begin
  Result:=Default(TRuneIntegratedFilterColumnProjection);Shape(N,jkObject);P:=N.Field('policy');D:=N.Field('date_picker');F:=N.Field('distinct_values');G:=N.Field('paged_values');Result.Profile.HasPolicy:=P<>nil;Count:=2;
  if Result.Profile.HasPolicy then begin Inc(Count);Result.Profile.Policy:=ReadB1Policy(P) end;
  if D<>nil then begin Inc(Count);Result.Profile.DatePicker:=ReadDatePicker(D) end;
   if F<>nil then begin Inc(Count);Result.Profile.DistinctValues:=ReadDistinctValues(F) end;
-  if G<>nil then begin Inc(Count);Result.Profile.PagedValues:=ReadPagedValues(G) end;
+  if G<>nil then begin Inc(Count);Result.Profile.PagedValues:=ReadPagedValues(G,RemainingFiniteBytes) end;
   Shape(N,jkObject,Count);
  Result.Profile.Column:=C.Key;Result.Profile.ClearAllowed:=Flag(N,'clear_allowed');Result.Summary:=C.FilterSummary;
  V:=Field(N,'committed');Shape(V,jkObject);K:=Text(V,'kind');
@@ -4461,32 +4829,63 @@ begin
  else Bad('B1 committed kind');
  Result.Validate(C.Key,C.FilterActive,C.FilterSummary)
 end;
-function RuneIntegratedB1HeaderJson(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile):string;
-var A:TRuneIntegratedFilterColumns;I:Integer;
+function RuneIntegratedB1HeaderJson(const State:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64):string;
+var A:TRuneIntegratedFilterColumns;I:Integer;FiniteBytes,HeaderOwned:Int64;
 begin
  Profile.ValidateFor(State);if not Profile.Enabled then Exit(RuneIntegratedHeaderJson(State));
+ HeaderOwned:=RuneIntegratedFiniteHeaderBytes(State,Profile);FiniteBytes:=0;
+ if (HeaderOwned>0)or(AdditionalFiniteOwnedBytes<>0)then begin
+  if (AdditionalFiniteOwnedBytes<0)or(AdditionalFiniteOwnedBytes>MaxWire)then Bad('finite civil caller header allocation bound');
+  // Source and full detached projection each own the corresponding finite U/rules.
+  FiniteBytes:=AdditionalFiniteOwnedBytes+HeaderOwned+HeaderOwned;
+  for I:=0 to High(Profile.Columns)do Inc(FiniteBytes,Profile.Columns[I].PagedValues.FiniteEncodedBytes);
+  if FiniteBytes>MaxWire then Bad('finite civil source/projection encoding bound')
+ end;
  SetLength(A,Length(State.Columns));for I:=0 to High(A) do A[I]:=ProjectFilterUnchecked(State,Profile,State.Columns[I].Key);
- Result:=BuildIntegratedHeaderJson(State,A,True)
+ Result:=BuildIntegratedHeaderJson(State,A,True);
+ if (FiniteBytes>0)and(FiniteBytes+FiniteTextBytes(Result)>MaxWire)then Bad('finite civil source/projection UTF16 encoding bound')
 end;
-function ReadB1HeaderValue(N:TRuneJsonValue):TRuneIntegratedFilterHeaderProjection;
-var A:TRuneJsonValue;I:Integer;
+function RuneIntegratedB1HeaderMatches(const Left,Right:TRuneHeaderSnapshot;const LeftProfile,RightProfile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64):Boolean;
+var L,R:string;LeftBytes,RightBytes:Int64;
+begin
+ LeftBytes:=RuneIntegratedFiniteHeaderBytes(Left,LeftProfile);RightBytes:=RuneIntegratedFiniteHeaderBytes(Right,RightProfile);
+ if (LeftBytes=0)and(RightBytes=0)then Exit(RuneIntegratedB1HeaderJson(Left,LeftProfile)=RuneIntegratedB1HeaderJson(Right,RightProfile));
+ L:=RuneIntegratedB1HeaderJson(Left,LeftProfile,AdditionalFiniteOwnedBytes+RightBytes);
+ R:=RuneIntegratedB1HeaderJson(Right,RightProfile,AdditionalFiniteOwnedBytes+LeftBytes+FiniteTextBytes(L));
+ Result:=L=R
+end;
+function ReadB1HeaderValue(N:TRuneJsonValue;DecoderBytes:Int64):TRuneIntegratedFilterHeaderProjection;
+var A:TRuneJsonValue;I:Integer;FiniteBytes:Int64;
 begin
  Result:=Default(TRuneIntegratedFilterHeaderProjection);Shape(N,jkObject,10);if Text(N,'inline_filter_profile')<>'b1' then Bad('B1 profile');
   Result.Base:=ReadProjectedHeader(N,True);A:=Field(N,'columns');SetLength(Result.Columns,A.Count);
-  for I:=0 to High(Result.Columns) do Result.Columns[I]:=ReadB1Column(Field(A.Child(I),'inline_filter'),Result.Base.Columns[I]);
-  ValidateB1ProjectionText(Result.Base,Result.Columns)
+ if (DecoderBytes<0)or(DecoderBytes>MaxWire)then Bad('finite civil JSON decoder allocation bound');
+ FiniteBytes:=DecoderBytes;
+ for I:=0 to High(Result.Columns) do begin
+  Result.Columns[I]:=ReadB1Column(Field(A.Child(I),'inline_filter'),Result.Base.Columns[I],MaxWire-FiniteBytes);
+  Inc(FiniteBytes,Result.Columns[I].Profile.PagedValues.FiniteAllocatedBytes+Result.Columns[I].Profile.PagedValues.FiniteEncodedBytes);
+  if Result.Columns[I].Profile.PagedValues.Grouping=rhpgCivilDateYmdFinite then
+   Inc(FiniteBytes,Int64(Length(Result.Columns[I].Criterion.PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule));
+  if FiniteBytes>MaxWire then Bad('finite civil received projection bound')
+ end;
+ ValidateB1ProjectionText(Result.Base,Result.Columns)
 end;
 function ReadRuneIntegratedB1Header(const Json:string):TRuneIntegratedFilterHeaderProjection;
 var D:TRuneBindingJson;
-begin D:=TRuneBindingJson.Create(Bound(Json));try Result:=ReadB1HeaderValue(D.Root) finally D.Free end
+begin
+ D:=TRuneBindingJson.Create(Bound(Json),'finite_universe',RuneHeaderMaxFiniteFacetLeaves);
+ try Result:=ReadB1HeaderValue(D.Root,D.BoundedDocumentBytes) finally D.Free end
 end;
 function RuneIntegratedB1HeaderReadbackMatches(const ActualJson:string;const State:TRuneHeaderSnapshot;
  const Profile:TRuneIntegratedFilterProfile):Boolean;
-var P:TRuneIntegratedFilterHeaderProjection;
+var P:TRuneIntegratedFilterHeaderProjection;L:string;FiniteBytes:Int64;
 begin
  Profile.ValidateFor(State);if not Profile.Enabled then Bad('B1 profile disabled');
- P:=ReadRuneIntegratedB1Header(ActualJson);
- Result:=BuildIntegratedHeaderJson(P.Base,P.Columns,True)=RuneIntegratedB1HeaderJson(State,Profile)
+ P:=ReadRuneIntegratedB1Header(ActualJson);FiniteBytes:=FiniteProjectionOwnedBytes(P.Columns);
+ if FiniteBytes>0 then begin
+  L:=BuildIntegratedHeaderJson(P.Base,P.Columns,True);
+  Result:=L=RuneIntegratedB1HeaderJson(State,Profile,FiniteBytes+FiniteTextBytes(ActualJson)+FiniteTextBytes(L))
+ end else Result:=BuildIntegratedHeaderJson(P.Base,P.Columns,True)=RuneIntegratedB1HeaderJson(State,Profile)
 end;
 function RuneIntegratedB1InstallJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedBodyStamp;
  const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
@@ -4497,11 +4896,11 @@ begin
   ',"header":'+RuneIntegratedB1HeaderJson(Header,Profile)+',"body":'+Body.ReplaceJson(Expected)+'}')
 end;
 function RuneIntegratedB1RefreshJson(const Scope:TRuneIntegratedScope;const Expected:TRuneIntegratedPairStamp;
- const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
+ const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):string;
 begin
  if not Profile.Enabled then Bad('B1 profile disabled');Body.ValidateFor(Header);
  if not Scope.Valid or not Expected.Valid or (Scope.OwnerIncarnation<>Expected.Body.SourceEpoch) then Bad('B1 refresh scope/pair');
- Result:=Bound('{"op":"refresh_at","scope":'+Scope.ToJson+',"expected":'+Expected.ToJson+',"header":'+RuneIntegratedB1HeaderJson(Header,Profile)+',"body":'+Body.ReplaceJson(Expected.Body)+'}')
+ Result:=Bound('{"op":"refresh_at","scope":'+Scope.ToJson+',"expected":'+Expected.ToJson+',"header":'+RuneIntegratedB1HeaderJson(Header,Profile,AdditionalFiniteOwnedBytes)+',"body":'+Body.ReplaceJson(Expected.Body)+'}')
 end;
 procedure ValidateRuneIntegratedWidthCommitContent(const Action:TRuneHeaderAction;
  const Before,After:TRuneHeaderSnapshot;const BeforeProfile,AfterProfile:TRuneIntegratedFilterProfile;
@@ -4525,47 +4924,47 @@ begin
  if not ExpectedHeader.SameState(After) then Bad('width unrelated owner header');
  BeforeProfile.ValidateFor(Before);AfterProfile.ValidateFor(After);
  if BeforeProfile.Enabled<>AfterProfile.Enabled then Bad('width changed filter profile');
- if BeforeProfile.Enabled and (RuneIntegratedB1HeaderJson(ExpectedHeader,BeforeProfile)<>RuneIntegratedB1HeaderJson(After,AfterProfile)) then Bad('width changed filter/choices facet');
+ if BeforeProfile.Enabled and not RuneIntegratedB1HeaderMatches(ExpectedHeader,After,BeforeProfile,AfterProfile) then Bad('width changed filter/choices facet');
  ExpectedBody:=BeforeBody.Clone;K:=ExpectedBody.Data.ColumnIndex(Action.Column);
  if K>=0 then ExpectedBody.Data.Columns[K].Width:=Action.Width;
  if not ExpectedBody.SameContent(AfterBody) then Bad('width unrelated paired body');
 end;
 function RuneIntegratedB1PublishJson(const Receipt:TRuneIntegratedReceipt;const Header:TRuneHeaderSnapshot;
- const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):string;
+ const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):string;
 begin
  if not Profile.Enabled then Bad('B1 profile disabled');Body.ValidateFor(Header);
- Result:=Bound('{"op":"publish_pair","receipt":'+Receipt.ToJson+',"header":'+RuneIntegratedB1HeaderJson(Header,Profile)+
+ Result:=Bound('{"op":"publish_pair","receipt":'+Receipt.ToJson+',"header":'+RuneIntegratedB1HeaderJson(Header,Profile,AdditionalFiniteOwnedBytes)+
   ',"body":'+Body.ReplaceJson(Receipt.Expected.Body)+'}')
 end;
 function RuneIntegratedB1MatchesPair(const Readback:TRuneIntegratedReadState;const Scope:TRuneIntegratedScope;
  const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;
- const Body:TRuneIntegratedBodyValue):Boolean;
+ const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):Boolean;
 begin
  if not Profile.Enabled then Bad('B1 profile disabled');Body.ValidateFor(Header);
  Result:=Readback.HasPair and not Readback.SourceUncertain and not Readback.Retired and Readback.Scope.Matches(Scope) and
   Readback.Actual.Valid and Readback.Actual.Header.Matches(Header.Stamp) and Readback.Actual.Body.Matches(Readback.BodyStamp) and
-  (Readback.ProjectedHeader=RuneIntegratedB1HeaderJson(Header,Profile)) and Readback.Body.SameContent(Body)
+  (Readback.ProjectedHeader=RuneIntegratedB1HeaderJson(Header,Profile,AdditionalFiniteOwnedBytes+RuneIntegratedFiniteReadbackBytes(Readback))) and Readback.Body.SameContent(Body)
 end;
 function RuneIntegratedB1OwnerContentCurrent(const Retained,Fresh:TRuneHeaderSnapshot;
  const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile;
- const RetainedBody,FreshBody:TRuneIntegratedBodyValue):Boolean;
+ const RetainedBody,FreshBody:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):Boolean;
 begin
  RetainedProfile.ValidateFor(Retained);FreshProfile.ValidateFor(Fresh);
  if not RetainedProfile.Enabled or not FreshProfile.Enabled then Exit(False);
  RetainedBody.ValidateFor(Retained);FreshBody.ValidateFor(Fresh);
  Result:=Retained.SameState(Fresh) and
-  (RuneIntegratedB1HeaderJson(Retained,RetainedProfile)=RuneIntegratedB1HeaderJson(Fresh,FreshProfile)) and
+  RuneIntegratedB1HeaderMatches(Retained,Fresh,RetainedProfile,FreshProfile,AdditionalFiniteOwnedBytes) and
   RetainedBody.SameContent(FreshBody)
 end;
 function RuneIntegratedB1ExecutionMatches(const Readback:TRuneIntegratedReadState;
  const Scope:TRuneIntegratedScope;const Pair:TRuneIntegratedPairStamp;const Receipt:TRuneIntegratedReceipt;
- const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue):Boolean;
+ const Header:TRuneHeaderSnapshot;const Profile:TRuneIntegratedFilterProfile;const Body:TRuneIntegratedBodyValue;AdditionalFiniteOwnedBytes:Int64):Boolean;
 begin
  Result:=Receipt.Valid and (Receipt.Action.Kind in [rhaApplyFilter,rhaClearFilter]) and Receipt.Scope.Matches(Scope) and
   Receipt.Expected.Matches(Pair) and Readback.Actual.Matches(Pair) and not Readback.Enabled and
   (Readback.Transaction.Phase=ritExecuting) and not Readback.Transaction.HasEffect and not Readback.Transaction.HasView and
   not Readback.Transaction.HasActual and Readback.Transaction.MatchesReceipt(Receipt) and
-  RuneIntegratedB1MatchesPair(Readback,Scope,Header,Profile,Body)
+  RuneIntegratedB1MatchesPair(Readback,Scope,Header,Profile,Body,AdditionalFiniteOwnedBytes)
 end;
 function B1SameKeys(const A,B:TRuneHeaderKeys):Boolean;
 var I:Integer;
@@ -4583,9 +4982,13 @@ begin
 end;
 procedure B1Facets(const Before,After:TRuneHeaderSnapshot;const BeforeProfile,AfterProfile:TRuneIntegratedFilterProfile;
  out ColumnsChanged,FiltersChanged,OrderChanged,ChoicesChanged:Boolean);
-var I,J,K,L:Integer;OldP,NewP:TRuneIntegratedFilterColumnProjection;
+var I,J,K,L:Integer;OldP,NewP:TRuneIntegratedFilterColumnProjection;FiniteBytes:Int64;
 begin
  BeforeProfile.ValidateFor(Before);AfterProfile.ValidateFor(After);
+ FiniteBytes:=RuneIntegratedFiniteHeaderBytes(Before,BeforeProfile)+RuneIntegratedFiniteHeaderBytes(After,AfterProfile);
+ for I:=0 to High(BeforeProfile.Columns)do Inc(FiniteBytes,BeforeProfile.Columns[I].PagedValues.FiniteEncodedBytes);
+ for I:=0 to High(AfterProfile.Columns)do Inc(FiniteBytes,AfterProfile.Columns[I].PagedValues.FiniteEncodedBytes);
+ if FiniteBytes>MaxWire then Bad('finite civil old/new header allocation bound');
  if not BeforeProfile.Enabled or not AfterProfile.Enabled then Bad('B1 cannot switch live profile');
  ColumnsChanged:=(Length(Before.Columns)<>Length(After.Columns)) or (Before.AllowZeroVisible<>After.AllowZeroVisible) or
   (Before.AllowMultiSort<>After.AllowMultiSort) or (Length(Before.Presets)<>Length(After.Presets)) or not B1SameKeys(Before.VisibleOrder,After.VisibleOrder);
@@ -4595,9 +4998,15 @@ begin
  OrderChanged:=not B1SameSort(Before.Sort,After.Sort);ChoicesChanged:=False;
  FiltersChanged:=Before.OpaqueOwnerSummary<>After.OpaqueOwnerSummary; // never count alone
  for I:=0 to High(Before.Columns) do begin
-  OldP:=ProjectFilterUnchecked(Before,BeforeProfile,Before.Columns[I].Key);J:=After.ColumnIndex(Before.Columns[I].Key);
+  OldP:=Default(TRuneIntegratedFilterColumnProjection);NewP:=Default(TRuneIntegratedFilterColumnProjection);
+  J:=After.ColumnIndex(Before.Columns[I].Key);
+  if (FiniteBytes>0)and(FiniteBytes+FiniteColumnOwnedBytes(Before,BeforeProfile,Before.Columns[I].Key)+
+   FiniteColumnOwnedBytes(After,AfterProfile,Before.Columns[I].Key)>MaxWire)then Bad('finite civil prospective projected pair bound');
+  OldP:=ProjectFilterUnchecked(Before,BeforeProfile,Before.Columns[I].Key);
   if J<0 then begin ColumnsChanged:=True;FiltersChanged:=FiltersChanged or (OldP.Kind<>rifckAbsent);ChoicesChanged:=ChoicesChanged or OldP.Profile.DistinctValues.Present or OldP.Profile.PagedValues.Present;Continue end;
   NewP:=ProjectFilterUnchecked(After,AfterProfile,After.Columns[J].Key);
+  if (FiniteBytes>0)and(FiniteBytes+OldP.Profile.PagedValues.FiniteAllocatedBytes+NewP.Profile.PagedValues.FiniteAllocatedBytes+
+   Int64(Length(OldP.Criterion.PagedFacet.Rules)+Length(NewP.Criterion.PagedFacet.Rules))*SizeOf(TRuneHeaderPagedFacetRule)>MaxWire) then Bad('finite civil old/new projected pair bound');
   ColumnsChanged:=ColumnsChanged or (I<>J) or not B1SameColumnFacet(Before.Columns[I],After.Columns[J]) or not OldP.Profile.MatchesColumns(NewP.Profile);
    OldP.Profile.DistinctValues.ValidateChoiceSuccessor(NewP.Profile.DistinctValues);
    OldP.Profile.PagedValues.ValidateChoiceSuccessor(NewP.Profile.PagedValues);
@@ -4609,7 +5018,9 @@ begin
   else if (K>=0) and not Before.Criteria[K].Matches(After.Criteria[L]) then FiltersChanged:=True
  end;
  for I:=0 to High(After.Columns) do if Before.ColumnIndex(After.Columns[I].Key)<0 then begin
-  ColumnsChanged:=True;NewP:=ProjectFilterUnchecked(After,AfterProfile,After.Columns[I].Key);FiltersChanged:=FiltersChanged or (NewP.Kind<>rifckAbsent);ChoicesChanged:=ChoicesChanged or NewP.Profile.DistinctValues.Present or NewP.Profile.PagedValues.Present
+  ColumnsChanged:=True;OldP:=Default(TRuneIntegratedFilterColumnProjection);NewP:=Default(TRuneIntegratedFilterColumnProjection);
+  if (FiniteBytes>0)and(FiniteBytes+FiniteColumnOwnedBytes(After,AfterProfile,After.Columns[I].Key)>MaxWire)then Bad('finite civil prospective added column bound');
+  NewP:=ProjectFilterUnchecked(After,AfterProfile,After.Columns[I].Key);FiltersChanged:=FiltersChanged or (NewP.Kind<>rifckAbsent);ChoicesChanged:=ChoicesChanged or NewP.Profile.DistinctValues.Present or NewP.Profile.PagedValues.Present
  end
 end;
 procedure ValidateRuneIntegratedB1HeaderTransition(const Before,After:TRuneHeaderSnapshot;
@@ -4625,14 +5036,21 @@ end;
 procedure ValidateRuneIntegratedFilterCommitContent(const Action:TRuneHeaderAction;
  const Before,After:TRuneHeaderSnapshot;const BeforeProfile,AfterProfile:TRuneIntegratedFilterProfile;
  const ActualValue:TRuneIntegratedBodyValue);
-var I,K,L:Integer;OldP,NewP:TRuneIntegratedFilterColumnProjection;C,F,O,QChanged:Boolean;
+var I,K,L:Integer;OldP,NewP:TRuneIntegratedFilterColumnProjection;C,F,O,QChanged:Boolean;FiniteBytes:Int64;
 begin
+ FiniteBytes:=RuneIntegratedFiniteHeaderBytes(Before,BeforeProfile)+RuneIntegratedFiniteHeaderBytes(After,AfterProfile);
+ if FiniteColumnOwnedBytes(Before,BeforeProfile,Action.Column)>0 then
+  Inc(FiniteBytes,SizeOf(TRuneHeaderAction)+FiniteActionDynamicBytes(Action));
+ if FiniteBytes>MaxWire then Bad('finite civil commit old/new/action bound');
  ValidateRuneIntegratedFilterAction(Action,Before,BeforeProfile);
  ValidateRuneIntegratedB1HeaderTransition(Before,After,BeforeProfile,AfterProfile);
  B1Facets(Before,After,BeforeProfile,AfterProfile,C,F,O,QChanged);
  if C or O or not F or (After.Stamp.Filters<=Before.Stamp.Filters) or (After.Stamp.Columns<>Before.Stamp.Columns) or
   (After.Stamp.Order<>Before.Stamp.Order) or (QChanged and (After.Stamp.Choices<=Before.Stamp.Choices)) then Bad('B1 unrelated committed facet');
  for I:=0 to High(Before.Columns) do begin
+  OldP:=Default(TRuneIntegratedFilterColumnProjection);NewP:=Default(TRuneIntegratedFilterColumnProjection);
+  if (FiniteBytes>0)and(FiniteBytes+FiniteColumnOwnedBytes(Before,BeforeProfile,Before.Columns[I].Key)+
+   FiniteColumnOwnedBytes(After,AfterProfile,Before.Columns[I].Key)>MaxWire)then Bad('finite civil commit projected pair bound');
   OldP:=ProjectFilterUnchecked(Before,BeforeProfile,Before.Columns[I].Key);NewP:=ProjectFilterUnchecked(After,AfterProfile,Before.Columns[I].Key);
   if Before.Columns[I].Key.Matches(Action.Column) then begin
    if Action.Kind=rhaApplyFilter then begin
@@ -4669,7 +5087,7 @@ begin
  if (P.Kind<>rifckExact) or not P.Criterion.Matches(Action.Criterion) then Bad('B1 unchanged request differs from exact committed criterion');
  AfterProfile.ValidateFor(After);
  if not AfterProfile.Enabled or not Before.SameState(After) or
-  (RuneIntegratedB1HeaderJson(Before,BeforeProfile)<>RuneIntegratedB1HeaderJson(After,AfterProfile)) then Bad('B1 unchanged header/profile mismatch');
+  not RuneIntegratedB1HeaderMatches(Before,After,BeforeProfile,AfterProfile) then Bad('B1 unchanged header/profile mismatch');
  PriorValue.ValidateFor(Before);ActualValue.ValidateFor(After);
  if not PriorValue.SameContent(ActualValue) then Bad('B1 unchanged body content mismatch')
 end;
@@ -4967,9 +5385,9 @@ function RuneIntegratedDetailReadWithinAge(Observed,NowTick,TicksPerSecond:UInt6
 begin Result:=(Observed<>0) and (NowTick>=Observed) and (TicksPerSecond<>0) and ((NowTick-Observed) div TicksPerSecond<30) end;
 function RuneIntegratedDetailParentContentCurrent(const Retained,Fresh:TRuneHeaderSnapshot;
  const RetainedBody,FreshBody:TRuneIntegratedBodyValue;InlineB1:Boolean;
- const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile):Boolean;
+ const RetainedProfile,FreshProfile:TRuneIntegratedFilterProfile;AdditionalFiniteOwnedBytes:Int64):Boolean;
 begin
- if InlineB1 then Exit(RuneIntegratedB1OwnerContentCurrent(Retained,Fresh,RetainedProfile,FreshProfile,RetainedBody,FreshBody));
+ if InlineB1 then Exit(RuneIntegratedB1OwnerContentCurrent(Retained,Fresh,RetainedProfile,FreshProfile,RetainedBody,FreshBody,AdditionalFiniteOwnedBytes));
  RetainedBody.ValidateFor(Retained);FreshBody.ValidateFor(Fresh);
  Result:=Retained.SameState(Fresh) and RetainedBody.SameContent(FreshBody)
 end;

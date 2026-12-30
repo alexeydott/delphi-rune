@@ -9,7 +9,7 @@ const ROW:f32=24.;
 const HEAD:f32=28.;
 const FIXED:f32=134.;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) enum Control{SearchField,Search,Back,Prev,Next,Apply,Clear,None,Cancel}
+pub(super) enum Control{SearchField,Search,Back,Prev,Next,Apply,Clear,None,Cancel,AllCurrent}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(super) enum Item{Toggle(String),Expand(String),Control(Control)}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -20,16 +20,18 @@ pub(super) fn projection<'a>(h:&'a crate::owner_header::Header,column:&str)->Opt
     if matches!(&f.committed,FilterCommitted::Opaque){return None}
     Some(f)
 }
-pub(super) fn can_fit(host:[f32;2])->bool{
-    host[0].is_finite()&&host[1].is_finite()&&host[0]>=248.&&host[1]>=FIXED+2.*ROW+8.
+pub(super) fn finite_profile(p:&FilterProjection)->bool{p.paged_values.as_ref().is_some_and(|p|p.is_finite())}
+fn fixed(finite:bool)->f32{FIXED+if finite{ROW+4.}else{0.}}
+pub(super) fn can_fit(host:[f32;2],finite:bool)->bool{
+    host[0].is_finite()&&host[1].is_finite()&&host[0]>=248.&&host[1]>=fixed(finite)+2.*ROW+8.
 }
-fn bounds(root:[f32;4],anchor:[f32;4])->Option<([f32;4],usize)>{
+fn bounds(root:[f32;4],anchor:[f32;4],finite:bool)->Option<([f32;4],usize)>{
     let [rx,ry,rw,rh]=root;let [ax,ay,aw,ah]=anchor;
-    if !can_fit([rw,rh])||!root.iter().chain(anchor.iter()).all(|v|v.is_finite())||
+    if !can_fit([rw,rh],finite)||!root.iter().chain(anchor.iter()).all(|v|v.is_finite())||
         aw<=0.||ah<=0.||ax<rx||ay<ry||ax+aw>rx+rw||ay+ah>ry+rh{return None}
-    let w=(rw-8.).min(360.);let rows=(((rh-8.).min(440.)-FIXED)/ROW).floor()as usize;
+    let w=(rw-8.).min(360.);let rows=(((rh-8.).min(440.)-fixed(finite))/ROW).floor()as usize;
     let rows=rows.min(12);if rows<2{return None}
-    let h=FIXED+rows as f32*ROW;let x=(ax-rx).clamp(4.,rw-w-4.);
+    let h=fixed(finite)+rows as f32*ROW;let x=(ax-rx).clamp(4.,rw-w-4.);
     let below=ay-ry+ah+4.;let above=ay-ry-h-4.;
     let y=if below+h<=rh-4.{below}else if above>=4.{above}else{below.clamp(4.,rh-h-4.)};
     Some(([x,y,w,h],rows))
@@ -45,16 +47,17 @@ impl Popup{
     pub fn open(h:&HeaderRender,column:&str,field:&str,root:&str,lease:NativeLease,root_rect:[f32;4],
         anchor_rect:[f32;4],visual:PagedVisual)->Option<Self>{
         if !lease.interactive||!h.scope.instance.path.is_empty(){return None}
-        projection(&h.header,column)?;
-        let (frame_rect,rows)=bounds(root_rect,anchor_rect)?;
+        let finite=finite_profile(projection(&h.header,column)?);
+        let (frame_rect,rows)=bounds(root_rect,anchor_rect,finite)?;
         let p=visual.panel.as_ref()?;
+        if p.finite!=finite{return None}
         if p.scope!=h.scope||p.pair!=h.pair||p.column!=column||p.retired||p.session==0{return None}
         Some(Self{scope:h.scope.clone(),pair:h.pair,column:column.into(),field:field.into(),root:root.into(),
             lease,root_rect,anchor_rect,frame_rect,rows,start:0,token:p.session,revision:1,
             focus:Item::Control(if p.pending{Control::Cancel}else{Control::SearchField}),edit:p.search.clone(),visual,closing:false,submitted:false,
             close_sent:false,last_stamp:None,needs_sync:true})
     }
-    pub fn fits(root:[f32;4],anchor:[f32;4])->bool{bounds(root,anchor).is_some()}
+    pub fn fits(root:[f32;4],anchor:[f32;4],finite:bool)->bool{bounds(root,anchor,finite).is_some()}
     pub fn key(&self)->String{format!("{}-paged-{}",self.field,self.token)}
     pub fn list_key(&self)->String{format!("{}-list",self.key())}
     fn item_key(&self,i:&Item)->String{
@@ -63,7 +66,7 @@ impl Popup{
             Item::Expand(v)=>format!("{k}-expand-{}",stable_suffix(v)),
             Item::Control(c)=>format!("{k}-{}",match c{Control::SearchField=>"search-field",Control::Search=>"search",
                 Control::Back=>"back",Control::Prev=>"prev",Control::Next=>"next",Control::Apply=>"apply",
-                Control::Clear=>"clear",Control::None=>"none",Control::Cancel=>"cancel"}),
+                Control::Clear=>"clear",Control::None=>"none",Control::Cancel=>"cancel",Control::AllCurrent=>"all-current"}),
         }
     }
     pub fn focus_key(&self)->String{self.item_key(&self.focus)}
@@ -81,7 +84,7 @@ impl Popup{
     pub fn settled(&self)->bool{self.visual.panel.as_ref().is_none_or(|p|p.retired&&!p.pending&&!self.visual.action_held)}
     fn bump(&mut self)->bool{if let Some(n)=self.revision.checked_add(1){self.revision=n;true}else{self.request_close();false}}
     pub fn observe(&mut self,v:PagedVisual)->bool{
-        let exact=v.panel.as_ref().is_some_and(|p|p.session==self.token&&p.scope==self.scope&&p.pair==self.pair&&p.column==self.column);
+        let exact=v.panel.as_ref().is_some_and(|p|p.session==self.token&&p.scope==self.scope&&p.pair==self.pair&&p.column==self.column&&p.finite==self.panel().finite);
         if !exact{self.request_close();return false}
         // Receipt already delivered: retain the exact old presentation, but
         // enabled() independently disables every local source marker. The
@@ -103,7 +106,7 @@ impl Popup{
             Item::Control(Control::Search)=>p.can_search&&self.edit!=p.search,
             Item::Control(Control::Back)=>p.back,Item::Control(Control::Prev)=>p.previous,
             Item::Control(Control::Next)=>p.next,Item::Control(Control::Apply)=>p.apply,
-            Item::Control(Control::Clear)=>p.clear,Item::Control(Control::None)=>p.none,
+            Item::Control(Control::Clear)=>p.clear,Item::Control(Control::None)=>p.none,Item::Control(Control::AllCurrent)=>p.finite&&p.all_current,
             Item::Toggle(k)=>p.nodes.iter().skip(self.start).take(self.rows).any(|n|n.key==*k&&n.toggle),
             Item::Expand(k)=>p.nodes.iter().skip(self.start).take(self.rows).any(|n|n.key==*k&&n.expand),
         }
@@ -127,6 +130,7 @@ impl Popup{
             Item::Control(Control::Apply)=>Command::Action(WitnessIntent::Selection),
             Item::Control(Control::Clear)=>Command::Action(WitnessIntent::Clear),
             Item::Control(Control::None)=>Command::Action(WitnessIntent::MatchNone),
+            Item::Control(Control::AllCurrent)=>Command::Action(WitnessIntent::AllCurrent),
             Item::Toggle(k)=>Command::Toggle(PagedGesture{page:p.publication.clone()?,key:k.clone(),desired:p.nodes.iter().find(|n|n.key==*k)?.desired,revision:self.visual.revision}),
             Item::Expand(k)=>Command::Query(PagedQuery::Expand{page:p.publication.clone()?,key:k.clone()}),
         })
@@ -154,6 +158,7 @@ impl Popup{
             v.push(Item::Toggle(n.key.clone()));v.push(Item::Expand(n.key.clone()));
         }
         v.extend([Control::Prev,Control::Next,Control::Apply,Control::Clear,Control::None,Control::Cancel].map(Item::Control));
+        if self.panel().finite{v.push(Item::Control(Control::AllCurrent))}
         v.retain(|i|self.enabled(i));v
     }
     pub fn navigate(&mut self,name:&str,shift:bool)->bool{
@@ -217,8 +222,9 @@ impl Popup{
             .child(self.button(s,h,Item::Control(Control::Clear),"Clear",(iw-6.)/4.,style))
             .child(self.button(s,h,Item::Control(Control::None),"None",(iw-6.)/4.,style))
             .child(self.button(s,h,Item::Control(Control::Cancel),"Cancel",(iw-6.)/4.,style));
-        col().key(self.key()).absolute(x,y).size(w,height).padding(6.).gap(4.).raise().clip_rounded(4.)
+        let popup=col().key(self.key()).absolute(x,y).size(w,height).padding(6.).gap(4.).raise().clip_rounded(4.)
             .fill(Color::srgb(t.panel)).border(1.,Color::srgb(t.edge)).role("dialog").label("Filter values")
-            .on_press(|_:&mut WindowState|{}).focusable(false).child(head).child(search).child(nav).child(list).child(controls)
+            .on_press(|_:&mut WindowState|{}).focusable(false).child(head).child(search).child(nav).child(list).child(controls);
+        if self.panel().finite{popup.child(self.button(s,h,Item::Control(Control::AllCurrent),"All current",iw,style))}else{popup}
     }
 }

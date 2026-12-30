@@ -4,6 +4,6 @@
   /// <summary>Number of raw bytes returned by the host-independent SDK bootstrap.</summary>
   RUNE_SDK_CONTRACT_SIZE = 32;
   /// <summary>Expected native SDK signature and wire-contract identity.</summary>
-  RUNE_SDK_CONTRACT_V1: array[0..31] of Byte = ($40, $8D, $81, $A1, $AD, $32, $7E, $AF, $D3, $D0, $BD, $20, $FB, $38, $76, $21, $D0, $11, $FB, $5C, $2C, $67, $AB, $8C, $C4, $60, $98, $5A, $11, $8F, $12, $EA);
+  RUNE_SDK_CONTRACT_V1: array[0..31] of Byte = ($59, $79, $CB, $84, $B2, $D9, $8E, $08, $D4, $D8, $CC, $E5, $32, $D1, $B9, $82, $55, $1F, $4E, $B6, $60, $8B, $F2, $A8, $9E, $54, $AC, $A7, $3B, $7C, $7E, $F7);
   /// <summary>Printable lowercase hexadecimal identity for diagnostics.</summary>
-  RUNE_SDK_CONTRACT_HEX = '408d81a1ad327eafd3d0bd20fb387621d011fb5c2c67ab8cc460985a118f12ea';
+  RUNE_SDK_CONTRACT_HEX = '5979cb84b2d98e08d4d8cce532d1b982551f4eb6608bf2a89e54aca73b7c7ef7';

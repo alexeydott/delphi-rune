@@ -11,7 +11,7 @@ uses System.Classes, RuneTableModel, RuneTableHeaderModel, RuneTableHeaderContro
 
 const
   GridDemoTableId='Inventory';
-  CATALOGUE_COUNT=9;
+  CATALOGUE_COUNT=10;
   VISIBLE_COUNT=7;
   ROW_COUNT=37;
 
@@ -76,12 +76,43 @@ begin
 end;
 
 function CaptionAt(I:Integer):string;
-const Labels:array[0..8]of string=(
+const Labels:array[0..9]of string=(
   'ID','Item','Category','Description',
-  'Quantity','Start date','Status','Owner','Location');
+  'Quantity','Start date','Status','Owner','Location','Grouped date');
 begin
   if I<=High(Labels) then Exit(Labels[I]);
   Result:='Additional field '+IntToStr(I+1)
+end;
+
+// Typed immutable synthetic domain; captions are never used to recover keys.
+function GroupedDate(R:Integer):TRuneHeaderPagedFacetSelector;
+begin
+  case R mod 7 of
+    0:Result:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Null);
+    1:Result:=TRuneHeaderPagedFacetSelector.FromDay(2023,12,31);
+    2:Result:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,28);
+    3:Result:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,29);
+    4:Result:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,1);
+    5:Result:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,31)
+  else Result:=TRuneHeaderPagedFacetSelector.FromDay(2025,1,1)
+  end
+end;
+
+function GroupedKey(const S:TRuneHeaderPagedFacetSelector):TRuneTableKey;
+begin
+  S.Validate(rhpgCivilDateYmdFinite);
+  Result:=TRuneTableKey.Text('date:'+IntToStr(Ord(S.Kind))+':'+IntToStr(S.Year)+':'+IntToStr(S.Month)+':'+IntToStr(S.Day))
+end;
+
+function GroupedCaption(const S:TRuneHeaderPagedFacetSelector):string;
+begin
+  case S.Kind of
+    rhpsValue:Result:='(Blank)';
+    rhpsYear:Result:=Format('%.4d',[S.Year]);
+    rhpsMonth:Result:=Format('%.4d-%.2d',[S.Year,S.Month]);
+    rhpsDay:Result:=Format('%.4d-%.2d-%.2d',[S.Year,S.Month,S.Day])
+  else begin Fail('invalid grouped date selector');Result:='' end
+  end
 end;
 
 function DisplayValue(R,C:Integer):string;
@@ -96,6 +127,7 @@ begin
     6:if R mod 3=0 then Result:='Closed' else Result:='Open';
     7:Result:='Team '+IntToStr(R mod 3+1);
     8:Result:='Site '+IntToStr(R mod 5+1);
+    9:Result:=GroupedCaption(GroupedDate(R));
   else Result:=''
   end
 end;
@@ -165,6 +197,11 @@ begin
         Include(Result.Columns[I].Capabilities,rhcFilter);
         Result.Columns[I].Operators:=[rhoEqual,rhoGreaterEqual];Result.Columns[I].ValueKinds:=[rhsDate]
       end;
+      9:begin
+        Result.Columns[I].Capabilities:=Result.Columns[I].Capabilities+[rhcFilter,rhcReadChoices];
+        Result.Columns[I].Operators:=[rhoFacetSet];Result.Columns[I].ValueKinds:=[rhsNull,rhsDate];
+        Result.Columns[I].EntryMode:=rheExplicit
+      end;
       4:begin
         Include(Result.Columns[I].Capabilities,rhcFilter);
         Result.Columns[I].Operators:=[rhoEqual,rhoGreaterEqual];Result.Columns[I].ValueKinds:=[rhsSigned];
@@ -189,11 +226,26 @@ begin
   Result.AllowInclude:=True;Result.AllowExclude:=True;Result.AllowMatchNone:=True;Result.Validate
 end;
 
+function GroupedDatePolicy:TRuneIntegratedPagedValues;
+var I:Integer;
+begin
+  Result:=Default(TRuneIntegratedPagedValues);Result.Present:=True;
+  Result.Grouping:=rhpgCivilDateYmdFinite;Result.GroupingId:=TRuneTableKey.Text('inventory-grouped-date-v1');
+  Result.CatalogRevision:=1;
+  // SHA-256 of the immutable ordered synthetic domain (typed null + ISO dates, LF terminated).
+  Result.CatalogFingerprint:='032c2112e89a8168c0bda075593128bafdc5c92bba78bb4827a6619a7c30668d';
+  Result.ValueKinds:=[rhsNull,rhsDate];Result.MaxRules:=7;
+  Result.AllowInclude:=True;Result.AllowMatchNone:=True;Result.HasFiniteUniverse:=True;
+  SetLength(Result.FiniteUniverse,7);
+  for I:=0 to High(Result.FiniteUniverse)do Result.FiniteUniverse[I]:=GroupedDate(I);
+  Result.Validate
+end;
+
 function MakeProfile(const H:TRuneHeaderSnapshot):TRuneIntegratedFilterProfile;
-const FilterColumns:array[0..3] of Integer=(1,2,4,5);
+const FilterColumns:array[0..4] of Integer=(1,2,4,5,9);
 var I,K:Integer;
 begin
-  Result:=Default(TRuneIntegratedFilterProfile);Result.Enabled:=True;SetLength(Result.Columns,4);
+  Result:=Default(TRuneIntegratedFilterProfile);Result.Enabled:=True;SetLength(Result.Columns,Length(FilterColumns));
   for I:=0 to High(FilterColumns) do begin
     K:=FilterColumns[I];Result.Columns[I].Column:=H.Columns[K].Key;
     Result.Columns[I].HasPolicy:=True;Result.Columns[I].ClearAllowed:=True;
@@ -201,6 +253,10 @@ begin
       2:begin
         Result.Columns[I].Policy.Editor:=rifeFacet;
         Result.Columns[I].PagedValues:=CategoryPolicy
+      end;
+      9:begin
+        Result.Columns[I].Policy.Editor:=rifeFacet;
+        Result.Columns[I].PagedValues:=GroupedDatePolicy
       end;
       4:Result.Columns[I].Policy.Editor:=rifeSigned;
       5:begin
@@ -218,7 +274,7 @@ begin
     Result.Columns[I].Policy.ValueKinds:=H.Columns[K].ValueKinds;
     Result.Columns[I].Policy.EntryMode:=H.Columns[K].EntryMode;
     Result.Columns[I].Policy.DelayMs:=H.Columns[K].DelayMs;
-    if K=2 then Result.Columns[I].Policy.EmptyPolicy:=rifepReject else Result.Columns[I].Policy.EmptyPolicy:=rifepClear
+    if K in [2,9] then Result.Columns[I].Policy.EmptyPolicy:=rifepReject else Result.Columns[I].Policy.EmptyPolicy:=rifepClear
   end;
   Result.ValidateFor(H)
 end;
@@ -235,10 +291,10 @@ var V:TRuneHeaderScalar;
 begin
   if C.PagedFacet.Present then begin
     case C.PagedFacet.Mode of
-      rhfmInclude:Result:='Included category values';
-      rhfmExclude:Result:='Excluded category values';
+      rhfmInclude:Result:='Included typed values';
+      rhfmExclude:Result:='Excluded typed values';
       rhfmMatchNone:Result:='Matches no rows'
-    else Result:='Category selection'
+    else Result:='Typed selection'
     end;
     Exit
   end;
@@ -260,10 +316,15 @@ function RowMatches(const H:TRuneHeaderSnapshot;R:Integer):Boolean;
 var C:TRuneHeaderCriterion;K:Integer;V:TRuneHeaderScalar;Text:string;Quantity:Int64;
 begin
   for C in H.Criteria do begin
-    K:=H.ColumnIndex(C.Column);Require(K in [1,2,4,5],'criterion subset');
+    K:=H.ColumnIndex(C.Column);Require(K in [1,2,4,5,9],'criterion subset');
     if K=2 then begin
       Require(C.PagedFacet.Present,'typed category selection');
       if not C.PagedFacet.Selected(TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Text(DisplayValue(R,K))))then Exit(False);
+      Continue
+    end;
+    if K=9 then begin
+      Require(C.PagedFacet.Present,'typed grouped date selection');
+      if not C.PagedFacet.Selected(GroupedDate(R))then Exit(False);
       Continue
     end;
     Require(Length(C.Values)=1,'typed scalar criterion');V:=C.Values[0];
@@ -412,11 +473,14 @@ end;
 function TGridDemoOwner.ReadFilterFacetPage(const Token:TRuneIntegratedPagedToken;const Parent:TRuneHeaderSnapshot;
   const ParentBody:TRuneIntegratedBodyValue;out Page:TRuneIntegratedPagedPage):Boolean;
 var Actual:TRuneIntegratedBodyValue;Nodes:TRuneIntegratedPagedNodes;Node:TRuneIntegratedPagedNode;
-  Policy:TRuneIntegratedPagedValues;I,N,Offset,Count:Integer;Caption:string;
+  Policy:TRuneIntegratedPagedValues;Candidates:TRuneHeaderPagedFacetSelectors;
+  I,N,Offset,Count:Integer;Caption:string;Finite:Boolean;
 begin
-  Result:=False;Page:=Default(TRuneIntegratedPagedPage);Policy:=CategoryPolicy;
+  Result:=False;Page:=Default(TRuneIntegratedPagedPage);
+  Finite:=Token.Catalogue.Column.Matches(DemoColumnKey(9));
+  if Finite then Policy:=GroupedDatePolicy else Policy:=CategoryPolicy;
   if RuneHostCallbackActive or not Token.Valid or not Token.Catalogue.MatchesProfile(Policy)or
-    not Token.Catalogue.Column.Matches(DemoColumnKey(2))or Token.Query.HasParent or
+    (not Finite and (not Token.Catalogue.Column.Matches(DemoColumnKey(2))or Token.Query.HasParent))or
     (Token.Catalogue.Scope.Root<>GridDemoTableId)or not Token.Catalogue.Pair.Header.Matches(FState.Stamp)or
     not Parent.SameState(FState)or not ReadBody(FState.Stamp,Actual)or not Actual.SameContent(ParentBody)then Exit;
   if FLastAttempt.Valid then begin
@@ -428,7 +492,18 @@ begin
   FLastAttempt:=Token;Nodes:=nil;
   // Complete immutable owner domain, independent of the currently filtered rows.
   // Row counts intentionally omitted rather than pretending page counts are totals.
-  for I:=1 to 4 do begin
+  if Finite then begin
+    Candidates:=Policy.FiniteChildren(Token.Query.HasParent,Token.Query.Parent);
+    if Token.Query.HasParent and(Length(Candidates)=0)then Exit;
+    for I:=0 to High(Candidates)do begin
+      Caption:=GroupedCaption(Candidates[I]);
+      if (Token.Query.Search<>'')and(Pos(UpperCase(Token.Query.Search),UpperCase(Caption))=0)then Continue;
+      Node:=Default(TRuneIntegratedPagedNode);Node.Key:=GroupedKey(Candidates[I]);
+      Node.Selector:=Candidates[I];Node.Caption:=Caption;Node.Enabled:=True;
+      Node.WholeSubtree:=Node.Selector.Branch;
+      N:=Length(Nodes);SetLength(Nodes,N+1);Nodes[N]:=Node
+    end
+  end else for I:=1 to 4 do begin
     Caption:='Group '+IntToStr(I);
     if (Token.Query.Search<>'')and(Pos(UpperCase(Token.Query.Search),UpperCase(Caption))=0)then Continue;
     Node:=Default(TRuneIntegratedPagedNode);Node.Key:=TRuneTableKey.Text('category:'+IntToStr(I));
@@ -466,6 +541,7 @@ begin
   Result:=True
 end;
 function TGridDemoOwner.CanApply(const Action:TRuneHeaderAction;const State:TRuneHeaderSnapshot):Boolean;
+var FinitePolicy:TRuneIntegratedPagedValues;
 begin
   Result:=False;if not FState.SameState(State) then Exit;
   try
@@ -473,6 +549,10 @@ begin
       ValidateRuneIntegratedFilterAction(Action,State,MakeProfile(State));
       if (Action.Kind=rhaApplyFilter)and Action.Column.Matches(DemoColumnKey(2))and
         not CategoryRulesKnown(Action.Criterion.PagedFacet)then Exit;
+      if (Action.Kind=rhaApplyFilter)and Action.Column.Matches(DemoColumnKey(9))then begin
+        FinitePolicy:=GroupedDatePolicy;
+        if not FinitePolicy.SupportsApply(Action.Criterion.PagedFacet)then Exit
+      end;
       if (Action.Kind=rhaApplyFilter) and (Length(Action.Criterion.Values)=1) and
         (Action.Criterion.Values[0].Kind=rhsText) and (Length(Action.Criterion.Values[0].TextValue)>128) then Exit
     end else ValidateRuneIntegratedAction(Action,State);
@@ -626,7 +706,7 @@ end;
 function RunGridDemoOwnerSelfTest:Integer;
 var Owner:TGridDemoOwner;H,H2,BeforeDenied:TRuneHeaderSnapshot;B:TRuneIntegratedBodyValue;P:TRuneIntegratedFilterProfile;
   A:TRuneHeaderAction;Reply:TRuneHeaderReply;BP:TRuneIntegratedBodyActionProfile;
-  Token:TRuneIntegratedPagedToken;Page:TRuneIntegratedPagedPage;Policy:TRuneIntegratedPagedValues;Checks:Integer;
+  Token:TRuneIntegratedPagedToken;Page:TRuneIntegratedPagedPage;Policy:TRuneIntegratedPagedValues;Checks,ChecksIndex:Integer;
   procedure Check(Value:Boolean;const Why:string);
   begin Require(Value,Why);Inc(Checks) end;
   procedure DoApply;
@@ -641,7 +721,7 @@ begin
    try
     Owner:=TGridDemoOwner.Create(nil);
     Check(Owner.ReadState(H)and Owner.ReadBody(H.Stamp,B)and(Length(B.Data.Rows)=ROW_COUNT),'initial data');
-    Check(Owner.ReadInlineFilterProfile(H,P)and P.Enabled and(Length(P.Columns)=4)and Owner.ReadBodyActionProfile(H,B,BP)and BP.Present,'typed profiles');
+    Check(Owner.ReadInlineFilterProfile(H,P)and P.Enabled and(Length(P.Columns)=5)and Owner.ReadBodyActionProfile(H,B,BP)and BP.Present,'typed profiles');
     // Detached provider protocol only; these are synthetic tokens, not native receipt claims.
     Policy:=CategoryPolicy;Token:=Default(TRuneIntegratedPagedToken);
     Token.Catalogue.Scope.Root:=GridDemoTableId;Token.Catalogue.Scope.Lease:=1;
@@ -696,8 +776,46 @@ begin
     Check((Reply.Effect=rheCommitted)and(H.SourceTotal=ROW_COUNT),'category clear');
     Check(Owner.SetExternalColumnWidth(DemoColumnKey(0),160)and Owner.ReadState(H)and
       (H.Columns[0].EffectiveWidth=160)and(Owner.ExternalWidthChanges=1),'external authoritative width');
+    Check((Length(H.Columns)=10)and not H.Columns[9].Visible and (H.Columns[9].ValueKinds=[rhsNull,rhsDate]),'hidden typed grouped date column');
+    A:=Default(TRuneHeaderAction);A.Kind:=rhaSetColumnVisible;A.Column:=DemoColumnKey(9);A.Flag:=True;DoApply;
+    Check((Reply.Effect=rheCommitted)and H.Columns[9].Visible and Owner.ReadBody(H.Stamp,B),'grouped date visible owner body');
+    Policy:=GroupedDatePolicy;Token.HasCursor:=False;Token.Cursor:='';Inc(Token.Catalogue.Session);Token.Nonce:=1;
+    Token.Catalogue.Pair.Header:=H.Stamp;Token.Catalogue.Column:=DemoColumnKey(9);Token.Catalogue.Grouping:=Policy.Grouping;
+    Token.Catalogue.GroupingId:=Policy.GroupingId;Token.Catalogue.ChoicesRevision:=H.Stamp.Choices;
+    Token.Catalogue.CatalogRevision:=Policy.CatalogRevision;Token.Catalogue.CatalogFingerprint:=Policy.CatalogFingerprint;
+    Check(Owner.ReadFilterFacetPage(Token,H,B,Page)and(Page.Total=4)and(Length(Page.Nodes)=2)and
+      Page.Nodes[0].Selector.Matches(GroupedDate(0))and Page.Nodes[1].WholeSubtree,'finite root first page');
+    Token.HasCursor:=True;Token.Cursor:=Page.NextCursor;Inc(Token.Nonce);
+    Check(Owner.ReadFilterFacetPage(Token,H,B,Page)and Page.Complete and(Length(Page.Nodes)=2),'finite root complete');
+    Token.HasCursor:=False;Token.Cursor:='';Inc(Token.Nonce);Token.Query.HasParent:=True;
+    Token.Query.Parent:=TRuneHeaderPagedFacetSelector.FromYear(2024);
+    Check(Owner.ReadFilterFacetPage(Token,H,B,Page)and Page.Complete and(Page.Total=2)and
+      Page.Nodes[0].Selector.Matches(TRuneHeaderPagedFacetSelector.FromMonth(2024,2))and Page.Nodes[0].WholeSubtree,'finite year exact months');
+    Token.Query.Parent:=TRuneHeaderPagedFacetSelector.FromMonth(2024,2);Inc(Token.Nonce);
+    Check(Owner.ReadFilterFacetPage(Token,H,B,Page)and Page.Complete and(Page.Total=2)and
+      Page.Nodes[1].Selector.Matches(GroupedDate(3))and not Page.Nodes[1].WholeSubtree,'finite February exact leap leaf');
+    A:=Default(TRuneHeaderAction);A.Kind:=rhaApplyFilter;A.Column:=DemoColumnKey(9);
+    A.Criterion.Column:=A.Column;A.Criterion.OperatorKind:=rhoFacetSet;
+    A.Criterion.PagedFacet.Present:=True;A.Criterion.PagedFacet.GroupingId:=Policy.GroupingId;
+    A.Criterion.PagedFacet.Mode:=rhfmInclude;SetLength(A.Criterion.PagedFacet.Rules,Length(Policy.FiniteUniverse));
+    for ChecksIndex:=0 to High(Policy.FiniteUniverse)do begin
+      A.Criterion.PagedFacet.Rules[ChecksIndex].Selector:=Policy.FiniteUniverse[ChecksIndex];
+      A.Criterion.PagedFacet.Rules[ChecksIndex].Include:=True
+    end;
+    DoApply;
+    Check((Reply.Effect=rheCommitted)and(H.SourceTotal=ROW_COUNT)and(CriterionIndex(H,A.Column)>=0),'finite entire universe durable not Clear');
+    A.Criterion.PagedFacet.Mode:=rhfmMatchNone;A.Criterion.PagedFacet.Rules:=nil;DoApply;
+    Check((Reply.Effect=rheCommitted)and(H.SourceTotal=0),'finite MatchNone genuine zero');
+    A.Criterion.PagedFacet.Mode:=rhfmInclude;SetLength(A.Criterion.PagedFacet.Rules,1);
+    A.Criterion.PagedFacet.Rules[0].Selector:=GroupedDate(3);A.Criterion.PagedFacet.Rules[0].Include:=True;DoApply;
+    Check((Reply.Effect=rheCommitted)and(H.SourceTotal=5),'finite leap date only');
+    A.Criterion.PagedFacet.Rules[0].Selector:=TRuneHeaderPagedFacetSelector.FromMonth(2024,2);
+    BeforeDenied:=H.Clone;DoApply;
+    Check((Reply.Effect=rheRejected)and H.SameState(BeforeDenied),'finite ancestor durable rule rejected');
+    A:=Default(TRuneHeaderAction);A.Kind:=rhaClearFilter;A.Column:=DemoColumnKey(9);DoApply;
+    Check((Reply.Effect=rheCommitted)and(H.SourceTotal=ROW_COUNT)and(CriterionIndex(H,A.Column)<0),'finite Clear removes target');
    except on E:Exception do
-    raise Exception.CreateFmt('After %d of 17 checks: %s: %s',[Checks,E.ClassName,E.Message])
+    raise Exception.CreateFmt('After %d of 28 checks: %s: %s',[Checks,E.ClassName,E.Message])
    end
   finally Owner.Free end;
   Result:=Checks

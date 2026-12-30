@@ -6,7 +6,7 @@ program RuneIntegratedPagedFacetOwnerTests;
 {$B-}
 uses
 {$IFDEF FPC}SysUtils,{$ELSE}System.SysUtils,{$ENDIF}
- RuneErrors,RuneTableModel,RuneTableHeaderModel,RuneIntegratedHeaderModel,RuneIntegratedGridController;
+ RuneErrors,RuneBindingJson,RuneTableModel,RuneTableHeaderModel,RuneIntegratedHeaderModel,RuneIntegratedGridController;
 const
  TokenWire=
   '{"catalogue":{"scope":{"instance":{"root":"Grid","path":[]},"lease":5,"owner_incarnation":7,"attachment":2,"document_generation":1},"pair":{"header":{"source":1,"columns":1,"filter'+
@@ -294,7 +294,101 @@ begin
  Neg.Token:=U;Acknowledge(Neg);Ack.Retired:=True;Check(L.EndAfterAck(Ack,Neg) and not L.HasToken,'retired exact negative ACK releases unstarted lease');
 
 end;
+procedure MakeFinite(var T:TRuneIntegratedPagedToken;out H:TRuneHeaderSnapshot;out F:TRuneIntegratedFilterProfile;out P:TRuneIntegratedPagedValues);
 begin
- try Run;WriteLn('PASS paged facet owner detached '+IntToStr(Count))
+ MakeBaseline(T,H,F,P);T.Catalogue.Grouping:=rhpgCivilDateYmdFinite;
+ P.Grouping:=T.Catalogue.Grouping;P.AllowExclude:=False;P.MaxRules:=7;P.HasFiniteUniverse:=True;
+ SetLength(P.FiniteUniverse,7);
+ P.FiniteUniverse[0]:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Null);
+ P.FiniteUniverse[1]:=TRuneHeaderPagedFacetSelector.FromDay(2023,12,31);
+ P.FiniteUniverse[2]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,28);
+ P.FiniteUniverse[3]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,29);
+ P.FiniteUniverse[4]:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,1);
+ P.FiniteUniverse[5]:=TRuneHeaderPagedFacetSelector.FromDay(2024,3,31);
+ P.FiniteUniverse[6]:=TRuneHeaderPagedFacetSelector.FromDay(2025,1,1);
+ F.Columns[0].PagedValues:=P.Clone;
+ F.ValidateFor(H)
+end;
+procedure RunFinite;
+var T:TRuneIntegratedPagedToken;H,H2:TRuneHeaderSnapshot;F,F2:TRuneIntegratedFilterProfile;
+ P,Q:TRuneIntegratedPagedValues;S:TRuneHeaderPagedFacetSelection;A:TRuneHeaderAction;J,K,LeafField:string;StartAt,FinishAt:Integer;
+ Projection:TRuneIntegratedFilterHeaderProjection;Children:TRuneHeaderPagedFacetSelectors;I:Integer;
+ function POK(const V:TRuneIntegratedPagedValues):Boolean;
+ begin try V.Validate;Result:=True except on ERuneError do Result:=False end end;
+ function HeaderWireOK(const V:string):Boolean;
+ var X:TRuneIntegratedFilterHeaderProjection;
+ begin try X:=ReadRuneIntegratedB1Header(V);Result:=Length(X.Columns)>0 except on ERuneError do Result:=False end end;
+ function ParserOK(const V:string;Limited:Boolean;Expected:Integer):Boolean;
+ var D:TRuneBindingJson;
+ begin
+  try
+   if Limited then D:=TRuneBindingJson.Create(V,'finite_universe',256)else D:=TRuneBindingJson.Create(V);
+   try Result:=(D.Root.Field('finite_universe').Count=Expected)and((D.BoundedDocumentBytes>0)=Limited)
+   finally D.Free end
+  except on ERuneError do Result:=False end
+ end;
+begin
+ T:=ReadRuneIntegratedPagedToken(TokenWire);MakeFinite(T,H,F,P);
+ J:=RuneIntegratedB1HeaderJson(H,F);Projection:=ReadRuneIntegratedB1Header(J);
+ Check((Pos('"grouping":"civil_date_ymd_finite"',J)>0)and(Pos('"finite_universe":[',J)>0)and
+  Projection.Columns[0].Profile.PagedValues.MatchesChoices(P),'finite canonical header roundtrip');
+ K:=StringReplace(J,'"civil_date_ymd_finite"','"civil_date_ymd"',[]);
+ Check(not HeaderWireOK(K),'old wildcard rejects supplied finite universe');
+ StartAt:=Pos(',"finite_universe":[',J);if StartAt=0 then raise Exception.Create('finite field anchor');
+ FinishAt:=StartAt;while(FinishAt<=Length(J))and(J[FinishAt]<>']')do Inc(FinishAt);
+ if FinishAt>Length(J)then raise Exception.Create('finite field end');
+ LeafField:=Copy(J,StartAt,FinishAt-StartAt+1);
+ K:=StringReplace(J,LeafField,'',[]);
+ Check(not HeaderWireOK(K),'finite missing wire universe denied');
+ K:=StringReplace(J,LeafField,',"finite_universe":null',[]);
+ Check(not HeaderWireOK(K),'finite null wire universe denied');
+ K:=StringReplace(J,LeafField,LeafField+LeafField,[]);
+ Check(not HeaderWireOK(K),'finite duplicate wire universe denied');
+ K:=StringReplace(J,LeafField,',"finite_universe":[]',[]);
+ Check(HeaderWireOK(K),'finite empty wire universe is explicit and readable');
+ K:='{"'+Char(92)+'u0066inite_universe":[';
+ for I:=0 to 255 do begin if I>0 then K:=K+',';K:=K+'null'end;
+ Check(ParserOK(K+']}',True,256),'finite parser escaped field exact 256 before typed decode');
+ Check(not ParserOK(K+',null]}',True,257),'finite parser escaped field cap257 rejected');
+ Check(ParserOK(K+',null]}',False,257),'generic parser default old named array remains unrestricted');
+ Q:=P.Clone;Q.HasFiniteUniverse:=False;Check(not POK(Q),'finite absent universe denied');
+ Q:=P.Clone;Q.FiniteUniverse[2]:=Q.FiniteUniverse[1];Check(not POK(Q),'finite duplicate leaf denied');
+ Q:=P.Clone;Q.FiniteUniverse[2]:=TRuneHeaderPagedFacetSelector.FromMonth(2024,2);Check(not POK(Q),'finite ancestor in universe denied');
+ Q:=P.Clone;Q.FiniteUniverse[0]:=TRuneHeaderPagedFacetSelector.FromValue(TRuneHeaderScalar.Date('2024-02-28'));Check(not POK(Q),'finite date value alias denied');
+ Q:=P.Clone;Q.MaxRules:=6;Check(not POK(Q),'finite universe current cap denied');
+ Q:=P.Clone;Q.AllowExclude:=True;Check(not POK(Q),'finite exclude permission denied');
+ Children:=P.FiniteChildren(False,Default(TRuneHeaderPagedFacetSelector));
+ Check((Length(Children)=4)and Children[0].Matches(P.FiniteUniverse[0])and
+  Children[2].Matches(TRuneHeaderPagedFacetSelector.FromYear(2024)),'finite typed root complete');
+ Children:=P.FiniteChildren(True,TRuneHeaderPagedFacetSelector.FromYear(2024));
+ Check((Length(Children)=2)and Children[1].Matches(TRuneHeaderPagedFacetSelector.FromMonth(2024,3)),'finite year immediate children');
+ S:=Default(TRuneHeaderPagedFacetSelection);S.Present:=True;S.Mode:=rhfmInclude;S.GroupingId:=P.GroupingId;SetLength(S.Rules,1);
+ S.Rules[0].Selector:=P.FiniteUniverse[3];S.Rules[0].Include:=True;
+ Check(P.SupportsApply(S)and S.Selected(P.FiniteUniverse[3])and not S.Selected(TRuneHeaderPagedFacetSelector.FromDay(2024,2,27)),'finite exact leaf excludes future sibling');
+ Check(S.FiniteStateOf(TRuneHeaderPagedFacetSelector.FromYear(2024),P.FiniteUniverse)=rhprsMixed,'finite branch state from complete universe');
+ Q:=P.Clone;Q.FiniteUniverse:=nil;
+ Check(POK(Q)and Q.SupportsReadback(S)and not Q.SupportsApply(S),'finite known empty preserves old readback clear only');
+ Q:=P.Clone;
+ // Keep sorted canonical universe after removing the old leap leaf.
+ Q.FiniteUniverse[2]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,27);
+ Q.FiniteUniverse[3]:=TRuneHeaderPagedFacetSelector.FromDay(2024,2,28);
+ Check(POK(Q)and Q.SupportsReadback(S)and not Q.SupportsApply(S),'finite missing historical leaf stays exact but not editable');
+ Check((S.FiniteStateOf(TRuneHeaderPagedFacetSelector.FromYear(2024),Q.FiniteUniverse)=rhprsExcluded)and
+   (Length(S.Rules)=1)and S.Rules[0].Selector.Matches(P.FiniteUniverse[3]),'finite missing historical leaf current intersection retains exact prior rule');
+ H2:=H.Clone;Inc(H2.Stamp.Choices);F2:=F.Clone;F2.Columns[0].PagedValues:=Q.Clone;
+ Check(not HeaderTransitionOK(H,H2,F,F2),'finite same catalogue revision changed universe denied');
+ Inc(F2.Columns[0].PagedValues.CatalogRevision);
+ Check(not HeaderTransitionOK(H,H2,F,F2),'finite new revision same fingerprint changed universe denied');
+ F2.Columns[0].PagedValues.CatalogFingerprint:=StringOfChar('b',64);
+ Check(HeaderTransitionOK(H,H2,F,F2),'finite changed universe exact new revision and fingerprint');
+ A:=Default(TRuneHeaderAction);A.Kind:=rhaApplyFilter;A.Column:=T.Catalogue.Column;
+ A.Criterion.Column:=A.Column;A.Criterion.OperatorKind:=rhoFacetSet;A.Criterion.PagedFacet:=S.Clone;
+ Check(ApplyOK(A,H,F),'finite absent include exact permitted');
+ A.Criterion.PagedFacet.Rules[0].Selector:=TRuneHeaderPagedFacetSelector.FromYear(2024);
+ Check(not ApplyOK(A,H,F),'finite durable ancestor apply denied')
+end;
+
+begin
+ try Run;RunFinite;WriteLn('PASS paged facet owner detached '+IntToStr(Count))
  except on E:Exception do begin WriteLn(ErrOutput,E.ClassName+': '+E.Message);Halt(1) end end
 end.

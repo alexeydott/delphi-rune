@@ -3732,11 +3732,11 @@
         "max_input_utf8_bytes_excluding_nul": 16777216
       },
       "owner_header": {
-        "profile": "Opt-in Win64 root chooser; no ordinary body selection/press/key or move. Separate explicit B1 typed inline scalar filter omitted by default; explicit optional C1 read-only depth1 detail registry with one branch and shared root owner, never a second writer. No public Indeterminate recovery. Optional B2a per-column date_picker metadata for explicit owner-backed Date calendar only; omitted retains B1 scalar behavior. B2b optional complete finite flat facet authority with exactly one read ledger and adopted page, typed Include/Exclude/MatchNone. Actual GUI and portable owner integration must be qualified before public activation; ordinary offer denies facet Apply. Explicit B2b paged_values adds owner-authoritative paged-flat or civil date YMD grouping with canonical typed selection and one read lifecycle, not complete-flat alias. Optional D1 body_action_profile adds root-only owner selection/primary/double/copy and one exact paired body receipt, omitted preserves passive body. No ordinary child body mutation, no second writer or ordinary raw cell path. Explicit distinct C2 V2 selection-only child owner lane below does not enable D1 or filter actions.",
+        "profile": "Opt-in Win64 root chooser; no ordinary body selection/press/key or move. Separate explicit B1 typed inline scalar filter omitted by default; explicit optional C1 read-only depth1 detail registry with one branch and shared root owner, never a second writer. No public Indeterminate recovery. Optional B2a per-column date_picker metadata for explicit owner-backed Date calendar only; omitted retains B1 scalar behavior. B2b optional complete finite flat facet authority with exactly one read ledger and adopted page, typed Include/Exclude/MatchNone. Actual GUI and portable owner integration must be qualified before public activation; ordinary offer denies facet Apply. Explicit B2b paged_values adds owner-authoritative paged-flat or civil date YMD grouping with canonical typed selection and one read lifecycle, not complete-flat alias. Optional D1 body_action_profile adds root-only owner selection/primary/double/copy and one exact paired body receipt, omitted preserves passive body. No ordinary child body mutation, no second writer or ordinary raw cell path. Explicit distinct C2 V2 selection-only child owner lane below does not enable D1 or filter actions. Optional separate civil_date_ymd_finite profile uses explicit complete bounded finite leaf universe and exact finite day/null predicate; not civil_date_ymd wildcard.",
         "exchange": "length-delimited UTF-8 strict named fields; reads only require output/required; mutations status-only",
         "registration": "explicit register_at exact existing owner body and native/tree identity; no caller scope mint; abort_registration before publication only",
         "event": "table_header_offer",
-        "source_authority": "native actual Drawn and exact V2 pointer Down/Up marker/path/rect/lease; no ordinary stock press or synthetic offer; owner provider dispatch once; held native pointer owns matching tail, second Down, double Down, lost capture, drag excursion and competing capture deny; later meaningful native edge retires only earlier unspent offer/claim; callback availability preflight before mint and only positively undelivered no-effect transport failure is declined and acknowledged without replacing a prior explicitly acknowledged delivered receipt tombstone before a later actual Claim; B1 typed filter receipt validation, exact current native inline draft/input/monotonic timer/start/result/End/key-tail route defined in embedded_surface.input_v2.b1_inline_editor, atomic owner pair publication; no arbitrary public mint or alternate source writer C1 detail load only from exact current presented master occurrence chevron native Down/Up, separate actual callback table_detail_load; no synthetic reserved header/detail event injection. Child provider read is detached, no child input or source Apply. B2a calendar uses one exact current native picker control and one existing typed date ApplyFilter or explicit ClearFilter; no inferred Today, text timer or second owner route. B2b actual native facet opener exact root Drawn and lease creates one reserved table_filter_choices_load token, separate posted provider read with no business effect. Only actual adopted page + enabled stable exact marker witnesses mint root table_header_offer with fifth facet_witness, sole existing owner Apply. Synthetic facet callback injection forbidden. Paged and D1 coexist only through the same root gate: actual native Drawn/lease evidence and one source receipt. All paged current Apply/Clear require exact paged_facet_witness (legacy scalar/flat direct Clear unchanged). D1 offer refuses active paged popup/read/page/witness debt, flat debt/page, C1 active/debt; paged root positive open/query/action refuses held D1 receipt and active/debt C1; exact currently registered enabled-idle C1 may coexist only under actual same owner root scope/pair/registry/lease and no branch/unacknowledged terminal debt. This binding remains exact through paged native popup/read/page/gesture and witnessed root Apply/Clear; reciprocal C1 positive branch creation and mutation refuse active/debt paged and held root receipt. D1 root action similarly requires exact enabled-idle C1. Actual root pair successor requires explicit owner same-registry Rebind after definite root terminal ACK before another positive detail operation. Negative exact cleanup is independent and retained. Negative cleanup retains exact identity; never clear foreign/unknown debt. Resize adds optional explicit owner column policy, native exact visible header grip proposal only and explicit owner-origin status-only width reservation. Both share the one existing source receipt/owner Apply; programmatic no native callback/hit and never advances from guessed state. Existing refresh_at is authoritative owner read/publish only; bounded complete root read reserve covers new fixed optional resize metadata and origin without reducing prior budget. Optional owner pixel grid is policy not screen-DPI inference or a second width writer. Explicit C2 V2 separate family operation uses actual retained private child marker and exact single posted selection owner receipt; no root stock/D1/filter mint or raw private child address. V1 passive unchanged.",
+        "source_authority": "native actual Drawn and exact V2 pointer Down/Up marker/path/rect/lease; no ordinary stock press or synthetic offer; owner provider dispatch once; held native pointer owns matching tail, second Down, double Down, lost capture, drag excursion and competing capture deny; later meaningful native edge retires only earlier unspent offer/claim; callback availability preflight before mint and only positively undelivered no-effect transport failure is declined and acknowledged without replacing a prior explicitly acknowledged delivered receipt tombstone before a later actual Claim; B1 typed filter receipt validation, exact current native inline draft/input/monotonic timer/start/result/End/key-tail route defined in embedded_surface.input_v2.b1_inline_editor, atomic owner pair publication; no arbitrary public mint or alternate source writer C1 detail load only from exact current presented master occurrence chevron native Down/Up, separate actual callback table_detail_load; no synthetic reserved header/detail event injection. Child provider read is detached, no child input or source Apply. B2a calendar uses one exact current native picker control and one existing typed date ApplyFilter or explicit ClearFilter; no inferred Today, text timer or second owner route. B2b actual native facet opener exact root Drawn and lease creates one reserved table_filter_choices_load token, separate posted provider read with no business effect. Only actual adopted page + enabled stable exact marker witnesses mint root table_header_offer with fifth facet_witness, sole existing owner Apply. Synthetic facet callback injection forbidden. Paged and D1 coexist only through the same root gate: actual native Drawn/lease evidence and one source receipt. All paged current Apply/Clear require exact paged_facet_witness (legacy scalar/flat direct Clear unchanged). D1 offer refuses active paged popup/read/page/witness debt, flat debt/page, C1 active/debt; paged root positive open/query/action refuses held D1 receipt and active/debt C1; exact currently registered enabled-idle C1 may coexist only under actual same owner root scope/pair/registry/lease and no branch/unacknowledged terminal debt. This binding remains exact through paged native popup/read/page/gesture and witnessed root Apply/Clear; reciprocal C1 positive branch creation and mutation refuse active/debt paged and held root receipt. D1 root action similarly requires exact enabled-idle C1. Actual root pair successor requires explicit owner same-registry Rebind after definite root terminal ACK before another positive detail operation. Negative exact cleanup is independent and retained. Negative cleanup retains exact identity; never clear foreign/unknown debt. Resize adds optional explicit owner column policy, native exact visible header grip proposal only and explicit owner-origin status-only width reservation. Both share the one existing source receipt/owner Apply; programmatic no native callback/hit and never advances from guessed state. Existing refresh_at is authoritative owner read/publish only; bounded complete root read reserve covers new fixed optional resize metadata and origin without reducing prior budget. Optional owner pixel grid is policy not screen-DPI inference or a second width writer. Explicit C2 V2 separate family operation uses actual retained private child marker and exact single posted selection owner receipt; no root stock/D1/filter mint or raw private child address. V1 passive unchanged. Finite date grouping: same native current/lease/ACKed Drawn exact branch and explicit All current markers, exact canonical finite typed selection and owner replay, no hidden leaf gestures or arbitrary offer.",
         "publication": "atomic paired body/header using exact immutable current scope and committed body/header stamps; exact native publication id and phase; full read capacity preflight; no replay; exact definite terminal finish is idempotent acknowledgement only, unacknowledged terminal records bounded 16 and never discarded by later offers or claims; no native detach/destroy before exact retirement and terminal acknowledgement; positive pair adoption/finish schedules a fresh actual Drawn; exact same-scope provisional empty read can precede explicit abort after rejected/uncertain install, never after observed pair; independent opt-in debt survives worker failure, default-off shutdown behavior preserved; cap release schedules fresh Drawn before enabling; publication phase exactly pending_adoption/adopted/retired; transaction cleanup_pending remains separate and reachable; public Indeterminate recovery deferred; B1 exact target committed criterion/clear with independent strictly advanced filter epoch, unchanged column/order epochs and other committed criteria; coherent full finite body successor and logical count, count-only B1 refresh does not imply filter commit; root profile fixed for exact registration; B1 Unchanged only already-current exact Apply with full same pair, never active Clear or different requested criterion C1 dedicated child Install exact native scope/publication and separate state/child read; delivered terminal cancel/reject/discard/collapse requires exact acknowledgement before new business, disable or close, no inference from absence, no replay. Idle registry permits exact root business if no branch/terminal debt; root idle retirement/detach/destroy require explicit disable. B2a picker locale/bounds/Today metadata is column-facet state requiring columns epoch advance; previous out-of-bounds committed date is authoritative readback only. New picker Apply must use one supported Date comparison scalar in bounds from absent/exact date current state; null/blank/nonblank/opaque current only Clear. Stable facet grouping name/capability changes Columns; monotone catalogue revision/fingerprint changes Choices separately. Choice-only never proves owner action. Exact same prior criterion on Unchanged still needs authoritative same-content body successor publication; committed MatchNone requires actual zero logical total. D1 install/refresh/header/body publication uses full paired body_action_profile, exact existing body CAS and false ordinary owner-cell capabilities. CompleteBodyCurrent is a status-only detached same-content proof after actual definite effect mark: actual old pair unchanged, no fake new body version/publication. Committed only body invoke, Rejected exact no effect; Committed body selection requires actual successor. Retained exact terminal readback before ack_body_transaction; Indeterminate/CleanupPending held, no false ack or source reapply. Paged actual read lifetime independent of native cancellation/ACK; one old exact ACK retry idempotent, no overwrite of newer pending/receipt. V2 child selection keeps immutable original mount publication separate from actual adopted current pair and selection epoch, positive stage/adopt/readback/typed ACK before another actionable retained frame.",
         "request_fields": [
           "op",
@@ -5020,7 +5020,10 @@
                       "paged_facet_witness": {
                         "properties": {
                           "intent": {
-                            "const": "selection"
+                            "enum": [
+                              "selection",
+                              "all_current"
+                            ]
                           }
                         },
                         "required": [
@@ -5069,9 +5072,168 @@
                       ]
                     }
                   }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "paged_facet_witness": {
+                        "properties": {
+                          "catalogue": {
+                            "properties": {
+                              "grouping": {
+                                "const": "civil_date_ymd_finite"
+                              }
+                            },
+                            "required": [
+                              "grouping"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "catalogue"
+                        ],
+                        "type": "object"
+                      },
+                      "action": {
+                        "properties": {
+                          "kind": {
+                            "const": "apply_filter"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "paged_facet_witness",
+                      "action"
+                    ],
+                    "type": "object"
+                  },
+                  "then": {
+                    "properties": {
+                      "action": {
+                        "properties": {
+                          "criterion": {
+                            "properties": {
+                              "paged_selection": {
+                                "properties": {
+                                  "mode": {
+                                    "enum": [
+                                      "include",
+                                      "match_none"
+                                    ]
+                                  },
+                                  "rules": {
+                                    "type": "array",
+                                    "maxItems": 256,
+                                    "items": {
+                                      "properties": {
+                                        "selector": {
+                                          "$ref": "#/$defs/paged_finite_leaf"
+                                        },
+                                        "include": {
+                                          "const": true
+                                        }
+                                      },
+                                      "required": [
+                                        "selector",
+                                        "include"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "mode",
+                                  "rules"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "paged_selection"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "criterion"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "type": "object"
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "paged_facet_witness": {
+                        "properties": {
+                          "intent": {
+                            "const": "all_current"
+                          }
+                        },
+                        "required": [
+                          "intent"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "paged_facet_witness"
+                    ],
+                    "type": "object"
+                  },
+                  "then": {
+                    "properties": {
+                      "action": {
+                        "properties": {
+                          "kind": {
+                            "const": "apply_filter"
+                          },
+                          "criterion": {
+                            "properties": {
+                              "paged_selection": {
+                                "properties": {
+                                  "mode": {
+                                    "const": "include"
+                                  }
+                                },
+                                "required": [
+                                  "mode"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "paged_selection"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "criterion"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "type": "object"
+                  }
                 }
               ],
-              "$comment": "Same original root Header receipt. Flat Apply requires exact flat facet_witness; paged Apply/Clear require actual paged_facet_witness. Witnesses mutually exclusive; old four-field scalar/ordinary flat Clear retained but paged current witnessless Clear denied by runtime. Exact native scope/pair/column/catalogue, baseline, mode/intent and current adopted typed witness; no second writer. D1 body receipt separate action discriminator forbids both witness fields. Native receipts omit origin. Explicit programmatic_width origin only exact worker-issued width reservation from owner-turn status command; mutually exclusive facet/paged witness. Never native callback, never proof from caller supplied JSON."
+              "$comment": "Same original root Header receipt. Flat Apply requires exact flat facet_witness; paged Apply/Clear require actual paged_facet_witness. Witnesses mutually exclusive; old four-field scalar/ordinary flat Clear retained but paged current witnessless Clear denied by runtime. Exact native scope/pair/column/catalogue, baseline, mode/intent and current adopted typed witness; no second writer. D1 body receipt separate action discriminator forbids both witness fields. Native receipts omit origin. Explicit programmatic_width origin only exact worker-issued width reservation from owner-turn status command; mutually exclusive facet/paged witness. Never native callback, never proof from caller supplied JSON. Finite all_current is explicit native reset-style witnessed Apply of current full universe, never Clear/MatchNone; exact owner action/replay/readback is mandatory."
             },
             "publication_id": {
               "oneOf": [
@@ -8402,7 +8564,8 @@
             "paged_grouping": {
               "enum": [
                 "paged_flat",
-                "civil_date_ymd"
+                "civil_date_ymd",
+                "civil_date_ymd_finite"
               ]
             },
             "paged_fingerprint": {
@@ -8480,6 +8643,14 @@
                 },
                 "value_kinds": {
                   "$ref": "#/$defs/paged_value_kinds"
+                },
+                "finite_universe": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/paged_finite_leaf"
+                  },
+                  "maxItems": 256,
+                  "uniqueItems": true
                 }
               },
               "required": [
@@ -8563,9 +8734,64 @@
                     ],
                     "type": "object"
                   }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "grouping": {
+                        "const": "civil_date_ymd_finite"
+                      }
+                    },
+                    "required": [
+                      "grouping"
+                    ],
+                    "type": "object"
+                  },
+                  "then": {
+                    "properties": {
+                      "allow_include": {
+                        "const": true
+                      },
+                      "allow_exclude": {
+                        "const": false
+                      },
+                      "max_rules": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 256
+                      },
+                      "value_kinds": {
+                        "enum": [
+                          [
+                            "date"
+                          ],
+                          [
+                            "null",
+                            "date"
+                          ]
+                        ]
+                      },
+                      "finite_universe": {}
+                    },
+                    "required": [
+                      "allow_include",
+                      "allow_exclude",
+                      "max_rules",
+                      "value_kinds",
+                      "finite_universe"
+                    ],
+                    "type": "object"
+                  },
+                  "else": {
+                    "not": {
+                      "required": [
+                        "finite_universe"
+                      ]
+                    }
+                  }
                 }
               ],
-              "$comment": "Explicit grouped/paged facet policy, mutually exclusive complete-flat distinct_values and date_picker. Exact catalogue identity independent from choices epoch; same grouping_id may not change grouping, regress catalog_revision or change fingerprint at same revision. Owner-opaque fingerprint is equality witness, not renderer completeness/hash proof. Value kinds match actual explicit Facet policy; prior same-group now-ineligible predicate remains exact readback/Clear-only."
+              "$comment": "Explicit grouped/paged facet policy, mutually exclusive complete-flat distinct_values and date_picker. Exact catalogue identity independent from choices epoch; same grouping_id may not change grouping, regress catalog_revision or change fingerprint at same revision. Owner-opaque fingerprint is equality witness, not renderer completeness/hash proof. Value kinds match actual explicit Facet policy; prior same-group now-ineligible predicate remains exact readback/Clear-only. Finite civil grouping requires exact complete owner-attested finite_universe (explicit [] known empty, Clear-only; no positive selection/AllCurrent/MatchNone). Nonfinite profiles omit the field, null is invalid. Runtime requires sorted unique typed leaves <= max_rules<=256, matching current owner policy, scope/pair/fingerprint, universe equality as Choices, changed universe needs both greater revision and different fingerprint. Same-group historic missing selection remains exact Clear-only; no display/page-derived universe."
             },
             "paged_selector": {
               "oneOf": [
@@ -8988,7 +9214,7 @@
                   }
                 }
               ],
-              "$comment": "Canonical durable predicate. MatchNone has no rules, not Clear. Include default false, Exclude default true. Most-specific civil signed rule overrides inherited ancestor/default; canonical sorted unique selectors, no redundant inherited rule. Civil period hierarchy Year/Month/Day or typed Null only; flat typed values cannot alias civil periods. Fixed baseline mode (Absent->Exclude, MatchNone->Include, same prior mode) except explicit MatchNone/Clear. Same-group policy-ineligible prior readback remains exact Clear-only. Typed model enforces grouping, Gregorian, canonical order, semantic budgets and rules."
+              "$comment": "Canonical durable predicate. MatchNone has no rules, not Clear. Include default false, Exclude default true. Most-specific civil signed rule overrides inherited ancestor/default; canonical sorted unique selectors, no redundant inherited rule. Civil period hierarchy Year/Month/Day or typed Null only; flat typed values cannot alias civil periods. Fixed baseline mode (Absent->Exclude, MatchNone->Include, same prior mode) except explicit MatchNone/Clear. Same-group policy-ineligible prior readback remains exact Clear-only. Typed model enforces grouping, Gregorian, canonical order, semantic budgets and rules. Finite civil profile context restricts durable predicate to canonical explicit Include of current exact Day/Null keys (prior historical leaf remains readable even if absent) or explicit MatchNone; absent provisional draft is Include(current universe), no inherited ancestor or Exclude. Context-free shape stays old superset; typed profile/receipt validator is mandatory."
             },
             "paged_catalogue": {
               "type": "object",
@@ -9227,7 +9453,7 @@
                   }
                 }
               ],
-              "$comment": "Owner-typed stable node and count (explicit null unknown, zero exact). Caption <=512 UTF16 units; no inferred count or equality from caption. Whole-subtree toggle authority only explicit enabled branch, not expansion or page-local completeness."
+              "$comment": "Owner-typed stable node and count (explicit null unknown, zero exact). Caption <=512 UTF16 units; no inferred count or equality from caption. Whole-subtree toggle authority only explicit enabled branch, not expansion or page-local completeness. Finite mode leaf is enabled exact universe member; branch derived from current universe, whole_subtree explicitly authorizes exact enumerated current members only. No descendant count inference."
             },
             "paged_page": {
               "type": "object",
@@ -9865,7 +10091,8 @@
               "enum": [
                 "selection",
                 "match_none",
-                "clear"
+                "clear",
+                "all_current"
               ]
             },
             "paged_witness": {
@@ -9935,9 +10162,45 @@
                       "gestures"
                     ]
                   }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "intent": {
+                        "const": "all_current"
+                      }
+                    },
+                    "required": [
+                      "intent"
+                    ],
+                    "type": "object"
+                  },
+                  "then": {
+                    "properties": {
+                      "catalogue": {
+                        "properties": {
+                          "grouping": {
+                            "const": "civil_date_ymd_finite"
+                          }
+                        },
+                        "required": [
+                          "grouping"
+                        ],
+                        "type": "object"
+                      },
+                      "gestures": {
+                        "maxItems": 0
+                      }
+                    },
+                    "required": [
+                      "catalogue",
+                      "gestures"
+                    ],
+                    "type": "object"
+                  }
                 }
               ],
-              "$comment": "Exact actual ACKed publication/node observations and ordered native Drawn gestures; selection requires positive revision and actual gestures 1..revision, explicit reset keeps actual draft revision (possibly zero) with no gestures. Exact pair/column/catalogue and baseline predicate replay; no client-minted gesture or fake reset. Combined criterion+witness <=4MiB and complete root read reserve."
+              "$comment": "Exact actual ACKed publication/node observations and ordered native Drawn gestures; selection requires positive revision and actual gestures 1..revision, explicit reset keeps actual draft revision (possibly zero) with no gestures. Exact pair/column/catalogue and baseline predicate replay; no client-minted gesture or fake reset. Combined criterion+witness <=4MiB and complete root read reserve. All current only finite catalogue, real current ACKed/Drawn explicit control, actual draft revision, no fabricated gestures; exact Include of entire nonempty universe. Clear and MatchNone remain distinct. Finite aggregate selection replays exact current universe under the acknowledged branch, not hidden individual markers."
             },
             "paged_operation": {
               "oneOf": [
@@ -14720,6 +14983,67 @@
                 "receipt"
               ],
               "additionalProperties": false
+            },
+            "paged_finite_leaf": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "value"
+                    },
+                    "value": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "null"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "day"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9999
+                    },
+                    "month": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "day": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 31
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "year",
+                    "month",
+                    "day"
+                  ],
+                  "additionalProperties": false,
+                  "$comment": "Actual typed decoder checks real Gregorian day and leap year; no string alias."
+                }
+              ],
+              "$comment": "Canonical nullable finite civil leaf: exact typed Null or Gregorian Day, never year/month or value(Date). Runtime validates Gregorian and canonical ordered unique universe."
             }
           },
           "oneOf": [
@@ -15055,10 +15379,12 @@
             "query_utf16_units": 512,
             "query_utf8_bytes": 1024,
             "cursor_utf8_bytes": 512,
-            "caption_utf16_units": 512
+            "caption_utf16_units": 512,
+            "finite_universe_leaves": 256
           },
           "observation_budget": "Before Resolve, add tokenCost once per nonempty prospective ACKed publication and nodeCost per node occurrence, commit only upon exact positive ACK. tokenCost=2048+6*UTF16(scope.instance.root+column+grouping_id+catalog_fingerprint+query.search+cursor+query.parent selector canonical payload). nodeCost=512+6*UTF16(key+caption+selector canonical payload). Typed string/decimal/date and signed/unsigned canonical lexical, boolean1, null/civil period numeric payload0. Empty page costs0; repeat query page observations count again; refuse before Resolve rather than evict witness. Unique seen and actual gesture proof are separate limits.",
-          "lifecycle": "One actual actor-minted posted read token; exact owner thread/noncallback for all raw paged ops. State/Page read actual retained status (no new live lease required for exact retired cleanup); positive Begin/Resolve/Adopt exact current root lease/pair and returned provider identity; reject/cancel/ACK exact negative/positive debt. Provider call lifetime independent: once actual read begins, no second read or free/replacement until natural return or proven cancellation; expected current owner may retire stale native view; late result denied, no source replay. Four cached pages never prove whole-domain completeness; owner immutable typed values/counts under fingerprint, not derived from displayed rows. Real search branch/load semantics, one read at time, no renderer SQL. Exact ACKed actual publication and native Drawn/gesture/typed baseline replay authorize one root Apply/Clear. Whole-subtree only explicitly enabled branch; disabled leaves cannot be toggled; no partial domain complement inference, canonical most-specific signed overrides. MatchNone distinct from Clear, all paged current Clear requires exact reset witness; opaque/incompatible grouping reset held, no false absent. Same root gate with flat and body/D1. First grouped/paged slice is root-only. Explicit exact same-registry enabled-idle C1 may coexist when native current root scope/pair/lease and no pending/mounted/unacknowledged terminal or local owner debt prove idle; active/foreign/stale C1 denies positive paged open/query/toggle/action. Reciprocal C1 positive mutation/branch creation denied while paged popup/read/page/debt/witness root receipt held. Same idle registry identity retained; after a real root pair successor, exact owner Rebind only after definite root terminal ACK. No child grouped/paged input. Negative exact cleanup remains held/readable as specified."
+          "lifecycle": "One actual actor-minted posted read token; exact owner thread/noncallback for all raw paged ops. State/Page read actual retained status (no new live lease required for exact retired cleanup); positive Begin/Resolve/Adopt exact current root lease/pair and returned provider identity; reject/cancel/ACK exact negative/positive debt. Provider call lifetime independent: once actual read begins, no second read or free/replacement until natural return or proven cancellation; expected current owner may retire stale native view; late result denied, no source replay. Four cached pages never prove whole-domain completeness; owner immutable typed values/counts under fingerprint, not derived from displayed rows. Real search branch/load semantics, one read at time, no renderer SQL. Exact ACKed actual publication and native Drawn/gesture/typed baseline replay authorize one root Apply/Clear. Whole-subtree only explicitly enabled branch; disabled leaves cannot be toggled; no partial domain complement inference, canonical most-specific signed overrides. MatchNone distinct from Clear, all paged current Clear requires exact reset witness; opaque/incompatible grouping reset held, no false absent. Same root gate with flat and body/D1. First grouped/paged slice is root-only. Explicit exact same-registry enabled-idle C1 may coexist when native current root scope/pair/lease and no pending/mounted/unacknowledged terminal or local owner debt prove idle; active/foreign/stale C1 denies positive paged open/query/toggle/action. Reciprocal C1 positive mutation/branch creation denied while paged popup/read/page/debt/witness root receipt held. Same idle registry identity retained; after a real root pair successor, exact owner Rebind only after definite root terminal ACK. No child grouped/paged input. Negative exact cleanup remains held/readable as specified. Finite civil-date grouped variant only: complete owner-attested canonical Day/Null universe in current profile, exact parent/ordered unsearched page children, searched bounded subset, no partial-page inference. Absent provisional Include all current; prior MatchNone empty Include; historical unavailable leaves exact Clear-only. Aggregate explicit branch permission expands current finite subset in a single actual gesture; durable Include never ancestor or Exclude. All current explicit actual ACKed/Drawn current control yields nonempty Include entire universe without fake leaf gestures; Clear and MatchNone independent. Empty universe has no positive selection/all/none. Same scope/pair/key/choice revision/fingerprint and exact universe must agree; old wildcard grouped behavior unchanged. No additional raw op, owner writer or C export.",
+          "finite_universe_accounting": "New finite field <=256 and <= max_rules; actual canonical wire bytes and exact typed retained owning arrays/copies/temporary rule replacement and replay charged separately within existing root/read/proof/packet bounds; no cap transfer/increase or history eviction. Observation token/node shape and costs unchanged."
         },
         "d1": {
           "event": "table_header_offer",

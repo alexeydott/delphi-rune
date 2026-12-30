@@ -384,6 +384,21 @@ pub(crate) struct Pair{pub header:Header,pub body:BodyStamp,pub spec:Arc<Spec>}
 impl Pair{
     pub fn stamp(&self)->PairStamp{PairStamp{header:self.header.stamp,body:self.body}}
     fn body_profile(&self)->Option<&body::BodyProjection>{self.spec.owner_header.as_ref()?.body_action_profile.as_deref()}
+    fn has_finite(&self)->bool{
+        paged::header_has_finite(&self.header)||self.spec.owner_header.as_ref().is_some_and(|r|paged::header_has_finite(&r.header))
+    }
+    // Pair.header and the Spec Arc's HeaderRender.header are two actual
+    // owners. Across old/new pairs only a proven identical HeaderRender
+    // Arc is shared; never infer allocation identity from equal bytes.
+    fn finite_pair_memory(&self,already:Option<&Pair>)->Result<usize,Code>{
+        let mut n=paged::finite_header_memory(&self.header)?;
+        if let Some(render)=&self.spec.owner_header{
+            if !already.and_then(|old|old.spec.owner_header.as_ref()).is_some_and(|old|Arc::ptr_eq(render,old)){
+                n=n.checked_add(paged::finite_header_memory(&render.header)?).ok_or(OUT_OF_RANGE)?;
+            }
+        }
+        Ok(n)
+    }
     fn profile_transition(&self,old:&Self)->Result<(),Code>{match(self.body_profile(),old.body_profile()){(Some(a),Some(b))=>a.validate_transition(b),(None,None)=>Ok(()),_=>Err(STALE)}}
     fn validate(&self)->Result<(),Code>{
         self.header.validate()?;
@@ -391,6 +406,7 @@ impl Pair{
         if !self.body.valid()||s.owner_version!=Some(self.body.version)||BodyStamp::from(v.stamp)!=self.body||
             v.capabilities!=Capabilities::default()||v.active.is_some()||v.busy||v.pending.is_some()||v.accepted_first.is_some()||!s.active.is_empty()||
             s.owner_cell_window.is_some()||!s.owner_header.as_ref().is_some_and(|r|r.pair==self.stamp()&&r.header==self.header)||s.columns.len()!=self.header.visible_order.len()||s.rows.len()>4096{return Err(INVALID_SCHEMA)}
+        if self.has_finite(){paged::finite_budget(self.finite_pair_memory(None)?)?;}
         if s.columns.is_empty(){if !s.rows.is_empty(){return Err(INVALID_SCHEMA)}}
         else if self.header.source_total!=s.rows.len() as u64{return Err(INVALID_SCHEMA)}
         for (c,k) in s.columns.iter().zip(&self.header.visible_order){
@@ -449,7 +465,8 @@ impl Receipt{
     fn valid_fields(&self)->bool{
     if self.origin.is_some()&&(!matches!(&self.action,Action::SetColumnWidth{..})||self.facet_witness.is_some()||self.paged_facet_witness.is_some()){return false}
     if self.serial==0||!self.expected.valid()||self.expected.body.source_epoch!=self.scope.owner_incarnation{return false}
-    if (self.facet_witness.is_some()||self.paged_facet_witness.is_some())&&serde_json::to_vec(self).map_or(true,|b|b.len()>filter::MAX_FACET_JSON){return false}
+    if (self.facet_witness.is_some()||self.paged_facet_witness.is_some())&&
+        (if paged::receipt_finite(self){paged::receipt_wire_bytes(self).is_err()}else{serde_json::to_vec(self).map_or(true,|b|b.len()>filter::MAX_FACET_JSON)}){return false}
     if let Some(w)=&self.paged_facet_witness{
         return self.facet_witness.is_none()&&w.valid_for_receipt(&self.scope,self.expected,&self.action)
     }
@@ -560,6 +577,110 @@ impl Entry{
         self.transaction.as_ref().is_some_and(|t|t.phase()!=Phase::Terminal||!self.current_ack&&(matches!(t,RootTransaction::Body(_))||t.header().is_some_and(|h|matches!(&h.receipt.action,Action::SetColumnWidth{..}))))}
     fn unacknowledged(&self)->usize{self.archived.len()+if self.transaction.as_ref().is_some_and(|t|t.phase()==Phase::Terminal)&&!self.current_ack{1}else{0}}
     fn ready(&self)->bool{!self.held()&&!self.source_uncertain&&!self.retired&&self.unacknowledged()<MAX_UNACK_TERMINALS&&self.pair.as_ref().is_some_and(|p|self.native.is_some_and(|d|d.pair==p.stamp()&&d.lease.interactive))}
+    fn finite_context(&self)->bool{
+        self.pair.as_ref().is_some_and(Pair::has_finite)||self.paged.has_finite_retained()||
+            self.transaction.as_ref().and_then(RootTransaction::header).is_some_and(|t|paged::receipt_finite(&t.receipt))||
+            self.acknowledged.as_ref().is_some_and(|t|paged::receipt_finite(&t.receipt))||
+            self.archived.iter().any(|t|paged::receipt_finite(&t.receipt))
+    }
+    // Scoped finite heap proof only: actual distinct owned pair headers and
+    // current/historical receipt allocations. Paged model/proof itself is
+    // charged separately by the caller; existing raw read/ledger limits stay.
+    fn finite_outside(&self,force:bool)->Result<usize,Code>{
+        if !force&&!self.finite_context(){return Ok(0)}
+        let mut n=self.pair.as_ref().map_or(Ok(0),|p|p.finite_pair_memory(None))?;
+        if let Some(t)=&self.transaction{
+            n=n.saturating_add(std::mem::size_of::<RootTransaction>()).saturating_add(match t{
+                RootTransaction::Header(t)=>paged::receipt_heap(&t.receipt),
+                RootTransaction::Body(t)=>paged::body_receipt_heap(&t.receipt)});
+            if self.facet.mutation_held(){
+                // Flat hold is an exact clone of the current witness, with
+                // no independently granted field. The source allocation is
+                // an upper bound on the held clone; it remains charged.
+                let w=t.header().and_then(|t|t.receipt.facet_witness.as_ref()).ok_or(STALE)?;
+                n=n.saturating_add(std::mem::size_of::<facet::FacetWitness>()).saturating_add(paged::flat_witness_heap(w));
+            }
+        }
+        if let Some(t)=&self.acknowledged{
+            n=n.saturating_add(std::mem::size_of::<Transaction>()).saturating_add(paged::receipt_heap(&t.receipt));
+        }
+        if let Some(t)=&self.body_acknowledged{
+            n=n.saturating_add(std::mem::size_of::<body_actor::BodyTransaction>()).saturating_add(paged::body_receipt_heap(&t.receipt));
+        }
+        n=n.saturating_add(self.archived.capacity().saturating_mul(std::mem::size_of::<Transaction>()));
+        for t in &self.archived{n=n.saturating_add(paged::receipt_heap(&t.receipt));}
+        if let Some(i)=&self.scalar_focus_intent{
+            n=n.saturating_add(std::mem::size_of::<ScalarFocusIntent>()).saturating_add(paged::receipt_heap(&i.receipt))
+                .saturating_add(i.column.capacity()).saturating_add(i.policy.operators.capacity().saturating_mul(std::mem::size_of::<FilterOperator>()))
+                .saturating_add(i.policy.value_kinds.capacity().saturating_mul(std::mem::size_of::<filter::FilterValueKind>()));
+        }
+        paged::finite_budget(n)?;Ok(n)
+    }
+    fn finite_view_outside(&self,view:&HeaderRender)->Result<usize,Code>{
+        if !self.finite_context(){return Ok(0)}
+        let n=self.finite_outside(true)?.saturating_add(paged::finite_header_memory(&view.header)?);
+        paged::finite_budget(n.saturating_add(self.paged.retained_memory()))?;Ok(n)
+    }
+    fn finite_pair_transition(&self,pair:&Pair,incoming:usize,new_tx:usize)->Result<(),Code>{
+        if !self.finite_context()&&!pair.has_finite(){return Ok(())}
+        let base=self.finite_outside(true)?.saturating_add(self.paged.retained_memory())
+            .saturating_add(pair.finite_pair_memory(self.pair.as_ref())?);
+        // Next actual view is a deep clone of Pair.header (not either stored
+        // copy). Charge its source capacity bound before publication, so
+        // mixed-profile actor admission can never ignore the third copy.
+        let view=paged::finite_header_memory(&pair.header)?;
+        // Actual incoming receipt and actual prebuilt next transaction
+        // overlap the prior pair/transaction/proof. Retain separate future
+        // acknowledged clone liability; terminal cleanup never rechecks cap.
+        paged::finite_budget(base.saturating_add(incoming).saturating_add(new_tx).saturating_add(new_tx))?;
+        paged::finite_budget(base.saturating_add(view).saturating_add(new_tx))
+    }
+    fn finite_offer_root(&self,r:&Receipt,tx:&Receipt,prepared:Option<&paged::PreparedPagedAction>,flat:Option<&facet::FacetWitness>,view:Option<&HeaderRender>)->Result<(),Code>{
+        let outside=if let Some(p)=prepared{p.outside_charge()}else if let Some(v)=view{self.finite_view_outside(v)?}else{self.finite_outside(true)?};
+        let mut base=outside.saturating_add(self.paged.retained_memory());
+        if !self.current_ack&&self.transaction.as_ref().and_then(RootTransaction::header).is_some(){
+            // Existing bounded history may need one new VecDeque buffer
+            // while moving the old terminal. Reserve full maximum slots;
+            // the actual existing buffer remains charged above.
+            base=base.saturating_add(MAX_UNACK_TERMINALS.saturating_mul(std::mem::size_of::<Transaction>()));
+        }
+        let current=paged::receipt_memory(r);let next=std::mem::size_of::<RootTransaction>().saturating_add(paged::receipt_heap(tx));
+        let flat=flat.map_or(0,|w|std::mem::size_of::<facet::FacetWitness>().saturating_add(paged::flat_witness_heap(w)));
+        // Current phase: real prepared proof/wire, offered receipt and
+        // prebuilt future root tx; optional actual flat witness clone.
+        let offer=base.saturating_add(prepared.map_or(0,paged::PreparedPagedAction::actual_memory)).saturating_add(current)
+            .saturating_add(next).saturating_add(flat).saturating_add(paged::receipt_transport_bound(r)?);
+        paged::finite_budget(offer)?;
+        // Future ACK/ordinary scalar-focus clone liability. Exact prior
+        // root receipts stay charged until their natural retirement.
+        let focus=match &r.action{
+            Action::ApplyFilter{column,criterion} if criterion.paged_selection.is_none()&&criterion.selection.is_none()&&criterion.operator!=FilterOperator::FacetSet=>Some(column),
+            Action::ClearFilter{column} if r.paged_facet_witness.is_none()&&r.facet_witness.is_none()=>Some(column),
+            _=>None
+        }.and_then(|column|self.pair.as_ref().and_then(|p|p.header.column(column)).and_then(|c|c.inline_filter.as_ref()).and_then(|f|f.policy.as_ref()).map(|p|(column,p))).map(|(column,p)|
+            std::mem::size_of::<ScalarFocusIntent>().saturating_add(current).saturating_add(column.capacity())
+                .saturating_add(p.operators.capacity().saturating_mul(std::mem::size_of::<FilterOperator>()))
+                .saturating_add(p.value_kinds.capacity().saturating_mul(std::mem::size_of::<filter::FilterValueKind>()))).unwrap_or(0);
+        // Width's exact old-header clone and same-content successor may
+        // coexist with both new stored headers. All other actions may change
+        // Choices/U within the fixed held finite profile ceiling; reserve
+        // all three new copies even before the owner effect.
+        let successor_one=self.pair.as_ref().map_or(Ok::<usize,Code>(0),|p|{
+            let one=if matches!(&r.action,Action::SetColumnWidth{..}){
+                paged::finite_header_same_bound(&p.header)?
+            }else{paged::finite_header_successor_bound(&p.header)?};
+            Ok(one.saturating_add(paged::receipt_finite_successor_extra(r)))
+        })?;
+        // Current slot plus independent held receipt/proof survive into
+        // prepare_pair. Prepared full action/witness/proof is an upper
+        // bound on the retained proof. Match the two actual pair phases
+        // separately, including their additional transaction/ACK copies.
+        let retained=base.saturating_add(next).saturating_add(focus).saturating_add(flat)
+            .saturating_add(prepared.map_or(0,|p|p.actual_memory().saturating_add(current)));
+        paged::finite_budget(retained.saturating_add(successor_one.saturating_mul(2))
+            .saturating_add(paged::receipt_ack_input_bound(r)?).saturating_add(next).saturating_add(next))?;
+        paged::finite_budget(retained.saturating_add(successor_one.saturating_mul(3)).saturating_add(next))
+    }
 }
 #[derive(Serialize)]
 struct BodyValue<'a>{snapshot:SnapshotView<'a>,capabilities:Capabilities}
@@ -636,6 +757,18 @@ impl Prepared<'_>{
 }
 
 impl Book{
+    #[cfg(test)]
+    pub(crate) fn finite_test_read_identity(&self,scope:&Scope)->Result<(u64,(u64,Option<(u64,u64,bool)>)),Code>{
+        Ok((self.serial,self.entry(scope)?.paged.finite_test_read_identity()))
+    }
+    #[cfg(test)]
+    pub(crate) fn finite_test_retained(&self,scope:&Scope)->Result<(usize,usize,usize,usize),Code>{
+        let e=self.entry(scope)?;
+        let pair=e.pair.as_ref().ok_or(STALE)?.finite_pair_memory(None)?;
+        let now=e.transaction.as_ref().and_then(RootTransaction::header).ok_or(STALE)?;
+        let prior=e.acknowledged.as_ref().ok_or(STALE)?;
+        Ok((pair,paged::receipt_heap(&now.receipt),paged::receipt_heap(&prior.receipt),e.paged.retained_memory()))
+    }
     fn next(&self)->Result<u64,Code>{self.serial.checked_add(1).ok_or(OUT_OF_RANGE)}
     fn entry(&self,scope:&Scope)->Result<&Entry,Code>{self.root.as_ref().filter(|e|e.scope==*scope).ok_or(STALE)}
     fn entry_mut(&mut self,scope:&Scope)->Result<&mut Entry,Code>{self.root.as_mut().filter(|e|e.scope==*scope).ok_or(STALE)}
@@ -787,6 +920,7 @@ impl Book{
         if let Some(old)=e.pair.as_ref(){pair.header.changes_from(&old.header)?;pair.profile_transition(old)?;}
         if pair.spec.owner_header.as_ref().is_none_or(|r|r.scope!=*scope){return Err(STALE)}
         pair.validate()?;reserve_read(&pair,e.transaction.as_ref().and_then(RootTransaction::header).is_some_and(|t|t.receipt.facet_witness.is_some()||t.receipt.paged_facet_witness.is_some()))?;
+        e.finite_pair_transition(&pair,0,0)?;
         let n=self.next()?;let p=Publication{identity:PublicationId{serial:n,kind:if prior.header.is_none(){PublicationKind::Install}else{PublicationKind::Refresh},scope:scope.clone(),prior,actual:pair.stamp()},phase:PublicationPhase::PendingAdoption};
         let e=self.root.as_mut().ok_or(STALE)?;Ok(Prepared{entry:e,serial:&mut self.serial,next_serial:n,pair,record:CommitRecord::Publication(p)})
     }
@@ -839,10 +973,13 @@ impl Book{
         a.validate(&e.pair.as_ref().ok_or(STALE)?.header)?;
         let n=self.next()?;let r=Receipt{serial:n,scope:scope.clone(),expected:pair,action:a,facet_witness:None,paged_facet_witness:None,origin:Some(ReceiptOrigin::ProgrammaticWidth)};
         if !r.valid(){return Err(INVALID_SCHEMA)}
+        let finite_tx=if e.finite_context(){
+            let tx=r.clone();e.finite_offer_root(&r,&tx,None,None,None)?;Some(tx)
+        }else{None};
         let e=self.entry_mut(scope)?;
         if let Some(t)=e.transaction.take(){debug_assert_eq!(t.phase(),Phase::Terminal);debug_assert!(e.current_ack)}
         e.scalar_focus_intent=None;e.current_ack=false;e.native=None;e.offer=None;e.programmatic_width=Some(ProgrammaticWidthPermit{lease,at});
-        e.transaction=Some(RootTransaction::Header(Transaction{receipt:r.clone(),phase:Phase::Offered,effect:None,view:None,actual:None}));self.serial=n;Ok(r)
+        e.transaction=Some(RootTransaction::Header(Transaction{receipt:finite_tx.unwrap_or_else(||r.clone()),phase:Phase::Offered,effect:None,view:None,actual:None}));self.serial=n;Ok(r)
     }
     #[cfg(any(windows,test))]
     pub(crate) fn begin_resize_capture(&mut self,scope:&Scope,w:Drawn,column:&str,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<ResizeCapture,Code>{
@@ -884,8 +1021,8 @@ impl Book{
         self.offer_with_all(scope,w,action,witness,None,at,pointer_release,false)
     }
     pub(crate) fn offer_paged_action(&mut self,scope:&Scope,w:Drawn,session:u64,revision:u64,intent:paged::WitnessIntent,at:Instant,pointer_release:bool,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<Receipt,Code>{
-        let view=self.paged_view_current(scope,w,idle_detail)?;
-        let prepared=self.entry_mut(scope)?.paged.prepare_action(&view,session,revision,intent)?;
+        let (view,outside)=self.paged_view_current(scope,w,idle_detail)?;
+        let prepared=self.entry_mut(scope)?.paged.prepare_action(&view,session,revision,intent,outside)?;
         self.offer_with_all(scope,w,prepared.action.clone(),None,Some(prepared),at,pointer_release,false)
     }
     fn offer_with_all(&mut self,scope:&Scope,w:Drawn,action:Action,witness:Option<facet::FacetWitness>,paged_proof:Option<paged::PreparedPagedAction>,at:Instant,pointer_release:bool,width_capture:bool)->Result<Receipt,Code>{
@@ -917,16 +1054,23 @@ impl Book{
         action.validate(&e.pair.as_ref().ok_or(STALE)?.header)?;
         let n=self.next()?;let r=Receipt{serial:n,scope:scope.clone(),expected:w.pair,action,facet_witness:witness,paged_facet_witness:paged_proof.as_ref().map(|p|p.witness.clone()),origin:None};
         if !r.valid_for_book(&e.scope,pointer_release){return Err(INVALID_SCHEMA)}
+        let flat_hold=r.facet_witness.clone();
+        let mut finite_view=None;
+        let finite_tx=if e.finite_context(){
+            let tx=r.clone();
+            if flat_hold.is_some(){let p=e.pair.as_ref().ok_or(STALE)?;finite_view=Some(HeaderRender::new(e.scope.clone(),p.stamp(),p.header.clone()));}
+            e.finite_offer_root(&r,&tx,paged_proof.as_ref(),flat_hold.as_ref(),finite_view.as_ref())?;Some(tx)
+        }else{None};
         let e=self.root.as_mut().ok_or(STALE)?;
-        if let Some(witness)=r.facet_witness.clone(){
+        if let Some(witness)=flat_hold{
             if e.unacknowledged()!=0{return Err(BUSY)}
             let p=e.pair.as_ref().ok_or(STALE)?;
-            let view=HeaderRender::new(e.scope.clone(),p.stamp(),p.header.clone());
+            let view=finite_view.unwrap_or_else(||HeaderRender::new(e.scope.clone(),p.stamp(),p.header.clone()));
             e.facet.reserve_receipt(&view,&r)?;
             e.facet.hold_action(&view,&r.action,witness)?;
         }else if let Some(proof)=paged_proof{
             if e.unacknowledged()!=0{return Err(BUSY)}
-            e.paged.hold_action(&r,proof)?;
+            e.paged.hold_action(&r,proof,finite_tx.as_ref())?;
             e.facet.invalidate();
         }else{e.facet.invalidate()}
         // Only unrelated root action retires old local read. A held exact
@@ -939,7 +1083,7 @@ impl Book{
             match t{RootTransaction::Header(t)=>{if !e.current_ack{e.archived.push_back(t);}},RootTransaction::Body(_)=>debug_assert!(e.current_ack)}
         }
         e.scalar_focus_intent=None;e.current_ack=false;
-        e.transaction=Some(RootTransaction::Header(Transaction{receipt:r.clone(),phase:Phase::Offered,effect:None,view:None,actual:None}));e.offer=Some(NativeOffer{drawn:w,at,release_available:pointer_release});self.serial=n;Ok(r)
+        e.transaction=Some(RootTransaction::Header(Transaction{receipt:finite_tx.unwrap_or_else(||r.clone()),phase:Phase::Offered,effect:None,view:None,actual:None}));e.offer=Some(NativeOffer{drawn:w,at,release_available:pointer_release});self.serial=n;Ok(r)
     }
     // One root source writer. An enabled C1 catalogue may coexist only
     // under the borrowed exact idle registry, not a live child or owed ACK.
@@ -953,24 +1097,24 @@ impl Book{
     fn paged_idle_detail_ok(&self,scope:&Scope,pair:PairStamp,permit:Option<detail::IdleBodyPermit<'_>>)->bool{
         match(self.detail_registry,permit){(None,None)=>true,(Some(id),Some(p))=>p.matches(self,scope,pair,id),_=>false}
     }
-    fn paged_view_current(&self,scope:&Scope,w:Drawn,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<HeaderRender,Code>{
+    fn paged_view_current(&self,scope:&Scope,w:Drawn,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<(HeaderRender,usize),Code>{
         let e=self.entry(scope)?;
         if e.resize_capture.is_some()||!self.paged_idle_detail_ok(scope,w.pair,idle_detail)||e.unacknowledged()!=0||e.facet.debt()||e.facet.mutation_held()||e.paged.mutation_held()||!e.ready()||e.native!=Some(w){return Err(BUSY)}
         let p=e.pair.as_ref().ok_or(STALE)?;let view=HeaderRender::new(scope.clone(),p.stamp(),p.header.clone());
         if e.facet.display(&view).is_some(){return Err(BUSY)}
-        Ok(view)
+        let outside=e.finite_view_outside(&view)?;Ok((view,outside))
     }
     pub(crate) fn paged_open(&mut self,scope:&Scope,w:Drawn,column:&str,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<paged::TokenWire,Code>{
-        let view=self.paged_view_current(scope,w,idle_detail)?;
-        self.entry_mut(scope)?.paged.open(&view,column)
+        let (view,outside)=self.paged_view_current(scope,w,idle_detail)?;
+        self.entry_mut(scope)?.paged.open(&view,column,outside)
     }
     pub(crate) fn paged_query(&mut self,scope:&Scope,w:Drawn,session:u64,revision:u64,q:paged::PagedQuery,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<Option<paged::TokenWire>,Code>{
-        let view=self.paged_view_current(scope,w,idle_detail)?;
-        self.entry_mut(scope)?.paged.query(&view,session,revision,q)
+        let (view,outside)=self.paged_view_current(scope,w,idle_detail)?;
+        self.entry_mut(scope)?.paged.query(&view,session,revision,q,outside)
     }
     pub(crate) fn paged_toggle(&mut self,scope:&Scope,w:Drawn,session:u64,g:paged::PagedGesture,idle_detail:Option<detail::IdleBodyPermit<'_>>)->Result<(),Code>{
-        let view=self.paged_view_current(scope,w,idle_detail)?;
-        self.entry_mut(scope)?.paged.toggle(&view,session,g)
+        let (view,outside)=self.paged_view_current(scope,w,idle_detail)?;
+        self.entry_mut(scope)?.paged.toggle(&view,session,g,outside)
     }
     pub(crate) fn paged_close_local(&mut self,scope:&Scope,session:u64)->Result<(),Code>{self.entry_mut(scope)?.paged.close_local(session)}
     pub(crate) fn paged_mark_delivered(&mut self,scope:&Scope,t:&paged::TokenWire)->Result<(),Code>{self.entry_mut(scope)?.paged.mark_delivered(t)}
@@ -984,7 +1128,8 @@ impl Book{
             let p=e.pair.as_ref().ok_or(STALE)?;
             if !self.paged_idle_detail_ok(&scope,p.stamp(),idle_detail){return Err(BUSY)}
             let view=HeaderRender::new(scope.clone(),p.stamp(),p.header.clone());
-            self.entry_mut(&scope)?.paged.current(&view,session)?;
+            let outside=e.finite_view_outside(&view)?;
+            self.entry_mut(&scope)?.paged.current(&view,session,outside)?;
         }else if idle_detail.is_some(){return Err(INVALID_SCHEMA)}
         let e=self.entry_mut(&scope)?;let positive=r.positive_ack();let (response,changed)=e.paged.exchange(r)?;
         // Only a new positive exact current ACK wakes new Drawn. Old/lost and
@@ -992,24 +1137,25 @@ impl Book{
         if positive&&changed{e.native=None}
         Ok((response,changed))
     }
-    fn facet_view(&self,scope:&Scope)->Result<HeaderRender,Code>{
+    fn facet_view(&self,scope:&Scope,positive:bool)->Result<HeaderRender,Code>{
         let e=self.entry(scope)?;let p=e.pair.as_ref().ok_or(STALE)?;
-        Ok(HeaderRender::new(scope.clone(),p.stamp(),p.header.clone()))
+        let view=HeaderRender::new(scope.clone(),p.stamp(),p.header.clone());
+        if positive{e.finite_view_outside(&view)?;}Ok(view)
     }
-    pub(crate) fn facet_state(&self,scope:&Scope)->Result<facet::FacetState,Code>{self.entry(scope)?.facet.state(&self.facet_view(scope)?)}
+    pub(crate) fn facet_state(&self,scope:&Scope)->Result<facet::FacetState,Code>{self.entry(scope)?.facet.state(&self.facet_view(scope,false)?)}
     pub(crate) fn facet_page(&self,id:&facet::FacetPublicationId)->Result<facet::FacetPageReply<'_>,Code>{self.entry(&id.token.scope)?.facet.page(id)}
     #[cfg(any(windows,test))]
     pub(crate) fn facet_display(&self,scope:&Scope)->Result<Option<(facet::FacetPublicationId,facet::FacetPage)>,Code>{
-        Ok(self.entry(scope)?.facet.display(&self.facet_view(scope)?))
+        Ok(self.entry(scope)?.facet.display(&self.facet_view(scope,false)?))
     }
     #[cfg(any(windows,test))]
     pub(crate) fn facet_offer(&mut self,scope:&Scope,w:Drawn,column:&str)->Result<facet::FacetToken,Code>{
         let e=self.entry(scope)?;if e.resize_capture.is_some()||e.paged.active()||e.paged.debt(){return Err(BUSY)}
         if !e.ready()||e.native!=Some(w)||e.unacknowledged()!=0{return Err(STALE)}
-        let view=self.facet_view(scope)?;self.entry_mut(scope)?.facet.offer(&view,column)
+        let view=self.facet_view(scope,true)?;self.entry_mut(scope)?.facet.offer(&view,column)
     }
     fn facet_current(&self,scope:&Scope)->Result<HeaderRender,Code>{
-        let e=self.entry(scope)?;if e.held()||e.retired||e.source_uncertain{return Err(BUSY)}self.facet_view(scope)
+        let e=self.entry(scope)?;if e.held()||e.retired||e.source_uncertain{return Err(BUSY)}self.facet_view(scope,true)
     }
     pub(crate) fn facet_begin(&mut self,t:&facet::FacetToken)->Result<(),Code>{let v=self.facet_current(&t.scope)?;self.entry_mut(&t.scope)?.facet.begin(t,&v)}
     pub(crate) fn facet_resolve(&mut self,t:&facet::FacetToken,p:facet::FacetPage)->Result<(),Code>{let v=self.facet_current(&t.scope)?;self.entry_mut(&t.scope)?.facet.resolve(t,p,&v).map(|_|())}
@@ -1137,6 +1283,11 @@ impl Book{
         if t.phase!=Phase::Executing||e.source_uncertain||e.retired||old.stamp()!=r.expected||!pair.body.successor(old.body){return Err(STALE)}
         if pair.spec.owner_header.as_ref().is_none_or(|x|x.scope!=r.scope){return Err(STALE)}
         pair.validate()?;pair.profile_transition(old)?;
+        // Finite U may legitimately grow/shrink under a fresh Choices and
+        // catalogue identity. But introducing/removing/swapping a finite
+        // grouping while one action is held is an unreserved owner change.
+        // Outside finite context the old action successor semantics stand.
+        if (e.finite_context()||pair.has_finite())&&!paged::finite_successor_profiles_match(&old.header,&pair.header){return Err(STALE)}
         match t.effect{
             Some(Effect::Committed)=>{
                 let changes=pair.header.changes_from(&old.header)?;
@@ -1149,6 +1300,10 @@ impl Book{
         }
         reserve_read(&pair,e.transaction.as_ref().and_then(RootTransaction::header).is_some_and(|t|t.receipt.facet_witness.is_some()||t.receipt.paged_facet_witness.is_some()))?;
         let mut t=t.clone();t.phase=Phase::Published;t.actual=Some(pair.stamp());
+        if e.finite_context()||pair.has_finite(){
+            e.finite_pair_transition(&pair,paged::receipt_ack_input_bound(r)?,
+                std::mem::size_of::<RootTransaction>().saturating_add(paged::receipt_heap(&t.receipt)))?;
+        }
         let n=self.serial;let e=self.root.as_mut().ok_or(STALE)?;
         Ok(Prepared{entry:e,serial:&mut self.serial,next_serial:n,pair,record:CommitRecord::Transaction(t)})
     }

@@ -126,12 +126,25 @@ impl Book{
         if !e.ready()||e.native!=Some(w)||!scope.instance.path.is_empty(){return Err(STALE)}
         let p=e.pair.as_ref().ok_or(STALE)?;p.body_profile().ok_or(UNSUPPORTED)?.validate_action(&action,&p.spec.columns,&p.spec.rows)?;
         let n=self.next()?;let r=BodyReceipt{serial:n,scope:scope.clone(),expected:w.pair,action};if !r.valid(){return Err(INVALID_SCHEMA)}
+        let finite_tx=if e.finite_context(){
+            let tx=r.clone();
+            let root=e.finite_outside(true)?.saturating_add(e.paged.retained_memory());
+            let next=std::mem::size_of::<RootTransaction>().saturating_add(paged::body_receipt_heap(&tx));
+            // Actual current offered receipt, prebuilt transaction and later
+            // terminal ACK clone. The prior acknowledged body stays charged.
+            let successor=paged::finite_header_same_bound(&p.header)?;
+            let retained=root.saturating_add(next);
+            paged::finite_budget(retained.saturating_add(paged::body_receipt_memory(&r)).saturating_add(next))?;
+            paged::finite_budget(retained.saturating_add(successor.saturating_mul(2)).saturating_add(paged::body_receipt_memory(&r))
+                .saturating_add(next).saturating_add(next))?;
+            paged::finite_budget(retained.saturating_add(successor.saturating_mul(3)).saturating_add(next))?;Some(tx)
+        }else{None};
         let e=self.root.as_mut().ok_or(STALE)?;
         // Zero-unack admission means any previous current transaction is a
         // positively acknowledged terminal. Keep its separate tombstone
         // until the next genuine explicit Claim, including lost ACK reply.
         if let Some(t)=e.transaction.take(){debug_assert_eq!(t.phase(),Phase::Terminal);debug_assert!(e.current_ack)}
-        e.scalar_focus_intent=None;e.current_ack=false;e.transaction=Some(RootTransaction::Body(BodyTransaction{receipt:r.clone(),phase:Phase::Offered,effect:None,view:None,actual:None,delivery:BodyDelivery::Pending,detail_registry:registry}));
+        e.scalar_focus_intent=None;e.current_ack=false;e.transaction=Some(RootTransaction::Body(BodyTransaction{receipt:finite_tx.unwrap_or_else(||r.clone()),phase:Phase::Offered,effect:None,view:None,actual:None,delivery:BodyDelivery::Pending,detail_registry:registry}));
         e.offer=Some(NativeOffer{drawn:w,at,release_available:pointer_release});self.serial=n;Ok(r)
     }
     fn admit_body(&self,r:&BodyReceipt,thread:ThreadId,now:Instant)->Result<(),Code>{
@@ -219,7 +232,12 @@ impl Book{
         if a.policy_epoch!=b.policy_epoch||a.commands!=b.commands||a.bindings!=b.bindings{return Err(STALE)}
         a.matches_selection_commit(&r.action,b,&old.spec.columns,&old.spec.rows)?;
         reserve_read(&pair,e.transaction.as_ref().and_then(RootTransaction::header).is_some_and(|t|t.receipt.facet_witness.is_some()))?;
-        let mut t=t.clone();t.phase=Phase::Published;t.actual=Some(pair.stamp());let n=self.serial;let e=self.root.as_mut().ok_or(STALE)?;
+        let mut t=t.clone();t.phase=Phase::Published;t.actual=Some(pair.stamp());
+        if e.finite_context()||pair.has_finite(){
+            e.finite_pair_transition(&pair,paged::body_receipt_memory(r),
+                std::mem::size_of::<RootTransaction>().saturating_add(paged::body_receipt_heap(&t.receipt)))?;
+        }
+        let n=self.serial;let e=self.root.as_mut().ok_or(STALE)?;
         Ok(Prepared{entry:e,serial:&mut self.serial,next_serial:n,pair,record:CommitRecord::Body(t)})
     }
     pub(crate) fn adopt_body(&mut self,r:&BodyReceipt,actual:PairStamp,current:Option<NativeLease>,doc:u64)->Result<(),Code>{

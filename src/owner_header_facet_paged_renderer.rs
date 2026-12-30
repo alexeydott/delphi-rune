@@ -19,7 +19,7 @@ const LIST_KEY:&str="grouped-paged-list";
 const EDIT_KEY:&str="grouped-paged-search";
 fn suffix(s:&str)->String{s.bytes().map(|b|format!("{b:02x}")).collect::<Vec<_>>().concat()}
 #[derive(Clone,Debug,PartialEq,Eq)]
-enum Target{Toggle(Marker,bool),Expand(Selector),Back,Search,Prev,Next,Apply,Clear,MatchNone,Cancel}
+enum Target{Toggle(Marker,bool),Expand(Selector),Back,Search,Prev,Next,Apply,Clear,MatchNone,Cancel,AllCurrent}
 #[derive(Clone,Debug,PartialEq,Eq)]
 struct UiMarker{id:CatalogueId,revision:u64,key:String,target:Target}
 #[derive(Clone,Debug)]
@@ -30,12 +30,12 @@ struct Panel{
     outbound:VecDeque<TokenWire>,submission:Option<Submission>,closing:bool,closed:bool,unavailable:bool,
     #[cfg(test)]foreign_cover:Option<[f32;4]>,
 }
-fn panel_bounds(size:(f32,f32))->Option<([f32;4],usize)>{
-    let (w,h)=size;
-    if !w.is_finite()||!h.is_finite()||w<248.||h<FIXED+2.*ROW+8.{return None}
-    let width=(w-8.).min(360.);let rows=(((h-8.).min(420.)-FIXED)/ROW).floor()as usize;
+fn panel_bounds(size:(f32,f32),finite:bool)->Option<([f32;4],usize)>{
+    let (w,h)=size;let fixed=FIXED+if finite{FOOT+GAP}else{0.};
+    if !w.is_finite()||!h.is_finite()||w<248.||h<fixed+2.*ROW+8.{return None}
+    let width=(w-8.).min(360.);let rows=(((h-8.).min(420.)-fixed)/ROW).floor()as usize;
     let rows=rows.min(11);if rows<2{return None}
-    let height=FIXED+rows as f32*ROW;
+    let height=fixed+rows as f32*ROW;
     Some(([(w-width)*0.5,4.,width,height],rows))
 }
 fn req(kind:&str,args:serde_json::Value)->Vec<u8>{
@@ -44,7 +44,7 @@ fn req(kind:&str,args:serde_json::Value)->Vec<u8>{
 }
 impl Panel{
     fn new(actor:HeldActor,size:(f32,f32),dark:bool)->Result<Self,Code>{
-        let(frame,rows)=panel_bounds(size).ok_or(UNSUPPORTED)?;
+        let(frame,rows)=panel_bounds(size,actor.session.policy.finite_universe.is_some()).ok_or(UNSUPPORTED)?;
         let mut p=Self{actor,size,dark,frame,rows,offset:0,edit:TextEdit::new("").with_input_budget(rune::InputBudget::chars(256).user_input_only()),
             revision:1,display:None,last_ack:None,outbound:VecDeque::new(),submission:None,closing:false,closed:false,unavailable:false,
             #[cfg(test)]foreign_cover:None};
@@ -121,12 +121,12 @@ impl Panel{
         let Some(revision)=s.revision.checked_add(1)else{return false};
         let Some(c)=s.cache.iter().find(|c|c.publication==m.publication)else{return false};
         let Some(n)=c.page.nodes.iter().find(|n|n.key==m.key&&n.selector==m.selector)else{return false};
-        let Ok(rules)=changed_rules(&s.rules,s.mode,n,desired,s.policy.max_rules as usize)else{return false};
+        let Ok(rules)=changed_rules_for(&s.policy,&s.rules,s.mode,n,desired)else{return false};
         if rules==s.rules{return false}
         let bytes=s.gesture_bytes.saturating_add(Gesture{marker:m.clone(),node:n.clone(),desired,revision}.cost());
         s.id.cost().saturating_add(s.prior.as_ref().map_or(0,Predicate::cost))
             .saturating_add(escaped(&s.id.grouping_id)+rules_cost(&rules)+128)
-            .saturating_add(bytes).saturating_add(1024)<=PROOF_BYTES
+            .saturating_add(bytes).saturating_add(1024).saturating_add(s.finite_transition_cost(&rules))<=PROOF_BYTES
     }
     fn enabled(&self,target:&Target)->bool{
         if self.closed{return false}
@@ -144,6 +144,7 @@ impl Panel{
             },
             Target::Clear=>self.actor.session.explicit_reset(Desired::Clear).is_ok(),
             Target::MatchNone=>self.actor.session.explicit_reset(Desired::MatchNone).is_ok(),
+            Target::AllCurrent=>self.display.is_some()&&self.actor.session.all_current().is_ok(),
             Target::Expand(s)=>s.branch()&&self.display.as_ref().is_some_and(|p|p.page.nodes.iter().any(|n|n.selector.model(self.actor.session.id.grouping).ok().as_ref()==Some(s))),
             Target::Toggle(m,desired)=>{
                 let Some(display)=&self.display else{return false};
@@ -156,11 +157,12 @@ impl Panel{
         let proof=match desired{
             Target::Apply=>self.actor.session.apply_selection()?,
             Target::Clear=>self.actor.session.explicit_reset(Desired::Clear)?,
-            Target::MatchNone=>self.actor.session.explicit_reset(Desired::MatchNone)?,_=>return Err(INVALID_SCHEMA)
+            Target::MatchNone=>self.actor.session.explicit_reset(Desired::MatchNone)?,
+            Target::AllCurrent=>self.actor.session.all_current()?,_=>return Err(INVALID_SCHEMA)
         };
         let witness=WitnessWire::of(&proof);witness.validate_shape()?;
         let criterion=match &proof.desired{
-            Desired::Selection(p)=>Some(CriterionWire{column:proof.id.column.clone(),operator:"facet_set".into(),values:vec![],paged_selection:PredicateWire::of(p)}),
+            Desired::Selection(p)|Desired::AllCurrent(p)=>Some(CriterionWire{column:proof.id.column.clone(),operator:"facet_set".into(),values:vec![],paged_selection:PredicateWire::of(p)}),
             Desired::MatchNone=>Some(CriterionWire{column:proof.id.column.clone(),operator:"facet_set".into(),values:vec![],
                 paged_selection:PredicateWire{grouping_id:proof.id.grouping_id.clone(),mode:FacetMode::MatchNone,rules:vec![]}}),
             Desired::Clear=>None,
@@ -176,7 +178,7 @@ impl Panel{
             Target::Expand(s)=>self.query(Some(s.clone()),self.committed_search().into()),
             Target::Back=>self.query(self.actor.session.chain.query.parent.as_ref().and_then(Selector::parent),self.committed_search().into()),
             Target::Search=>self.search(),Target::Prev=>self.prev(),Target::Next=>self.next(),
-            Target::Apply|Target::Clear|Target::MatchNone=>self.submit(m.target.clone()),
+            Target::Apply|Target::Clear|Target::MatchNone|Target::AllCurrent=>self.submit(m.target.clone()),
             Target::Cancel=>{self.closing=true;self.actor.session.retire();self.display=None;self.bump()?;self.observe()},
         }
     }
@@ -288,6 +290,9 @@ fn render_panel(p:&Panel,_:&mut rune::Cx<Panel>)->El{
         .child(modal_button(p,"paged-clear".into(),Target::Clear,"Clear","Clear whole-domain filter",bw,FOOT))
         .child(modal_button(p,"paged-none".into(),Target::MatchNone,"None","Explicit match no values",bw,FOOT))
         .child(modal_button(p,"paged-cancel".into(),Target::Cancel,"Cancel","Close and settle without owner effect",bw,FOOT)));
+    if p.actor.session.policy.finite_universe.is_some(){
+        out=out.child(modal_button(p,"paged-all-current".into(),Target::AllCurrent,"All current","Apply every exact available date or blank",inner,FOOT));
+    }
     let root=root.child(out);
     // Test-only actual retained foreign visual; deliberately not a modal
     // descendant. It cannot mint a marker or permit any covered target.
@@ -375,9 +380,12 @@ mod tests{
     fn fixture(group:GroupWire,w:f32,dark:bool,scale:f32)->Runtime<Panel>{
         let scope=Scope{instance:Instance{root:"NeutralPagedGrid".into(),path:vec![]},lease:5,owner_incarnation:7,attachment:2,document_generation:1};
         let pair=PairStamp{header:HeaderStamp{source:1,columns:1,filters:1,order:1,choices:4},body:BodyStamp{version:Version{generation:1,revision:2},data_epoch:2,source_epoch:7}};
-        let value_kinds=if group==GroupWire::CivilDateYmd{vec![FilterValueKind::Null,FilterValueKind::Date]}else{vec![FilterValueKind::Unsigned]};
+        let finite=group==GroupWire::CivilDateYmdFinite;
+        let value_kinds=if matches!(group,GroupWire::CivilDateYmd|GroupWire::CivilDateYmdFinite){vec![FilterValueKind::Null,FilterValueKind::Date]}else{vec![FilterValueKind::Unsigned]};
         let profile=ProfileWire{grouping:group,grouping_id:"s:Z3JvdXA".into(),catalog_revision:37,catalog_fingerprint:"a".repeat(64),
-            allow_include:true,allow_exclude:true,allow_match_none:true,max_rules:64,value_kinds:value_kinds.clone()};
+            allow_include:true,allow_exclude:!finite,allow_match_none:true,max_rules:64,value_kinds:value_kinds.clone(),
+            finite_universe:finite.then(||vec![SelectorWire::Value{value:FilterScalar::Null},SelectorWire::Day{year:2025,month:1,day:1},
+                SelectorWire::Day{year:2026,month:12,day:28},SelectorWire::Day{year:2026,month:12,day:31}])};
         let policy=FilterPolicy{editor:FilterEditor::Facet,operators:vec![FilterOperator::FacetSet],value_kinds,
             entry_mode:FilterEntry::Explicit,delay_ms:0,empty_policy:FilterEmpty::Reject};
         let actor=HeldActor::new(&profile,&policy,scope,pair,"i:1".into(),1,true,None).unwrap();
@@ -541,4 +549,36 @@ mod tests{
             s.actor.exchange(&req("ack",json!({"terminal":end})),None).unwrap();s.observe().unwrap();assert!(s.closed);
         });frames(&mut rt);assert!(rt.state.submission.is_none());assert!(rt.presented(POP_KEY).is_none());
     }
+    #[test]
+    fn finite_civil_retained_branch_all_current_and_cover(){
+        let _lock=crate::host::WINDOW_TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        for scale in [1.,1.25,1.5,2.]{
+            let mut rt=fixture(GroupWire::CivilDateYmdFinite,480.,true,scale);
+            let t=request(&mut rt);let mut root=root_data();root.nodes.rotate_right(1);root.nodes.swap(1,2);
+            // Null, 2025, 2026 is the exact derived root roster.
+            deliver(&mut rt,&t,root);rendered(&mut rt);
+            let k=button("toggle","year:2026");let r=rect(&rt,&k);
+            assert_eq!(rt.state.actor.session.state(&Selector::Year(2026)),Ok(RuleState::Included));
+            rt.update(|s,_|s.foreign_cover=Some(r));frames(&mut rt);
+            assert!(complete_aperture(&rt,&k).is_none()&&actual_hit(&rt,center(r)).is_none());
+            rt.update(|s,_|s.foreign_cover=None);frames(&mut rt);
+            gesture(&mut rt,&k,100);assert_eq!(rt.state.actor.session.state(&Selector::Year(2026)),Ok(RuleState::Excluded));
+            assert!(rt.state.submission.is_none()&&rt.state.outbound.is_empty());
+            let all=rect(&rt,"paged-all-current");
+            rt.update(|s,_|s.foreign_cover=Some(all));frames(&mut rt);
+            assert!(actual_hit(&rt,center(all)).is_none());
+            rt.update(|s,_|s.foreign_cover=None);frames(&mut rt);
+            gesture(&mut rt,"paged-all-current",102);
+            let submission=rt.state.submission.as_ref().unwrap();
+            assert_eq!(submission.witness.intent,WitnessIntent::AllCurrent);
+            assert!(submission.witness.gestures.is_empty());
+            let p=submission.criterion.as_ref().unwrap().model(&rt.state.actor.session.id).unwrap();
+            assert_eq!(p.rules.len(),4);assert_eq!(p.mode,FacetMode::Include);
+            assert!(!selected(&p.rules,p.mode,&Selector::Day(2026,12,29)));
+            assert!(selected(&p.rules,p.mode,&Selector::Day(2026,12,28)));
+        }
+        assert!(panel_bounds((320.,FIXED+2.*ROW+8.),false).is_some());
+        assert!(panel_bounds((320.,FIXED+2.*ROW+8.),true).is_none());
+    }
+
 }
